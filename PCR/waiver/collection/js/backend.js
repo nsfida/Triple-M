@@ -15,8 +15,8 @@
  */
 
 const DEFAULTS = {
-  SUPABASE_URL: 'https://fplgpqalwhyhextdnaor.supabase.co',
-  SUPABASE_KEY: 'sb_publishable_Zcrg6tey3ENeMplqxy0fzg_smZP57q6'
+  SUPABASE_URL: 'https://vvkyhhnoezbafqsjdejp.supabase.co',
+  SUPABASE_KEY: 'sb_publishable_4RJUhEn8zbr9g82ZStqY-Q_7jKEO0sD'
 };
 const CONFIG = Object.assign({}, DEFAULTS, window.DW_CONFIG || {});
 export const STORE_KEY = 'dw_session';

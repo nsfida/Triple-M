@@ -1,4 +1,4 @@
-import { backend, hasSession, signOut as backendSignOut, LOGIN_URL } from './backend.js?v=cc-1';
+import { backend, hasSession, signOut as backendSignOut, LOGIN_URL } from './backend.js?v=cc-4';
 import { createVirtualSheet } from './virtual-sheet.js?v=recon-8';
 import { setupReceiptImport } from './receipt-import.js?v=recon-8';
 import { createRefundMessenger } from './refunds.js?v=recon-8';

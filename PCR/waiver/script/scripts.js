@@ -15,8 +15,8 @@
    1. CONFIG & UTILITIES
    ===================================================================== */
 const CONFIG = Object.assign({
-  SUPABASE_URL: 'https://fplgpqalwhyhextdnaor.supabase.co',
-  SUPABASE_KEY: 'sb_publishable_Zcrg6tey3ENeMplqxy0fzg_smZP57q6',
+  SUPABASE_URL: 'https://vvkyhhnoezbafqsjdejp.supabase.co',
+  SUPABASE_KEY: 'sb_publishable_4RJUhEn8zbr9g82ZStqY-Q_7jKEO0sD',
   CHUNK_SIZE: 400,
   PDFJS: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
   PDFJS_WORKER: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
