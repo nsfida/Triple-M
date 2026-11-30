@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vehicles Center</title>
+  <meta name="theme-color" content="#0ea5e9">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230ea5e9'/%3E%3Cstop offset='1' stop-color='%234f46e5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M17 41V33l5-11h20l5 11v8M13 41h38v7H13z' fill='none' stroke='white' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://vvkyhhnoezbafqsjdejp.supabase.co" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/core.css?v=17">
+  <link rel="stylesheet" href="vehicles.css?v=17">
+  <script>try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+</head>
+<body>
+  <div id="boot" class="boot">
+    <div class="boot-mark vc-mark"><svg viewBox="0 0 24 24"><use href="#i-car"/></svg></div>
+    <div class="boot-bar"><span></span></div>
+  </div>
+
+  <div id="app" class="app vc-app" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head">
+        <a class="brand" href="../" title="Home">
+          <span class="brand-mark vc-mark"><svg viewBox="0 0 24 24"><use href="#i-car"/></svg></span>
+          <span class="brand-text"><b>Vehicles Center</b><small>Fleet · v17</small></span>
+        </a>
+        <button class="icon-btn ghost side-collapse" id="sideCollapse" title="Collapse sidebar"><svg viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
+      </div>
+      <nav class="nav" id="nav">
+        <div class="nav-group">Overview</div>
+        <a href="#/dashboard" data-view="dashboard"><svg viewBox="0 0 24 24"><use href="#i-grid"/></svg><span>Dashboard</span></a>
+        <a href="#/fleet" data-view="fleet"><svg viewBox="0 0 24 24"><use href="#i-car"/></svg><span>Vehicles</span><em class="badge" data-badge="fleet"></em></a>
+        <div class="nav-group">Compliance &amp; pricing</div>
+        <a href="#/registrations" data-view="registrations"><svg viewBox="0 0 24 24"><use href="#i-calendar"/></svg><span>Registrations</span><em class="badge rose" data-badge="registrations"></em></a>
+        <a href="#/salik" data-view="salik"><svg viewBox="0 0 24 24"><use href="#i-tag"/></svg><span>Salik tags</span><em class="badge amber" data-badge="salik"></em></a>
+        <a href="#/rates" data-view="rates"><svg viewBox="0 0 24 24"><use href="#i-coins"/></svg><span>Rental rates</span></a>
+        <div class="nav-group">Maintenance</div>
+        <a href="#/workorders" data-view="workorders"><svg viewBox="0 0 24 24"><use href="#i-wrench"/></svg><span>Work orders</span><em class="badge amber" data-badge="workorders"></em></a>
+        <div class="nav-group">Data</div>
+        <a href="#/import" data-view="import"><svg viewBox="0 0 24 24"><use href="#i-upload"/></svg><span>Import &amp; update</span></a>
+        <a href="#/reports" data-view="reports"><svg viewBox="0 0 24 24"><use href="#i-chart"/></svg><span>Reports</span></a>
+        <a href="#/activity" data-view="activity"><svg viewBox="0 0 24 24"><use href="#i-history"/></svg><span>Activity</span></a>
+        <div id="navApps" class="nav-apps"></div>
+        <div class="nav-group">System</div>
+        <a href="#/settings" data-view="settings"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg><span>Settings</span></a>
+      </nav>
+      <div class="side-foot">
+        <div class="user-card">
+          <span class="avatar" id="userAvatar">?</span>
+          <div class="user-meta"><b id="userName">—</b><small id="userRole">—</small></div>
+          <button class="icon-btn ghost" id="logoutBtn" title="Sign out"><svg viewBox="0 0 24 24"><use href="#i-logout"/></svg></button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn ghost only-mobile" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button>
+        <a class="icon-btn home-btn" id="homeBtn" href="../" title="Home — all modules"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg></a>
+        <div class="page-title">
+          <h1 id="pageTitle">Dashboard</h1>
+          <p id="pageSub" class="muted">Overview</p>
+        </div>
+        <div class="global-search" id="globalSearch">
+          <svg viewBox="0 0 24 24"><use href="#i-search"/></svg>
+          <input id="gsInput" type="search" placeholder="Search plate, chassis, model, Salik tag…" autocomplete="off">
+          <kbd>/</kbd>
+          <div class="gs-results" id="gsResults" hidden></div>
+        </div>
+        <div class="top-actions">
+          <button class="btn btn-sm btn-primary" id="addVehicleBtn" hidden><svg viewBox="0 0 24 24"><use href="#i-plus"/></svg>Vehicle</button>
+          <button class="icon-btn" id="refreshBtn" title="Reload from database"><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" id="themeBtn" title="Toggle dark mode"><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg></button>
+        </div>
+      </header>
+
+      <div class="views" id="views">
+        <section class="view" id="view-dashboard"></section>
+        <section class="view" id="view-fleet"></section>
+        <section class="view" id="view-registrations"></section>
+        <section class="view" id="view-salik"></section>
+        <section class="view" id="view-rates"></section>
+        <section class="view" id="view-workorders"></section>
+        <section class="view" id="view-import"></section>
+        <section class="view" id="view-reports"></section>
+        <section class="view" id="view-activity"></section>
+        <section class="view" id="view-settings"></section>
+      </div>
+    </main>
+  </div>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="drawer vc-drawer" id="drawer" aria-hidden="true"></aside>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="../assets/js/core.js?v=17" defer></script>
+  <script src="app.js?v=17" defer></script>
+</body>
+</html>

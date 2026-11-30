@@ -1,0 +1,1410 @@
+/* Collection Center — generated from the Expense Vault stylesheet: scoped to .cc-root and mapped to the project's design tokens. Edit cc_overrides at the end. */
+.cc-root { --panel-width: 480px; --surface-soft: var(--surface-2); --surface-raised: var(--surface); --line: var(--border); --line-strong: var(--border-2); --accent: var(--brand); --accent-hover: var(--brand-ink); --accent-soft: var(--brand-soft); --danger: var(--rose); --danger-soft: var(--rose-bg); --warning: var(--amber) }
+.cc-root * { box-sizing: border-box}
+.cc-root, .cc-root { width: 100%; height: 100%; min-height: 100%; overflow: hidden}
+.cc-root {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font)}
+.cc-root button, .cc-root input, .cc-root select { font: inherit}
+.cc-root button { cursor: pointer}
+.cc-root .hidden { display: none !important}
+.cc-root .background-glow {
+  position: fixed; inset: 0; pointer-events: none; z-index: -1;
+  background: radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--brand) 6%, transparent), transparent 38%),
+              radial-gradient(ellipse at 92% 95%, color-mix(in srgb, var(--brand) 5%, transparent), transparent 42%)}
+.cc-root .auth-screen { min-height: 100vh; height: 100%; display: grid; place-items: center; padding: 28px; overflow: auto}
+.cc-root .auth-card {
+  width: min(100%, 430px); padding: 40px; border: 1px solid var(--line);
+  border-radius: 20px; background: var(--surface); box-shadow: var(--shadow)}
+.cc-root .brand-mark {
+  width: 50px; height: 50px; display: grid; place-items: center; border-radius: 15px;
+  color: #fff; font-size: 15px; font-weight: 700; letter-spacing: -.5px;
+  background: linear-gradient(135deg, var(--green), var(--green));
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--brand) 18%, transparent)}
+.cc-root .brand-mark-small { width: 38px; height: 38px; border-radius: 12px; font-size: 12px}
+.cc-root .eyebrow { margin: 22px 0 7px; color: var(--accent); font: 500 10px var(--mono); letter-spacing: 1.4px}
+.cc-root h1, .cc-root h2, .cc-root h3, .cc-root p { margin-top: 0}
+.cc-root .auth-card h1 { margin: 0; font-size: 31px; letter-spacing: -1.2px}
+.cc-root .muted { color: var(--muted)}
+.cc-root .auth-copy { margin: 9px 0 27px; font-size: 14px}
+.cc-root .stack-form, .cc-root .key-form { display: grid; gap: 10px}
+.cc-root .stack-form label, .cc-root .key-form label { color: var(--text-2); font-size: 12px; font-weight: 600}
+.cc-root input, .cc-root select {
+  color: var(--text); background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: 8px; outline: none; min-width: 0}
+.cc-root .stack-form input { width: 100%; height: 46px; padding: 0 13px; margin-top: 7px; letter-spacing: 2px}
+.cc-root input:focus, .cc-root select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 11%, transparent)}
+.cc-root .button {
+  border: 1px solid transparent; border-radius: 8px; padding: 9px 13px; color: var(--text);
+  font-size: 12px; font-weight: 700; transition: .16s ease; white-space: nowrap}
+.cc-root .button:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(.98)}
+.cc-root .button:disabled { opacity: .48; cursor: not-allowed}
+.cc-root .button-primary { background: var(--accent); color: #fff}
+.cc-root .button-primary:hover:not(:disabled) { background: var(--accent-hover)}
+.cc-root .button-wide { width: 100%; height: 45px; margin-top: 8px; display: flex; justify-content: center; gap: 14px; align-items: center}
+.cc-root .button-quiet { background: var(--surface-2); border-color: var(--line); color: var(--text-2)}
+.cc-root .button-outline { background: var(--surface); border-color: var(--line-strong); color: var(--text-2)}
+.cc-root .button-save { background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 28%, var(--surface)); color: var(--brand-ink)}
+.cc-root .button-danger-quiet { background: var(--danger-soft); border-color: color-mix(in srgb, var(--rose) 30%, var(--surface)); color: var(--danger)}
+.cc-root .form-message { min-height: 18px; margin: 11px 0 0; color: var(--danger); font-size: 12px}
+.cc-root .micro-copy { margin: 14px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; text-align: center}
+.cc-root /* Full-window desktop application shell */
+.app-screen { width: 100%; height: 100vh; min-height: 0; display: flex; flex-direction: column; overflow: hidden}
+.cc-root .topbar {
+  height: 66px; min-height: 66px; flex: 0 0 66px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 97%, transparent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--brand) 4%, transparent); position: relative; z-index: 20}
+.cc-root .topbar-brand, .cc-root .topbar-actions { display: flex; align-items: center; gap: 11px}
+.cc-root .brand-title { font-weight: 700; letter-spacing: -.3px; font-size: 14px}
+.cc-root .brand-subtitle { color: var(--muted); margin-top: 2px; font-size: 10px}
+.cc-root .access-badge { color: var(--green); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--green) 30%, var(--surface)); border-radius: 30px; padding: 7px 11px; font-size: 10px; font-weight: 700}
+.cc-root .workspace {
+  width: 100%; max-width: none; flex: 1 1 auto; min-height: 0; margin: 0; padding: 13px 18px 12px;
+  display: flex; flex-direction: column}
+.cc-root .tabbar { display: flex; flex: 0 0 auto; gap: 4px; width: fit-content; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-3)}
+.cc-root .tab-button { border: 0; border-radius: 7px; padding: 10px 18px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600}
+.cc-root .tab-button:hover { color: var(--text); background: color-mix(in srgb, var(--surface) 65%, transparent)}
+.cc-root .tab-button.active { color: var(--green); background: var(--surface); box-shadow: 0 1px 3px color-mix(in srgb, var(--brand) 12%, transparent)}
+.cc-root .tab-icon { margin-right: 7px; color: var(--accent)}
+.cc-root .pane { margin-top: 12px; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column}
+.cc-root .pane-heading { flex: 0 0 auto; display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 12px}
+.cc-root .pane-heading .eyebrow { margin: 0 0 5px}
+.cc-root .pane-heading h2 { margin: 0; font-size: 24px; letter-spacing: -.7px}
+.cc-root .heading-description { margin: 5px 0 0; font-size: 11px}
+.cc-root .coming-soon { color: var(--muted); border: 1px solid var(--line-strong); border-radius: 30px; padding: 6px 10px; background: var(--surface); font: 10px var(--mono); letter-spacing: .5px}
+.cc-root .placeholder-card { flex: 1; min-height: 220px; display: grid; justify-items: center; align-content: center; text-align: center; padding: 30px; border: 1px dashed var(--line-strong); border-radius: 14px; background: color-mix(in srgb, var(--surface) 82%, transparent)}
+.cc-root .placeholder-icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 14px; background: var(--accent-soft); color: var(--accent); font-size: 22px; margin-bottom: 17px}
+.cc-root .placeholder-card h3 { margin: 0 0 8px; font-size: 16px}
+.cc-root .placeholder-card p { max-width: 440px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7}
+.cc-root .summary-chip { display: flex; align-items: center; gap: 8px; color: var(--text-2); border: 1px solid var(--line); border-radius: 30px; padding: 8px 11px; background: var(--surface); font: 10px var(--mono); white-space: nowrap}
+.cc-root .summary-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green)}
+.cc-root .sheet-toolbar { min-height: 49px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 8px 10px; border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--surface)}
+.cc-root .toolbar-left, .cc-root .toolbar-right { display: flex; align-items: center; gap: 8px}
+.cc-root .sheet-status { color: var(--muted); font: 10px var(--mono)}
+.cc-root .sheet-status.dirty { color: var(--warning)}
+.cc-root .sheet-status.error { color: var(--danger)}
+.cc-root .sheet-help { flex: 0 0 auto; padding: 8px 11px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); color: var(--muted); background: var(--surface-2); font-size: 10px}
+.cc-root .help-key { color: var(--accent); margin-right: 7px; font: 500 9px var(--mono)}
+.cc-root .table-frame {
+  width: 100%; max-width: 100%; flex: 1 1 auto; min-height: 160px; height: auto; max-height: none;
+  overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 0 0 9px 9px;
+  background: var(--surface); scrollbar-color: var(--border-2) var(--border); scrollbar-width: thin}
+.cc-root .expense-table { width: max-content; max-width: none; min-width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 11px}
+.cc-root .expense-table th, .cc-root .expense-table td { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border)}
+.cc-root .expense-table th { position: sticky; top: 0; z-index: 4; height: 40px; padding: 6px 7px; color: var(--text-2); background: var(--surface-3); text-align: left; font-size: 10px; font-weight: 700; white-space: normal; line-height: 1.25}
+.cc-root .expense-table td { height: 35px; padding: 2px; background: var(--surface)}
+.cc-root .expense-table tr.zebra td { background: var(--surface-2)}
+.cc-root .expense-table tr.selected td { background: var(--brand-soft)}
+.cc-root .expense-table tr.dirty-row td { box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--amber) 45%, transparent)}
+.cc-root .expense-table input.cell-input, .cc-root .expense-table select.cell-input { display: block; width: 100%; min-width: 0; height: 29px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); outline: none; font-size: 10px}
+.cc-root .expense-table input.cell-input:focus, .cc-root .expense-table select.cell-input:focus { background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 10%, transparent)}
+.cc-root .expense-table input.amount-cell { text-align: right; font-family: var(--mono)}
+.cc-root .expense-table input.total-cell { color: var(--green); text-align: right; font: 700 10px var(--mono); background: var(--green-bg)}
+.cc-root .expense-table select.cell-input { cursor: pointer; color: var(--text-2)}
+.cc-root .expense-table select.cell-input option { background: var(--surface); color: var(--text)}
+.cc-root .expense-table .date-cell { min-width: 112px}
+.cc-root .expense-table .date-cell input { font: 10px var(--mono)}
+.cc-root .expense-table .empty-state { height: 170px; color: var(--muted); text-align: center; font-size: 12px}
+.cc-root .sheet-footer { flex: 0 0 auto; display: flex; justify-content: space-between; gap: 12px; padding: 8px 3px 0; color: var(--muted); font: 9px var(--mono)}
+.cc-root .cash-vault-pane { gap: 0}
+.cc-root .cash-overview {
+  display: grid;
+  grid-template-columns: minmax(330px, 1.12fr) minmax(430px, 1fr);
+  gap: 12px;
+  flex: 0 0 auto;
+  margin-bottom: 13px}
+.cc-root .cash-balance-card {
+  min-width: 0;
+  padding: 17px 20px 13px;
+  border: 1px solid color-mix(in srgb, var(--green) 30%, var(--surface));
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--green-bg) 0%, var(--surface) 75%);
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--brand) 4%, transparent)}
+.cc-root .cash-balance-top { display: flex; align-items: center; justify-content: space-between; gap: 20px}
+.cc-root .cash-balance-main { min-width: 0}
+.cc-root .cash-balance-kicker { margin: 0 0 4px; color: var(--green); font: 600 10px var(--mono); letter-spacing: 1.2px}
+.cc-root .cash-balance-value { color: var(--green); font: 700 clamp(27px, 2.4vw, 39px) var(--mono); letter-spacing: -1.8px; white-space: nowrap}
+.cc-root .cash-balance-value.negative { color: var(--danger)}
+.cc-root .cash-balance-caption { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45}
+.cc-root .cash-balance-foot { margin-top: 12px; padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--green) 30%, var(--surface)); color: var(--muted); font-size: 9px; line-height: 1.4}
+.cc-root .cash-date-controls { display: grid; grid-template-columns: minmax(125px, 1fr); gap: 4px; width: min(200px, 45%); flex: 0 0 auto}
+.cc-root .cash-date-controls label { color: var(--text-2); font-size: 9px; font-weight: 700}
+.cc-root .cash-date-controls select, .cc-root .cash-date-controls input { width: 100%; min-width: 0; height: 31px; padding: 0 7px; border-radius: 7px; font-size: 10px}
+.cc-root .cash-stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; min-width: 0}
+.cc-root .cash-stat-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface)}
+.cc-root .cash-stat-label { color: var(--muted); font: 600 9px var(--mono); letter-spacing: .65px}
+.cc-root .cash-stat-card strong { color: var(--text); font: 700 clamp(16px, 1.4vw, 22px) var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis}
+.cc-root .cash-counted-card strong { color: var(--brand)}
+.cc-root .cash-stat-card strong.person-positive { color: var(--rose)}
+.cc-root .cash-stat-card strong.person-negative { color: var(--green)}
+.cc-root .cash-stat-note { color: var(--muted); font-size: 9px; line-height: 1.35}
+.cc-root .cash-count-heading { display: flex; flex: 0 0 auto; align-items: end; justify-content: space-between; gap: 15px; margin: 0 0 8px}
+.cc-root .cash-count-heading h3 { margin: 0; color: var(--text); font-size: 13px}
+.cc-root .cash-count-heading p { margin: 4px 0 0; color: var(--muted); font-size: 10px}
+.cc-root .cash-selected-date { color: var(--text-2); font: 10px var(--mono); white-space: nowrap}
+.cc-root .cash-count-table th { text-align: center}
+.cc-root .cash-count-table th:first-child { text-align: left}
+.cc-root .cash-count-table th.cash-total-heading { color: var(--green); background: var(--green-bg)}
+.cc-root .cash-count-table td { padding: 3px 4px}
+.cc-root .cash-count-table tr.cash-current-date td { background: var(--brand-soft)}
+.cc-root .cash-count-table tr.selected td { background: var(--brand-soft)}
+.cc-root .cash-count-table input.quantity-cell {
+  text-align: center;
+  font: 600 12px var(--mono);
+  background: var(--brand-soft);
+  border-color: var(--border)}
+.cc-root .cash-count-table input.quantity-cell:focus { background: var(--surface)}
+.cc-root .cash-count-table input.cash-date-cell { font: 10px var(--mono)}
+.cc-root .cash-count-table input.cash-row-total { font-size: 11px; font-weight: 700}
+@media (max-width: 1120px){
+.cc-root .cash-overview { grid-template-columns: 1fr}
+.cc-root .cash-balance-card { min-height: 135px}
+
+}
+.cc-root .modal { width: min(680px, calc(100% - 28px)); max-height: min(90vh, 920px); padding: 0; color: var(--text); border: 1px solid var(--line-strong); border-radius: 15px; background: var(--surface); box-shadow: var(--shadow)}
+.cc-root .modal::backdrop { background: color-mix(in srgb, var(--brand) 30%, transparent); backdrop-filter: blur(3px)}
+.cc-root .modal-header { display: flex; justify-content: space-between; align-items: start; padding: 21px 24px 14px; border-bottom: 1px solid var(--line); background: var(--brand-soft)}
+.cc-root .modal-header .eyebrow { margin: 0 0 5px}
+.cc-root .modal-header h2 { margin: 0; font-size: 21px}
+.cc-root .modal-description { margin: 5px 0 0; font-size: 11px}
+.cc-root .icon-button { width: 31px; height: 31px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text-2); font-size: 21px; line-height: 1}
+.cc-root .modal-content { max-height: calc(90vh - 90px); overflow-y: auto; padding: 5px 24px 22px}
+.cc-root .key-section { padding: 17px 0; border-bottom: 1px solid var(--line)}
+.cc-root .key-section h3 { margin: 0 0 12px; font-size: 13px}
+.cc-root .key-form { grid-template-columns: 1fr 1fr; gap: 11px}
+.cc-root .key-form label { display: grid; gap: 6px}
+.cc-root .key-form input:not([type=checkbox]) { height: 37px; padding: 0 10px; font-size: 12px}
+.cc-root .key-form button { align-self: end; height: 37px}
+.cc-root .check-line { grid-column: 1 / -1; display: flex !important; align-items: center; gap: 9px !important; font-weight: 400 !important}
+.cc-root .check-line input { accent-color: var(--accent)}
+.cc-root .section-title-row { display: flex; justify-content: space-between; align-items: center}
+.cc-root .text-button { border: 0; background: transparent; color: var(--accent); font-size: 11px; font-weight: 700}
+.cc-root .alternate-key-list { display: grid; gap: 8px}
+.cc-root .alt-key-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2)}
+.cc-root .alt-key-name { font-size: 11px; font-weight: 600}
+.cc-root .alt-key-meta { margin-top: 4px; color: var(--muted); font-size: 9px}
+.cc-root .alt-key-actions { display: flex; gap: 6px}
+.cc-root .alt-key-actions button { padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--text-2); font-size: 9px}
+.cc-root .alt-key-actions .delete-alt { color: var(--danger); border-color: color-mix(in srgb, var(--rose) 30%, var(--surface))}
+.cc-root .toast { position: fixed; right: 22px; bottom: 22px; z-index: 50; max-width: min(440px, calc(100% - 44px)); padding: 11px 15px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-size: 11px; opacity: 0; transform: translateY(8px); pointer-events: none; transition: .2s ease}
+.cc-root .toast.error { background: var(--danger-soft); border-color: color-mix(in srgb, var(--rose) 30%, var(--surface)); color: var(--danger)}
+.cc-root .toast.visible { opacity: 1; transform: translateY(0)}
+@media (max-width: 900px){
+.cc-root .workspace { padding: 12px}
+.cc-root .topbar { padding: 0 15px}
+.cc-root .pane-heading h2 { font-size: 22px}
+
+}
+@media (max-width: 700px){
+.cc-root, .cc-root { height: auto; min-height: 100%; overflow: auto}
+.cc-root .app-screen { height: auto; min-height: 100vh; overflow: visible}
+.cc-root .topbar { height: auto; min-height: 66px; padding: 11px 13px; gap: 10px; flex-wrap: wrap}
+.cc-root .topbar-actions { margin-left: auto; gap: 6px}
+.cc-root .access-badge { display: none}
+.cc-root .workspace { flex: none; padding: 12px 10px 22px}
+.cc-root .tabbar { width: 100%}
+.cc-root .tab-button { flex: 1; padding: 10px 5px; font-size: 11px}
+.cc-root .pane { min-height: 65vh; margin-top: 14px}
+.cc-root .pane-heading { align-items: start}
+.cc-root .pane-heading h2 { font-size: 22px}
+.cc-root .sheet-toolbar { align-items: flex-start; flex-direction: column}
+.cc-root .toolbar-left { width: 100%; flex-wrap: wrap}
+.cc-root .toolbar-right { align-self: flex-end}
+.cc-root .table-frame { flex: none; height: 58vh; min-height: 300px}
+.cc-root .sheet-footer { flex-direction: column}
+.cc-root .cash-overview { grid-template-columns: 1fr}
+.cc-root .cash-balance-top { align-items: flex-start; flex-direction: column}
+.cc-root .cash-date-controls { width: 100%; grid-template-columns: 1fr 1fr; align-items: end}
+.cc-root .cash-date-controls label { grid-row: 1}
+.cc-root .cash-stat-grid { grid-template-columns: 1fr}
+.cc-root .cash-stat-card { padding: 12px}
+.cc-root .cash-count-heading { align-items: flex-start; flex-direction: column}
+.cc-root .key-form { grid-template-columns: 1fr}
+.cc-root .check-line { grid-column: auto}
+.cc-root .key-form button { width: 100%}
+.cc-root .auth-card { padding: 29px 24px}
+
+}
+.cc-root .cash-reconciliation {
+  display: grid;
+  grid-template-columns: minmax(210px, auto) auto 1fr;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+  margin: -3px 0 13px;
+  padding: 10px 13px;
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--surface));
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10px}
+.cc-root .cash-reconciliation-title { font-weight: 700}
+.cc-root .cash-reconciliation strong { font: 700 12px var(--mono); white-space: nowrap}
+.cc-root .cash-reconciliation.variance-match { border-color: color-mix(in srgb, var(--green) 30%, var(--surface)); background: var(--green-bg); color: var(--green)}
+.cc-root .cash-reconciliation.variance-alert { border-color: color-mix(in srgb, var(--rose) 30%, var(--surface)); background: var(--rose-bg); color: var(--rose)}
+.cc-root .cash-reconciliation.needs-count { border-color: var(--amber); background: var(--amber-bg); color: var(--amber)}
+.cc-root .cash-balance-card.variance-alert { border-color: var(--rose); background: linear-gradient(135deg, var(--rose-bg) 0%, var(--surface) 78%); box-shadow: 0 5px 16px color-mix(in srgb, var(--rose) 6%, transparent)}
+.cc-root .cash-counted-card.variance-alert { border-color: var(--rose); background: var(--rose-bg)}
+.cc-root .cash-balance-value.variance-alert, .cc-root .cash-counted-card strong.variance-alert { color: var(--rose) !important}
+.cc-root .cash-balance-card.variance-match, .cc-root .cash-counted-card.variance-match { border-color: color-mix(in srgb, var(--green) 30%, var(--surface))}
+.cc-root .cash-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr))}
+.cc-root .cash-side-panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(520px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-left: 1px solid var(--line-strong);
+  border-radius: 16px 0 0 16px;
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: -18px 0 48px color-mix(in srgb, var(--brand) 14%, transparent)}
+.cc-root .cash-side-panel[open] { display: block}
+.cc-root .cash-side-panel::backdrop { background: color-mix(in srgb, var(--brand) 32%, transparent); backdrop-filter: blur(2px)}
+.cc-root .cash-side-panel-shell { height: 100%; display: flex; flex-direction: column; min-height: 0}
+.cc-root .cash-side-panel-header {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 22px 24px 17px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface)}
+.cc-root .cash-side-panel-header .eyebrow { margin: 0 0 6px}
+.cc-root .cash-side-panel-header h2 { margin: 0; font-size: 20px; letter-spacing: -.5px}
+.cc-root .cash-side-panel-header p:last-child { margin: 5px 0 0; font-size: 11px}
+.cc-root .cash-side-panel-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 18px}
+.cc-root .cash-person-balance-form, .cc-root .cash-panel-list-section {
+  margin-bottom: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--brand) 2%, transparent)}
+.cc-root .cash-person-balance-form { display: grid; gap: 8px}
+.cc-root .cash-person-balance-form label { color: var(--text-2); font-size: 11px; font-weight: 700}
+.cc-root .cash-person-balance-form input {
+  width: 100%; min-width: 0; min-height: 42px; padding: 8px 11px;
+  border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--surface); color: var(--text); font-size: 14px}
+.cc-root .cash-person-balance-form input:focus { outline: 2px solid color-mix(in srgb, var(--brand) 17%, transparent); border-color: var(--brand)}
+.cc-root #cashPersonAdjustment { font: 700 19px var(--mono)}
+.cc-root .cash-person-balance-help { margin: 1px 0 2px; color: var(--muted); font-size: 10px; line-height: 1.5}
+.cc-root .cash-person-form-message { min-height: 15px; margin: 0; color: var(--danger); font-size: 10px; line-height: 1.45}
+.cc-root .cash-person-balance-form-actions { display: flex; align-items: center; gap: 8px; margin-top: 3px}
+.cc-root .cash-person-balance-form-actions .button { min-height: 38px}
+.cc-root .cash-panel-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px}
+.cc-root .cash-panel-section-heading h3 { margin: 0; font-size: 13px}
+.cc-root .cash-people-balance-list { display: grid; gap: 7px}
+.cc-root .cash-person-balance-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--brand-soft)}
+.cc-root .cash-person-balance-main { min-width: 0}
+.cc-root .cash-person-balance-main strong { display: block; overflow: hidden; color: var(--text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .cash-person-balance-amount { font: 700 13px var(--mono); white-space: nowrap}
+.cc-root .cash-person-balance-amount.person-positive { color: var(--rose)}
+.cc-root .cash-person-balance-amount.person-negative { color: var(--green)}
+.cc-root .cash-person-balance-amount.person-zero { color: var(--muted)}
+.cc-root .cash-person-edit-button {
+  padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--surface); color: var(--text-2); font-size: 10px; font-weight: 700}
+.cc-root .cash-person-edit-button:hover { background: var(--surface-2)}
+.cc-root .cash-person-balance-list .muted { margin: 5px 2px}
+@media (max-width: 700px){
+.cc-root .cash-side-panel { width: 100vw; border-radius: 0}
+.cc-root .cash-side-panel-header { padding: 17px 15px 14px}
+.cc-root .cash-side-panel-content { padding: 10px}
+.cc-root .cash-person-balance-form, .cc-root .cash-panel-list-section { padding: 12px}
+
+}
+@media (max-width: 480px){
+.cc-root .cash-person-balance-item { grid-template-columns: minmax(0, 1fr) auto; gap: 8px}
+.cc-root .cash-person-edit-button { grid-column: 1 / -1; justify-self: end}
+
+}
+.cc-root .expense-table td { user-select: none; -webkit-user-select: none}
+.cc-root .expense-table td.cell-editing input, .cc-root .expense-table td.cell-editing select { user-select: text; -webkit-user-select: text}
+.cc-root .expense-table td.cell-range-selected { background: var(--brand-soft) !important; box-shadow: inset 0 0 0 1px var(--brand)}
+.cc-root .expense-table tr.selected td.cell-range-selected { background: var(--brand-soft) !important}
+.cc-root .expense-table td.cell-range-anchor { box-shadow: inset 0 0 0 2px var(--brand)}
+.cc-root .expense-table td.cell-range-single { background: inherit !important}
+.cc-root .expense-table tr.selected td.cell-range-single { background: var(--brand-soft) !important}
+.cc-root .expense-table td.cell-editing { background: var(--surface) !important; box-shadow: inset 0 0 0 2px var(--accent)}
+.cc-root .expense-table td.cell-editing input.cell-input, .cc-root .expense-table td.cell-editing select.cell-input { background: var(--surface)}
+@media (hover: hover) and (pointer: fine){
+.cc-root .expense-table td { cursor: cell}
+.cc-root .expense-table td input.cell-input, .cc-root .expense-table td select.cell-input { pointer-events: none}
+.cc-root .expense-table td.cell-editing input.cell-input, .cc-root .expense-table td.cell-editing select.cell-input { pointer-events: auto; cursor: text}
+.cc-root .expense-table td.cell-editing select.cell-input { cursor: pointer}
+
+}
+.cc-root .sheet-clipboard-proxy {
+  position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0;
+  opacity: 0; overflow: hidden; resize: none; pointer-events: none; font-size: 16px; z-index: -1}
+@keyframes ev-reveal-login{ to { visibility: visible; } }
+.cc-root .auth-screen.restoring .stack-form, .cc-root .auth-screen.restoring .micro-copy {
+  visibility: hidden;
+  animation: ev-reveal-login 0s linear 10s forwards}
+@media (max-width: 1120px){
+.cc-root .cash-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr))}
+
+}
+@media (max-width: 700px){
+.cc-root .cash-reconciliation { grid-template-columns: 1fr auto; gap: 6px 10px}
+.cc-root .cash-reconciliation-note { grid-column: 1 / -1}
+.cc-root .cash-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr))}
+
+}
+.cc-root .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0}
+.cc-root .expense-table.fit-table { width: 100%; min-width: 1240px; max-width: none; table-layout: fixed; font-size: 9px}
+.cc-root .fit-table th { height: 44px; padding: 3px 2px; font-size: 8px; line-height: 1.15; text-align: center; overflow-wrap: anywhere; letter-spacing: 0}
+.cc-root .fit-table th.date-cell { min-width: 0; text-align: left; padding-left: 4px}
+.cc-root .fit-table td { height: 31px; padding: 1px; overflow: hidden}
+.cc-root .expense-table.fit-table input.cell-input, .cc-root .expense-table.fit-table select.cell-input { height: 27px; padding: 0 2px; font-size: 9px; text-overflow: clip}
+.cc-root .expense-table.fit-table input.amount-cell { font-size: 9px; letter-spacing: -.2px; -moz-appearance: textfield; appearance: textfield}
+.cc-root .expense-table.fit-table input.amount-cell::-webkit-outer-spin-button, .cc-root .expense-table.fit-table input.amount-cell::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0}
+.cc-root .expense-table.fit-table input.total-cell { font-size: 9px; padding: 0 3px}
+.cc-root .expense-table.fit-table .date-cell input { font-size: 9px; padding: 0 1px 0 3px}
+.cc-root .fit-table input[type="date"]::-webkit-calendar-picker-indicator { margin: 0; padding: 0 0 0 1px; width: 10px; opacity: .55}
+.cc-root .fit-table select.cell-input { padding-left: 0}
+.cc-root .expense-table td.cell-range-selected { background: var(--brand-soft) !important; box-shadow: none}
+.cc-root .expense-table td.cell-range-single { background: var(--brand-soft) !important}
+.cc-root .expense-table tr.selected td.cell-range-single { background: var(--brand-soft) !important}
+.cc-root .expense-table td.cell-range-anchor { outline: 2px solid var(--brand); outline-offset: -2px; box-shadow: none; position: relative; z-index: 2}
+.cc-root .expense-table td.cell-range-selected input.cell-input, .cc-root .expense-table td.cell-range-selected select.cell-input { background: transparent}
+.cc-root .expense-table td.cell-editing { background: var(--surface) !important; outline: 3px solid var(--green); outline-offset: -2px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 25%, transparent); position: relative; z-index: 3}
+.cc-root .expense-table td.cell-editing input.cell-input, .cc-root .expense-table td.cell-editing select.cell-input { background: var(--surface); border-color: transparent; box-shadow: none; color: var(--text)}
+.cc-root .expense-table tr.row-active td { background: var(--brand-soft)}
+.cc-root .expense-table tr.row-active td.cell-range-selected { background: var(--brand-soft) !important}
+.cc-root .expense-table th.col-active { background: var(--brand-soft); color: var(--text-2); box-shadow: inset 0 -3px 0 var(--brand)}
+.cc-root .cash-count-table td.cell-range-selected input.quantity-cell { background: transparent; border-color: transparent}
+.cc-root .cash-count-table tr.row-active td { background: var(--brand-soft)}
+.cc-root .cash-count-table td.cell-editing input.quantity-cell { background: var(--surface)}
+.cc-root .cash-count-table th { font-size: 12px; font-weight: 700 !important; color: var(--text)}
+.cc-root .cash-count-table th.cash-total-heading { font-weight: 700 !important}
+.cc-root .cash-count-table input.quantity-cell, .cc-root .cash-count-table input.cash-date-cell, .cc-root .cash-count-table input.cash-row-total, .cc-root .cash-count-table input.total-cell { font-weight: 400 !important}
+.cc-root .cash-person-view-date { display: grid; gap: 6px; margin-bottom: 14px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--surface)); border-radius: 12px; background: var(--brand-soft)}
+.cc-root .cash-person-view-date label { color: var(--brand-ink); font-size: 11px; font-weight: 700}
+.cc-root .cash-person-view-date input { width: 100%; min-height: 38px; padding: 6px 10px; font-size: 13px}
+.cc-root .cash-person-balance-form input[type="date"] { font: 13px var(--mono)}
+.cc-root .cash-panel-caption { margin: 3px 0 0; color: var(--muted); font-size: 10px}
+.cc-root .cash-person-balance-date { display: block; margin-top: 3px; color: var(--muted); font-size: 9px}
+.cc-root .button-excel { background: var(--green); border-color: var(--green); color: #fff}
+.cc-root .button-excel:hover:not(:disabled) { background: var(--green)}
+.cc-root .expense-table tr.locked-row td { background: var(--surface-2) !important}
+.cc-root .expense-table tr.locked-row td:first-child { box-shadow: inset 3px 0 0 var(--muted-2)}
+.cc-root .expense-table tr.locked-row input, .cc-root .expense-table tr.locked-row select { color: var(--muted); -webkit-text-fill-color: var(--muted); cursor: not-allowed; opacity: 1}
+.cc-root .expense-table tr.locked-row td.cell-range-selected { background: var(--surface-3) !important}
+.cc-root .staff-panel {
+  width: min(var(--panel-width), 100vw);
+  height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 24px);
+  margin: 12px 12px 12px auto;
+  border: 0;
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--brand) 28%, transparent)}
+.cc-root .staff-panel::backdrop { background: color-mix(in srgb, var(--brand) 38%, transparent); backdrop-filter: blur(3px)}
+.cc-root .staff-panel .cash-side-panel-shell { background: var(--surface)}
+.cc-root .sp-header { display: flex; align-items: flex-start; gap: 12px; padding: 20px 20px 14px; border-bottom: 1px solid var(--border)}
+.cc-root .sp-avatar { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: var(--brand-soft); color: var(--brand)}
+.cc-root .sp-title { flex: 1; min-width: 0}
+.cc-root .sp-title h2 { margin: 1px 0 0; font-size: 18px; letter-spacing: -.3px; color: var(--text)}
+.cc-root .sp-sub { margin: 2px 0 0; color: var(--muted); font-size: 11.5px}
+.cc-root .sp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px}
+.cc-root .sp-chip { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font: 600 10.5px var(--font); background: var(--surface-3); color: var(--text-2)}
+.cc-root .sp-chip-green { background: var(--green-bg); color: var(--green)}
+.cc-root .sp-chip-red { background: var(--rose-bg); color: var(--rose)}
+.cc-root .sp-chip-blue { background: var(--brand-soft); color: var(--brand)}
+.cc-root .sp-chip-grey { background: var(--surface-3); color: var(--muted)}
+.cc-root .sp-close { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--text-2); font-size: 20px; line-height: 1; cursor: pointer}
+.cc-root .sp-close:hover { background: var(--surface-2)}
+.cc-root .sp-body { padding: 16px 18px 20px; background: var(--surface)}
+.cc-root .sp-view.hidden { display: none}
+.cc-root .sp-datebar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--surface)); border-radius: 14px; background: var(--brand-soft); color: var(--brand)}
+.cc-root .sp-datebar label { font-size: 11.5px; font-weight: 600}
+.cc-root .sp-datebar input { height: 30px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--surface)); border-radius: 9px; background: var(--surface); font: 12px var(--mono); color: var(--text)}
+.cc-root .sp-hint { flex: 1 1 100%; color: var(--muted); font-size: 10.5px}
+.cc-root .sp-toolbar { display: flex; align-items: center; justify-content: space-between; margin: 18px 2px 8px}
+.cc-root .sp-section-label { color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: .8px}
+.cc-root .sp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 30px; padding: 0 13px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font: 600 11.5px var(--font); cursor: pointer; white-space: nowrap}
+.cc-root .sp-btn:hover:not(:disabled) { background: var(--surface-2)}
+.cc-root .sp-btn:disabled { opacity: .55; cursor: not-allowed}
+.cc-root .sp-btn-primary { border-color: var(--brand); background: var(--brand); color: #fff}
+.cc-root .sp-btn-primary:hover:not(:disabled) { background: var(--brand)}
+.cc-root .sp-btn-ghost { border-color: transparent; background: transparent; color: var(--brand); padding: 0 8px}
+.cc-root .sp-btn-small { height: 26px; padding: 0 10px; font-size: 10.5px; color: var(--brand); border-color: color-mix(in srgb, var(--brand) 28%, var(--surface)); background: var(--brand-soft)}
+.cc-root .sp-back { margin: 0 0 10px -8px}
+.cc-root .sp-list { display: block}
+.cc-root .sp-item { display: flex; align-items: center; gap: 8px; padding: 0; border-bottom: 1px solid var(--border)}
+.cc-root .sp-item:last-child { border-bottom: 0}
+.cc-root .sp-item-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 11px 6px; border: 0; background: transparent; text-align: left; cursor: pointer; border-radius: 12px; font: inherit; color: inherit}
+.cc-root .sp-item-main:hover { background: var(--surface-2)}
+.cc-root .sp-history-item { padding: 11px 6px; gap: 12px}
+.cc-root .sp-item-icon { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); font: 700 12px var(--font)}
+.cc-root .sp-icon-up { background: var(--orange-bg); color: var(--orange); font-size: 17px}
+.cc-root .sp-icon-down { background: var(--green-bg); color: var(--green); font-size: 17px}
+.cc-root .sp-item-text { flex: 1; min-width: 0; display: grid; gap: 2px}
+.cc-root .sp-item-text strong { overflow: hidden; color: var(--text); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .sp-item-text small { overflow: hidden; color: var(--muted); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .sp-item-amount { flex: none; font: 600 12.5px var(--mono); white-space: nowrap; text-align: right}
+.cc-root .sp-item-amount small, .cc-root .sp-sub small, .cc-root .sp-balance-box small, .cc-root .sp-preview small { margin-left: 3px; color: var(--muted); font: 500 9px var(--font)}
+.cc-root .sp-item-amount.person-positive, .cc-root strong.person-positive { color: var(--rose)}
+.cc-root .sp-item-amount.person-negative, .cc-root strong.person-negative { color: var(--green)}
+.cc-root .sp-item-amount.person-zero, .cc-root strong.person-zero { color: var(--muted)}
+.cc-root .sp-chevron { flex: none; color: var(--muted); font-size: 18px; line-height: 1}
+.cc-root .sp-empty { padding: 18px 6px; text-align: center}
+.cc-root .sp-form { display: grid; gap: 13px}
+.cc-root .sp-form h3, .cc-root .sp-history-name h3 { margin: 0; font-size: 16px; color: var(--text)}
+.cc-root .sp-field { display: grid; gap: 5px}
+.cc-root .sp-field label { color: var(--text-2); font-size: 11.5px; font-weight: 600}
+.cc-root .sp-optional { color: var(--muted); font-weight: 500}
+.cc-root .sp-field input { height: 38px; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: 13px var(--font)}
+.cc-root .sp-field input[type="date"], .cc-root #staffAmount { font-family: var(--mono)}
+.cc-root .sp-field input:focus { outline: 3px solid color-mix(in srgb, var(--brand) 18%, transparent); border-color: var(--brand)}
+.cc-root .sp-help { margin: 0; color: var(--muted); font-size: 10.5px; line-height: 1.5}
+.cc-root .sp-balance-box { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); color: var(--muted); font-size: 11.5px}
+.cc-root .sp-balance-box strong { font: 600 13px var(--mono)}
+.cc-root .sp-preview { padding: 9px 14px; border-radius: 12px; background: var(--green-bg); color: var(--green); font-size: 11.5px}
+.cc-root .sp-preview strong { margin-left: 6px; font: 600 12.5px var(--mono)}
+.cc-root .sp-preview.hidden, .cc-root .sp-field.hidden, .cc-root .sp-balance-box.hidden { display: none}
+.cc-root .sp-message { min-height: 14px; margin: 0; color: var(--danger); font-size: 11px; line-height: 1.45}
+.cc-root .sp-message.ok { color: var(--accent)}
+.cc-root .sp-actions { display: flex; gap: 8px}
+.cc-root .sp-actions .sp-btn { height: 34px}
+.cc-root .sp-history-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--border)}
+.cc-root .sp-history-name { min-width: 0}
+.cc-root .sp-history-name .sp-sub strong { font: 600 12px var(--mono)}
+@media (max-width: 560px){
+.cc-root .staff-panel { width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0}
+
+}
+.cc-root .expense-table tbody tr { -webkit-touch-callout: none}
+.cc-root .expense-table tbody tr.row-dragging td { background: var(--brand-soft) !important; box-shadow: 0 6px 18px color-mix(in srgb, var(--brand) 28%, transparent); position: relative; z-index: 5}
+.cc-root .expense-table tbody tr.drop-before td { box-shadow: inset 0 3px 0 var(--brand)}
+.cc-root .expense-table tbody tr.drop-after td { box-shadow: inset 0 -3px 0 var(--brand)}
+body.reordering-rows, body.reordering-rows * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important}
+.cc-root .sp-entry-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 2px}
+.cc-root .sp-icon-btn { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--muted); cursor: pointer}
+.cc-root .sp-icon-btn:hover:not(:disabled) { background: var(--brand-soft); color: var(--brand); border-color: color-mix(in srgb, var(--brand) 28%, var(--surface))}
+.cc-root .sp-icon-btn-danger:hover:not(:disabled) { background: var(--rose-bg); color: var(--rose); border-color: color-mix(in srgb, var(--rose) 30%, var(--surface))}
+.cc-root .sp-icon-btn:disabled { opacity: .5; cursor: wait}
+.cc-root .sp-lock { font-size: 11px; opacity: .6; padding: 0 5px}
+.cc-root .topbar-date { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 6px 0 11px; border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--surface)); border-radius: 999px; background: var(--brand-soft); color: var(--brand); font: 700 11px var(--font)}
+.cc-root .topbar-date input { height: 26px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--surface)); border-radius: 999px; background: var(--surface); color: var(--text); font: 600 11.5px var(--mono)}
+.cc-root .topbar-date input:focus { outline: 3px solid color-mix(in srgb, var(--brand) 20%, transparent); border-color: var(--brand)}
+.cc-root .sheet-footer-right { display: inline-flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap}
+.cc-root .selection-sum { padding: 2px 9px; border-radius: 999px; background: var(--green-bg); color: var(--green); font: 700 10px var(--mono); white-space: nowrap}
+.cc-root .selection-sum.hidden { display: none}
+.cc-root { --btn-h: 30px; --btn-radius: var(--radius-sm) }
+.cc-root .button, .cc-root .sp-btn, .cc-root .button.button-excel {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: var(--btn-h); min-height: var(--btn-h); padding: 0 13px;
+  border: 1px solid var(--line-strong); border-radius: var(--btn-radius);
+  background: var(--surface); color: var(--text-2);
+  font: 600 11.5px/1 var(--font); letter-spacing: 0; white-space: nowrap;
+  box-shadow: none; transform: none; cursor: pointer}
+.cc-root .button:hover:not(:disabled), .cc-root .sp-btn:hover:not(:disabled), .cc-root .button.button-excel:hover:not(:disabled) { background: var(--surface-2); transform: none; filter: none}
+.cc-root .button:disabled, .cc-root .sp-btn:disabled { opacity: .5; cursor: not-allowed}
+.cc-root .button.button-primary, .cc-root .sp-btn.sp-btn-primary { background: var(--accent); border-color: var(--accent); color: #fff}
+.cc-root .button.button-primary:hover:not(:disabled), .cc-root .sp-btn.sp-btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover)}
+.cc-root .button.button-danger-quiet { background: var(--danger-soft); border-color: color-mix(in srgb, var(--rose) 30%, var(--surface)); color: var(--danger)}
+.cc-root .button.button-danger-quiet:hover:not(:disabled) { background: var(--rose-bg)}
+.cc-root .button.button-wide { width: 100%; height: 38px; margin-top: 8px; font-size: 12.5px}
+.cc-root .sp-btn.sp-btn-ghost { border-color: transparent; background: transparent; color: var(--accent); padding: 0 8px}
+.cc-root .sp-btn.sp-btn-ghost:hover:not(:disabled) { background: var(--accent-soft)}
+.cc-root .sp-btn.sp-btn-small { height: 26px; min-height: 26px; padding: 0 10px; font-size: 10.5px; color: var(--accent); border-color: color-mix(in srgb, var(--green) 30%, var(--surface)); background: var(--accent-soft)}
+.cc-root .topbar-actions { display: flex; align-items: center; gap: 8px}
+.cc-root .topbar-date { height: var(--btn-h); padding: 0 4px 0 12px; border: 1px solid var(--line-strong); border-radius: var(--btn-radius); background: var(--surface); color: var(--text-2); font: 600 11.5px/1 var(--font); gap: 6px}
+.cc-root .topbar-date input { height: 22px; padding: 0 8px; border: 0; background: transparent; color: var(--text); font: 600 11.5px var(--mono)}
+.cc-root .topbar-date:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 15%, transparent)}
+.cc-root .topbar-date input:focus { outline: none}
+.cc-root .access-badge { display: inline-flex; align-items: center; height: var(--btn-h); padding: 0 12px; font: 700 10.5px/1 var(--font)}
+.cc-root #saveAllButton:not(.has-changes) { background: var(--surface); border-color: var(--line-strong); color: var(--text-2)}
+.cc-root #saveAllButton.has-changes { box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent)}
+.cc-root .icon-button, .cc-root .sp-close { display: grid; place-items: center; width: var(--btn-h); height: var(--btn-h); padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--text-2); font-size: 18px; line-height: 1; cursor: pointer}
+.cc-root .icon-button:hover, .cc-root .sp-close:hover { background: var(--surface-2)}
+.cc-root .sp-avatar, .cc-root .sp-item-icon { background: var(--accent-soft); color: var(--accent)}
+.cc-root .sp-icon-up { background: var(--orange-bg); color: var(--orange)}
+.cc-root .sp-icon-down { background: var(--accent-soft); color: var(--accent)}
+.cc-root .sp-chip-blue { background: var(--surface-3); color: var(--text-2)}
+.cc-root .sp-datebar { border-color: color-mix(in srgb, var(--green) 30%, var(--surface)); background: var(--accent-soft); color: var(--accent)}
+.cc-root .sp-field input:focus { outline: 3px solid color-mix(in srgb, var(--brand) 16%, transparent); border-color: var(--accent)}
+.cc-root .sp-icon-btn:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--green) 30%, var(--surface))}
+.cc-root .sp-item-main:hover { background: var(--surface-soft)}
+.cc-root .selection-sum { background: var(--accent-soft); color: var(--accent)}
+.cc-root .table-frame { contain: content; overflow-anchor: none}
+.cc-root .expense-table td, .cc-root .expense-table th { transition: none}
+.cc-root .expense-table tr.vs-spacer td, .cc-root .expense-table.fit-table tr.vs-spacer td {
+  height: 0; padding: 0 !important; border: 0 !important; background: transparent !important;
+  box-shadow: none !important; outline: 0 !important; cursor: default}
+.cc-root .expense-table .cell-text {
+  display: block; height: 29px; line-height: 27px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px;
+  overflow: hidden; white-space: nowrap; text-overflow: clip; color: var(--text); font-size: 10px}
+.cc-root .expense-table .cell-text.cell-amount, .cc-root .expense-table .cell-text.cell-total { text-align: right; font-family: var(--mono)}
+.cc-root .expense-table .cell-text.cell-total { color: var(--green); font-weight: 700; background: var(--green-bg)}
+.cc-root .expense-table .cell-text.cell-date { font-family: var(--mono)}
+.cc-root .expense-table.fit-table .cell-text { height: 27px; line-height: 25px; padding: 0 2px; font-size: 9px}
+.cc-root .expense-table.fit-table .cell-text.cell-amount { letter-spacing: -.2px}
+.cc-root .expense-table.fit-table .cell-text.cell-total { padding: 0 3px}
+.cc-root .expense-table tr.locked-row .cell-text { color: var(--muted)}
+.cc-root .cash-count-table .cell-text.cell-quantity { text-align: center; font: 400 12px/27px var(--mono); background: var(--brand-soft); border-color: var(--border)}
+.cc-root .cash-count-table .cell-text.cell-total { font-size: 11px; font-weight: 400}
+.cc-root .cash-count-table td.cell-range-selected .cell-text.cell-quantity { background: transparent; border-color: transparent}
+.cc-root .sync-status {
+  display: inline-flex; align-items: center; gap: 7px; height: var(--btn-h); padding: 0 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--btn-radius); background: var(--surface);
+  color: var(--text-2); font: 600 11px/1 var(--font); white-space: nowrap; cursor: default}
+.cc-root .sync-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none}
+.cc-root .sync-status[data-state="saving"] { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 30%, var(--surface)); background: var(--amber-bg)}
+.cc-root .sync-status[data-state="saving"]::before { background: var(--amber); animation: ev-sync-pulse 1s ease-in-out infinite}
+.cc-root .sync-status[data-state="error"], .cc-root .sync-status[data-state="offline"] { color: var(--danger); border-color: color-mix(in srgb, var(--rose) 30%, var(--surface)); background: var(--danger-soft)}
+.cc-root .sync-status[data-state="error"]::before, .cc-root .sync-status[data-state="offline"]::before { background: var(--danger)}
+.cc-root .sync-status[data-state="readonly"]::before { background: var(--muted-2)}
+@keyframes ev-sync-pulse{ 50% { opacity: .35; } }
+.cc-root .app-panel [hidden] { display: none !important}
+.cc-root .app-panel .cash-side-panel-shell { background: var(--surface)}
+.cc-root .app-panel .sp-avatar svg { display: block}
+.cc-root .ap-tight { margin-top: 14px !important}
+.cc-root .ap-center { justify-content: center}
+.cc-root .ap-disabled { opacity: .55}
+.cc-root .ap-note { margin: 0 0 12px; padding: 9px 12px; border-radius: 12px; font-size: 11px; line-height: 1.45}
+.cc-root .ap-note-warn { background: var(--amber-bg); color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--surface))}
+.cc-root .ua { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; overflow: hidden; color: #fff; font: 700 13px var(--font); letter-spacing: .3px; user-select: none; background: var(--muted)}
+.cc-root .ua img { width: 100%; height: 100%; object-fit: cover; display: block}
+.cc-root .ua-sm { width: 28px; height: 28px; font-size: 11px}
+.cc-root .ua-md { width: 40px; height: 40px; font-size: 14px}
+.cc-root .ua-lg { width: 52px; height: 52px; font-size: 18px}
+.cc-root .ua-xl { width: 92px; height: 92px; font-size: 30px; box-shadow: 0 0 0 4px var(--surface), 0 0 0 5px var(--border)}
+.cc-root .user-menu-wrap { position: relative}
+.cc-root .user-chip { display: inline-flex; align-items: center; gap: 8px; height: var(--btn-h, 34px); padding: 0 10px 0 3px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; font: inherit}
+.cc-root .user-chip:hover { background: var(--surface-2)}
+.cc-root .user-chip[aria-expanded="true"] { border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 14%, transparent)}
+.cc-root .user-chip-text { display: grid; text-align: left; line-height: 1.1}
+.cc-root .user-chip-text strong { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px}
+.cc-root .user-chip-text small { color: var(--muted); font-size: 9.5px; font-weight: 600}
+.cc-root .user-chip-caret { color: var(--muted); font-size: 10px}
+.cc-root .user-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: 270px; padding: 6px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: 0 18px 50px color-mix(in srgb, var(--brand) 18%, transparent)}
+.cc-root .um-head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--border)}
+.cc-root .um-head div { display: grid; min-width: 0; gap: 2px}
+.cc-root .um-head strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .um-head small { color: var(--muted); font-size: 10.5px; line-height: 1.35}
+.cc-root .user-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: 600 12px var(--font); text-align: left; cursor: pointer}
+.cc-root .user-menu button:hover, .cc-root .user-menu button:focus-visible { background: var(--brand-soft); outline: none}
+.cc-root .user-menu button svg { color: var(--muted); flex: none}
+.cc-root .um-sep { height: 1px; margin: 4px 6px; background: var(--surface-3)}
+.cc-root .user-menu .um-danger { color: var(--danger)}
+.cc-root .user-menu .um-danger svg { color: var(--danger)}
+.cc-root .ap-profile-card { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 16px; background: linear-gradient(180deg, var(--brand-soft), var(--surface))}
+.cc-root .ap-profile-card-flat { padding: 10px 12px; background: var(--surface-2)}
+.cc-root .ap-profile-text { flex: 1; min-width: 0; display: grid; gap: 3px}
+.cc-root .ap-profile-text strong { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .ap-profile-text small { color: var(--muted); font-size: 10.5px; line-height: 1.4}
+.cc-root .ap-nav-list { border: 1px solid var(--border); border-radius: 14px; overflow: hidden}
+.cc-root .ap-nav { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; border: 0; border-bottom: 1px solid var(--border); background: var(--surface); text-align: left; cursor: pointer; font: inherit; color: inherit}
+.cc-root .ap-nav:last-child { border-bottom: 0}
+.cc-root .ap-nav:hover { background: var(--surface-2)}
+.cc-root .ap-nav-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 11px; background: var(--brand-soft); color: var(--brand)}
+.cc-root .ap-nav-text { flex: 1; min-width: 0; display: grid; gap: 2px}
+.cc-root .ap-nav-text strong { font-size: 13px; color: var(--text)}
+.cc-root .ap-nav-text small { color: var(--muted); font-size: 10.5px}
+.cc-root .ap-signout { margin-top: 18px}
+.cc-root .ap-signout .sp-btn { color: var(--danger); border-color: color-mix(in srgb, var(--rose) 30%, var(--surface))}
+.cc-root .ap-signout .sp-btn svg { vertical-align: -4px}
+.cc-root .ap-avatar-edit { display: flex; align-items: center; gap: 18px; padding: 6px 2px 4px}
+.cc-root .ap-avatar-actions { display: grid; gap: 7px; justify-items: start}
+.cc-root .ap-avatar-actions .sp-btn { cursor: pointer}
+.cc-root .ap-file { position: relative}
+.cc-root .ap-danger-small { color: var(--danger) !important; border-color: color-mix(in srgb, var(--rose) 30%, var(--surface)) !important; background: var(--rose-bg) !important}
+.cc-root .ap-crop-wrap { display: grid; gap: 14px; justify-items: center; padding-top: 4px}
+.cc-root .ap-crop { position: relative; width: min(300px, 100%); aspect-ratio: 1; border-radius: 18px; overflow: hidden; background: var(--text); cursor: grab; touch-action: none; user-select: none}
+.cc-root .ap-crop.grabbing { cursor: grabbing}
+.cc-root .ap-crop canvas { display: block; width: 100%; height: 100%}
+.cc-root .ap-crop-mask { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 200px color-mix(in srgb, var(--brand) 55%, transparent); outline: 2px solid color-mix(in srgb, var(--surface) 90%, transparent); outline-offset: -2px; pointer-events: none}
+.cc-root .ap-zoom { display: flex; align-items: center; gap: 10px; width: min(300px, 100%); color: var(--muted); font-weight: 700}
+.cc-root .ap-zoom input { flex: 1; accent-color: var(--brand)}
+.cc-root .ap-types { display: grid; gap: 8px; margin: 12px 0}
+.cc-root .ap-type { padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface)}
+.cc-root .ap-type-head { display: flex; align-items: center; gap: 6px}
+.cc-root .ap-type-head strong { font-size: 13px; color: var(--text); margin-right: 2px}
+.cc-root .ap-type-delete { margin-left: auto; font-size: 11px}
+.cc-root .ap-type-options { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px}
+.cc-root .ap-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 11.5px; font-weight: 600; cursor: pointer}
+.cc-root .ap-check input { width: 15px; height: 15px; accent-color: var(--brand)}
+.cc-root .ap-check small { color: var(--muted); font-weight: 500}
+.cc-root .ap-switch { margin-left: auto}
+.cc-root .ap-add-type { display: flex; gap: 8px}
+.cc-root .ap-add-type input { flex: 1; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; font: 13px var(--font)}
+.cc-root .ap-owner-row { display: flex; align-items: center; gap: 12px; padding: 10px 6px 12px; border-bottom: 1px solid var(--border)}
+.cc-root .ap-inactive .sp-item-main { opacity: .62}
+.cc-root .sp-item-main .ua { flex: none}
+.cc-root .ap-perms { display: grid; gap: 9px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--brand-soft)}
+.cc-root .ap-perm-row { display: flex; align-items: center; justify-content: space-between; gap: 10px}
+.cc-root .ap-perm-label { display: grid; font-size: 12px; font-weight: 700; color: var(--text)}
+.cc-root .ap-perm-label small { color: var(--muted); font-size: 9.5px; font-weight: 500}
+.cc-root .ap-seg { display: inline-flex; padding: 2px; border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--surface)); border-radius: 999px; background: var(--surface)}
+.cc-root .ap-seg button { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: 600 11px var(--font); cursor: pointer; white-space: nowrap}
+.cc-root .ap-seg button.on { background: var(--brand); color: #fff}
+.cc-root .ap-seg button[data-level="none"].on { background: var(--muted)}
+.cc-root .ap-danger-zone { display: flex; align-items: center; gap: 12px; margin-top: 4px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 14px}
+.cc-root .ap-danger-zone > div { flex: 1; display: grid; gap: 2px}
+.cc-root .ap-danger-zone strong { font-size: 12px; color: var(--text)}
+.cc-root .ap-danger-zone small { color: var(--muted); font-size: 10.5px}
+.cc-root .ap-danger-zone-red { border-color: color-mix(in srgb, var(--rose) 30%, var(--surface)); background: var(--rose-bg)}
+.cc-root .ap-btn-danger { border-color: var(--rose) !important; background: var(--rose) !important; color: #fff !important}
+.cc-root .ri-choice { display: flex; gap: 10px; align-items: flex-start; margin-top: 7px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--surface)}
+.cc-root .ri-choice:has(input:checked) { border-color: var(--brand); background: var(--brand-soft)}
+.cc-root .ri-choice input[type="radio"] { margin-top: 2px; accent-color: var(--brand)}
+.cc-root .ri-choice > span { flex: 1; display: grid; gap: 2px}
+.cc-root .ri-choice strong { font-size: 12.5px; color: var(--text)}
+.cc-root .ri-choice small { color: var(--muted); font-size: 10.5px; line-height: 1.4}
+.cc-root .tc-date { height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 10px; font: 12px var(--mono); align-self: center}
+.cc-root .tc-from { margin-top: 10px}
+.cc-root .tc-from select { height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font: 13px var(--font)}
+.cc-root .tc-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px}
+.cc-root .tc-type { position: relative; display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--surface)}
+.cc-root .tc-type input { position: absolute; opacity: 0; pointer-events: none}
+.cc-root .tc-type strong { font-size: 12.5px; color: var(--text)}
+.cc-root .tc-type small { color: var(--muted); font-size: 10px}
+.cc-root .tc-type.on, .cc-root .tc-type:has(input:checked) { border-color: var(--brand); background: var(--brand)}
+.cc-root .tc-type.on strong, .cc-root .tc-type.on small, .cc-root .tc-type:has(input:checked) strong, .cc-root .tc-type:has(input:checked) small { color: #fff}
+.cc-root .tc-type:has(input:focus-visible) { outline: 3px solid color-mix(in srgb, var(--brand) 25%, transparent)}
+.cc-root .tc-summary { display: grid; gap: 3px; margin-top: 16px; padding: 11px 13px; border-radius: 12px; background: var(--surface-2); color: var(--text-2)}
+.cc-root .tc-summary strong { font-size: 12.5px; color: var(--text)}
+.cc-root .tc-summary small { font-size: 10.5px}
+.cc-root .tc-summary.ready { background: var(--brand-soft)}
+.cc-root .tc-summary.ready strong { color: var(--brand)}
+.cc-root .ri-content { display: block}
+.cc-root .ri-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 14px; border: 1.5px dashed color-mix(in srgb, var(--brand) 28%, var(--surface)); border-radius: 16px; background: var(--surface-2); text-align: center; transition: background .15s ease, border-color .15s ease}
+.cc-root .ri-drop.compact { flex-direction: row; justify-content: center; gap: 10px; padding: 9px 12px}
+.cc-root .ri-drop.compact .ri-drop-sub { display: none}
+.cc-root .ri-drop.compact .ri-drop-title { font-size: 12px}
+.cc-root .ri-drop.dragging { border-color: var(--brand); background: var(--brand-soft)}
+.cc-root .ri-drop-title { margin: 0; font-weight: 700; font-size: 14px; color: var(--text)}
+.cc-root .ri-drop-sub { margin: 0; font-size: 11px}
+.cc-root .ri-files { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px}
+.cc-root .ri-file { display: inline-flex; gap: 8px; align-items: center; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 10.5px}
+.cc-root .ri-file-name { font-weight: 700; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .ri-file-state { color: var(--muted)}
+.cc-root .ri-file.error { border-color: color-mix(in srgb, var(--rose) 30%, var(--surface)); background: var(--danger-soft)}
+.cc-root .ri-file.error .ri-file-state { color: var(--danger)}
+.cc-root .ri-file.reading .ri-file-state { color: var(--warning)}
+.cc-root .ri-required { margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--amber-bg); color: var(--warning); font-size: 9px; letter-spacing: .4px}
+.cc-root .ri-type { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px}
+.cc-root .ri-type:not(:has(input:checked)) .tc-type { border-color: color-mix(in srgb, var(--amber) 30%, var(--surface))}
+.cc-root .ri-hint { margin: 6px 2px 0; color: var(--muted); font-size: 10.5px}
+.cc-root .ri-name { margin-top: 10px}
+.cc-root .ri-old { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--surface)); border-radius: 12px; background: var(--amber-bg); color: var(--amber); font-size: 11px; line-height: 1.45}
+.cc-root .ri-old input { margin-top: 1px; accent-color: var(--brand)}
+.cc-root .ri-table-wrap { max-height: 280px; overflow: auto; border: 1px solid var(--border); border-radius: 14px}
+.cc-root .ri-entries-wrap { max-height: 320px}
+.cc-root .ri-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11.5px}
+.cc-root .ri-table th { position: sticky; top: 0; z-index: 1; padding: 7px 10px; background: var(--surface-2); border-bottom: 1px solid var(--border); text-align: left; font-size: 10px; color: var(--muted); white-space: nowrap}
+.cc-root .ri-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; color: var(--text)}
+.cc-root .ri-table tr:last-child td { border-bottom: 0}
+.cc-root .ri-table .num { text-align: right; white-space: nowrap}
+.cc-root .ri-table .mono, .cc-root .ri-table .num .strong { font-family: var(--mono)}
+.cc-root .ri-table .strong { font-weight: 700; color: var(--green)}
+.cc-root .ri-table .ri-check { width: 22px; padding-right: 0}
+.cc-root .ri-table .ri-check input { accent-color: var(--brand)}
+.cc-root .ri-sub { margin-top: 2px; color: var(--muted); font-size: 10px; line-height: 1.4}
+.cc-root .ri-note { color: var(--amber)}
+.cc-root .ri-empty { padding: 16px !important; text-align: center; color: var(--muted) !important}
+.cc-root .ri-missing { color: var(--warning); font-weight: 700}
+.cc-root .ri-pill { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 999px; font: 700 9.5px var(--font); white-space: nowrap; background: var(--green-bg); color: var(--green)}
+.cc-root .ri-pill-redated { background: var(--brand-soft); color: var(--brand-ink)}
+.cc-root .ri-pill-imported, .cc-root .ri-pill-duplicate-batch { background: var(--surface-2); color: var(--text-2)}
+.cc-root .ri-pill-old { background: var(--amber-bg); color: var(--warning)}
+.cc-root .ri-pill-error { background: var(--danger-soft); color: var(--danger)}
+.cc-root .ri-table tr.ri-status-imported td, .cc-root .ri-table tr.ri-status-duplicate-batch td, .cc-root .ri-table tr.ri-status-old td, .cc-root .ri-table tr.ri-status-error td { color: var(--muted)}
+.cc-root .ri-footer { display: grid; gap: 6px; padding: 12px 18px 16px; border-top: 1px solid var(--border); background: var(--brand-soft)}
+.cc-root .ri-summary { font: 500 11px var(--mono); color: var(--text-2)}
+.cc-root .ri-message { min-height: 14px; color: var(--warning); font-size: 11px}
+.cc-root .ri-footer .sp-actions { justify-content: flex-end}
+.cc-root .im-intro { display: grid; gap: 8px; margin-top: 14px}
+.cc-root .im-kind { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface)}
+.cc-root .im-kind > div { display: grid; gap: 1px}
+.cc-root .im-kind strong { font-size: 12.5px; color: var(--text)}
+.cc-root .im-kind small { font-size: 10.5px; color: var(--muted); line-height: 1.4}
+.cc-root .im-badge { display: inline-grid; place-items: center; min-width: 34px; padding: 2px 6px; border-radius: 7px; font: 700 9px var(--mono); letter-spacing: .4px; color: #fff}
+.cc-root .im-rta { background: var(--brand)}
+.cc-root .im-car { background: var(--green)}
+.cc-root .im-link { background: var(--brand)}
+.cc-root .im-pos { background: var(--rose)}
+.cc-root .ri-file .im-badge { min-width: 0; padding: 1px 5px; font-size: 8.5px}
+.cc-root .im-intro .sp-btn { justify-self: start}
+.cc-root .im-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 12px; padding: 4px; border-radius: 12px; background: var(--surface-3)}
+.cc-root .im-tabs button { padding: 7px 8px; border: 0; border-radius: 9px; background: transparent; font: 700 11.5px var(--font); color: var(--muted); cursor: pointer}
+.cc-root .im-tabs button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px color-mix(in srgb, var(--brand) 12%, transparent)}
+.cc-root .im-tabs button span:not(:empty) { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--surface-3); font-size: 10px}
+.cc-root .rc-card { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 16px; background: linear-gradient(180deg, var(--brand-soft), var(--surface))}
+.cc-root .rc-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; margin-bottom: 8px}
+.cc-root .rc-head > div { display: grid; gap: 2px; min-width: 0}
+.cc-root .rc-head strong { font-size: 13.5px; color: var(--text)}
+.cc-root .rc-head small { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .rc-pill { flex: none; padding: 3px 10px; border-radius: 999px; font: 700 10px var(--font)}
+.cc-root .rc-pill.ok { background: var(--green-bg); color: var(--green)}
+.cc-root .rc-pill.bad { background: var(--danger-soft); color: var(--danger)}
+.cc-root .rc-pill.grey { background: var(--surface-2); color: var(--text-2)}
+.cc-root .rc-table { width: 100%; border-collapse: collapse; font-size: 11.5px}
+.cc-root .rc-table th { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: left; font-size: 9.5px; color: var(--muted); letter-spacing: .3px}
+.cc-root .rc-table td { padding: 7px 6px; border-bottom: 1px solid var(--border); vertical-align: top; color: var(--text)}
+.cc-root .rc-table td small { display: block; margin-top: 1px; font-size: 9.5px; color: var(--muted)}
+.cc-root .rc-table .num { text-align: right; white-space: nowrap; font-family: var(--mono)}
+.cc-root .rc-table .muted { color: var(--muted)}
+.cc-root .rc-table .rc-total td { border-bottom: 0; font-weight: 700}
+.cc-root .rc-ok { color: var(--green) !important; font-weight: 700}
+.cc-root .rc-bad { color: var(--danger) !important; font-weight: 700}
+.cc-root .rc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px}
+.cc-root .rc-grid > div { display: grid; gap: 1px; padding: 8px 10px; border-radius: 11px; background: var(--surface-2)}
+.cc-root .rc-grid > div.ok { background: var(--green-bg)}
+.cc-root .rc-grid > div.warn { background: var(--amber-bg)}
+.cc-root .rc-grid .rc-wide { grid-column: 1 / -1; background: var(--brand-soft)}
+.cc-root .rc-grid span { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px}
+.cc-root .rc-grid strong { font: 700 13px var(--mono); color: var(--text)}
+.cc-root .rc-grid small { font-size: 9.5px; color: var(--muted)}
+.cc-root .rc-notes { margin: 10px 0 0; padding: 8px 10px 8px 26px; border-radius: 11px; background: var(--amber-bg); color: var(--amber); font-size: 10.5px; line-height: 1.5}
+.cc-root .rc-exceptions { display: grid; gap: 5px; margin-top: 10px}
+.cc-root .rc-exceptions > strong { font-size: 11px; color: var(--danger)}
+.cc-root .rc-ex { display: grid; gap: 1px; padding: 7px 10px; border-left: 3px solid var(--danger); border-radius: 8px; background: var(--danger-soft)}
+.cc-root .rc-ex.warn { border-left-color: var(--warning); background: var(--amber-bg)}
+.cc-root .rc-ex span { font-size: 11px; font-weight: 700; color: var(--text)}
+.cc-root .rc-ex small { font-size: 10px; color: var(--muted)}
+.cc-root .cl-types { display: grid; gap: 6px}
+.cc-root .cl-type-row { display: grid; grid-template-columns: 130px 1fr auto; gap: 8px; align-items: center; padding: 6px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface)}
+.cc-root .cl-type-row span { font-size: 11.5px; font-weight: 700; color: var(--text)}
+.cc-root .cl-type-row select { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); font: 500 12px var(--font)}
+.cc-root .cl-type-row:has(select option[value=""]:checked) { border-color: color-mix(in srgb, var(--amber) 30%, var(--surface)); background: var(--amber-bg)}
+.cc-root .cl-bulk { font-size: 10.5px; color: var(--muted)}
+.cc-root .cl-bulk button { padding: 0; border: 0; background: none; color: var(--brand); font: 600 10.5px var(--font); cursor: pointer}
+.cc-root .cl-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px}
+.cc-root .cl-filter { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font: 600 11px var(--font); color: var(--text-2); cursor: pointer}
+.cc-root .cl-filter span { margin-left: 3px; color: var(--muted); font-weight: 500}
+.cc-root .cl-filter.on { border-color: var(--brand); background: var(--brand); color: #fff}
+.cc-root .cl-filter.on span { color: var(--brand-soft)}
+.cc-root .cl-entries { max-height: 420px}
+.cc-root .cl-name { font-size: 11.5px}
+.cc-root .cl-chan { display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 6px; font: 700 9px var(--mono); color: #fff; background: var(--muted-2)}
+.cc-root .cl-chan-link { background: var(--brand)}
+.cc-root .cl-chan-card { background: var(--rose)}
+.cc-root .cl-chan-bank { background: var(--green)}
+.cc-root .cl-st-ok { background: var(--green-bg); color: var(--green)}
+.cc-root .cl-st-grey { background: var(--surface-2); color: var(--text-2)}
+.cc-root .cl-st-bad { background: var(--danger-soft); color: var(--danger)}
+.cc-root .cl-st-warn { background: var(--amber-bg); color: var(--warning)}
+.cc-root .ri-table tr.cl-grey td { color: var(--muted)}
+.cc-root .cl-done { display: grid; gap: 3px; margin-top: 12px; padding: 11px 13px; border-radius: 14px; background: var(--green-bg); color: var(--green)}
+.cc-root .cl-done strong { font-size: 13px}
+.cc-root .cl-done small { font-size: 10.5px; color: var(--green)}
+.cc-root #collectionsImportFooter .sp-actions { flex-wrap: wrap}
+.cc-root .workspace-bar { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; min-width: 0}
+.cc-root .formula-bar {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 42px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--brand) 4%, transparent); overflow: hidden; transition: border-color .15s ease, box-shadow .15s ease}
+.cc-root .formula-ref {
+  flex: 0 0 auto; max-width: 190px; padding: 0 12px; height: 100%; display: flex; align-items: center;
+  border-right: 1px solid var(--line); background: var(--surface-2); color: var(--green);
+  font: 600 10.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis}
+.cc-root .formula-fx { flex: 0 0 auto; padding: 0 10px; color: var(--accent); font: italic 700 12px Georgia, 'Times New Roman', serif; border-right: 1px solid var(--border)}
+.cc-root .formula-input {
+  flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 12px; border: 0; outline: 0; background: transparent;
+  color: var(--text); font: 500 12px var(--font); box-shadow: none !important}
+.cc-root .formula-input::placeholder { color: var(--muted)}
+.cc-root .formula-input[readonly] { cursor: default}
+.cc-root .formula-bar.is-empty .formula-ref { color: var(--muted)}
+.cc-root .formula-bar.is-editable:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 12%, transparent)}
+@media (max-width: 700px){
+.cc-root .workspace-bar { flex-direction: column; align-items: stretch}
+.cc-root .formula-bar { height: 36px}
+ }
+.cc-root .cash-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr))}
+.cc-root .cash-counted-inline {
+  flex: 0 1 auto; min-width: 150px; display: grid; gap: 4px; padding: 11px 16px; text-align: right;
+  border: 1px solid var(--border); border-radius: 11px; background: color-mix(in srgb, var(--surface) 80%, transparent)}
+.cc-root .cash-counted-inline strong { color: var(--brand); font: 700 clamp(18px, 1.7vw, 26px) var(--mono); white-space: nowrap}
+.cc-root .cash-counted-inline .cash-stat-note { max-width: 210px; justify-self: end}
+.cc-root .cash-stat-clickable { cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease}
+.cc-root .cash-stat-clickable:hover { border-color: var(--green); box-shadow: 0 4px 14px color-mix(in srgb, var(--brand) 9%, transparent); transform: translateY(-1px)}
+.cc-root .cash-stat-clickable:focus-visible { outline: 3px solid color-mix(in srgb, var(--green) 25%, transparent); outline-offset: 1px}
+.cc-root .cash-stat-clickable .cash-stat-label { display: flex; justify-content: space-between; gap: 6px}
+.cc-root .cash-stat-open { color: var(--accent); font-weight: 700; letter-spacing: 0; opacity: .7}
+.cc-root .cash-stat-clickable:hover .cash-stat-open { opacity: 1}
+.cc-root .cash-stat-clickable.is-disabled { pointer-events: none}
+.cc-root .cash-stat-clickable.is-disabled .cash-stat-open { display: none}
+@media (max-width: 1120px){
+.cc-root .cash-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr))}
+ }
+@media (max-width: 700px){
+.cc-root .cash-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr))}
+.cc-root .cash-counted-inline { text-align: left; width: 100%}
+.cc-root .cash-counted-inline .cash-stat-note { justify-self: start}
+
+}
+.cc-root .rc-ex.info { border-left-color: var(--brand); background: var(--brand-soft)}
+.cc-root .cl-st-info { background: var(--brand-soft); color: var(--brand-ink)}
+.cc-root .global-search { position: relative; flex: 0 0 auto; display: flex; align-items: center; gap: 6px; height: 42px}
+.cc-root .gs-field, .cc-root .gs-date {
+  display: flex; align-items: center; gap: 7px; height: 100%; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--brand) 4%, transparent); transition: border-color .15s ease, box-shadow .15s ease}
+.cc-root .gs-field { width: 270px}
+.cc-root .gs-field:focus-within, .cc-root .gs-date:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 12%, transparent); color: var(--accent)}
+.cc-root .gs-field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font: 500 12px var(--font); color: var(--text); box-shadow: none !important; padding: 0}
+.cc-root .gs-field input::-webkit-search-cancel-button { cursor: pointer}
+.cc-root .gs-kbd { flex: none; padding: 2px 5px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); font: 600 9px var(--mono); color: var(--muted)}
+.cc-root .gs-field:focus-within .gs-kbd, .cc-root .global-search.has-query .gs-kbd { display: none}
+.cc-root .gs-date span { font: 700 9.5px var(--font); letter-spacing: .4px; color: var(--muted); text-transform: uppercase}
+.cc-root .gs-date input { height: 100%; border: 0; outline: 0; background: transparent; font: 600 11.5px var(--mono); color: var(--text); box-shadow: none !important; padding: 0}
+.cc-root .gs-results {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; width: min(620px, 92vw); max-height: min(70vh, 620px); overflow: auto;
+  padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--brand) 16%, transparent), 0 2px 6px color-mix(in srgb, var(--brand) 6%, transparent)}
+.cc-root .gs-head { position: sticky; top: -6px; z-index: 1; display: flex; align-items: center; gap: 10px; margin: -6px -6px 4px; padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--brand-soft); border-radius: 14px 14px 0 0}
+.cc-root .gs-head strong { font-size: 12.5px; color: var(--text)}
+.cc-root .gs-head span { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .gs-head .gs-loading { color: var(--warning)}
+.cc-root .gs-clear { margin-left: auto; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font: 600 10.5px var(--font); color: var(--text-2); cursor: pointer}
+.cc-root .gs-day { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; padding: 4px 4px 8px}
+.cc-root .gs-day > div { display: grid; gap: 1px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2)}
+.cc-root .gs-day span { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px}
+.cc-root .gs-day strong { font: 700 13px var(--mono); color: var(--text)}
+.cc-root .gs-day small { font-size: 9.5px; color: var(--muted)}
+.cc-root .gs-group { display: flex; justify-content: space-between; padding: 8px 8px 4px; font: 700 10px var(--font); letter-spacing: .5px; color: var(--muted); text-transform: uppercase}
+.cc-root .gs-item { width: 100%; display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 8px; border: 0; border-radius: 9px; background: transparent; text-align: left; cursor: pointer}
+.cc-root .gs-item:hover, .cc-root .gs-item.active { background: var(--green-bg)}
+.cc-root .gs-date-col { font: 600 10.5px var(--mono); color: var(--muted)}
+.cc-root .gs-main { display: grid; min-width: 0}
+.cc-root .gs-main strong { font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .gs-main small { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .gs-amount { display: grid; justify-items: end}
+.cc-root .gs-amount strong { font: 700 12px var(--mono); color: var(--green)}
+.cc-root .gs-amount small { font-size: 10px; color: var(--muted)}
+.cc-root .gs-amount small.gs-cash { color: var(--amber)}
+.cc-root .gs-results mark { padding: 0 1px; border-radius: 3px; background: var(--amber-bg); color: inherit}
+.cc-root .gs-more { width: 100%; margin-top: 2px; padding: 7px; border: 1px dashed var(--border); border-radius: 9px; background: var(--brand-soft); font: 600 11px var(--font); color: var(--brand); cursor: pointer}
+.cc-root .gs-empty { margin: 0; padding: 18px; text-align: center; color: var(--muted); font-size: 12px}
+@media (max-width: 1280px){
+.cc-root .gs-field { width: 200px}
+.cc-root .gs-kbd { display: none}
+ }
+@media (max-width: 700px){
+.cc-root .global-search { height: 36px}
+.cc-root .gs-field { flex: 1; width: auto}
+.cc-root .gs-results { right: auto; left: 0}
+ }
+.cc-root .gs-item { line-height: 1.3; min-height: 0; height: auto}
+.cc-root .gs-range { display: flex; align-items: center; gap: 4px; height: 100%}
+.cc-root .gs-range-sep { color: var(--muted); font-size: 12px}
+.cc-root .gs-date { padding: 0 8px; gap: 5px}
+@media (max-width: 1400px){
+.cc-root .gs-field { width: 210px}
+.cc-root .gs-date span { display: none}
+ }
+.cc-root .cl-checklist { display: grid; gap: 6px; margin-top: 12px; padding: 11px; border-radius: 14px; border: 1px solid var(--border); background: var(--brand-soft)}
+.cc-root .cl-checklist.incomplete { border-color: color-mix(in srgb, var(--amber) 30%, var(--surface)); background: var(--amber-bg)}
+.cc-root .cl-check-head { display: flex; align-items: center; justify-content: space-between; gap: 8px}
+.cc-root .cl-check-head strong { font-size: 12.5px; color: var(--text)}
+.cc-root .cl-checklist.incomplete .cl-check-head strong { color: var(--amber)}
+.cc-root .cl-slot { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border)}
+.cc-root .cl-slot > div { flex: 1; display: grid; min-width: 0}
+.cc-root .cl-slot strong { font-size: 11.5px; color: var(--text)}
+.cc-root .cl-slot small { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .cl-slot.off { border-style: dashed; border-color: color-mix(in srgb, var(--amber) 30%, var(--surface))}
+.cc-root .cl-slot.off .im-badge { opacity: .45}
+.cc-root .cl-slot-state { font: 700 10px var(--font); color: var(--green)}
+.cc-root .cl-slot.off .cl-slot-state { color: var(--warning)}
+.cc-root .export-wrap { position: relative}
+.cc-root .export-caret { margin-left: 2px; font-size: 9px; opacity: .7}
+.cc-root .export-menu {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 70; width: 330px; padding: 8px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--brand) 16%, transparent), 0 2px 6px color-mix(in srgb, var(--brand) 6%, transparent)}
+.cc-root .export-option, .cc-root .export-range-head { display: flex; gap: 11px; align-items: flex-start; width: 100%; padding: 10px; border: 0; border-radius: 10px; background: transparent; text-align: left}
+.cc-root .export-option:hover { background: var(--green-bg)}
+.cc-root .export-option strong, .cc-root .export-range-head strong { display: block; font-size: 12.5px; color: var(--text)}
+.cc-root .export-option small, .cc-root .export-range-head small { display: block; margin-top: 2px; font-size: 10.5px; color: var(--muted); line-height: 1.4}
+.cc-root .export-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--green-bg); color: var(--accent); font-size: 14px}
+.cc-root .export-range { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border)}
+.cc-root .export-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px 8px}
+.cc-root .export-chips button { padding: 4px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font: 600 10.5px var(--font); color: var(--text-2); cursor: pointer}
+.cc-root .export-chips button:hover, .cc-root .export-chips button.on { border-color: var(--accent); color: var(--accent); background: var(--green-bg)}
+.cc-root .export-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 10px 10px}
+.cc-root .export-dates label { display: grid; gap: 3px; font: 700 9.5px var(--font); color: var(--muted); text-transform: uppercase; letter-spacing: .4px}
+.cc-root .export-dates input { height: 34px; padding: 0 8px; border: 1px solid var(--border); border-radius: 9px; font: 600 11.5px var(--mono)}
+.cc-root .export-go { width: calc(100% - 20px); margin: 0 10px 6px; justify-content: center}
+.cc-root .rf-head { margin-top: 12px; padding: 13px 14px; border-radius: 14px; background: linear-gradient(135deg, var(--rose-bg), var(--surface)); border: 1px solid color-mix(in srgb, var(--rose) 30%, var(--surface))}
+.cc-root .rf-head > div { display: grid; gap: 2px}
+.cc-root .rf-head span { font: 700 10px var(--font); letter-spacing: .5px; text-transform: uppercase; color: var(--rose)}
+.cc-root .rf-head strong { font: 700 20px var(--mono); color: var(--rose)}
+.cc-root .rf-head small { font-size: 10.5px; color: var(--muted)}
+.cc-root .rf-list { display: grid; gap: 8px}
+.cc-root .rf-item { padding: 10px 12px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface); transition: border-color .15s ease, box-shadow .15s ease}
+.cc-root .rf-item.on { border-color: color-mix(in srgb, var(--brand) 28%, var(--surface)); box-shadow: 0 2px 10px color-mix(in srgb, var(--brand) 7%, transparent)}
+.cc-root .rf-item.imported { background: var(--surface-2)}
+.cc-root .rf-top { display: flex; gap: 10px; align-items: flex-start}
+.cc-root .rf-check input { margin-top: 3px; accent-color: var(--brand)}
+.cc-root .rf-main { flex: 1; display: grid; gap: 2px; min-width: 0}
+.cc-root .rf-main strong { font-size: 12.5px; color: var(--text); display: flex; gap: 6px; align-items: center; flex-wrap: wrap}
+.cc-root .rf-main small { font-size: 10px; color: var(--muted); overflow-wrap: anywhere}
+.cc-root .rf-kind { padding: 1px 7px; border-radius: 999px; font: 700 9px var(--font); background: var(--rose-bg); color: var(--rose)}
+.cc-root .rf-kind.reversal { background: var(--amber-bg); color: var(--amber)}
+.cc-root .rf-amount { display: grid; justify-items: end; text-align: right}
+.cc-root .rf-amount strong { font: 700 13.5px var(--mono); color: var(--rose)}
+.cc-root .rf-amount small { font-size: 9.5px; color: var(--muted)}
+.cc-root .rf-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 9px; margin-top: 9px}
+.cc-root .rf-fields label { display: grid; gap: 3px; min-width: 0}
+.cc-root .rf-fields label > span { font: 700 9px var(--font); letter-spacing: .4px; text-transform: uppercase; color: var(--muted)}
+.cc-root .rf-fields input, .cc-root .rf-fields select { height: 31px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; font: 500 11.5px var(--font); background: var(--surface); min-width: 0}
+.cc-root .rf-fields .rf-col { grid-column: 1 / -1}
+.cc-root .rf-match { margin: 8px 0 0; padding: 7px 9px; border-radius: 9px; font-size: 10.5px; line-height: 1.45}
+.cc-root .rf-match.found { background: var(--green-bg); color: var(--green)}
+.cc-root .rf-match.none { background: var(--amber-bg); color: var(--amber)}
+.cc-root .rf-match .sp-btn-link, .cc-root .rf-note .sp-btn-link { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--brand); font: 600 10.5px var(--font); cursor: pointer}
+.cc-root .rf-others { display: grid; gap: 4px; margin-top: 6px}
+.cc-root .rf-pick { padding: 6px 9px; border: 1px dashed var(--border); border-radius: 8px; background: var(--brand-soft); text-align: left; font: 500 10.5px var(--font); color: var(--text-2); cursor: pointer}
+.cc-root .rf-pick:hover { border-color: var(--brand); background: var(--brand-soft)}
+.cc-root .rf-note { margin: 6px 0 0; font-size: 10.5px; color: var(--muted)}
+.cc-root .rf-item.done .rf-top { align-items: center}
+.cc-root .rf-told { color: var(--green) !important; font-weight: 700}
+.cc-root .rf-untold { color: var(--warning) !important; font-weight: 700}
+.cc-root .rm-summary { padding: 13px; border-radius: 15px; background: linear-gradient(135deg, var(--brand-soft), var(--surface)); border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--surface))}
+.cc-root .rm-amount { display: grid; gap: 1px}
+.cc-root .rm-amount span { font: 700 10px var(--font); text-transform: uppercase; letter-spacing: .5px; color: var(--muted)}
+.cc-root .rm-amount strong { font: 700 22px var(--mono); color: var(--text-2)}
+.cc-root .rm-amount small { font-size: 11px; color: var(--muted)}
+.cc-root .rm-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 10px 0 0}
+.cc-root .rm-facts div { display: grid; gap: 1px; min-width: 0}
+.cc-root .rm-facts dt { font: 700 9px var(--font); text-transform: uppercase; letter-spacing: .4px; color: var(--muted)}
+.cc-root .rm-facts dd { margin: 0; font-size: 11.5px; color: var(--text); overflow-wrap: anywhere}
+.cc-root .rm-facts .mono { font-family: var(--mono); font-size: 10.5px}
+.cc-root .rm-status { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px}
+.cc-root .rm-sent { padding: 2px 9px; border-radius: 999px; background: var(--green-bg); color: var(--green); font: 700 10px var(--font)}
+.cc-root .rm-pending { padding: 2px 9px; border-radius: 999px; background: var(--amber-bg); color: var(--warning); font: 700 10px var(--font)}
+.cc-root .rm-contact { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px}
+.cc-root .rm-channels { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 4px 0 10px; padding: 4px; border-radius: 12px; background: var(--surface-3)}
+.cc-root .rm-channels button { padding: 8px; border: 0; border-radius: 9px; background: transparent; font: 700 12px var(--font); color: var(--muted); cursor: pointer}
+.cc-root .rm-channels button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px color-mix(in srgb, var(--brand) 12%, transparent)}
+.cc-root .rm-panel textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 11px; font: 400 12px/1.55 var(--font); color: var(--text); resize: vertical; background: var(--surface)}
+.cc-root .rm-panel .sp-field label { display: flex; justify-content: space-between; align-items: baseline}
+.cc-root .rm-reset { padding: 0; border: 0; background: none; color: var(--brand); font: 600 10.5px var(--font); cursor: pointer; text-transform: none; letter-spacing: 0}
+.cc-root .rm-footer { display: flex; justify-content: flex-end; gap: 8px}
+.cc-root .rm-wa { background: var(--green) !important; border-color: var(--green) !important}
+.cc-root .reports-pane { overflow: auto; padding-bottom: 30px}
+.cc-root .rp-heading { align-items: flex-start}
+.cc-root .rp-actions { display: flex; gap: 8px; flex-wrap: wrap}
+.cc-root .rp-period { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 4px 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 1px 2px color-mix(in srgb, var(--brand) 4%, transparent)}
+.cc-root .rp-month { display: flex; align-items: center; gap: 8px}
+.cc-root .rp-step { width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); font-size: 17px; color: var(--text-2); cursor: pointer}
+.cc-root .rp-step:hover { border-color: var(--accent); color: var(--accent)}
+.cc-root .rp-period-label { display: grid; min-width: 170px}
+.cc-root .rp-period-label strong { font-size: 14.5px; color: var(--text)}
+.cc-root .rp-period-label small { font: 500 10px var(--mono); color: var(--muted)}
+.cc-root .rp-presets { display: flex; flex-wrap: wrap; gap: 5px}
+.cc-root .rp-presets button { padding: 6px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font: 600 11px var(--font); color: var(--text-2); cursor: pointer}
+.cc-root .rp-presets button.on, .cc-root .rp-presets button:hover { border-color: var(--accent); background: var(--green-bg); color: var(--accent)}
+.cc-root .rp-custom { display: flex; align-items: flex-end; gap: 8px; margin-left: auto; flex-wrap: wrap}
+.cc-root .rp-custom label { display: grid; gap: 2px; font: 700 9px var(--font); text-transform: uppercase; letter-spacing: .4px; color: var(--muted)}
+.cc-root .rp-custom input { height: 30px; padding: 0 7px; border: 1px solid var(--border); border-radius: 8px; font: 600 11px var(--mono)}
+.cc-root .rp-loading { display: flex; align-items: center; gap: 10px; padding: 40px; justify-content: center; color: var(--muted); font-size: 13px}
+.cc-root .rp-spinner { width: 18px; height: 18px; border: 2px solid color-mix(in srgb, var(--green) 30%, var(--surface)); border-top-color: var(--accent); border-radius: 50%; animation: rp-spin .8s linear infinite}
+@keyframes rp-spin{ to { transform: rotate(360deg); } }
+.cc-root .rp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px}
+.cc-root .rp-kpi { display: grid; gap: 4px; padding: 14px 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); box-shadow: 0 1px 2px color-mix(in srgb, var(--brand) 4%, transparent); min-width: 0}
+.cc-root .rp-kpi span { font: 600 9.5px var(--mono); letter-spacing: .6px; text-transform: uppercase; color: var(--muted)}
+.cc-root .rp-kpi strong { font: 700 clamp(17px, 1.6vw, 23px) var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis}
+.cc-root .rp-kpi small { font-size: 10px; color: var(--muted); line-height: 1.4}
+.cc-root .rp-kpi.green { background: linear-gradient(135deg, var(--green-bg), var(--surface) 70%); border-color: color-mix(in srgb, var(--green) 30%, var(--surface))}
+.cc-root .rp-kpi.green strong { color: var(--green)}
+.cc-root .rp-kpi.red strong { color: var(--rose)}
+.cc-root .rp-kpi.blue { background: linear-gradient(135deg, var(--brand-soft), var(--surface) 70%); border-color: color-mix(in srgb, var(--brand) 28%, var(--surface))}
+.cc-root .rp-kpi.blue strong { color: var(--brand-ink)}
+.cc-root .rp-delta { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font: 700 9.5px var(--font)}
+.cc-root .rp-delta.up { background: var(--green-bg); color: var(--green)}
+.cc-root .rp-delta.down { background: var(--rose-bg); color: var(--rose)}
+.cc-root .rp-delta.flat { background: var(--surface-2); color: var(--muted)}
+.cc-root .rp-compare { margin: 6px 2px 10px; font-size: 10px; color: var(--muted)}
+.cc-root .rp-checks { display: grid; gap: 6px; margin-bottom: 12px}
+.cc-root .rp-check { padding: 8px 12px; border-radius: 10px; font-size: 11.5px; line-height: 1.45; border-left: 3px solid}
+.cc-root .rp-check.ok { background: var(--green-bg); border-color: var(--green); color: var(--green)}
+.cc-root .rp-check.warn { background: var(--amber-bg); border-color: var(--amber); color: var(--amber)}
+.cc-root .rp-check.bad { background: var(--rose-bg); border-color: var(--rose); color: var(--rose)}
+.cc-root .rp-check.info { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink)}
+.cc-root .rp-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px}
+.cc-root .rp-card { margin-bottom: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); box-shadow: 0 1px 2px color-mix(in srgb, var(--brand) 4%, transparent); min-width: 0}
+.cc-root .rp-card > header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; flex-wrap: wrap}
+.cc-root .rp-card h3 { margin: 0; font-size: 13.5px; color: var(--text)}
+.cc-root .rp-card > header > span { font-size: 10.5px; color: var(--muted)}
+.cc-root .rp-table { width: 100%; border-collapse: collapse; font-size: 11.5px}
+.cc-root .rp-table th { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; font: 700 9.5px var(--font); letter-spacing: .3px; color: var(--muted); text-transform: uppercase; white-space: nowrap; background: var(--brand-soft)}
+.cc-root .rp-table td { padding: 6px 8px; border-bottom: 1px solid var(--surface-2); color: var(--text); vertical-align: middle}
+.cc-root .rp-table td small { color: var(--muted); font-size: 9.5px}
+.cc-root .rp-table .num { text-align: right; white-space: nowrap; font-family: var(--mono)}
+.cc-root .rp-table .strong { font-weight: 700; color: var(--green)}
+.cc-root .rp-table .rp-total td, .cc-root .rp-table tfoot td { font-weight: 700; border-top: 1px solid var(--border); background: var(--surface-2)}
+.cc-root .rp-table .rp-neg td { color: var(--rose)}
+.cc-root .rp-table .mono { font-family: var(--mono); font-size: 9.5px}
+.cc-root .rp-scroll { overflow: auto; max-height: 520px}
+.cc-root .rp-daily th { position: sticky; top: 0; z-index: 1}
+.cc-root .rp-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; vertical-align: 0}
+.cc-root .rp-dash { display: inline-block; width: 14px; height: 0; margin: 0 5px 3px 10px; border-top: 2px dashed var(--text)}
+.cc-root .rp-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center}
+.cc-root .rp-share { display: flex; height: 9px; margin: 12px 0 8px; border-radius: 999px; overflow: hidden; background: var(--surface-3)}
+.cc-root .rp-share i { display: block; height: 100%}
+.cc-root .rp-types { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 8px; font-size: 11px; color: var(--text-2)}
+.cc-root .rp-types b { font-family: var(--mono); color: var(--text)}
+.cc-root .rp-types small { color: var(--muted)}
+.cc-root .rp-settle { display: grid; margin: 0}
+.cc-root .rp-settle div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--surface-2); font-size: 11.5px}
+.cc-root .rp-settle dt { color: var(--text-2)}
+.cc-root .rp-settle dd { margin: 0; font: 600 11.5px var(--mono); color: var(--text); white-space: nowrap}
+.cc-root .rp-settle .sub dt { padding-left: 14px; color: var(--muted)}
+.cc-root .rp-settle .sub dd { color: var(--muted); font-weight: 500}
+.cc-root .rp-settle .neg dd { color: var(--rose)}
+.cc-root .rp-settle .pos dd { color: var(--green)}
+.cc-root .rp-settle .bad { background: var(--rose-bg)}
+.cc-root .rp-settle .ok dd { color: var(--green)}
+.cc-root .rp-settle .total { margin: 4px 0; padding: 9px 8px; border-radius: 9px; background: var(--brand-soft); border: 0}
+.cc-root .rp-settle .total dt { font-weight: 700; color: var(--brand-ink)}
+.cc-root .rp-settle .total dd { font-size: 14px; color: var(--brand-ink)}
+.cc-root .rp-chart { width: 100%; height: auto; display: block}
+.cc-root .rp-grid { stroke: var(--border); stroke-width: 1}
+.cc-root .rp-axis { font: 9px var(--mono); fill: var(--muted)}
+.cc-root .rp-exp-mark { stroke: var(--text); stroke-width: 1.6; stroke-dasharray: 3 2}
+.cc-root .rp-bars { display: grid; gap: 5px}
+.cc-root .rp-bar-row { display: grid; grid-template-columns: 110px 1fr 92px 46px; gap: 8px; align-items: center; font-size: 11px}
+.cc-root .rp-bar-label { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.cc-root .rp-bar { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden}
+.cc-root .rp-bar i { display: block; height: 100%; border-radius: 999px}
+.cc-root .rp-bar-value { text-align: right; font-family: var(--mono); color: var(--text)}
+.cc-root .rp-bar-pct { text-align: right; font-size: 10px; color: var(--muted)}
+.cc-root .rp-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font: 700 9.5px var(--font); white-space: nowrap}
+.cc-root .rp-pill.ok { background: var(--green-bg); color: var(--green)}
+.cc-root .rp-pill.bad { background: var(--rose-bg); color: var(--rose)}
+.cc-root .rp-pill.warn { background: var(--amber-bg); color: var(--amber)}
+.cc-root .rp-empty { padding: 14px; text-align: center; color: var(--muted); font-size: 12px}
+.cc-root .rp-foot { margin: 6px 2px; font-size: 10px; color: var(--muted)}
+@media (max-width: 1200px){
+.cc-root .rp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr))}
+.cc-root .rp-grid-2 { grid-template-columns: 1fr}
+.cc-root .rp-custom { margin-left: 0}
+ }
+@media print{
+body.reports-active .cc-root .topbar, body.reports-active .cc-root .workspace-bar, body.reports-active .cc-root .rp-actions, body.reports-active .cc-root .rp-period button, body.reports-active .cc-root .rp-presets, body.reports-active .cc-root .rp-custom, body.reports-active .cc-root .toast, body.reports-active .cc-root [data-notify] { display: none !important}
+body.reports-active .cc-root .pane:not(#reportsPane) { display: none !important}
+body.reports-active .cc-root .reports-pane { overflow: visible}
+body.reports-active .cc-root .rp-scroll { max-height: none; overflow: visible}
+body.reports-active .cc-root .rp-card, body.reports-active .cc-root .rp-kpi { box-shadow: none; break-inside: avoid}
+body.reports-active, body.reports-active .cc-root .app-screen, body.reports-active .cc-root .workspace { height: auto !important; overflow: visible !important}
+
+}
+.cc-root .rc-pill.warn { background: var(--amber-bg); color: var(--amber)}
+.cc-root .rc-warn { color: var(--amber) !important; font-weight: 700; background: var(--amber-bg); border-radius: 6px}
+.cc-root .rc-exceptions > strong { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap}
+.cc-root .rc-ex-legend { display: inline-flex; align-items: center; gap: 4px; font: 600 9.5px var(--font); color: var(--muted)}
+.cc-root .rc-ex-legend i { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 2px}
+.cc-root .lg-bad { background: var(--danger)}
+.cc-root .lg-warn { background: var(--amber)}
+.cc-root .lg-ok { background: var(--green)}
+.cc-root .rc-ex { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between}
+.cc-root .rc-ex-text { display: grid; gap: 1px; min-width: 0}
+.cc-root .rc-ex-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 5px; font: 700 8.5px var(--font); font-style: normal; letter-spacing: .3px; text-transform: uppercase; background: color-mix(in srgb, var(--surface) 70%, transparent)}
+.cc-root .rc-ex.small { border-left-color: var(--amber); background: var(--amber-bg)}
+.cc-root .rc-ex.small .rc-ex-tag { color: var(--amber)}
+.cc-root .rc-ex.error .rc-ex-tag { color: var(--danger)}
+.cc-root .rc-ex.acked { border-left-color: var(--green); background: var(--green-bg); opacity: .9}
+.cc-root .rc-ex.acked .rc-ex-tag { color: var(--green)}
+.cc-root .rc-ack-note { color: var(--green) !important; font-weight: 600}
+.cc-root .rc-ex-actions { display: flex; gap: 5px; flex: none}
+.cc-root .rc-act { height: 24px; padding: 0 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font: 700 10px var(--font); color: var(--text-2); cursor: pointer; white-space: nowrap}
+.cc-root .rc-act:hover { border-color: var(--muted-2)}
+.cc-root .rc-act.resolve { border-color: var(--green); background: var(--green); color: #fff}
+.cc-root .rc-act.resolve:hover { background: var(--green)}
+.cc-root .cl-st-warn { background: var(--amber-bg); color: var(--amber)}
+.cc-root .rp-jump { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 8px 0; background: linear-gradient(var(--bg, var(--surface-2)) 70%, transparent)}
+.cc-root .rp-jump a { padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font: 600 11px var(--font); color: var(--text-2); text-decoration: none; box-shadow: 0 1px 2px color-mix(in srgb, var(--brand) 4%, transparent)}
+.cc-root .rp-jump a:hover { border-color: var(--accent); color: var(--accent)}
+.cc-root .rp-link-card { border-color: color-mix(in srgb, var(--brand) 28%, var(--surface)); background: linear-gradient(180deg, var(--brand-soft), var(--surface) 160px)}
+.cc-root .rp-link-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px}
+.cc-root .rp-link-tile { display: grid; gap: 3px; padding: 14px 16px; border-radius: 13px; border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--surface)); background: var(--surface)}
+.cc-root .rp-link-tile span { font: 700 10px var(--font); letter-spacing: .4px; text-transform: uppercase; color: var(--muted)}
+.cc-root .rp-link-tile strong { font: 700 24px var(--mono); color: var(--brand-ink)}
+.cc-root .rp-link-tile small { font-size: 10.5px; color: var(--muted); line-height: 1.45}
+.cc-root .rp-link-tile.due.today { border-color: var(--amber); background: linear-gradient(135deg, var(--amber-bg), var(--surface)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 18%, transparent)}
+.cc-root .rp-link-tile.next strong { color: var(--muted)}
+.cc-root .rp-week-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap}
+.cc-root .rp-week-nav strong { font-size: 12.5px; color: var(--text)}
+.cc-root .rp-week-payout { margin-left: auto; font-size: 11px; color: var(--muted)}
+.cc-root .rp-link-btn { padding: 2px 9px; border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--surface)); border-radius: 999px; background: var(--brand-soft); font: 700 10px var(--font); color: var(--brand); cursor: pointer}
+.cc-root .rp-link-btn:hover { background: var(--brand-soft)}
+.cc-root .rp-future td { color: var(--muted)}
+.cc-root .rp-history { margin-top: 10px}
+.cc-root .rp-history summary { cursor: pointer; font: 700 11.5px var(--font); color: var(--brand); padding: 4px 0}
+.cc-root .rp-pill.grey { background: var(--surface-2); color: var(--muted)}
+.cc-root .rp-cash-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px}
+.cc-root .rp-cash-tiles > div { display: grid; gap: 2px; padding: 10px 12px; border-radius: 11px; background: var(--surface-2)}
+.cc-root .rp-cash-tiles span { font: 700 9.5px var(--font); text-transform: uppercase; letter-spacing: .3px; color: var(--muted)}
+.cc-root .rp-cash-tiles strong { font: 700 15px var(--mono); color: var(--text)}
+.cc-root .rp-cash-tiles .in strong { color: var(--green)}
+.cc-root .rp-cash-tiles .out strong { color: var(--rose)}
+.cc-root .rp-cash-tiles .close { background: var(--amber-bg)}
+.cc-root .rp-cash-tiles .close strong { color: var(--amber)}
+.cc-root .rp-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px}
+.cc-root .rp-grid-3 h4, .cc-root .rp-sub-h { margin: 0 0 8px; font: 700 10.5px var(--font); letter-spacing: .4px; text-transform: uppercase; color: var(--muted)}
+.cc-root .rp-sub-h { margin-top: 14px}
+.cc-root .rp-grid-3 .rp-bar-row { grid-template-columns: minmax(80px, 1.3fr) 1fr 84px 38px}
+.cc-root .rp-compact td { padding: 4px 6px; font-size: 10.5px}
+@media (max-width: 1200px){
+.cc-root .rp-grid-3, .cc-root .rp-link-tiles { grid-template-columns: 1fr}
+.cc-root .rp-cash-tiles { grid-template-columns: repeat(2, minmax(0, 1fr))}
+ }
+.cc-root .button, .cc-root .sp-btn { transition: background .15s ease, border-color .15s ease, box-shadow .15s ease, color .15s ease, transform .12s ease; box-shadow: 0 1px 2px color-mix(in srgb, var(--brand) 5%, transparent)}
+.cc-root .button:active:not(:disabled), .cc-root .sp-btn:active:not(:disabled) { transform: translateY(1px)}
+.cc-root .button:focus-visible, .cc-root .sp-btn:focus-visible, .cc-root .rc-act:focus-visible, .cc-root .rp-presets button:focus-visible, .cc-root .cl-filter:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent)}
+.cc-root .button.button-primary, .cc-root .sp-btn.sp-btn-primary { background: linear-gradient(180deg, var(--green), var(--accent)); border-color: var(--green); box-shadow: 0 1px 2px color-mix(in srgb, var(--brand) 10%, transparent), inset 0 1px 0 color-mix(in srgb, var(--surface) 14%, transparent)}
+.cc-root .button.button-primary:hover:not(:disabled), .cc-root .sp-btn.sp-btn-primary:hover:not(:disabled) { background: linear-gradient(180deg, var(--green), var(--accent-hover))}
+.cc-root .button.button-outline:hover:not(:disabled) { border-color: var(--border-2); background: var(--surface-2)}
+.cc-root .button.button-excel { background: linear-gradient(180deg, var(--green), var(--green)); border-color: var(--green); color: #fff}
+.cc-root .button.button-excel:hover:not(:disabled) { background: linear-gradient(180deg, var(--green), var(--green))}
+.cc-root .sp-btn-small { box-shadow: none}
+.cc-root .cash-side-panel .sp-header { background: linear-gradient(180deg, var(--brand-soft), var(--surface))}
+.cc-root .cash-side-panel .sp-avatar { box-shadow: 0 4px 12px color-mix(in srgb, var(--green) 14%, transparent)}
+.cc-root .cash-side-panel .sp-close { transition: background .15s ease, transform .15s ease}
+.cc-root .cash-side-panel .sp-close:hover { transform: rotate(90deg)}
+.cc-root .ri-footer { box-shadow: 0 -8px 20px color-mix(in srgb, var(--brand) 5%, transparent); background: var(--surface)}
+.cc-root .sp-section-label { display: flex; align-items: center; gap: 8px; width: 100%}
+.cc-root .sp-section-label::after { content: ''; flex: 1; height: 1px; background: var(--surface-3)}
+.cc-root .cl-type-row select:focus, .cc-root .rf-fields input:focus, .cc-root .rf-fields select:focus, .cc-root .rm-panel textarea:focus, .cc-root .sp-field input:focus, .cc-root .export-dates input:focus, .cc-root .rp-custom input:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 12%, transparent)}
+.cc-root .im-tabs button { transition: background .15s ease, color .15s ease}
+.cc-root .im-tabs button:hover:not(.on) { color: var(--text); background: color-mix(in srgb, var(--surface) 55%, transparent)}
+.cc-root .rc-card { box-shadow: 0 1px 3px color-mix(in srgb, var(--brand) 4%, transparent)}
+.cc-root .cl-filter { transition: all .15s ease}
+.cc-root .tab-button { transition: background .15s ease, color .15s ease, box-shadow .15s ease}
+
+
+/* =====================================================================
+   Collection Center — project theme layer
+   (sits on top of the scoped Expense Vault styles above)
+   ===================================================================== */
+
+/* ---------- page shell ---------- */
+body.cc-page { overflow: hidden; }
+.cc-app { height: 100vh; min-height: 0; }
+.cc-main { height: 100vh; min-height: 0; overflow: hidden; }
+.cc-main .topbar { flex: 0 0 var(--top-h); }
+.cc-mark { background: linear-gradient(135deg, #0d9488, #4f46e5) !important; }
+.nav .tab-button.hidden, .nav [hidden] { display: none !important; }
+.nav .tab-button { cursor: pointer; }
+.cc-workspace { flex: 1 1 auto; min-height: 0; height: auto; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+.cc-workspace .app-screen { height: auto; flex: 1 1 auto; min-height: 0; }
+.cc-workspace .app-screen[hidden] { display: none; }
+.cc-workspace .workspace { padding: 14px 22px 16px; }
+.cc-top.cc-root, .cc-foot.cc-root { width: auto; height: auto; min-height: 0; overflow: visible; background: none; }
+.cc-top { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 0 auto; }
+.cc-main .topbar .top-actions { margin-left: 4px; }
+
+/* ---------- typography & controls in the workspace ---------- */
+.cc-root { font-family: var(--font); color: var(--text); --btn-h: 32px; }
+.cc-root .eyebrow { color: var(--brand); font: 600 10px var(--font); letter-spacing: .12em; text-transform: uppercase; }
+
+/* buttons → project buttons (same selectors as the Expense Vault rules so these win) */
+.cc-root .button, .cc-root .sp-btn, .cc-root .button.button-excel {
+  height: var(--btn-h); min-height: var(--btn-h); gap: 7px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-2);
+  background: var(--surface); color: var(--text); font: 500 12.5px/1 var(--font); box-shadow: none;
+}
+.cc-root .button:hover:not(:disabled), .cc-root .sp-btn:hover:not(:disabled), .cc-root .button.button-excel:hover:not(:disabled) { background: var(--surface-3); transform: none; filter: none; }
+.cc-root .button:focus-visible, .cc-root .sp-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.cc-root .button.button-primary, .cc-root .sp-btn.sp-btn-primary {
+  background: linear-gradient(180deg, #5b55f0, #4f46e5); border-color: #4338ca; color: #fff;
+  box-shadow: 0 6px 16px -6px rgba(79, 70, 229, .65), inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+.cc-root .button.button-primary:hover:not(:disabled), .cc-root .sp-btn.sp-btn-primary:hover:not(:disabled) { background: linear-gradient(180deg, #5450ea, #4338ca); border-color: #4338ca; }
+[data-theme="dark"] .cc-root .button.button-primary, [data-theme="dark"] .cc-root .sp-btn.sp-btn-primary { background: linear-gradient(180deg, #6366f1, #4f46e5); border-color: #6366f1; }
+.cc-root .button.button-danger-quiet { color: var(--rose); border-color: color-mix(in srgb, var(--rose) 35%, var(--border)); background: var(--surface); }
+.cc-root .button.button-danger-quiet:hover:not(:disabled) { background: var(--rose-bg); }
+.cc-root .button.button-outline:hover:not(:disabled) { border-color: var(--border-2); background: var(--surface-3); }
+.cc-root .sp-btn.sp-btn-ghost { border-color: transparent; background: transparent; color: var(--brand); }
+.cc-root .sp-btn.sp-btn-ghost:hover:not(:disabled) { background: var(--brand-soft); }
+.cc-root .sp-btn.sp-btn-small { height: 28px; min-height: 28px; padding: 0 10px; font-size: 12px; color: var(--brand); border-color: transparent; background: var(--brand-soft); }
+.cc-root .sp-btn.sp-btn-small.sp-btn-primary { color: #fff; }
+.cc-root .button.button-excel { color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, var(--border)); background: var(--surface); }
+.cc-root .button.button-excel:hover:not(:disabled) { background: var(--green-bg); }
+
+/* top-bar items */
+.cc-top .topbar-date { height: 32px; border-radius: var(--radius-sm); border-color: var(--border-2); background: var(--surface); color: var(--muted); font: 600 11.5px var(--font); }
+.cc-top .topbar-date input { border: 0; box-shadow: none; background: transparent; color: var(--text); font: 500 12px var(--mono); }
+.cc-top .sync-status { height: 32px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--muted); font: 500 12px var(--font); white-space: nowrap; }
+.cc-top .global-search { position: relative; }
+.cc-top .gs-field { height: 32px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); width: 260px; }
+.cc-top .gs-field:focus-within { border-color: var(--brand); box-shadow: var(--ring); background: var(--surface); }
+.cc-top .gs-field input { border: 0; box-shadow: none; background: transparent; font: 400 12.5px var(--font); }
+.cc-top .gs-kbd { font: 500 10px var(--mono); border-radius: 5px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
+.cc-top .gs-results { z-index: 60; border-radius: var(--radius); border-color: var(--border); background: var(--surface); box-shadow: var(--shadow-lg); }
+.cc-top .export-menu { z-index: 60; border-radius: var(--radius); border-color: var(--border); background: var(--surface); box-shadow: var(--shadow-lg); }
+@media (max-width: 1280px) { .cc-top .gs-field { width: 190px; } }
+@media (max-width: 1080px) { .cc-top .sync-status { display: none; } }
+
+/* formula bar row */
+.cc-root .workspace-bar { margin-bottom: 2px; }
+.cc-root .formula-bar { height: 34px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-xs); }
+.cc-root .formula-ref { font: 500 11px var(--mono); color: var(--brand); background: var(--brand-soft); border-color: var(--border); }
+.cc-root .formula-fx { font: italic 600 12px var(--font); color: var(--muted); }
+.cc-root .formula-input { border: 0 !important; box-shadow: none !important; background: transparent; font: 400 12.5px var(--font); }
+
+/* pane heading: the title lives in the top bar */
+.cc-root .pane { margin-top: 10px; }
+.cc-root .pane-heading { margin-bottom: 10px; align-items: center; }
+.cc-root .pane-heading .eyebrow, .cc-root .pane-heading h2 { display: none; }
+.cc-root .pane-heading .heading-description { margin: 0; font-size: 12px; color: var(--muted); }
+.cc-root .summary-chip { border-radius: 999px; border-color: var(--border); background: var(--surface); color: var(--text-2); font: 500 11.5px var(--font); padding: 6px 11px; }
+.cc-root .summary-dot { background: var(--green); }
+
+/* sheets */
+.cc-root .sheet-toolbar { border-color: var(--border); background: var(--surface); border-radius: var(--radius) var(--radius) 0 0; min-height: 50px; }
+.cc-root .sheet-status { font: 500 11.5px var(--font); color: var(--muted); }
+.cc-root .sheet-help { border-color: var(--border); background: var(--surface-2); color: var(--muted); font-size: 11.5px; }
+.cc-root .help-key { font: 600 10px var(--font); letter-spacing: .1em; color: var(--brand); }
+.cc-root .table-frame { border-color: var(--border); background: var(--surface); border-radius: 0 0 var(--radius) var(--radius); box-shadow: var(--shadow-xs); scrollbar-color: var(--border-2) transparent; }
+.cc-root .expense-table { font-family: var(--font); }
+.cc-root .expense-table th { font-family: var(--font); letter-spacing: .01em; }
+.cc-root .sheet-footer { font: 500 11px var(--font); color: var(--muted); padding-top: 8px; }
+
+/* cash vault cards → project KPI cards */
+.cc-root .cash-balance-card, .cc-root .cash-stat-card, .cc-root .cash-counted-card {
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm);
+}
+.cc-root .cash-balance-card { background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 7%, var(--surface)), var(--surface) 60%); }
+.cc-root .cash-balance-kicker, .cc-root .cash-stat-label { font: 600 10.5px var(--font); letter-spacing: .1em; color: var(--muted); }
+.cc-root .cash-balance-value { font-family: var(--mono); font-weight: 600; letter-spacing: -.02em; }
+.cc-root .cash-stat-card strong, .cc-root .cash-counted-card strong { font-family: var(--mono); font-weight: 600; }
+.cc-root .cash-stat-note, .cc-root .cash-balance-caption, .cc-root .cash-balance-foot { color: var(--muted); }
+.cc-root .cash-stat-clickable:hover { border-color: color-mix(in srgb, var(--brand) 40%, var(--border)); box-shadow: var(--shadow); }
+.cc-root .cash-stat-open { color: var(--brand); }
+.cc-root .cash-reconciliation { border-radius: var(--radius); }
+.cc-root .cash-count-heading h3 { font-size: 14px; font-weight: 600; }
+
+/* ---------- side panels → project drawer ---------- */
+.cc-root dialog.cash-side-panel {
+  width: min(var(--panel-width), 100vw); max-width: 100vw; height: 100vh; max-height: 100vh; margin: 0 0 0 auto; padding: 0;
+  border: 0; border-left: 1px solid var(--border); border-radius: 0; background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-lg); font-family: var(--font);
+}
+.cc-root dialog.cash-side-panel::backdrop { background: rgba(10, 14, 30, .38); backdrop-filter: blur(2px); }
+.cc-root .sp-header { padding: 18px 20px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.cc-root .sp-avatar { border-radius: 12px; background: var(--brand-soft); color: var(--brand); }
+.cc-root .sp-title h2 { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.cc-root .sp-sub { color: var(--muted); font-size: 12px; }
+.cc-root .sp-close { border-radius: 9px; color: var(--muted); background: transparent; border: 0; }
+.cc-root .sp-close:hover { background: var(--surface-3); color: var(--text); }
+.cc-root .sp-body { background: var(--bg); }
+.cc-root .sp-section-label { font: 600 10.5px var(--font); letter-spacing: .1em; color: var(--muted); }
+.cc-root .sp-field label { font: 600 12px var(--font); color: var(--text-2); }
+.cc-root .sp-field input, .cc-root .sp-field select, .cc-root .sp-field textarea { height: 36px; border-radius: var(--radius-sm); border-color: var(--border-2); background: var(--surface); }
+.cc-root .sp-item, .cc-root .ap-type, .cc-root .ap-profile-card, .cc-root .ap-nav, .cc-root .ap-danger-zone { border-color: var(--border); border-radius: var(--radius); background: var(--surface); }
+.cc-root .ap-nav:hover { border-color: color-mix(in srgb, var(--brand) 35%, var(--border)); background: var(--surface); }
+.cc-root .ap-nav-icon { background: var(--brand-soft); color: var(--brand); border-radius: 10px; }
+.cc-root .ap-seg { border-radius: var(--radius-sm); background: var(--surface-3); border-color: var(--border); }
+.cc-root .ap-seg button.on { background: var(--surface); color: var(--brand); box-shadow: var(--shadow-xs); }
+.cc-root .ap-seg-4 button { font-size: 11px; padding-left: 6px; padding-right: 6px; }
+.cc-root .ap-perm-row-dw .ap-perm-label small { max-width: 190px; }
+.cc-root .ap-uid { font: 500 11px var(--mono); color: var(--muted); }
+.cc-root .ri-footer { border-top: 1px solid var(--border); background: var(--surface); }
+.cc-root .ri-drop { border-radius: var(--radius); border-color: var(--border-2); background: var(--surface); }
+.cc-root .ri-drop:hover, .cc-root .ri-drop.dragging { border-color: var(--brand); background: var(--brand-soft); }
+
+/* user chip in the sidebar */
+.cc-foot .user-menu-wrap { position: relative; }
+.cc-foot .user-chip { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 12px; border: 0;
+  background: rgba(255, 255, 255, .04); color: var(--sidebar-text); text-align: left; height: auto; }
+.cc-foot .user-chip:hover, .cc-foot .user-chip[aria-expanded="true"] { background: rgba(255, 255, 255, .08); box-shadow: none; border: 0; }
+.cc-foot .user-chip-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.cc-foot .user-chip-text strong { color: #fff; font: 600 12.5px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: none; }
+.cc-foot .user-chip-text small { color: #7f8bb0; font: 500 11px var(--font); }
+.cc-foot .user-chip-caret { color: #7f8bb0; }
+.cc-foot .user-menu { position: absolute; left: 0; right: auto; bottom: calc(100% + 8px); top: auto; width: 260px; z-index: 80;
+  border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-lg); color: var(--text); }
+.cc-foot .user-menu button { color: var(--text); font: 500 12.5px var(--font); }
+.cc-foot .user-menu button:hover { background: var(--surface-3); }
+.cc-foot .um-head strong { color: var(--text); }
+.app.collapsed .cc-foot .user-chip-text, .app.collapsed .cc-foot .user-chip-caret { display: none; }
+.app.collapsed .cc-foot .user-chip { justify-content: center; }
+
+/* reports */
+.cc-root .reports-pane { padding-right: 2px; }
+.cc-root .rp-card, .cc-root .rp-kpi, .cc-root .rp-tile { border-color: var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); }
+
+/* toast → project toast look */
+.cc-root .toast { border-radius: 12px; background: #0f172a; color: #fff; font: 500 12.5px var(--font); box-shadow: var(--shadow-lg); }
+
+/* no access */
+.cc-noaccess { flex: 1; display: grid; place-items: center; padding: 30px; }
+.cc-noaccess[hidden] { display: none; }
+.cc-noaccess-card { max-width: 440px; text-align: center; padding: 34px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+.cc-noaccess-card h2 { font-size: 17px; margin: 12px 0 6px; }
+.cc-noaccess-card p { color: var(--muted); margin: 0 0 18px; }
+.cc-noaccess-icon { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--brand-soft); color: var(--brand); font-size: 22px; }
+
+/* SVG icons inside the workspace keep their own size attributes */
+.cc-root .gs-field svg { width: 15px; height: 15px; }
+.cc-root svg[width] { width: auto; height: auto; }
+
+/* top bar fit */
+.cc-main .topbar { gap: 12px; padding: 0 18px 0 22px; }
+.cc-main .page-title { flex: 1 1 auto; min-width: 0; }
+.cc-main .page-title h1, .cc-main .page-title p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-top .gs-field { width: 230px; }
+.cc-top .gs-kbd { display: none; }
+.cc-top .topbar-date span { display: none; }
+.cc-top .topbar-date { padding: 0 4px 0 6px; }
+@media (max-width: 1360px) { .cc-main .page-title p { display: none; } }
+@media (max-width: 1180px) { .cc-top .gs-field { width: 170px; } }
+.cc-root .expense-table th { font-size: 9.5px; letter-spacing: -.01em; }
+.cc-root .ap-seg button.on[data-level="none"], .cc-root .ap-seg button.on[data-role-value="none"] { background: var(--surface); color: var(--muted); box-shadow: var(--shadow-xs); }
+
+/* restore from backup */
+.cc-root .rs-list { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 12.5px; line-height: 1.7; }
+.cc-root .rs-sheets { display: grid; gap: 8px; }
+.cc-root .rs-sheet { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+.cc-root .rs-sheet:hover { border-color: color-mix(in srgb, var(--brand) 35%, var(--border)); }
+.cc-root .rs-sheet.rs-off { opacity: .55; cursor: not-allowed; }
+.cc-root .rs-sheet input { width: 16px; height: 16px; accent-color: var(--brand); }
+.cc-root .rs-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.cc-root .rs-main strong { font-size: 13px; font-weight: 600; }
+.cc-root .rs-main small, .cc-root .rs-add small { color: var(--muted); font-size: 11.5px; }
+.cc-root .rs-add { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.cc-root .rs-add b { color: var(--green); font: 600 14px var(--mono); }
+.cc-root .rs-log { display: grid; gap: 8px; }
+.cc-root .rs-step { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.cc-root .rs-step span:last-child { display: flex; flex-direction: column; }
+.cc-root .rs-step small { color: var(--muted); font-size: 11.5px; }
+.cc-root .rs-dot { width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; background: var(--border-2); flex: none; }
+.cc-root .rs-step.run .rs-dot { background: var(--brand); animation: ev-sync-pulse 1s infinite; }
+.cc-root .rs-step.ok .rs-dot { background: var(--green); }
+.cc-root .rs-step.err { border-color: color-mix(in srgb, var(--rose) 40%, var(--border)); }
+.cc-root .rs-step.err .rs-dot { background: var(--rose); }
+.cc-root .rs-step.err small { color: var(--rose); }
+.cc-top #restoreButton { height: 32px; }

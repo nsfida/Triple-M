@@ -1,0 +1,1874 @@
+/* =====================================================================
+   Vehicles Center — vehicles/app.js
+   ---------------------------------------------------------------------
+   Fleet register, registrations (RTA), Salik tags, rental rates, status,
+   work orders, imports (RTA file + quick-update CSV), reports & exports.
+   Uses the shared runtime (assets/js/core.js) → window.PCR.
+   Database: migrations/SQL_008.sql (schema "vc", functions vc_*).
+   ===================================================================== */
+(function (global) {
+'use strict';
+const { U, API, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Apps, Theme, ROOT } = global.PCR;
+
+/* ------------------------------ vocabularies ------------------------------ */
+const STATUS = {
+  available:   { label: 'Available',         tone: 'green',  icon: 'check',    active: true },
+  rented:      { label: 'Rented',            tone: 'blue',   icon: 'key',      active: true },
+  reserved:    { label: 'Reserved',          tone: 'violet', icon: 'calendar', active: true },
+  maintenance: { label: 'Under maintenance', tone: 'amber',  icon: 'wrench',   active: true },
+  accident:    { label: 'Accident / repair', tone: 'orange', icon: 'alert',    active: true },
+  confiscated: { label: 'Confiscated',       tone: 'rose',   icon: 'lock',     active: true },
+  stolen:      { label: 'Stolen',            tone: 'rose',   icon: 'flag',     active: false },
+  total_loss:  { label: 'Total loss',        tone: 'slate',  icon: 'x',        active: false },
+  sold:        { label: 'Sold',              tone: 'slate',  icon: 'cash',     active: false },
+  inactive:    { label: 'Inactive',          tone: 'slate',  icon: 'pause',    active: false }
+};
+const WO_STATUS = {
+  open:          { label: 'Open',              tone: 'sky',   active: true },
+  in_progress:   { label: 'In progress',       tone: 'blue',  active: true },
+  waiting_parts: { label: 'Waiting for parts', tone: 'amber', active: true },
+  completed:     { label: 'Completed',         tone: 'green', active: false },
+  cancelled:     { label: 'Cancelled',         tone: 'slate', active: false }
+};
+const WO_TYPES = { service: 'Service', repair: 'Repair', accident: 'Accident repair', tyres: 'Tyres', battery: 'Battery', inspection: 'Inspection',
+  registration: 'Registration / passing', cleaning: 'Cleaning', bodywork: 'Body work', other: 'Other' };
+const PRIORITY = { low: { label: 'Low', tone: 'slate' }, normal: { label: 'Normal', tone: 'sky' }, high: { label: 'High', tone: 'amber' }, urgent: { label: 'Urgent', tone: 'rose' } };
+const EMIRATES = ['Dubai', 'Abu Dhabi', 'Sharjah', 'Ajman', 'Umm Al Quwain', 'Ras Al Khaimah', 'Fujairah'];
+
+/* Every vehicle field: forms, CSV template/import and exports use this one list */
+const FIELDS = [
+  // identity
+  { k: 'chassis_no', l: 'Chassis No', g: 'Vehicle', req: true, mono: true },
+  { k: 'make', l: 'Make', g: 'Vehicle' },
+  { k: 'model', l: 'Model', g: 'Vehicle' },
+  { k: 'model_year', l: 'Model year', g: 'Vehicle', t: 'int' },
+  { k: 'color', l: 'Colour', g: 'Vehicle' },
+  { k: 'body_type', l: 'Body type', g: 'Vehicle', opts: ['Sedan', 'Hatchback', 'SUV', 'Crossover', 'MPV', 'Pickup', 'Van', 'Coupe', 'Convertible'] },
+  { k: 'fuel_type', l: 'Fuel', g: 'Vehicle', opts: ['Petrol', 'Diesel', 'Hybrid', 'Electric'] },
+  { k: 'transmission', l: 'Transmission', g: 'Vehicle', opts: ['Automatic', 'Manual'] },
+  { k: 'seats', l: 'Seats', g: 'Vehicle', t: 'int' },
+  { k: 'fleet_no', l: 'Fleet No', g: 'Vehicle' },
+  // plate
+  { k: 'plate_no', l: 'Plate No', g: 'Plate', mono: true },
+  { k: 'plate_code', l: 'Plate code', g: 'Plate' },
+  { k: 'plate_category', l: 'Plate category', g: 'Plate', opts: ['Private', 'Rent a car', 'Commercial', 'Export'] },
+  { k: 'emirate', l: 'Emirate', g: 'Plate', opts: EMIRATES },
+  // status
+  { k: 'status', l: 'Status', g: 'Status', opts: Object.keys(STATUS), optLabel: s => STATUS[s].label },
+  { k: 'status_note', l: 'Status note', g: 'Status' },
+  { k: 'location', l: 'Location / branch', g: 'Status' },
+  // registration & insurance
+  { k: 'reg_issue_date', l: 'Registration issue', g: 'Registration', t: 'date' },
+  { k: 'reg_expiry_date', l: 'Registration expiry', g: 'Registration', t: 'date' },
+  { k: 'insurance_company', l: 'Insurance company', g: 'Registration' },
+  { k: 'insurance_policy_no', l: 'Insurance policy No', g: 'Registration' },
+  { k: 'insurance_expiry', l: 'Insurance expiry', g: 'Registration', t: 'date' },
+  { k: 'mortgaged_by', l: 'Mortgaged by', g: 'Registration' },
+  { k: 'fines_amount', l: 'Traffic fines (AED)', g: 'Registration', t: 'num' },
+  { k: 'fines_count', l: 'No. of fines', g: 'Registration', t: 'int' },
+  // salik
+  { k: 'salik_tag_id', l: 'Salik tag ID', g: 'Salik', mono: true },
+  { k: 'salik_account_no', l: 'Salik account No', g: 'Salik' },
+  { k: 'salik_tag_date', l: 'Salik tag date', g: 'Salik', t: 'date' },
+  { k: 'salik_notes', l: 'Salik notes', g: 'Salik' },
+  // rates
+  { k: 'rate_daily', l: 'Daily rate', g: 'Rates', t: 'num' },
+  { k: 'rate_weekly', l: 'Weekly rate', g: 'Rates', t: 'num' },
+  { k: 'rate_monthly', l: 'Monthly rate', g: 'Rates', t: 'num' },
+  { k: 'deposit_amount', l: 'Security deposit', g: 'Rates', t: 'num' },
+  { k: 'km_limit_daily', l: 'KM limit / day', g: 'Rates', t: 'int' },
+  { k: 'km_limit_monthly', l: 'KM limit / month', g: 'Rates', t: 'int' },
+  { k: 'extra_km_rate', l: 'Extra KM rate', g: 'Rates', t: 'num' },
+  // odometer & service
+  { k: 'odometer', l: 'Odometer (km)', g: 'Service', t: 'int' },
+  { k: 'odometer_date', l: 'Odometer date', g: 'Service', t: 'date' },
+  { k: 'last_service_date', l: 'Last service date', g: 'Service', t: 'date' },
+  { k: 'last_service_km', l: 'Last service km', g: 'Service', t: 'int' },
+  { k: 'service_interval_km', l: 'Service interval km', g: 'Service', t: 'int' },
+  { k: 'next_service_km', l: 'Next service km', g: 'Service', t: 'int' },
+  { k: 'next_service_date', l: 'Next service date', g: 'Service', t: 'date' },
+  // purchase / disposal
+  { k: 'purchase_date', l: 'Purchase date', g: 'Ownership', t: 'date' },
+  { k: 'purchase_price', l: 'Purchase price', g: 'Ownership', t: 'num' },
+  { k: 'supplier', l: 'Supplier / dealer', g: 'Ownership' },
+  { k: 'sale_date', l: 'Sale date', g: 'Ownership', t: 'date' },
+  { k: 'sale_price', l: 'Sale price', g: 'Ownership', t: 'num' },
+  { k: 'buyer', l: 'Buyer', g: 'Ownership' },
+  { k: 'notes', l: 'Notes', g: 'Notes', t: 'text' }
+];
+const FIELD = Object.fromEntries(FIELDS.map(f => [f.k, f]));
+const GROUPS = [...new Set(FIELDS.map(f => f.g))];
+
+/* ------------------------------ state ------------------------------ */
+const State = {
+  user: null, level: 'view', vehicles: [], byId: new Map(), wos: null, settings: {}, view: null,
+  built: {}, tables: {}, events: null, loadedAt: null,
+  ui: { fleet: { chip: 'active', make: '', reg: '', loc: '' }, wo: { chip: 'active' }, reg: { chip: 'attention' }, salik: { chip: 'all' }, rates: { mode: 'models' } }
+};
+const canEdit = () => State.level === 'edit';
+const isAdmin = () => State.user && State.user.role === 'admin';
+const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1000, currency: 'AED', vat_rate: 5 }, State.settings.general || {});
+
+/* ------------------------------ helpers ------------------------------ */
+const V = {
+  plate(v) { return [v.plate_code, v.plate_no].filter(Boolean).join(' ') || '—'; },
+  plateFull(v) { return [v.emirate, v.plate_category, V.plate(v)].filter(Boolean).join(' · '); },
+  name(v) { return [v.make, v.model].filter(Boolean).join(' ') || 'Unknown model'; },
+  title(v) { return `${V.name(v)}${v.model_year ? ' ' + v.model_year : ''}`; },
+  daysTo(d) { if (!d) return null; const n = U.dayNum(d); return n == null ? null : n - U.todayNum(); },
+  regState(v) {
+    if (!STATUS[v.status] || !STATUS[v.status].active) return 'off';
+    const d = V.daysTo(v.reg_expiry_date);
+    if (d == null) return 'none';
+    return d < 0 ? 'expired' : d <= gen().reg_alert_days ? 'due' : 'ok';
+  },
+  serviceDue(v) {
+    if (!STATUS[v.status] || !STATUS[v.status].active) return false;
+    if (v.next_service_km && v.odometer && v.odometer >= v.next_service_km - (+gen().service_alert_km || 0)) return true;
+    const d = V.daysTo(v.next_service_date); return d != null && d <= 7;
+  },
+  enrich(v) {
+    v.plate = V.plate(v); v.name = V.name(v);
+    v.reg_days = V.daysTo(v.reg_expiry_date);
+    v.reg_state = V.regState(v);
+    v.active = !!(STATUS[v.status] && STATUS[v.status].active);
+    v.service_due = V.serviceDue(v);
+    v.search = [v.plate_no, v.plate_code, v.plate, v.chassis_no, v.make, v.model, v.model_year, v.fleet_no, v.salik_tag_id, v.color, v.location,
+      STATUS[v.status] && STATUS[v.status].label, v.mortgaged_by, v.notes].filter(x => x != null && x !== '').join(' ').toLowerCase();
+    return v;
+  },
+  set(list) {
+    State.vehicles = list.map(V.enrich);
+    State.byId = new Map(State.vehicles.map(v => [v.id, v]));
+  },
+  upsert(v) {
+    if (!v) return;
+    V.enrich(v);
+    const i = State.vehicles.findIndex(x => x.id === v.id);
+    if (i >= 0) State.vehicles[i] = v; else State.vehicles.push(v);
+    State.byId.set(v.id, v);
+  },
+  active() { return State.vehicles.filter(v => v.active); }
+};
+
+/* ------------------------------ renderers ------------------------------ */
+const R = {
+  status(s, sm) { const x = STATUS[s] || { label: s || '—', tone: 'slate' }; return `<span class="chip ${sm ? 'sm ' : ''}t-${x.tone}">${U.esc(x.label)}</span>`; },
+  wo(s) { const x = WO_STATUS[s] || { label: s, tone: 'slate' }; return `<span class="chip sm t-${x.tone}">${U.esc(x.label)}</span>`; },
+  prio(p) { const x = PRIORITY[p] || PRIORITY.normal; return `<span class="chip sm plain t-${x.tone}">${x.label}</span>`; },
+  reg(v) {
+    const d = v.reg_days;
+    if (v.reg_state === 'off') return v.reg_expiry_date ? `<span class="muted">${U.fmtDate(v.reg_expiry_date)}</span>` : '—';
+    if (d == null) return '<span class="chip sm t-slate">No expiry</span>';
+    const tone = v.reg_state === 'expired' ? 'rose' : v.reg_state === 'due' ? 'amber' : 'green';
+    const txt = d < 0 ? `expired ${-d}d ago` : d === 0 ? 'expires today' : `${d}d left`;
+    return `<span class="reg-cell"><span>${U.fmtDate(v.reg_expiry_date)}</span><span class="chip sm t-${tone}">${txt}</span></span>`;
+  },
+  plate(v) { return `<span class="plate"><i>${U.esc(v.plate_code || '')}</i>${U.esc(v.plate_no || '—')}</span>`; },
+  vehicle(v) { return `<div class="cell-main">${U.esc(V.name(v))}${v.model_year ? ` <span class="muted">${v.model_year}</span>` : ''}</div><span class="cell-sub mono">${U.esc(v.chassis_no)}</span>`; },
+  money(n) { return n == null || n === '' ? '<span class="muted">—</span>' : `<span class="amt">${U.money(n)}</span>`; },
+  ago(ts) {
+    if (!ts) return '';
+    const s = (Date.now() - new Date(ts).getTime()) / 1000;
+    if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + 'm ago'; if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+    if (s < 86400 * 30) return Math.floor(s / 86400) + 'd ago'; return U.fmtDate(new Date(ts));
+  },
+  input(f, v, opt) {
+    opt = opt || {};
+    const val = v == null ? '' : v;
+    const id = (opt.prefix || 'f_') + f.k, dis = opt.disabled ? 'disabled' : '';
+    let ctl;
+    if (f.opts) {
+      const opts = f.opts.slice(); if (val && !opts.includes(val)) opts.unshift(val);
+      ctl = `<select class="select" id="${id}" data-k="${f.k}" ${dis}>${f.k === 'status' ? '' : '<option value=""></option>'}${opts.map(o => `<option value="${U.esc(o)}" ${String(o) === String(val) ? 'selected' : ''}>${U.esc(f.optLabel ? f.optLabel(o) : o)}</option>`).join('')}</select>`;
+    } else if (f.t === 'text') ctl = `<textarea class="input" id="${id}" data-k="${f.k}" rows="3" ${dis}>${U.esc(val)}</textarea>`;
+    else {
+      const type = f.t === 'date' ? 'date' : (f.t === 'num' || f.t === 'int') ? 'number' : 'text';
+      ctl = `<input class="input${f.mono ? ' mono' : ''}" id="${id}" data-k="${f.k}" type="${type}" ${f.t === 'num' ? 'step="0.01" min="0"' : f.t === 'int' ? 'step="1" min="0"' : ''} value="${U.esc(f.t === 'date' ? (U.isoDate(val) || '') : val)}" ${dis}>`;
+    }
+    return `<label class="field${f.t === 'text' ? ' span-all' : ''}"><span>${U.esc(f.l)}${f.req ? ' *' : ''}</span>${ctl}</label>`;
+  }
+};
+
+/** Read inputs [data-k] inside a container → patch with only changed values */
+function readForm(box, orig) {
+  const out = {};
+  $$('[data-k]', box).forEach(el => {
+    const f = FIELD[el.dataset.k]; if (!f) return;
+    let v = el.value.trim();
+    if (f.t === 'num') v = v === '' ? null : U.r2(+v);
+    else if (f.t === 'int') v = v === '' ? null : Math.round(+v);
+    else if (v === '') v = null;
+    const o = orig ? orig[f.k] : undefined;
+    const same = f.t === 'date' ? (U.isoDate(o) || null) === v : (o == null ? null : (f.t === 'num' || f.t === 'int') ? +o : String(o)) === v;
+    if (!orig || !same) out[f.k] = v;
+  });
+  return out;
+}
+
+/* =====================================================================
+   App shell — boot, session, routing, data
+   ===================================================================== */
+const VIEW_META = {
+  dashboard:     ['Dashboard', 'Fleet at a glance: status, registrations, fines and maintenance'],
+  fleet:         ['Vehicles', 'Every vehicle in the fleet · click a row for the full vehicle panel'],
+  registrations: ['Registrations', 'RTA registration expiry, insurance, mortgage and traffic fines'],
+  salik:         ['Salik tags', 'Salik tag ID for every vehicle'],
+  rates:         ['Rental rates', 'Daily, weekly and monthly rates — per model or per vehicle'],
+  workorders:    ['Work orders', 'Service, repairs and maintenance jobs · create, track and print'],
+  import:        ['Import & update', 'RTA vehicles file and the quick-update CSV · new cars are added, nothing is deleted'],
+  reports:       ['Reports', 'Fleet, status, registration, fines, work-order and single-vehicle reports'],
+  activity:      ['Activity', 'Every change to every vehicle'],
+  settings:      ['Settings', 'Alerts, work-order print settings and your account']
+};
+
+const App = {
+  async boot() {
+    Exporter.meta = () => ({ company: 'Premium Car Rentals', user: State.user ? State.user.username : '', brand: 'Vehicles Center' });
+    API.onExpired = () => this.toLogin(true);
+    try { API.init(); } catch (e) { this.hideBoot(); return Toast.err(e.message); }
+    const s = API.loadSession();
+    if (!s || !s.token) return this.toLogin();
+    API.token = s.token;
+    try { await this.load(true); }
+    catch (e) {
+      if (/access|SESSION|sign in/i.test(e.message)) {
+        if (/do not have access/i.test(e.message)) { location.replace(ROOT + '?denied=vc'); return; }
+        return this.toLogin();
+      }
+      this.hideBoot(); $('#app').hidden = false;
+      $('#views').innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('database')}</div><h3>The Vehicles Center could not be opened</h3><p>${U.esc(e.message)}</p><button class="btn btn-primary" onclick="location.reload()">${icon('refresh')}Try again</button></div>`;
+      return;
+    }
+    this.enter();
+    this.hideBoot();
+  },
+  hideBoot() { const b = $('#boot'); if (!b) return; b.classList.add('out'); setTimeout(() => b.remove(), 350); },
+  toLogin(expired) { API.clearSession(); location.replace(ROOT + '?' + (expired ? 'expired=1&' : '') + 'next=' + encodeURIComponent('vehicles/' + location.hash)); },
+  async logout() {
+    try { if (API.token) await API.rpc('dw_logout', { p_token: API.token }); } catch (e) { /* ignore */ }
+    API.clearSession(); API.token = null; location.replace(ROOT);
+  },
+
+  /** Load the whole fleet (one call) + work orders. initial=true on page load. */
+  async load(initial, manual) {
+    const btn = $('#refreshBtn'); if (btn) btn.classList.add('spin');
+    try {
+      const [b, w] = await Promise.all([API.call('vc_bootstrap'), API.call('vc_work_orders', { p_vehicle: null })]);
+      State.user = b.user;
+      State.level = b.user.role === 'admin' ? 'edit' : (b.user.vc_access || 'none');
+      State.settings = b.settings || {};
+      V.set(b.vehicles || []);
+      State.wos = (w || []).map(WO.enrich);
+      State.loadedAt = new Date();
+      if (!initial) { State.built = {}; this.badges(); this.route(); if (Drawer.id) Drawer.render(); if (manual) Toast.ok('Fleet reloaded', `${U.plural(State.vehicles.length, 'vehicle')} · ${U.plural(State.wos.length, 'work order')}`); }
+    } finally { if (btn) btn.classList.remove('spin'); }
+  },
+  /** Replace one vehicle after a save, refresh what shows it */
+  vehicleChanged(v) {
+    V.upsert(v);
+    this.badges();
+    if (Drawer.id === v.id) Drawer.render();
+    this.refreshView();
+  },
+  refreshView() {
+    const v = State.view; if (!v) return;
+    if (Views[v] && Views[v].update && State.built[v]) Views[v].update($('#view-' + v));
+    else this.route();
+  },
+  enter() {
+    $('#app').hidden = false;
+    const u = State.user || {};
+    $('#userName').textContent = u.full_name || u.username;
+    $('#userRole').textContent = u.role === 'admin' ? 'Administrator' : canEdit() ? 'Vehicles · can edit' : 'Vehicles · view only';
+    $('#userAvatar').textContent = U.initials(u.full_name || u.username);
+    $('#navApps').innerHTML = Apps.navHtml('vc', u);
+    $('#addVehicleBtn').hidden = !canEdit();
+    try { if (localStorage.getItem('dw_side') === 'collapsed') $('#app').classList.add('collapsed'); } catch (e) { /* */ }
+    this.bindShell();
+    this.badges();
+    this.route();
+  },
+  bindShell() {
+    window.addEventListener('hashchange', () => this.route());
+    $('#logoutBtn').addEventListener('click', async () => { if (await Modal.confirm('Sign out?', 'You will need your user ID and password to sign in again.', 'Sign out')) this.logout(); });
+    $('#refreshBtn').addEventListener('click', () => this.load(false, true).catch(e => Toast.err('Could not reload', e.message)));
+    $('#addVehicleBtn').addEventListener('click', () => Forms.vehicle(null));
+    Theme.bindButton($('#themeBtn'));
+    $('#sideCollapse').addEventListener('click', () => { const c = $('#app').classList.toggle('collapsed'); try { localStorage.setItem('dw_side', c ? 'collapsed' : ''); } catch (e) { /* */ } });
+    $('#menuBtn').addEventListener('click', () => $('#app').classList.toggle('menu-open'));
+    $('#nav').addEventListener('click', () => $('#app').classList.remove('menu-open'));
+    $('#scrim').addEventListener('click', () => Drawer.close());
+    document.addEventListener('click', e => { if (!e.target.closest('[data-dd]')) $$('.dd.open').forEach(d => d.classList.remove('open')); });
+    document.addEventListener('click', e => {
+      const dd = e.target.closest('[data-dd] > .btn');
+      if (dd && !e.target.closest('.dt')) { const p = dd.parentElement; const was = p.classList.contains('open'); $$('.dd.open').forEach(d => d.classList.remove('open')); if (!was) p.classList.add('open'); e.stopPropagation(); }
+      const vo = e.target.closest('[data-open-vehicle]');
+      if (vo) { e.preventDefault(); Drawer.open(+vo.dataset.openVehicle); }
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { if (!$('#modalWrap').hidden) return; if ($('#drawer').classList.contains('open')) Drawer.close(); else $('#gsResults').hidden = true; }
+      if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#gsInput').focus(); }
+    });
+    this.bindSearch();
+  },
+  bindSearch() {
+    const inp = $('#gsInput'), box = $('#gsResults');
+    let idx = 0, results = [];
+    const draw = () => {
+      box.innerHTML = results.length ? results.map((v, i) => `<div class="gs-item ${i === idx ? 'active' : ''}" data-id="${v.id}">
+          <span class="avatar vc-av">${icon('car')}</span><div style="min-width:0"><b>${U.esc(v.plate)} · ${U.esc(V.title(v))}</b><small class="mono">${U.esc(v.chassis_no)}${v.salik_tag_id ? ' · Salik ' + U.esc(v.salik_tag_id) : ''}</small></div>
+          <span class="stage">${R.status(v.status, true)}</span></div>`).join('') : '<div class="gs-empty">No matching vehicle</div>';
+    };
+    inp.addEventListener('input', U.debounce(() => {
+      const q = inp.value.trim().toLowerCase();
+      if (!q) { box.hidden = true; return; }
+      const terms = q.split(/\s+/), qs = q.replace(/\s+/g, '');
+      results = State.vehicles.filter(v => terms.every(t => v.search.includes(t)) || (qs.length >= 3 && (v.plate.replace(/\s/g, '').toLowerCase().includes(qs) || v.chassis_no.toLowerCase().includes(qs))))
+        .sort((a, b) => (b.active - a.active)).slice(0, 8);
+      idx = 0; draw(); box.hidden = false;
+    }, 100));
+    inp.addEventListener('keydown', e => {
+      if (box.hidden) return;
+      if (e.key === 'ArrowDown') { idx = Math.min(results.length - 1, idx + 1); draw(); e.preventDefault(); }
+      if (e.key === 'ArrowUp') { idx = Math.max(0, idx - 1); draw(); e.preventDefault(); }
+      if (e.key === 'Enter' && results[idx]) { Drawer.open(results[idx].id); box.hidden = true; inp.blur(); }
+    });
+    box.addEventListener('click', e => { const it = e.target.closest('[data-id]'); if (it) { Drawer.open(+it.dataset.id); box.hidden = true; } });
+    document.addEventListener('click', e => { if (!e.target.closest('#globalSearch')) box.hidden = true; });
+  },
+  badges() {
+    const act = V.active();
+    const set = (k, n) => { const b = $(`[data-badge="${k}"]`); if (b) { b.textContent = n ? U.int(n) : ''; b.hidden = !n; } };
+    set('fleet', act.length);
+    set('registrations', act.filter(v => v.reg_state === 'expired' || v.reg_state === 'due').length);
+    set('salik', act.filter(v => !v.salik_tag_id).length);
+    set('workorders', (State.wos || []).filter(w => WO_STATUS[w.status] && WO_STATUS[w.status].active).length);
+  },
+  route() {
+    let v = (location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard');
+    if (!VIEW_META[v]) v = 'dashboard';
+    State.view = v;
+    $$('#nav a[data-view]').forEach(a => a.classList.toggle('active', a.dataset.view === v));
+    $$('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
+    $('#pageTitle').textContent = VIEW_META[v][0];
+    $('#pageSub').textContent = VIEW_META[v][1];
+    document.title = VIEW_META[v][0] + ' · Vehicles Center';
+    const el = $('#view-' + v);
+    const always = ['dashboard', 'activity', 'settings', 'reports'];
+    if (always.includes(v) || !State.built[v]) { Views[v].build(el); State.built[v] = true; }
+    if (Views[v].update) Views[v].update(el);
+    $('.views').scrollTop = 0; window.scrollTo(0, 0);
+  }
+};
+const Views = {};
+
+/** Save a vehicle patch (id null = new). Returns the saved vehicle. */
+async function saveVehicle(id, patch, quiet) {
+  const v = await API.call('vc_save_vehicle', { p_id: id, p_data: patch });
+  App.vehicleChanged(v);
+  if (!quiet) Toast.ok(id ? 'Vehicle updated' : 'Vehicle added', `${V.plate(v)} · ${V.title(v)}`);
+  return State.byId.get(v.id);
+}
+
+/* =====================================================================
+   Dashboard
+   ===================================================================== */
+Views.dashboard = {
+  build(el) {
+    const all = State.vehicles, act = V.active(), g = gen();
+    if (!all.length) {
+      el.innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('car')}</div><h3>No vehicles yet</h3>
+        <p>Import the RTA <b>Report Of Vehicles</b> file (my-vehicles.xls) to load the whole fleet in one go, or add vehicles one by one.</p>
+        <div class="btn-group">${canEdit() ? `<a class="btn btn-primary" href="#/import">${icon('upload')}Import vehicles</a><button class="btn" id="dbAdd">${icon('plus')}Add a vehicle</button>` : '<span class="muted">Ask an editor to import the fleet.</span>'}</div></div>`;
+      const a = $('#dbAdd', el); if (a) a.addEventListener('click', () => Forms.vehicle(null));
+      return;
+    }
+    const by = s => act.filter(v => v.status === s).length;
+    const expired = act.filter(v => v.reg_state === 'expired'), due = act.filter(v => v.reg_state === 'due');
+    const finesV = act.filter(v => +v.fines_amount > 0), fines = U.sum(finesV, v => +v.fines_amount);
+    const woOpen = (State.wos || []).filter(w => WO_STATUS[w.status].active);
+    const off = all.filter(v => !v.active);
+    const util = act.length ? Math.round(by('rented') / act.length * 100) : 0;
+    const noSalik = act.filter(v => !v.salik_tag_id).length, noRate = act.filter(v => !v.rate_daily).length, svc = act.filter(v => v.service_due).length;
+    const hour = new Date().getHours();
+    const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    el.innerHTML = `
+      <div class="hero vc-hero">
+        <div class="grow"><h2>${greet}, ${U.esc((State.user.full_name || State.user.username).split(' ')[0])}</h2>
+          <p>${U.int(act.length)} vehicles in the active fleet · ${U.int(by('available'))} available · ${U.int(by('rented'))} rented (${util}% utilisation) · ${U.int(expired.length + due.length)} registrations need attention.</p></div>
+        <div class="btn-group">
+          ${canEdit() ? `<a class="btn" href="#/import">${icon('upload')}Import / renew</a><button class="btn" id="dbWo">${icon('wrench')}New work order</button>` : ''}
+          <a class="btn" href="#/reports">${icon('chart')}Reports</a>
+        </div>
+      </div>
+      <div class="kpis">
+        ${this.kpi('t-indigo', 'car', 'Active fleet', U.int(act.length), `${U.int(all.length)} on record · ${U.int(off.length)} off-fleet`, '#/fleet', 'active')}
+        ${this.kpi('t-green', 'check', 'Available', U.int(by('available')), `${by('reserved') ? `${by('reserved')} reserved · ` : ''}ready to rent`, '#/fleet', 'available')}
+        ${this.kpi('t-blue', 'key', 'Rented', U.int(by('rented')), `<div class="progress" style="margin-top:6px"><span style="width:${util}%"></span></div><small>${util}% of the active fleet</small>`, '#/fleet', 'rented')}
+        ${this.kpi('t-amber', 'wrench', 'Off the road', U.int(by('maintenance') + by('accident') + by('confiscated')), `${by('maintenance')} maintenance · ${by('accident')} accident · ${by('confiscated')} confiscated`, '#/fleet', 'offroad')}
+        ${this.kpi('t-rose', 'calendar', 'Registration', U.int(expired.length + due.length), `<span class="chip sm t-rose">${expired.length} expired</span><span class="chip sm t-amber">${due.length} within ${g.reg_alert_days}d</span>`, '#/registrations')}
+        ${this.kpi('t-orange', 'receipt', 'Traffic fines', `<small>${g.currency}</small>${U.compact(fines)}`, `${U.plural(finesV.length, 'vehicle')} · ${U.int(U.sum(finesV, v => +v.fines_count))} fines`, '#/registrations', null, 'fines')}
+        ${this.kpi('t-violet', 'wrench', 'Open work orders', U.int(woOpen.length), `${woOpen.filter(w => w.priority === 'urgent' || w.priority === 'high').length} high / urgent · ${svc} service due`, '#/workorders')}
+        ${this.kpi('t-teal', 'tag', 'Data gaps', U.int(noSalik + noRate), `${noSalik} without Salik tag · ${noRate} without daily rate`, noSalik ? '#/salik' : '#/rates')}
+      </div>
+      <div class="grid g-12">
+        <div class="card"><div class="card-head"><div><h3>Fleet by status</h3><p>All vehicles on record · click a status to open the list</p></div></div>
+          <div class="card-body"><div class="vc-stack" id="dbStack"></div><div class="vc-legend" id="dbLegend"></div>
+            <div class="vc-sub-h">Active fleet by model year</div><div class="vc-years" id="dbYears"></div>
+            <div class="vc-sub-h">Insurance &amp; finance</div><div class="vc-legend" id="dbIns"></div></div></div>
+        <div class="card"><div class="card-head"><div><h3>Needs attention</h3><p>Click an item to open the list</p></div></div>
+          <div class="card-body"><div class="attn" id="dbAttn"></div></div></div>
+      </div>
+      <div class="grid g-3 mt">
+        <div class="card"><div class="card-head"><div><h3>Registration expiries</h3><p>Active fleet · next 6 months</p></div></div><div class="card-body"><div class="vc-bars" id="dbReg"></div></div></div>
+        <div class="card"><div class="card-head"><div><h3>Fleet by model</h3><p>Active vehicles · top 10</p></div></div><div class="card-body"><div class="vc-hbars" id="dbModels"></div></div></div>
+        <div class="card"><div class="card-head"><div><h3>Recent activity</h3><p>Latest changes</p></div><span class="spacer"></span><a class="btn btn-xs" href="#/activity">All</a></div><div class="card-body"><div class="vc-feed" id="dbFeed"><div class="skeleton" style="height:120px"></div></div></div></div>
+      </div>`;
+    el.querySelectorAll('[data-href]').forEach(c => c.addEventListener('click', () => { if (c.dataset.chip) State.ui.fleet.chip = c.dataset.chip; if (c.dataset.regchip) State.ui.reg.chip = c.dataset.regchip; location.hash = c.dataset.href; if (State.built.fleet && c.dataset.href === '#/fleet') Views.fleet.update($('#view-fleet')); }));
+    const wo = $('#dbWo', el); if (wo) wo.addEventListener('click', () => WO.edit(null));
+    this.stack(el); this.attn(el, expired, due, finesV, woOpen); this.regBars(el, act); this.models(el, act); this.feed(el);
+  },
+  kpi(tone, ic, label, value, sub, href, chip, regchip) {
+    return `<div class="card kpi ${tone} ${href ? 'click' : ''}" ${href ? `data-href="${href}"` : ''} ${chip ? `data-chip="${chip}"` : ''} ${regchip ? `data-regchip="${regchip}"` : ''}><div class="kpi-top"><span class="kpi-ico">${icon(ic)}</span><span class="kpi-label">${label}</span></div>
+      <div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div>`;
+  },
+  stack(el) {
+    const all = State.vehicles, tot = all.length || 1;
+    const rows = Object.keys(STATUS).map(s => ({ s, n: all.filter(v => v.status === s).length })).filter(x => x.n);
+    $('#dbStack', el).innerHTML = rows.map(x => `<span class="t-${STATUS[x.s].tone}" style="flex:${x.n}" title="${STATUS[x.s].label}: ${x.n}" data-st="${x.s}"></span>`).join('');
+    $('#dbLegend', el).innerHTML = rows.map(x => `<button class="vc-leg t-${STATUS[x.s].tone}" data-st="${x.s}"><i></i>${STATUS[x.s].label}<b>${U.int(x.n)}</b><small>${Math.round(x.n / tot * 100)}%</small></button>`).join('');
+    const act = V.active(), yrs = {};
+    act.forEach(v => { const y = v.model_year || '—'; yrs[y] = (yrs[y] || 0) + 1; });
+    const ys = Object.entries(yrs).sort((a, b) => String(b[0]).localeCompare(String(a[0]))), ymax = Math.max(1, ...ys.map(x => x[1]));
+    $('#dbYears', el).innerHTML = ys.map(([y, n]) => `<div class="vc-year"><b>${n}</b><span style="height:${Math.max(4, n / ymax * 100)}%"></span><small>${y}</small></div>`).join('');
+    const ins = {}; act.forEach(v => { const k = v.insurance_company || 'Not recorded'; ins[k] = (ins[k] || 0) + 1; });
+    const fin = {}; act.forEach(v => { if (v.mortgaged_by) fin[v.mortgaged_by] = (fin[v.mortgaged_by] || 0) + 1; });
+    $('#dbIns', el).innerHTML = Object.entries(ins).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="vc-leg t-teal"><i></i>${U.esc(U.titleCase(k))}<b>${n}</b></div>`).join('') +
+      Object.entries(fin).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="vc-leg t-violet" data-fin="1"><i></i>Mortgaged · ${U.esc(U.titleCase(k))}<b>${n}</b></div>`).join('');
+    $$('[data-fin]', el).forEach(b => b.addEventListener('click', () => { State.ui.reg.chip = 'mortgaged'; location.hash = '#/registrations'; }));
+    $$('[data-st]', el).forEach(b => b.addEventListener('click', () => { State.ui.fleet.chip = b.dataset.st; location.hash = '#/fleet'; if (State.built.fleet) Views.fleet.update($('#view-fleet')); }));
+  },
+  attn(el, expired, due, finesV, woOpen) {
+    const act = V.active();
+    const items = [
+      ['rose', 'calendar', 'Registration expired', 'Renew with RTA, then re-import the file', expired.length, () => { State.ui.reg.chip = 'expired'; location.hash = '#/registrations'; }],
+      ['amber', 'clock', `Registration due ≤ ${gen().reg_alert_days} days`, 'Plan the renewal / passing', due.length, () => { State.ui.reg.chip = 'due'; location.hash = '#/registrations'; }],
+      ['orange', 'receipt', 'Vehicles with traffic fines', `${gen().currency} ${U.money(U.sum(finesV, v => +v.fines_amount))}`, finesV.length, () => { State.ui.reg.chip = 'fines'; location.hash = '#/registrations'; }],
+      ['violet', 'wrench', 'Service due', 'Odometer near the next service', act.filter(v => v.service_due).length, () => { State.ui.fleet.chip = 'service'; location.hash = '#/fleet'; }],
+      ['amber', 'wrench', 'Open work orders', `${woOpen.filter(w => w.due_on && V.daysTo(w.due_on) < 0).length} past due date`, woOpen.length, () => { State.ui.wo.chip = 'active'; location.hash = '#/workorders'; }],
+      ['sky', 'tag', 'No Salik tag', 'Add the tag ID', act.filter(v => !v.salik_tag_id).length, () => { State.ui.salik.chip = 'missing'; location.hash = '#/salik'; }],
+      ['teal', 'coins', 'No rental rates', 'Set daily / weekly / monthly rates', act.filter(v => !v.rate_daily && !v.rate_weekly && !v.rate_monthly).length, () => { location.hash = '#/rates'; }],
+      ['slate', 'shield', 'Mortgaged vehicles', 'Financed through a bank / dealer', act.filter(v => v.mortgaged_by).length, () => { State.ui.reg.chip = 'mortgaged'; location.hash = '#/registrations'; }]
+    ];
+    const box = $('#dbAttn', el);
+    box.innerHTML = items.map(([t, ic, l, h, n], i) => `<div class="attn-item t-${t}" data-i="${i}" style="${n ? '' : 'opacity:.5'}"><span class="ico">${icon(ic)}</span><div class="grow"><b>${l}</b><small>${U.esc(h)}</small></div><span class="count">${U.int(n)}</span></div>`).join('');
+    $$('[data-i]', box).forEach(a => a.addEventListener('click', () => { items[+a.dataset.i][5](); if (State.view && State.built[State.view] && Views[State.view].update) Views[State.view].update($('#view-' + State.view)); }));
+  },
+  regBars(el, act) {
+    const months = [];
+    const t = new Date(); for (let i = 0; i < 6; i++) { const d = new Date(t.getFullYear(), t.getMonth() + i, 1); months.push(`${d.getFullYear()}-${U.pad(d.getMonth() + 1)}`); }
+    const expired = act.filter(v => v.reg_state === 'expired').length;
+    const rows = [{ k: 'expired', l: 'Expired', n: expired, tone: 'rose' }].concat(months.map(m => ({ k: m, l: U.monthLabel(m), n: act.filter(v => U.monthKey(v.reg_expiry_date) === m).length, tone: m === months[0] ? 'amber' : 'indigo' })));
+    const max = Math.max(1, ...rows.map(r => r.n));
+    $('#dbReg', el).innerHTML = rows.map(r => `<div class="vc-bar t-${r.tone}" title="${r.l}: ${r.n}"><b>${r.n || ''}</b><span style="height:${Math.max(2, r.n / max * 100)}%"></span><small>${r.l}</small></div>`).join('');
+  },
+  models(el, act) {
+    const g = {};
+    act.forEach(v => { const k = V.name(v); (g[k] = g[k] || { n: 0, r: 0 }); g[k].n++; if (v.status === 'rented') g[k].r++; });
+    const rows = Object.entries(g).sort((a, b) => b[1].n - a[1].n).slice(0, 10);
+    const max = Math.max(1, ...rows.map(r => r[1].n));
+    $('#dbModels', el).innerHTML = rows.map(([k, x]) => `<div class="vc-hbar" data-model="${U.esc(k)}" title="${x.r} of ${x.n} rented"><span class="lbl">${U.esc(k)}</span><span class="bar"><i style="width:${x.n / max * 100}%"></i><i class="r" style="width:${x.r / max * 100}%"></i></span><b>${x.n}</b></div>`).join('');
+    $$('[data-model]', el).forEach(b => b.addEventListener('click', () => { State.ui.fleet.chip = 'active'; State.ui.fleet.q = b.dataset.model; location.hash = '#/fleet'; if (State.built.fleet) Views.fleet.update($('#view-fleet')); }));
+  },
+  async feed(el) {
+    try {
+      const ev = await API.call('vc_recent_events', { p_limit: 12 });
+      const box = $('#dbFeed', el); if (!box) return;
+      box.innerHTML = ev.length ? ev.map(e => `<a class="vc-feed-item" href="#" data-open-vehicle="${e.vehicle_id}"><span class="dot t-${Hist.tone(e.kind)}"></span><div><b>${U.esc([e.plate_code, e.plate_no].filter(Boolean).join(' ') || '—')}</b> <span class="muted">${U.esc([e.make, e.model].filter(Boolean).join(' '))}</span><small>${U.esc(e.summary || '')}</small></div><time>${R.ago(e.at)}</time></a>`).join('') : '<p class="muted small">No changes yet.</p>';
+    } catch (e) { const box = $('#dbFeed', el); if (box) box.innerHTML = `<p class="muted small">${U.esc(e.message)}</p>`; }
+  }
+};
+
+/* =====================================================================
+   Vehicles (fleet list)
+   ===================================================================== */
+const FleetCols = {
+  plate: { key: 'plate', label: 'Plate', get: v => v.plate, html: R.plate, sortGet: v => (v.plate_code || '') + String(v.plate_no || '').padStart(8, '0'), xlabel: 'Plate' },
+  vehicle: { key: 'name', label: 'Vehicle', get: v => V.title(v), html: R.vehicle, xlabel: 'Vehicle' },
+  chassis: { key: 'chassis_no', label: 'Chassis No', hidden: true },
+  make: { key: 'make', label: 'Make', hidden: true },
+  model: { key: 'model', label: 'Model', hidden: true },
+  year: { key: 'model_year', label: 'Year', hidden: true },
+  status: { key: 'status', label: 'Status', get: v => STATUS[v.status] ? STATUS[v.status].label : v.status, html: v => `${R.status(v.status, true)}<span class="cell-sub">${v.status_note ? U.esc(v.status_note) : 'since ' + U.fmtDate(new Date(v.status_since))}</span>`, sortGet: v => Object.keys(STATUS).indexOf(v.status) },
+  reg: { key: 'reg_expiry_date', label: 'Registration', get: v => v.reg_expiry_date, html: R.reg, type: 'date', sortGet: v => v.reg_expiry_date || '9999', xlabel: 'Registration expiry' },
+  fleetNo: { key: 'fleet_no', label: 'Fleet No', hidden: true },
+  salik: { key: 'salik_tag_id', label: 'Salik tag', html: v => v.salik_tag_id ? `<span class="mono small">${U.esc(v.salik_tag_id)}</span>` : '<span class="muted">—</span>' },
+  daily: { key: 'rate_daily', label: 'Daily', align: 'right', type: 'num', numeric: true, html: v => R.money(v.rate_daily) },
+  weekly: { key: 'rate_weekly', label: 'Weekly', align: 'right', type: 'num', numeric: true, html: v => R.money(v.rate_weekly) },
+  monthly: { key: 'rate_monthly', label: 'Monthly', align: 'right', type: 'num', numeric: true, html: v => R.money(v.rate_monthly) },
+  odo: { key: 'odometer', label: 'Odometer', align: 'right', numeric: true, html: v => v.odometer ? `<span class="amt">${U.int(v.odometer)}</span>${v.service_due ? '<span class="cell-sub" style="color:var(--amber)">service due</span>' : ''}` : '<span class="muted">—</span>', hidden: true },
+  fines: { key: 'fines_amount', label: 'Fines', align: 'right', type: 'num', numeric: true, sum: true, html: v => +v.fines_amount ? `<span class="amt" style="color:var(--rose)">${U.money(v.fines_amount)}</span><span class="cell-sub">${v.fines_count} fine${v.fines_count === 1 ? '' : 's'}</span>` : '<span class="muted">—</span>' },
+  location: { key: 'location', label: 'Location', hidden: true },
+  mortgage: { key: 'mortgaged_by', label: 'Mortgaged by', hidden: true },
+  insurance: { key: 'insurance_company', label: 'Insurance', hidden: true },
+  wo: { key: 'wo_open', label: 'WO', align: 'right', numeric: true, html: v => v.wo_open ? `<span class="chip sm t-amber">${v.wo_open} open</span>` : '<span class="muted">—</span>', xlabel: 'Open work orders' }
+};
+
+Views.fleet = {
+  chips() {
+    const all = State.vehicles, act = V.active(), n = s => all.filter(v => v.status === s).length;
+    const c = [['active', 'Active fleet', act.length, 'indigo']];
+    Object.keys(STATUS).forEach(s => { const k = n(s); if (k) c.push([s, STATUS[s].label, k, STATUS[s].tone]); });
+    c.push(['offroad', 'Off the road', act.filter(v => ['maintenance', 'accident', 'confiscated'].includes(v.status)).length, 'amber']);
+    c.push(['service', 'Service due', act.filter(v => v.service_due).length, 'violet']);
+    c.push(['all', 'All on record', all.length, 'slate']);
+    return c;
+  },
+  build(el) {
+    el.innerHTML = `<div class="filter-chips" id="flChips"></div>
+      <div class="filters">
+        <label>${icon('filter')}Filter</label>
+        <select class="select input-sm" id="flMake"><option value="">Any make / model</option></select>
+        <select class="select input-sm" id="flReg"><option value="">Registration: any</option><option value="expired">Expired</option><option value="due">Due ≤ ${gen().reg_alert_days} days</option><option value="ok">Valid</option><option value="none">No expiry date</option></select>
+        <select class="select input-sm" id="flExtra"><option value="">More: any</option><option value="nosalik">No Salik tag</option><option value="norate">No daily rate</option><option value="fines">Has traffic fines</option><option value="mortgaged">Mortgaged</option><option value="wo">Has open work order</option></select>
+        <select class="select input-sm" id="flLoc"><option value="">Any location</option></select>
+      </div><div id="flTable"></div>`;
+    $('#flChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.fleet.chip = c.dataset.chip; this.update(el); } });
+    [['#flMake', 'make'], ['#flReg', 'reg'], ['#flExtra', 'extra'], ['#flLoc', 'loc']].forEach(([s, k]) => $(s, el).addEventListener('change', e => { State.ui.fleet[k] = e.target.value; this.update(el); }));
+    const C = FleetCols;
+    State.tables.fleet = new DataTable($('#flTable', el), {
+      selectable: canEdit(), title: 'Vehicles', exportName: 'vehicles', rowKey: v => v.id, sort: { key: 'plate', dir: 'asc' },
+      columns: [C.plate, C.vehicle, C.chassis, C.make, C.model, C.year, C.status, C.reg, C.fleetNo, C.salik, C.daily, C.weekly, C.monthly, C.odo, C.fines, C.location, C.mortgage, C.insurance, C.wo],
+      toolbar: `<div class="dd" data-dd><button class="btn btn-sm">${icon('csv')}Update CSV</button><div class="dd-menu">
+          <button data-act="csv-filtered">${icon('download')}These vehicles → quick-update CSV</button><button data-act="csv-blank">${icon('doc')}Blank template (new cars)</button>
+          ${canEdit() ? `<hr><button data-act="go-import">${icon('upload')}Upload a filled CSV…</button>` : ''}</div></div>`,
+      bulk: canEdit() ? `<button class="btn btn-xs btn-primary" data-bulk="status">${icon('flag')}Change status</button><button class="btn btn-xs" data-bulk="wo">${icon('wrench')}Work order</button>` : '',
+      onRowClick: v => Drawer.open(v.id)
+    });
+    el.addEventListener('click', e => {
+      const a = e.target.closest('[data-act]');
+      if (a) { $$('.dd.open').forEach(d => d.classList.remove('open')); if (a.dataset.act === 'csv-filtered') Csv.download(State.tables.fleet.view, 'vehicles_update'); if (a.dataset.act === 'csv-blank') Csv.download([], 'vehicles_template'); if (a.dataset.act === 'go-import') location.hash = '#/import'; }
+      const b = e.target.closest('[data-bulk]');
+      if (b) { const rows = State.tables.fleet.selectedRows(); if (!rows.length) return; if (b.dataset.bulk === 'status') Forms.status(rows); else WO.edit(null, rows[0].id); }
+    });
+  },
+  filtered() {
+    const f = State.ui.fleet;
+    let rows = State.vehicles;
+    const chip = f.chip || 'active';
+    if (chip === 'active') rows = rows.filter(v => v.active);
+    else if (chip === 'offroad') rows = rows.filter(v => v.active && ['maintenance', 'accident', 'confiscated'].includes(v.status));
+    else if (chip === 'service') rows = rows.filter(v => v.service_due);
+    else if (chip !== 'all') rows = rows.filter(v => v.status === chip);
+    if (f.make) rows = rows.filter(v => V.name(v) === f.make);
+    if (f.reg) rows = rows.filter(v => (f.reg === 'none' ? !v.reg_expiry_date : v.reg_state === f.reg));
+    if (f.loc) rows = rows.filter(v => (v.location || '') === f.loc);
+    if (f.extra === 'nosalik') rows = rows.filter(v => !v.salik_tag_id);
+    if (f.extra === 'norate') rows = rows.filter(v => !v.rate_daily);
+    if (f.extra === 'fines') rows = rows.filter(v => +v.fines_amount > 0);
+    if (f.extra === 'mortgaged') rows = rows.filter(v => v.mortgaged_by);
+    if (f.extra === 'wo') rows = rows.filter(v => v.wo_open > 0);
+    return rows;
+  },
+  update(el) {
+    const f = State.ui.fleet;
+    $('#flChips', el).innerHTML = this.chips().map(([k, l, n, t]) => `<button class="fchip ${f.chip === k ? 'active' : ''}" data-chip="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('');
+    const models = [...new Set(State.vehicles.map(V.name))].sort();
+    const ms = $('#flMake', el); ms.innerHTML = '<option value="">Any make / model</option>' + models.map(m => `<option ${m === f.make ? 'selected' : ''}>${U.esc(m)}</option>`).join('');
+    const locs = [...new Set(State.vehicles.map(v => v.location).filter(Boolean))].sort();
+    const ls = $('#flLoc', el); ls.innerHTML = '<option value="">Any location</option>' + locs.map(m => `<option ${m === f.loc ? 'selected' : ''}>${U.esc(m)}</option>`).join(''); ls.hidden = !locs.length;
+    $('#flReg', el).value = f.reg || ''; $('#flExtra', el).value = f.extra || '';
+    const t = State.tables.fleet;
+    if (f.q) { const s = t.el.querySelector('.dt-search input'); s.value = f.q; t.q = f.q.toLowerCase(); f.q = ''; }
+    const chip = this.chips().find(c => c[0] === f.chip);
+    t.o.title = 'Vehicles - ' + (chip ? chip[1] : 'list');
+    t.setRows(this.filtered());
+  }
+};
+
+/* =====================================================================
+   Quick-update CSV — download (template or current vehicles) and parse
+   ===================================================================== */
+const Csv = {
+  // columns of the quick-update file (key column first)
+  keys: ['chassis_no', 'plate_no', 'plate_code', 'plate_category', 'emirate', 'fleet_no', 'make', 'model', 'model_year', 'color', 'body_type', 'fuel_type', 'transmission', 'seats',
+    'status', 'status_note', 'location', 'reg_issue_date', 'reg_expiry_date', 'insurance_company', 'insurance_policy_no', 'insurance_expiry', 'mortgaged_by',
+    'salik_tag_id', 'salik_account_no', 'salik_tag_date', 'rate_daily', 'rate_weekly', 'rate_monthly', 'deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate',
+    'odometer', 'odometer_date', 'last_service_date', 'last_service_km', 'service_interval_km', 'next_service_km', 'next_service_date',
+    'purchase_date', 'purchase_price', 'supplier', 'sale_date', 'sale_price', 'buyer', 'notes'],
+  cell(v) { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; },
+  value(f, v) {
+    if (v == null || v === '') return '';
+    if (f.k === 'status') return STATUS[v] ? STATUS[v].label : v;
+    if (f.t === 'date') return U.isoDate(v) || '';
+    return v;
+  },
+  download(rows, name) {
+    const head = Csv.keys.map(k => FIELD[k].l);
+    const lines = [head.map(Csv.cell).join(',')].concat(rows.map(v => Csv.keys.map(k => Csv.cell(Csv.value(FIELD[k], v[k]))).join(',')));
+    if (!rows.length) lines.push(Csv.keys.map(k => k === 'status' ? 'Available' : '').join(','));
+    Exporter.download(new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }), `${name}_${U.todayISO()}.csv`);
+    Toast.ok(rows.length ? `CSV with ${U.plural(rows.length, 'vehicle')} downloaded` : 'Blank template downloaded', 'Edit it in Excel, keep the header row, save as CSV and upload it in Import & update.');
+  },
+  norm(h) { return String(h || '').toLowerCase().replace(/[^a-z0-9]/g, ''); },
+  /** header text → field key (accepts our labels, the keys, and a few common names) */
+  headerMap() {
+    if (Csv._hm) return Csv._hm;
+    const m = {};
+    FIELDS.forEach(f => { m[Csv.norm(f.l)] = f.k; m[Csv.norm(f.k)] = f.k; });
+    Object.assign(m, { chassis: 'chassis_no', chassisnumber: 'chassis_no', vin: 'chassis_no', plate: 'plate_no', platenumber: 'plate_no', code: 'plate_code', year: 'model_year', makeyear: 'model_year',
+      colour: 'color', salik: 'salik_tag_id', saliktag: 'salik_tag_id', salikid: 'salik_tag_id', tagid: 'salik_tag_id', daily: 'rate_daily', weekly: 'rate_weekly', monthly: 'rate_monthly',
+      dailyrate: 'rate_daily', weeklyrate: 'rate_weekly', monthlyrate: 'rate_monthly', expirydate: 'reg_expiry_date', registrationexpirydate: 'reg_expiry_date', issuedate: 'reg_issue_date',
+      km: 'odometer', mileage: 'odometer', fleetnumber: 'fleet_no', mortgagedby: 'mortgaged_by', insuranceco: 'insurance_company', finesamount: 'fines_amount', nooffines: 'fines_count' });
+    return (Csv._hm = m);
+  },
+  statusKey(s) {
+    if (s == null || s === '') return null;
+    const n = Csv.norm(s);
+    const hit = Object.keys(STATUS).find(k => Csv.norm(k) === n || Csv.norm(STATUS[k].label) === n);
+    if (hit) return hit;
+    if (/maint|service|garage|workshop/.test(n)) return 'maintenance';
+    if (/hire|rent|out/.test(n)) return 'rented';
+    if (/impound|police|seiz|confisc/.test(n)) return 'confiscated';
+    if (/loss|writ/.test(n)) return 'total_loss';
+    return undefined;
+  },
+  /** rows (array of arrays, first = header) → {rows, unknown, errors} */
+  parse(aoa) {
+    const hm = Csv.headerMap();
+    const hi = aoa.findIndex(r => r.some(c => hm[Csv.norm(c)] === 'chassis_no' || hm[Csv.norm(c)] === 'plate_no'));
+    if (hi < 0) throw new Error('No "Chassis No" or "Plate No" column found. Use the quick-update template (Vehicles → Update CSV).');
+    const head = aoa[hi].map(h => hm[Csv.norm(h)] || null);
+    const unknown = aoa[hi].filter((h, i) => String(h).trim() && !head[i]);
+    const rows = [], errors = [];
+    aoa.slice(hi + 1).forEach((r, i) => {
+      if (!r.some(c => String(c == null ? '' : c).trim())) return;
+      const o = {};
+      head.forEach((k, j) => {
+        if (!k) return; let v = r[j]; if (v == null || String(v).trim() === '') return;
+        const f = FIELD[k];
+        if (f.t === 'date') { const d = U.isoDate(v); if (!d) { errors.push({ row: hi + i + 2, error: `${f.l}: "${v}" is not a date` }); return; } v = d; }
+        else if (f.t === 'num' || f.t === 'int') { const n = U.num(v); if (n == null) { errors.push({ row: hi + i + 2, error: `${f.l}: "${v}" is not a number` }); return; } v = f.t === 'int' ? Math.round(n) : U.r2(n); }
+        else if (k === 'status') { const s = Csv.statusKey(v); if (!s) { errors.push({ row: hi + i + 2, error: `Status "${v}" is not known` }); return; } v = s; }
+        else v = U.clean(v);
+        o[k] = v;
+      });
+      if (o.chassis_no) o.chassis_no = String(o.chassis_no).toUpperCase().replace(/\s+/g, '');
+      if (Object.keys(o).length) { o._row = hi + i + 2; rows.push(o); }
+    });
+    return { rows, unknown, errors };
+  }
+};
+
+/* =====================================================================
+   Vehicle panel (side drawer)
+   ===================================================================== */
+const Hist = {
+  tone(kind) { return { created: 'green', status: 'indigo', registration: 'teal', import: 'violet', work_order: 'amber', note: 'sky', updated: 'slate' }[kind] || 'slate'; },
+  label(kind) { return { created: 'Added', status: 'Status', registration: 'Registration', import: 'Import', work_order: 'Work order', note: 'Note', updated: 'Updated' }[kind] || kind; },
+  fmt(k, v) {
+    const f = FIELD[k];
+    if (v == null || v === '') return '—';
+    if (k === 'status') return STATUS[v] ? STATUS[v].label : v;
+    if (f && f.t === 'date') return U.fmtDate(v);
+    if (f && f.t === 'num') return U.money(v);
+    if (/_at$|status_since/.test(k)) return U.fmtTS(v);
+    return String(v);
+  },
+  changes(ch) {
+    const keys = Object.keys(ch || {}).filter(k => Array.isArray(ch[k]));
+    if (!keys.length) return '';
+    return `<div class="vc-changes">${keys.map(k => `<div><span>${U.esc(FIELD[k] ? FIELD[k].l : k.replace(/_/g, ' '))}</span><s>${U.esc(Hist.fmt(k, ch[k][0]))}</s>${icon('arrow-right')}<b>${U.esc(Hist.fmt(k, ch[k][1]))}</b></div>`).join('')}</div>`;
+  }
+};
+
+const Drawer = {
+  id: null, tab: 'overview', events: null,
+  open(id) {
+    const v = State.byId.get(+id);
+    if (!v) return Toast.warn('Vehicle not found');
+    if (this.id !== v.id) { this.tab = 'overview'; this.events = null; }
+    this.id = v.id;
+    this.render();
+    $('#scrim').hidden = false;
+    requestAnimationFrame(() => $('#drawer').classList.add('open'));
+    $('#drawer').setAttribute('aria-hidden', 'false');
+    this.loadEvents();
+  },
+  close() { $('#drawer').classList.remove('open'); $('#drawer').setAttribute('aria-hidden', 'true'); $('#scrim').hidden = true; this.id = null; },
+  async loadEvents() {
+    const id = this.id;
+    try { const ev = await API.call('vc_history', { p_id: id }); if (id === this.id) { this.events = ev || []; if (this.tab === 'history' || this.tab === 'overview') this.render(); } }
+    catch (e) { this.events = []; }
+  },
+  render() {
+    const v = State.byId.get(this.id);
+    if (!v) return this.close();
+    const d = $('#drawer'), wos = (State.wos || []).filter(w => w.vehicle_id === v.id);
+    const tabs = [['overview', 'Overview'], ['registration', 'Registration'], ['rates', 'Rates'], ['salik', 'Salik'], ['service', 'Service'], ['workorders', 'Work orders', wos.length], ['details', 'All details'], ['history', 'History', this.events ? this.events.length : '']];
+    const st = STATUS[v.status] || { tone: 'slate', icon: 'car' };
+    d.innerHTML = `
+      <div class="dr-head">
+        <button class="icon-btn ghost close" id="drClose">${icon('x')}</button>
+        <div class="dr-id"><span class="avatar vc-av t-${st.tone}">${icon('car')}</span>
+          <div><h2>${U.esc(V.title(v))}</h2><p>${R.plate(v)}<span class="mono">${U.esc(v.chassis_no)}</span>${v.fleet_no ? `<span class="tag">Fleet ${U.esc(v.fleet_no)}</span>` : ''}</p></div></div>
+        <div class="dr-chips">${R.status(v.status)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.service_due ? '<span class="chip t-violet">Service due</span>' : ''}</div>
+        <div class="dr-actions">
+          ${canEdit() ? `<button class="btn btn-sm btn-primary" id="drStatus">${icon('flag')}Change status</button>
+          <button class="btn btn-sm" id="drWo">${icon('wrench')}New work order</button>
+          <button class="btn btn-sm" id="drEdit">${icon('edit')}Edit</button>
+          <button class="btn btn-sm" id="drNote">${icon('note')}Note</button>` : ''}
+          <div class="dd" data-dd><button class="btn btn-sm">${icon('download')}Report</button><div class="dd-menu">
+            <button id="drPdf">${icon('pdf')}Vehicle report (PDF)</button><button id="drXls">${icon('xls')}Vehicle report (Excel)</button><button id="drCsv">${icon('csv')}Quick-update CSV row</button></div></div>
+          <button class="icon-btn" id="drCopy" title="Copy plate & chassis">${icon('copy')}</button>
+        </div>
+      </div>
+      <div class="dr-tabs">${tabs.map(([id, l, n]) => `<button class="${this.tab === id ? 'on' : ''}" data-tab="${id}">${l}${n !== undefined && n !== '' ? `<i>${n}</i>` : ''}</button>`).join('')}</div>
+      <div class="dr-body">${this['tab_' + this.tab](v, wos)}</div>`;
+    $('#drClose').addEventListener('click', () => this.close());
+    $$('.dr-tabs button', d).forEach(b => b.addEventListener('click', () => { this.tab = b.dataset.tab; this.render(); }));
+    if (canEdit()) {
+      $('#drStatus').addEventListener('click', () => Forms.status([v]));
+      $('#drWo').addEventListener('click', () => WO.edit(null, v.id));
+      $('#drEdit').addEventListener('click', () => Forms.vehicle(v));
+      $('#drNote').addEventListener('click', () => { this.tab = 'history'; this.render(); setTimeout(() => { const t = $('#hnText'); if (t) t.focus(); }, 30); });
+    }
+    $('#drPdf').addEventListener('click', () => Reports.vehiclePdf(v));
+    $('#drXls').addEventListener('click', () => Reports.vehicleXlsx(v));
+    $('#drCsv').addEventListener('click', () => Csv.download([v], 'vehicle_' + (v.plate_no || v.chassis_no)));
+    $('#drCopy').addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(`${v.plate} · ${V.title(v)} · ${v.chassis_no}`).then(() => Toast.ok('Copied', `${v.plate} · ${v.chassis_no}`)); });
+    this.bind(v, d);
+  },
+  regChip(v) {
+    if (v.reg_state === 'expired') return `<span class="chip t-rose">Registration expired ${-v.reg_days}d ago</span>`;
+    if (v.reg_state === 'due') return `<span class="chip t-amber">Registration in ${v.reg_days}d</span>`;
+    if (v.reg_state === 'ok') return `<span class="chip t-green">Registered to ${U.fmtDate(v.reg_expiry_date)}</span>`;
+    if (v.reg_state === 'none') return '<span class="chip t-slate">No registration date</span>';
+    return '';
+  },
+  /** a small form of FIELDS for one tab */
+  form(v, keys, id, note) {
+    const dis = !canEdit();
+    return `<div class="panel"><div class="form-grid vc-form" id="${id}">${keys.map(k => R.input(FIELD[k], v[k], { disabled: dis, prefix: id + '_' })).join('')}</div>
+      ${note ? `<p class="small muted mt-sm">${note}</p>` : ''}
+      ${dis ? '' : `<div class="btn-group mt-sm"><button class="btn btn-primary btn-sm" data-save="${id}">${icon('check')}Save</button></div>`}</div>`;
+  },
+  tab_overview(v, wos) {
+    const g = gen(), cur = g.currency;
+    const last = (this.events || []).slice(0, 4);
+    return `
+      <div class="money-grid">
+        <div class="money"><small>Daily rate</small><b>${v.rate_daily != null ? U.money(v.rate_daily) : '—'}</b></div>
+        <div class="money"><small>Weekly rate</small><b>${v.rate_weekly != null ? U.money(v.rate_weekly) : '—'}</b></div>
+        <div class="money"><small>Monthly rate</small><b>${v.rate_monthly != null ? U.money(v.rate_monthly) : '—'}</b></div>
+        <div class="money ${+v.fines_amount ? 'hl' : ''}"><small>Traffic fines (${v.fines_count || 0})</small><b>${U.money(v.fines_amount || 0)}</b></div>
+        <div class="money"><small>Work-order cost</small><b>${U.money(v.wo_cost || 0)}</b></div>
+        <div class="money"><small>Odometer</small><b>${v.odometer ? U.int(v.odometer) + ' km' : '—'}</b></div>
+      </div>
+      ${v.status_note || !['available', 'rented'].includes(v.status) ? `<div class="notice ${['stolen', 'confiscated', 'total_loss'].includes(v.status) ? 'rose' : ['maintenance', 'accident'].includes(v.status) ? 'amber' : ''}">${icon(STATUS[v.status] ? STATUS[v.status].icon : 'info')}<span><b>${STATUS[v.status] ? STATUS[v.status].label : v.status}</b> since ${U.fmtTS(v.status_since)}${v.status_note ? ' — ' + U.esc(v.status_note) : ''}</span></div>` : ''}
+      <div class="panel"><h4>${icon('car')}Vehicle</h4>
+        <dl class="kv">
+          <dt>Make / model</dt><dd>${U.esc(V.name(v))}${v.model_year ? ` · ${v.model_year}` : ''}${v.color ? ` · ${U.esc(v.color)}` : ''}</dd>
+          <dt>Plate</dt><dd>${R.plate(v)} <span class="muted">${U.esc([v.emirate, v.plate_category].filter(Boolean).join(' · '))}</span></dd>
+          <dt>Chassis No</dt><dd><span class="copy-line"><span class="mono">${U.esc(v.chassis_no)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(v.chassis_no)}" title="Copy chassis">${icon('copy')}</button></span></dd>
+          ${v.fleet_no ? `<dt>Fleet No</dt><dd>${U.esc(v.fleet_no)}</dd>` : ''}
+          ${[v.body_type, v.fuel_type, v.transmission, v.seats ? v.seats + ' seats' : ''].some(Boolean) ? `<dt>Specs</dt><dd>${U.esc([v.body_type, v.fuel_type, v.transmission, v.seats ? v.seats + ' seats' : ''].filter(Boolean).join(' · '))}</dd>` : ''}
+          <dt>Status</dt><dd>${R.status(v.status, true)} <span class="muted">since ${U.fmtTS(v.status_since)}</span></dd>
+          ${v.location ? `<dt>Location</dt><dd>${U.esc(v.location)}</dd>` : ''}
+          <dt>Registration</dt><dd>${v.reg_expiry_date ? `${U.fmtDate(v.reg_issue_date) || '—'} → <b>${U.fmtDate(v.reg_expiry_date)}</b>` : '—'}</dd>
+          <dt>Insurance</dt><dd>${U.esc(v.insurance_company || '—')}${v.insurance_expiry ? ` · to ${U.fmtDate(v.insurance_expiry)}` : ''}</dd>
+          ${v.mortgaged_by ? `<dt>Mortgaged by</dt><dd>${U.esc(v.mortgaged_by)}</dd>` : ''}
+          <dt>Salik tag</dt><dd>${v.salik_tag_id ? `<span class="copy-line"><span class="mono">${U.esc(v.salik_tag_id)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(v.salik_tag_id)}" title="Copy Salik tag">${icon('copy')}</button></span>` : '<span class="muted">not set</span>'}</dd>
+          <dt>Next service</dt><dd>${v.next_service_km ? U.int(v.next_service_km) + ' km' : '—'}${v.next_service_date ? ' · ' + U.fmtDate(v.next_service_date) : ''}${v.service_due ? ' <span class="chip sm t-violet">due</span>' : ''}</dd>
+          <dt>Source</dt><dd class="small muted">${U.esc(v.source || 'manual')} · added ${U.fmtTS(v.created_at)}${v.created_by ? ' by ' + U.esc(v.created_by) : ''} · updated ${U.fmtTS(v.updated_at)}${v.updated_by ? ' by ' + U.esc(v.updated_by) : ''}</dd>
+        </dl></div>
+      ${v.notes ? `<div class="rm-item"><div class="meta"><span class="tag">Notes</span></div>${U.esc(v.notes)}</div>` : ''}
+      <div class="panel"><h4>${icon('wrench')}Work orders<span class="spacer"></span>${canEdit() ? `<button class="btn btn-xs" data-newwo>${icon('plus')}New</button>` : ''}</h4>${WO.mini(wos.slice(0, 3))}</div>
+      <div class="panel"><h4>${icon('history')}Latest changes<span class="spacer"></span><button class="btn btn-xs" data-tab-go="history">All</button></h4>${this.events === null ? '<div class="skeleton" style="height:50px"></div>' : this.timeline(last)}</div>`;
+  },
+  tab_registration(v) {
+    const d = v.reg_days;
+    return `<div class="stat-row vc-stats">
+        <div class="stat"><small>Issue date</small><b>${U.fmtDate(v.reg_issue_date) || '—'}</b></div>
+        <div class="stat"><small>Expiry date</small><b>${U.fmtDate(v.reg_expiry_date) || '—'}</b></div>
+        <div class="stat"><small>Days left</small><b style="color:${d == null ? 'inherit' : d < 0 ? 'var(--rose)' : d <= gen().reg_alert_days ? 'var(--amber)' : 'var(--green)'}">${d == null ? '—' : d}</b></div>
+      </div>
+      ${this.form(v, ['reg_issue_date', 'reg_expiry_date', 'insurance_company', 'insurance_policy_no', 'insurance_expiry', 'mortgaged_by', 'fines_amount', 'fines_count'], 'fReg',
+        'Re-importing the RTA vehicles file renews these dates automatically (and the fines, when that option is on). Fines last refreshed: ' + (v.fines_updated_at ? U.fmtTS(v.fines_updated_at) : 'never') + '.')}`;
+  },
+  tab_rates(v) {
+    const same = State.vehicles.filter(x => x.id !== v.id && V.name(x) === V.name(v) && x.active);
+    return `${this.form(v, ['rate_daily', 'rate_weekly', 'rate_monthly', 'deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate'], 'fRates')}
+      ${canEdit() && same.length ? `<div class="notice">${icon('info')}<span>${U.plural(same.length, 'other active vehicle')} of this model (${U.esc(V.name(v))}). <a href="#/rates">Set rates per model</a> to update them all at once.</span></div>` : ''}`;
+  },
+  tab_salik(v) {
+    return this.form(v, ['salik_tag_id', 'salik_account_no', 'salik_tag_date', 'salik_notes'], 'fSalik', 'Each Salik tag ID can belong to one vehicle only.');
+  },
+  tab_service(v) {
+    const next = v.next_service_km && v.odometer ? v.next_service_km - v.odometer : null;
+    return `<div class="stat-row vc-stats">
+        <div class="stat"><small>Odometer</small><b>${v.odometer ? U.int(v.odometer) : '—'}</b><span>${v.odometer_date ? U.fmtDate(v.odometer_date) : ''}</span></div>
+        <div class="stat"><small>Last service</small><b>${v.last_service_km ? U.int(v.last_service_km) : '—'}</b><span>${U.fmtDate(v.last_service_date)}</span></div>
+        <div class="stat"><small>Next service in</small><b style="color:${next != null && next <= (+gen().service_alert_km || 0) ? 'var(--amber)' : 'inherit'}">${next == null ? '—' : U.int(next) + ' km'}</b><span>${v.next_service_km ? 'at ' + U.int(v.next_service_km) + ' km' : ''}</span></div>
+      </div>
+      ${this.form(v, ['odometer', 'odometer_date', 'last_service_date', 'last_service_km', 'service_interval_km', 'next_service_km', 'next_service_date'], 'fSvc', 'Completing a “Service” work order records the service and moves the next service by the interval automatically.')}
+      ${this.form(v, ['purchase_date', 'purchase_price', 'supplier', 'sale_date', 'sale_price', 'buyer'], 'fOwn')}`;
+  },
+  tab_workorders(v, wos) {
+    return `${canEdit() ? `<div><button class="btn btn-sm btn-primary" data-newwo>${icon('plus')}New work order</button></div>` : ''}
+      <div class="panel"><h4>${icon('wrench')}Work orders · total ${gen().currency} ${U.money(U.sum(wos.filter(w => w.status !== 'cancelled'), w => +w.total))}</h4>${WO.mini(wos)}</div>`;
+  },
+  tab_details(v) {
+    const dis = !canEdit();
+    return `${GROUPS.map(g => `<div class="panel"><h4>${U.esc(g)}</h4><div class="form-grid vc-form" data-group="${U.esc(g)}">${FIELDS.filter(f => f.g === g && f.k !== 'status').map(f => R.input(f, v[f.k], { disabled: dis, prefix: 'fAll_' })).join('')}</div></div>`).join('')}
+      ${dis ? '' : `<div class="vc-sticky-save"><button class="btn btn-primary" data-save="fAll">${icon('check')}Save all changes</button>${isAdmin() ? `<button class="btn btn-danger btn-sm" id="drDelete" style="margin-left:auto">${icon('trash')}Delete vehicle</button>` : ''}</div>`}`;
+  },
+  tab_history() {
+    return `${canEdit() ? `<div class="panel"><h4>${icon('note')}Add a note</h4><div class="grid" style="gap:8px"><textarea class="input" id="hnText" placeholder="E.g. scratch on rear bumper, customer complaint, police case number…" style="min-height:70px"></textarea><div><button class="btn btn-primary btn-sm" id="hnSave">${icon('check')}Save note</button></div></div></div>` : ''}
+      <div class="panel"><h4>${icon('history')}Vehicle history</h4>${this.events === null ? '<div class="skeleton" style="height:80px"></div>' : this.timeline(this.events)}</div>`;
+  },
+  timeline(ev) {
+    if (!ev.length) return '<p class="muted small">No history yet.</p>';
+    return `<div class="timeline">${ev.map(e => `<div class="tl t-${Hist.tone(e.kind)}" style="--t:var(--${Hist.tone(e.kind)})"><b>${U.esc(e.summary || Hist.label(e.kind))}</b><small>${Hist.label(e.kind)} · ${U.esc(e.username || '')} · ${U.fmtTS(e.at)}</small>${e.kind === 'note' ? '' : Hist.changes(e.changes)}</div>`).join('')}</div>`;
+  },
+  bind(v, d) {
+    $$('[data-tab-go]', d).forEach(b => b.addEventListener('click', () => { this.tab = b.dataset.tabGo; this.render(); }));
+    $$('[data-newwo]', d).forEach(b => b.addEventListener('click', () => WO.edit(null, v.id)));
+    $$('[data-wo]', d).forEach(b => b.addEventListener('click', () => WO.edit(+b.dataset.wo)));
+    $$('.copy-btn', d).forEach(b => b.addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(b.dataset.copy).then(() => Toast.ok('Copied', b.dataset.copy)); }));
+    $$('[data-save]', d).forEach(b => b.addEventListener('click', async () => {
+      const box = b.dataset.save === 'fAll' ? d : $('#' + b.dataset.save, d);
+      const patch = readForm(box, v);
+      if (!Object.keys(patch).length) return Toast.show('Nothing changed');
+      if ('chassis_no' in patch && !patch.chassis_no) return Toast.warn('Chassis number is required');
+      b.disabled = true;
+      try { await saveVehicle(v.id, patch); this.loadEvents(); }
+      catch (e) { Toast.err('Could not save', e.message); }
+      finally { b.disabled = false; }
+    }));
+    const del = $('#drDelete', d);
+    if (del) del.addEventListener('click', async () => {
+      if (!(await Modal.confirm('Delete this vehicle?', `${U.esc(v.plate)} · ${U.esc(V.title(v))} (${U.esc(v.chassis_no)}) will be removed with its work orders and history. Imports never delete vehicles — use “Sold” or “Inactive” status to keep the record instead.`, 'Delete vehicle', true))) return;
+      try { await API.call('vc_delete_vehicle', { p_id: v.id }); State.vehicles = State.vehicles.filter(x => x.id !== v.id); State.byId.delete(v.id); State.wos = State.wos.filter(w => w.vehicle_id !== v.id); this.close(); App.badges(); App.refreshView(); Toast.ok('Vehicle deleted'); }
+      catch (e) { Toast.err('Could not delete', e.message); }
+    });
+    const hs = $('#hnSave', d);
+    if (hs) hs.addEventListener('click', async () => {
+      const t = $('#hnText', d).value.trim(); if (!t) return Toast.warn('Write a note first');
+      hs.disabled = true;
+      try { await API.call('vc_add_note', { p_id: v.id, p_text: t }); Toast.ok('Note saved'); await this.loadEvents(); }
+      catch (e) { Toast.err('Could not save note', e.message); hs.disabled = false; }
+    });
+  }
+};
+
+/* =====================================================================
+   Forms — add / edit vehicle, change status
+   ===================================================================== */
+const Forms = {
+  vehicle(v) {
+    const isNew = !v;
+    const src = v || { status: 'available', emirate: 'Dubai', plate_category: 'Private', service_interval_km: 10000 };
+    const groups = GROUPS.map(g => `<div class="vc-fgroup"><h5>${U.esc(g)}</h5><div class="form-grid vc-form">${FIELDS.filter(f => f.g === g && (isNew || f.k !== 'status')).map(f => R.input(f, src[f.k], { prefix: 'fv_' })).join('')}</div></div>`).join('');
+    Modal.open({
+      title: isNew ? 'Add a vehicle' : `Edit ${U.esc(v.plate)} · ${U.esc(V.title(v))}`,
+      sub: isNew ? 'Only the chassis number is required — everything else can be filled in later or by import.' : 'Change any field and save. Every change is kept in the vehicle history.',
+      size: 'wide', body: `<div class="vc-fgroups" id="fvBox">${groups}</div>`,
+      foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="fvSave">${icon('check')}${isNew ? 'Add vehicle' : 'Save changes'}</button>`,
+      onOpen: m => {
+        const ch = $('#fv_chassis_no', m); ch.addEventListener('input', () => { ch.value = ch.value.toUpperCase(); });
+        $('#fvSave', m).addEventListener('click', async () => {
+          const patch = readForm($('#fvBox', m), isNew ? null : v);
+          if (isNew) Object.keys(patch).forEach(k => { if (patch[k] == null) delete patch[k]; });
+          if (isNew && !patch.chassis_no) return Toast.warn('Enter the chassis number');
+          if (!isNew && 'chassis_no' in patch && !patch.chassis_no) return Toast.warn('Chassis number is required');
+          if (isNew) { const dup = State.vehicles.find(x => x.chassis_no === patch.chassis_no); if (dup) return Toast.warn('This chassis is already in the fleet', `${dup.plate} · ${V.title(dup)}`); }
+          if (!isNew && !Object.keys(patch).length) return Modal.close();
+          const b = $('#fvSave', m); b.disabled = true;
+          try { const saved = await saveVehicle(isNew ? null : v.id, patch); Modal.close(); if (isNew) Drawer.open(saved.id); else if (Drawer.id === v.id) Drawer.loadEvents(); }
+          catch (e) { Toast.err('Could not save', e.message); b.disabled = false; }
+        });
+      }
+    });
+  },
+  /** Change status for one or many vehicles */
+  status(rows) {
+    const one = rows.length === 1 ? rows[0] : null;
+    const cur = one ? one.status : '';
+    Modal.open({
+      title: one ? `Status · ${U.esc(one.plate)}` : `Change status · ${U.plural(rows.length, 'vehicle')}`,
+      sub: one ? `${U.esc(V.title(one))} · now ${STATUS[cur] ? STATUS[cur].label : cur}` : 'The same status, note and date are applied to every selected vehicle.',
+      body: `<div class="vc-status-grid" id="stGrid">${Object.entries(STATUS).map(([k, s]) => `<button type="button" class="vc-st t-${s.tone} ${k === cur ? 'cur' : ''}" data-st="${k}">${icon(s.icon)}<b>${s.label}</b>${k === cur ? '<small>current</small>' : ''}</button>`).join('')}</div>
+        <div class="form-grid mt" style="grid-template-columns:1fr 1fr">
+          <label class="field"><span>Effective from</span><input class="input" type="datetime-local" id="stSince" value="${this.nowLocal()}"></label>
+          <label class="field"><span>Location / branch</span><input class="input" id="stLoc" value="${U.esc(one && one.location || '')}" placeholder="optional"></label>
+        </div>
+        <label class="field mt-sm"><span>Note</span><input class="input" id="stNote" placeholder="E.g. contract #12345, police report number, garage name…"></label>
+        <div class="form-grid mt-sm" id="stSold" hidden style="grid-template-columns:repeat(3,1fr)">
+          <label class="field"><span>Sale date</span><input class="input" type="date" id="stSaleDate" value="${U.todayISO()}"></label>
+          <label class="field"><span>Sale price</span><input class="input" type="number" step="0.01" id="stSalePrice"></label>
+          <label class="field"><span>Buyer</span><input class="input" id="stBuyer"></label>
+        </div>`,
+      foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="stGo" disabled>${icon('check')}Apply</button>`,
+      onOpen: m => {
+        let pick = null;
+        $('#stGrid', m).addEventListener('click', e => {
+          const b = e.target.closest('[data-st]'); if (!b) return;
+          pick = b.dataset.st; $$('.vc-st', m).forEach(x => x.classList.toggle('on', x === b));
+          $('#stSold', m).hidden = pick !== 'sold'; $('#stGo', m).disabled = false;
+        });
+        $('#stGo', m).addEventListener('click', async () => {
+          if (!pick) return;
+          const since = $('#stSince', m).value, note = $('#stNote', m).value.trim(), loc = $('#stLoc', m).value.trim();
+          const patch = { status: pick, status_note: note || null };
+          if (since) patch.status_since = new Date(since).toISOString();
+          if (loc || (one && one.location)) patch.location = loc || null;
+          if (pick === 'sold') { patch.sale_date = $('#stSaleDate', m).value || null; const sp = $('#stSalePrice', m).value; if (sp) patch.sale_price = +sp; const by = $('#stBuyer', m).value.trim(); if (by) patch.buyer = by; }
+          const b = $('#stGo', m); b.disabled = true;
+          let ok = 0; const fail = [];
+          for (const v of rows) {
+            if (v.status === pick && !note && !loc) { ok++; continue; }
+            const p = Object.assign({}, patch); if (v.status === pick) delete p.status_since;
+            try { await saveVehicle(v.id, p, true); ok++; b.innerHTML = `${icon('refresh')}${ok} / ${rows.length}`; }
+            catch (e) { fail.push(`${v.plate}: ${e.message}`); }
+          }
+          Modal.close();
+          if (State.tables.fleet) State.tables.fleet.clearSel();
+          if (fail.length) Toast.err(`${fail.length} not changed`, fail.slice(0, 3).join(' · ')); else Toast.ok(`Status set to ${STATUS[pick].label}`, U.plural(ok, 'vehicle'));
+          if (Drawer.id) Drawer.loadEvents();
+        });
+      }
+    });
+  },
+  nowLocal() { const d = new Date(); return `${d.getFullYear()}-${U.pad(d.getMonth() + 1)}-${U.pad(d.getDate())}T${U.pad(d.getHours())}:${U.pad(d.getMinutes())}`; }
+};
+
+/* =====================================================================
+   Work orders — list, editor, print
+   ===================================================================== */
+const WO = {
+  enrich(w) {
+    w.plate = [w.plate_code, w.plate_no].filter(Boolean).join(' ') || '—';
+    w.vehicle = [w.make, w.model].filter(Boolean).join(' ');
+    w.active = !!(WO_STATUS[w.status] && WO_STATUS[w.status].active);
+    w.overdue = w.active && w.due_on && V.daysTo(w.due_on) < 0;
+    w.search = [w.wo_no, w.plate, w.plate_no, w.vehicle, w.chassis_no, w.title, w.vendor, w.assigned_to, w.invoice_ref, WO_TYPES[w.wo_type]].filter(Boolean).join(' ').toLowerCase();
+    return w;
+  },
+  mini(list) {
+    if (!list.length) return '<p class="muted small">No work orders yet.</p>';
+    return `<div class="mini-list">${list.map(w => `<div class="mini-item click" data-wo="${w.id}"><span class="mono small">${U.esc(w.wo_no)}</span><div class="grow"><b>${U.esc(w.title)}</b><small class="muted"> · ${WO_TYPES[w.wo_type] || w.wo_type} · ${U.fmtDate(w.opened_on)}${w.vendor ? ' · ' + U.esc(w.vendor) : ''}</small></div>${R.wo(w.status)}<span class="amt small">${U.money(w.total)}</span></div>`).join('')}</div>`;
+  },
+  replace(w) {
+    WO.enrich(w);
+    const i = State.wos.findIndex(x => x.id === w.id);
+    if (i >= 0) State.wos[i] = w; else State.wos.unshift(w);
+  },
+
+  /* --------------------------- editor --------------------------- */
+  edit(id, vehicleId) {
+    const w = id ? State.wos.find(x => x.id === id) : null;
+    const ro = !canEdit();
+    const v = w ? State.byId.get(w.vehicle_id) : vehicleId ? State.byId.get(vehicleId) : null;
+    const g = gen();
+    const d = w || { wo_type: 'service', priority: 'normal', status: 'open', opened_on: U.todayISO(), vat_rate: g.vat_rate, discount: 0, items: [], set_maintenance: true, odometer: v && v.odometer || '' };
+    const items = (d.items && d.items.length ? d.items : [{ kind: 'part', desc: '', qty: 1, price: '' }]);
+    const sel = (id2, obj, val) => `<select class="select" id="${id2}" ${ro ? 'disabled' : ''}>${Object.entries(obj).map(([k, x]) => `<option value="${k}" ${k === val ? 'selected' : ''}>${typeof x === 'string' ? x : x.label}</option>`).join('')}</select>`;
+    const vOpt = x => `${x.plate} · ${V.title(x)} · ${x.chassis_no}`;
+    Modal.open({
+      title: w ? `Work order ${U.esc(w.wo_no)}` : 'New work order',
+      sub: w ? `${U.esc(w.plate)} · ${U.esc(w.vehicle)} · created ${U.fmtTS(w.created_at)}${w.created_by ? ' by ' + U.esc(w.created_by) : ''}` : 'Opens a job for a vehicle — print it for the workshop.',
+      size: 'wide',
+      body: `<div class="vc-wo">
+        <div class="form-grid" style="grid-template-columns:2fr 1fr 1fr 1fr">
+          <label class="field"><span>Vehicle *</span>${w ? `<input class="input" value="${U.esc(v ? vOpt(v) : w.plate)}" disabled>` : `<input class="input" id="woVehicle" list="woVehList" placeholder="Type plate, model or chassis…" value="${v ? U.esc(vOpt(v)) : ''}" ${ro ? 'disabled' : ''}><datalist id="woVehList">${State.vehicles.filter(x => x.active).map(x => `<option value="${U.esc(vOpt(x))}">`).join('')}</datalist>`}</label>
+          <label class="field"><span>Type</span>${sel('woType', WO_TYPES, d.wo_type)}</label>
+          <label class="field"><span>Priority</span>${sel('woPrio', PRIORITY, d.priority)}</label>
+          <label class="field"><span>Status</span>${sel('woStatus', WO_STATUS, d.status)}</label>
+        </div>
+        <div class="form-grid mt-sm" style="grid-template-columns:2fr 1fr 1fr 1fr">
+          <label class="field"><span>Title / job *</span><input class="input" id="woTitle" value="${U.esc(d.title || '')}" placeholder="E.g. 20,000 km service, front bumper repair…" ${ro ? 'disabled' : ''}></label>
+          <label class="field"><span>Opened on</span><input class="input" type="date" id="woOpened" value="${U.esc(d.opened_on || '')}" ${ro ? 'disabled' : ''}></label>
+          <label class="field"><span>Due on</span><input class="input" type="date" id="woDue" value="${U.esc(d.due_on || '')}" ${ro ? 'disabled' : ''}></label>
+          <label class="field"><span>Odometer (km)</span><input class="input" type="number" id="woOdo" value="${U.esc(d.odometer || '')}" ${ro ? 'disabled' : ''}></label>
+        </div>
+        <label class="field mt-sm"><span>Description of work</span><textarea class="input" id="woDesc" rows="3" placeholder="What needs to be done, what the customer / driver reported…" ${ro ? 'disabled' : ''}>${U.esc(d.description || '')}</textarea></label>
+        <div class="form-grid mt-sm" style="grid-template-columns:repeat(4,1fr)">
+          <label class="field"><span>Workshop / vendor</span><input class="input" id="woVendor" list="woVendors" value="${U.esc(d.vendor || '')}" ${ro ? 'disabled' : ''}><datalist id="woVendors">${[...new Set(State.wos.map(x => x.vendor).filter(Boolean))].map(x => `<option value="${U.esc(x)}">`).join('')}</datalist></label>
+          <label class="field"><span>Vendor contact</span><input class="input" id="woVContact" value="${U.esc(d.vendor_contact || '')}" ${ro ? 'disabled' : ''}></label>
+          <label class="field"><span>Reported by</span><input class="input" id="woReported" value="${U.esc(d.reported_by || (w ? '' : (State.user.full_name || State.user.username)))}" ${ro ? 'disabled' : ''}></label>
+          <label class="field"><span>Assigned to</span><input class="input" id="woAssigned" value="${U.esc(d.assigned_to || '')}" ${ro ? 'disabled' : ''}></label>
+        </div>
+        <div class="panel mt">
+          <h4>${icon('list')}Parts &amp; labour<span class="spacer"></span>${ro ? '' : `<button class="btn btn-xs" id="woAdd">${icon('plus')}Line</button>`}</h4>
+          <table class="tbl vc-items"><thead><tr><th style="width:110px">Kind</th><th>Description</th><th class="right" style="width:80px">Qty</th><th class="right" style="width:110px">Unit price</th><th class="right" style="width:110px">Amount</th><th style="width:34px"></th></tr></thead>
+            <tbody id="woItems">${items.map(it => this.itemRow(it, ro)).join('')}</tbody></table>
+          <div class="vc-totals" id="woTotals"></div>
+        </div>
+        <div class="form-grid mt-sm" style="grid-template-columns:1fr 1fr 1fr 1fr">
+          <label class="field"><span>Discount</span><input class="input" type="number" step="0.01" id="woDisc" value="${U.esc(d.discount || 0)}" ${ro ? 'disabled' : ''}></label>
+          <label class="field"><span>VAT %</span><input class="input" type="number" step="0.01" id="woVat" value="${U.esc(d.vat_rate == null ? g.vat_rate : d.vat_rate)}" ${ro ? 'disabled' : ''}></label>
+          <label class="field"><span>Completed on</span><input class="input" type="date" id="woDone" value="${U.esc(d.completed_on || '')}" ${ro ? 'disabled' : ''}></label>
+          <label class="field"><span>Invoice ref.</span><input class="input" id="woInv" value="${U.esc(d.invoice_ref || '')}" ${ro ? 'disabled' : ''}></label>
+        </div>
+        <label class="field mt-sm"><span>Internal notes</span><textarea class="input" id="woNotes" rows="2" ${ro ? 'disabled' : ''}>${U.esc(d.notes || '')}</textarea></label>
+        <div class="vc-switches mt-sm">
+          <label class="switch"><input type="checkbox" id="woMaint" ${d.set_maintenance ? 'checked' : ''} ${ro ? 'disabled' : ''}><i></i><span>Vehicle is off the road — set status to <b>Under maintenance</b> while this work order is open</span></label>
+          <label class="switch"><input type="checkbox" id="woRelease" checked ${ro ? 'disabled' : ''}><i></i><span>When completed or cancelled, set the vehicle back to <b>Available</b></span></label>
+        </div>
+      </div>`,
+      foot: `${w && isAdmin() ? `<button class="btn btn-danger btn-sm" id="woDel" style="margin-right:auto">${icon('trash')}Delete</button>` : ''}
+        ${w ? `<button class="btn" id="woPrint">${icon('print')}Print</button>` : ''}<button class="btn" data-close>${ro ? 'Close' : 'Cancel'}</button>
+        ${ro ? '' : `<button class="btn btn-primary" id="woSave">${icon('check')}${w ? 'Save' : 'Create'}</button><button class="btn btn-primary" id="woSavePrint">${icon('print')}${w ? 'Save & print' : 'Create & print'}</button>`}`,
+      onOpen: m => {
+        const recalc = () => {
+          let p = 0, l = 0, o = 0;
+          $$('#woItems tr', m).forEach(tr => {
+            const q = +$('.wi-qty', tr).value || 0, pr = +$('.wi-price', tr).value || 0, a = Math.round(q * pr * 100) / 100;
+            $('.wi-amt', tr).textContent = U.money(a);
+            const k = $('.wi-kind', tr).value; if (k === 'labour') l += a; else if (k === 'other') o += a; else p += a;
+          });
+          const disc = +$('#woDisc', m).value || 0, vat = +$('#woVat', m).value || 0, sub = Math.max(0, p + l + o - disc), va = Math.round(sub * vat) / 100;
+          $('#woTotals', m).innerHTML = `<span>Parts <b>${U.money(p)}</b></span><span>Labour <b>${U.money(l)}</b></span>${o ? `<span>Other <b>${U.money(o)}</b></span>` : ''}${disc ? `<span>Discount <b>−${U.money(disc)}</b></span>` : ''}<span>VAT ${vat}% <b>${U.money(va)}</b></span><span class="tot">Total ${g.currency} <b>${U.money(sub + va)}</b></span>`;
+        };
+        m.addEventListener('input', e => { if (e.target.closest('#woItems') || e.target.id === 'woDisc' || e.target.id === 'woVat') recalc(); });
+        m.addEventListener('change', e => { if (e.target.matches('.wi-kind')) recalc(); if (e.target.id === 'woStatus' && e.target.value === 'completed' && !$('#woDone', m).value) $('#woDone', m).value = U.todayISO(); });
+        m.addEventListener('click', e => { const x = e.target.closest('.wi-del'); if (x) { x.closest('tr').remove(); recalc(); } });
+        const add = $('#woAdd', m); if (add) add.addEventListener('click', () => { $('#woItems', m).insertAdjacentHTML('beforeend', this.itemRow({ kind: 'part', qty: 1 })); recalc(); const r = $$('#woItems tr', m).pop(); $('.wi-desc', r).focus(); });
+        recalc();
+        const pr = $('#woPrint', m); if (pr) pr.addEventListener('click', () => WO.print(w));
+        const del = $('#woDel', m);
+        if (del) del.addEventListener('click', async () => {
+          Modal.close();
+          if (!(await Modal.confirm(`Delete work order ${U.esc(w.wo_no)}?`, 'It will be removed from the vehicle and from reports. Cancelling keeps the record instead.', 'Delete', true))) return;
+          try { const r = await API.call('vc_delete_work_order', { p_id: w.id }); State.wos = State.wos.filter(x => x.id !== w.id); App.vehicleChanged(r.vehicle); Toast.ok('Work order deleted'); }
+          catch (e) { Toast.err('Could not delete', e.message); }
+        });
+        const save = async (print) => {
+          let vid = w ? w.vehicle_id : null;
+          if (!w) {
+            const txt = $('#woVehicle', m).value.trim();
+            const hit = State.vehicles.find(x => vOpt(x) === txt) || State.vehicles.find(x => txt && (x.chassis_no === txt.toUpperCase() || x.plate.replace(/\s/g, '').toLowerCase() === txt.replace(/\s/g, '').toLowerCase()));
+            if (!hit) return Toast.warn('Choose the vehicle from the list');
+            vid = hit.id;
+          }
+          const title = $('#woTitle', m).value.trim(); if (!title) return Toast.warn('Give the work order a title');
+          const data = {
+            vehicle_id: vid, wo_type: $('#woType', m).value, priority: $('#woPrio', m).value, status: $('#woStatus', m).value, title,
+            opened_on: $('#woOpened', m).value, due_on: $('#woDue', m).value, odometer: $('#woOdo', m).value, description: $('#woDesc', m).value,
+            vendor: $('#woVendor', m).value, vendor_contact: $('#woVContact', m).value, reported_by: $('#woReported', m).value, assigned_to: $('#woAssigned', m).value,
+            discount: $('#woDisc', m).value, vat_rate: $('#woVat', m).value, completed_on: $('#woDone', m).value, invoice_ref: $('#woInv', m).value, notes: $('#woNotes', m).value,
+            set_maintenance: $('#woMaint', m).checked, release_vehicle: $('#woRelease', m).checked,
+            items: $$('#woItems tr', m).map(tr => ({ kind: $('.wi-kind', tr).value, desc: $('.wi-desc', tr).value.trim(), qty: $('.wi-qty', tr).value, price: $('.wi-price', tr).value })).filter(x => x.desc)
+          };
+          const bs = $$('#woSave,#woSavePrint', m); bs.forEach(b => { b.disabled = true; });
+          try {
+            const r = await API.call('vc_save_work_order', { p_id: w ? w.id : null, p_data: data });
+            WO.replace(r.work_order); App.vehicleChanged(r.vehicle);
+            Modal.close();
+            Toast.ok(w ? `Work order ${r.work_order.wo_no} saved` : `Work order ${r.work_order.wo_no} created`, `${r.work_order.plate || ''} · ${title}`);
+            if (Drawer.id === r.vehicle.id) Drawer.loadEvents();
+            if (print) WO.print(State.wos.find(x => x.id === r.work_order.id));
+          } catch (e) { Toast.err('Could not save the work order', e.message); bs.forEach(b => { b.disabled = false; }); }
+        };
+        const s1 = $('#woSave', m); if (s1) s1.addEventListener('click', () => save(false));
+        const s2 = $('#woSavePrint', m); if (s2) s2.addEventListener('click', () => save(true));
+      }
+    });
+  },
+  itemRow(it, ro) {
+    const dis = ro ? 'disabled' : '';
+    return `<tr><td><select class="select input-sm wi-kind" ${dis}>${[['part', 'Part'], ['labour', 'Labour'], ['other', 'Other']].map(([k, l]) => `<option value="${k}" ${it.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td><input class="input input-sm wi-desc" value="${U.esc(it.desc || '')}" placeholder="E.g. engine oil 5W-30" ${dis}></td>
+      <td><input class="input input-sm wi-qty right" type="number" step="0.01" value="${U.esc(it.qty == null ? 1 : it.qty)}" ${dis}></td>
+      <td><input class="input input-sm wi-price right" type="number" step="0.01" value="${U.esc(it.price == null ? '' : it.price)}" ${dis}></td>
+      <td class="right amt wi-amt"></td><td>${ro ? '' : `<button class="icon-btn sm ghost wi-del" title="Remove line">${icon('x')}</button>`}</td></tr>`;
+  },
+
+  /* --------------------------- print --------------------------- */
+  print(w) {
+    if (!w) return;
+    const v = State.byId.get(w.vehicle_id) || {};
+    const s = Object.assign({ terms: '', show_prices: true, company_name: 'Premium Car Rentals', company_address: '', company_phone: '', company_trn: '' }, State.settings.work_order || {});
+    const g = gen(), e = U.esc, prices = s.show_prices !== false;
+    const items = (w.items || []).length ? w.items : [];
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${e(w.wo_no)}</title><style>
+      @page { size: A4; margin: 14mm; }
+      * { box-sizing: border-box; } body { font: 11px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #111827; margin: 0; }
+      h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; } h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #6b7280; margin: 16px 0 6px; font-weight: 600; }
+      .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 10px; }
+      .co b { font-size: 14px; display: block; } .co small { color: #4b5563; display: block; }
+      .wo { text-align: right; } .wo .no { font: 600 16px/1.2 ui-monospace, Menlo, monospace; } .wo small { display: block; color: #4b5563; }
+      .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 14px; } .grid div small { display: block; color: #6b7280; font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; } .grid div b { font-weight: 600; }
+      .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; } .desc { white-space: pre-wrap; min-height: 54px; }
+      table { width: 100%; border-collapse: collapse; } th, td { border-bottom: 1px solid #e5e7eb; padding: 6px 6px; text-align: left; } th { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; background: #f9fafb; }
+      .r { text-align: right; } .mono { font-family: ui-monospace, Menlo, monospace; } .blank td { height: 24px; }
+      .tot { margin-left: auto; width: 260px; margin-top: 8px; } .tot div { display: flex; justify-content: space-between; padding: 3px 0; } .tot .g { border-top: 2px solid #111827; font-weight: 700; font-size: 13px; padding-top: 6px; }
+      .sig { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 40px; } .sig div { border-top: 1px solid #111827; padding-top: 4px; color: #4b5563; font-size: 10px; }
+      .terms { margin-top: 18px; color: #4b5563; font-size: 10px; white-space: pre-wrap; } .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid #9ca3af; font-size: 10px; }
+      .foot { position: fixed; bottom: 0; left: 0; right: 0; font-size: 9px; color: #9ca3af; display: flex; justify-content: space-between; }
+    </style></head><body>
+      <div class="top"><div class="co"><b>${e(s.company_name || 'Premium Car Rentals')}</b>${s.company_address ? `<small>${e(s.company_address)}</small>` : ''}<small>${e([s.company_phone, s.company_trn ? 'TRN ' + s.company_trn : ''].filter(Boolean).join(' · '))}</small></div>
+        <div class="wo"><h1>WORK ORDER</h1><div class="no">${e(w.wo_no)}</div><small>Opened ${e(U.fmtDate(w.opened_on))}${w.due_on ? ' · due ' + e(U.fmtDate(w.due_on)) : ''}</small><small><span class="chip">${e(WO_STATUS[w.status] ? WO_STATUS[w.status].label : w.status)}</span> <span class="chip">${e(PRIORITY[w.priority] ? PRIORITY[w.priority].label : w.priority)} priority</span></small></div></div>
+      <h2>Vehicle</h2>
+      <div class="box grid">
+        <div><small>Plate</small><b>${e(w.plate)}</b></div><div><small>Make / model</small><b>${e(V.title(v.id ? v : { make: w.make, model: w.model }))}</b></div>
+        <div><small>Chassis No</small><b class="mono">${e(w.chassis_no || '')}</b></div><div><small>Odometer</small><b>${w.odometer ? e(U.int(w.odometer)) + ' km' : '—'}</b></div>
+        <div><small>Colour</small><b>${e(v.color || '—')}</b></div><div><small>Fleet No</small><b>${e(v.fleet_no || '—')}</b></div>
+        <div><small>Registration expiry</small><b>${e(U.fmtDate(v.reg_expiry_date) || '—')}</b></div><div><small>Salik tag</small><b>${e(v.salik_tag_id || '—')}</b></div>
+      </div>
+      <h2>Job</h2>
+      <div class="box"><div class="grid" style="margin-bottom:8px"><div><small>Type</small><b>${e(WO_TYPES[w.wo_type] || w.wo_type)}</b></div><div><small>Workshop / vendor</small><b>${e(w.vendor || '—')}</b></div><div><small>Contact</small><b>${e(w.vendor_contact || '—')}</b></div><div><small>Assigned to</small><b>${e(w.assigned_to || '—')}</b></div></div>
+        <b style="font-size:12.5px">${e(w.title)}</b><div class="desc">${e(w.description || '')}</div></div>
+      <h2>Parts &amp; labour</h2>
+      <table><thead><tr><th style="width:70px">Kind</th><th>Description</th><th class="r" style="width:60px">Qty</th>${prices ? '<th class="r" style="width:90px">Unit price</th><th class="r" style="width:100px">Amount</th>' : ''}</tr></thead><tbody>
+        ${items.map(it => `<tr><td>${e(it.kind === 'labour' ? 'Labour' : it.kind === 'other' ? 'Other' : 'Part')}</td><td>${e(it.desc)}</td><td class="r">${e(it.qty)}</td>${prices ? `<td class="r">${U.money(it.price)}</td><td class="r">${U.money(it.amount)}</td>` : ''}</tr>`).join('')}
+        ${Array.from({ length: Math.max(0, 6 - items.length) }).map(() => `<tr class="blank"><td></td><td></td><td></td>${prices ? '<td></td><td></td>' : ''}</tr>`).join('')}
+      </tbody></table>
+      ${prices ? `<div class="tot"><div><span>Parts</span><b>${U.money(w.parts_total)}</b></div><div><span>Labour</span><b>${U.money(w.labour_total)}</b></div>${+w.other_total ? `<div><span>Other</span><b>${U.money(w.other_total)}</b></div>` : ''}${+w.discount ? `<div><span>Discount</span><b>−${U.money(w.discount)}</b></div>` : ''}<div><span>VAT ${+w.vat_rate}%</span><b>${U.money(w.vat_amount)}</b></div><div class="g"><span>Total ${e(g.currency)}</span><span>${U.money(w.total)}</span></div></div>` : ''}
+      ${s.terms ? `<div class="terms">${e(s.terms)}</div>` : ''}
+      <div class="sig"><div>Requested by${w.reported_by ? ': ' + e(w.reported_by) : ''}</div><div>Approved by</div><div>Workshop signature &amp; stamp</div></div>
+      <div class="foot"><span>${e(w.wo_no)} · ${e(w.plate)} · printed ${e(U.fmtDT(new Date()))} by ${e(State.user.username)}</span><span>Vehicles Center · Premium Car Rentals</span></div>
+    </body></html>`;
+    let f = $('#vcPrintFrame'); if (f) f.remove();
+    f = document.createElement('iframe'); f.id = 'vcPrintFrame'; f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    document.body.appendChild(f);
+    const doc = f.contentWindow.document; doc.open(); doc.write(html); doc.close();
+    setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { Toast.err('Could not open the print dialog', e.message); } }, 250);
+    WO.lastPrinted = html;
+  }
+};
+
+Views.workorders = {
+  build(el) {
+    el.innerHTML = `<div class="section-head"><div><h2>Work orders</h2><p>Service, repairs and maintenance · click a row to open, edit or print</p></div><span class="spacer"></span>
+        ${canEdit() ? `<button class="btn btn-primary btn-sm" id="woNew">${icon('plus')}New work order</button>` : ''}</div>
+      <div class="filter-chips" id="woChips"></div>
+      <div class="filters"><label>${icon('filter')}Filter</label>
+        <select class="select input-sm" id="woFType"><option value="">Any type</option>${Object.entries(WO_TYPES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+        <label>${icon('calendar')}Opened</label><input class="input input-sm" type="date" id="woFrom"><span class="muted">→</span><input class="input input-sm" type="date" id="woTo">
+        <select class="select input-sm" id="woFVendor"><option value="">Any vendor</option></select></div>
+      <div id="woTable"></div>`;
+    const n = $('#woNew', el); if (n) n.addEventListener('click', () => WO.edit(null));
+    $('#woChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.wo.chip = c.dataset.chip; this.update(el); } });
+    ['#woFType', '#woFrom', '#woTo', '#woFVendor'].forEach(s => $(s, el).addEventListener('change', () => this.update(el)));
+    State.tables.wo = new DataTable($('#woTable', el), {
+      title: 'Work orders', exportName: 'work_orders', rowKey: w => w.id, sort: { key: 'opened_on', dir: 'desc' },
+      columns: [
+        { key: 'wo_no', label: 'WO No', html: w => `<span class="mono small">${U.esc(w.wo_no)}</span>` },
+        { key: 'plate', label: 'Vehicle', get: w => `${w.plate} ${w.vehicle}`, html: w => `<div class="cell-main"><span class="plate"><i>${U.esc(w.plate_code || '')}</i>${U.esc(w.plate_no || '')}</span></div><span class="cell-sub">${U.esc(w.vehicle)}</span>`, exp: w => w.plate, xlabel: 'Plate' },
+        { key: 'vehicle', label: 'Model', hidden: true },
+        { key: 'chassis_no', label: 'Chassis No', hidden: true },
+        { key: 'wo_type', label: 'Type', get: w => WO_TYPES[w.wo_type] || w.wo_type },
+        { key: 'title', label: 'Job', html: w => `<div class="cell-main">${U.esc(w.title)}</div>${w.vendor ? `<span class="cell-sub">${U.esc(w.vendor)}</span>` : ''}` },
+        { key: 'vendor', label: 'Vendor', hidden: true },
+        { key: 'priority', label: 'Priority', get: w => PRIORITY[w.priority] ? PRIORITY[w.priority].label : w.priority, html: w => R.prio(w.priority), sortGet: w => ['low', 'normal', 'high', 'urgent'].indexOf(w.priority) },
+        { key: 'status', label: 'Status', get: w => WO_STATUS[w.status] ? WO_STATUS[w.status].label : w.status, html: w => R.wo(w.status) + (w.overdue ? '<span class="cell-sub" style="color:var(--rose)">past due</span>' : '') },
+        { key: 'opened_on', label: 'Opened', type: 'date', html: w => U.fmtDate(w.opened_on) },
+        { key: 'due_on', label: 'Due', type: 'date', html: w => w.due_on ? U.fmtDate(w.due_on) : '—' },
+        { key: 'completed_on', label: 'Completed', type: 'date', html: w => w.completed_on ? U.fmtDate(w.completed_on) : '—', hidden: true },
+        { key: 'parts_total', label: 'Parts', type: 'num', align: 'right', numeric: true, sum: true, hidden: true },
+        { key: 'labour_total', label: 'Labour', type: 'num', align: 'right', numeric: true, sum: true, hidden: true },
+        { key: 'vat_amount', label: 'VAT', type: 'num', align: 'right', numeric: true, sum: true, hidden: true },
+        { key: 'total', label: 'Total', type: 'num', align: 'right', numeric: true, sum: true, html: w => `<span class="amt">${U.money(w.total)}</span>` },
+        { key: 'invoice_ref', label: 'Invoice', hidden: true },
+        { key: 'act', label: '', sortable: false, export: false, html: w => `<button class="icon-btn sm ghost" data-print="${w.id}" title="Print">${icon('print')}</button>` }
+      ],
+      onRowClick: w => WO.edit(w.id)
+    });
+    el.addEventListener('click', e => { const p = e.target.closest('[data-print]'); if (p) { e.stopPropagation(); WO.print(State.wos.find(x => x.id === +p.dataset.print)); } });
+  },
+  update(el) {
+    const ws = State.wos || [], c = State.ui.wo.chip || 'active';
+    const chips = [['active', 'Open (all)', ws.filter(w => w.active).length, 'indigo']].concat(Object.entries(WO_STATUS).map(([k, s]) => [k, s.label, ws.filter(w => w.status === k).length, s.tone]), [['overdue', 'Past due', ws.filter(w => w.overdue).length, 'rose'], ['all', 'All', ws.length, 'slate']]);
+    $('#woChips', el).innerHTML = chips.map(([k, l, n, t]) => `<button class="fchip ${c === k ? 'active' : ''}" data-chip="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('');
+    const vs = $('#woFVendor', el), cur = vs.value;
+    vs.innerHTML = '<option value="">Any vendor</option>' + [...new Set(ws.map(w => w.vendor).filter(Boolean))].sort().map(x => `<option ${x === cur ? 'selected' : ''}>${U.esc(x)}</option>`).join('');
+    const ty = $('#woFType', el).value, from = $('#woFrom', el).value, to = $('#woTo', el).value, ven = vs.value;
+    let rows = ws;
+    if (c === 'active') rows = rows.filter(w => w.active); else if (c === 'overdue') rows = rows.filter(w => w.overdue); else if (c !== 'all') rows = rows.filter(w => w.status === c);
+    if (ty) rows = rows.filter(w => w.wo_type === ty);
+    if (from) rows = rows.filter(w => w.opened_on >= from);
+    if (to) rows = rows.filter(w => w.opened_on <= to);
+    if (ven) rows = rows.filter(w => w.vendor === ven);
+    State.tables.wo.o.pdfSub = [from || to ? `Opened ${from ? U.fmtDate(from) : '…'} – ${to ? U.fmtDate(to) : '…'}` : '', `${U.int(rows.length)} work orders · total ${gen().currency} ${U.money(U.sum(rows.filter(w => w.status !== 'cancelled'), w => +w.total))}`].filter(Boolean).join(' · ');
+    State.tables.wo.setRows(rows);
+  }
+};
+
+/* =====================================================================
+   Registrations · Salik tags · Rental rates
+   ===================================================================== */
+/** Bulk update through the import function (one call, history kept per vehicle) */
+async function bulkUpdate(rows, label) {
+  let done = { added: 0, updated: 0, unchanged: 0, skipped: 0, errors: [] };
+  for (let i = 0; i < rows.length; i += 200) {
+    const r = await API.call('vc_import', { p_rows: rows.slice(i, i + 200), p_mode: 'csv', p_file: null, p_opts: { label } });
+    ['added', 'updated', 'unchanged', 'skipped'].forEach(k => { done[k] += r[k]; }); done.errors = done.errors.concat(r.errors || []);
+  }
+  await App.load(false);
+  return done;
+}
+/** inline input inside a table cell; saves on change */
+function inlineInput(v, k, type, w) {
+  if (!canEdit()) return v[k] == null || v[k] === '' ? '<span class="muted">—</span>' : (type === 'number' ? `<span class="amt">${U.money(v[k])}</span>` : `<span class="mono small">${U.esc(v[k])}</span>`);
+  return `<input class="input input-sm vc-inline${type === 'number' ? ' right' : ' mono'}" type="${type}" ${type === 'number' ? 'step="0.01" min="0"' : ''} data-inline="${k}" data-id="${v.id}" value="${U.esc(v[k] == null ? '' : v[k])}" style="width:${w || 110}px">`;
+}
+function bindInline(el) {
+  el.addEventListener('change', async e => {
+    const inp = e.target.closest('[data-inline]'); if (!inp) return;
+    const v = State.byId.get(+inp.dataset.id), k = inp.dataset.inline;
+    let val = inp.value.trim(); if (val === '') val = null; else if (inp.type === 'number') val = U.r2(+val);
+    inp.classList.remove('saved', 'bad'); inp.disabled = true;
+    try { await API.call('vc_save_vehicle', { p_id: v.id, p_data: { [k]: val } }).then(x => { V.upsert(x); }); inp.classList.add('saved'); App.badges(); if (Drawer.id === v.id) Drawer.render(); }
+    catch (err) { inp.classList.add('bad'); inp.value = v[k] == null ? '' : v[k]; Toast.err('Not saved', err.message); }
+    finally { inp.disabled = false; }
+  });
+  el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-inline]')) e.target.blur(); });
+}
+const chipsHtml = (chips, cur) => chips.map(([k, l, n, t]) => `<button class="fchip ${cur === k ? 'active' : ''}" data-chip="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('');
+
+/* ------------------------------ Registrations ------------------------------ */
+Views.registrations = {
+  build(el) {
+    el.innerHTML = `<div class="notice" style="margin-bottom:12px">${icon('info')}<span><b>Renewing registrations:</b> after renewing at RTA, download the <b>Report Of Vehicles</b> again and upload it in <a href="#/import">Import &amp; update</a> — only the registration dates (and fines) of existing vehicles change; new cars are added.</span></div>
+      <div class="filter-chips" id="rgChips"></div><div id="rgTable"></div>`;
+    $('#rgChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.reg.chip = c.dataset.chip; this.update(el); } });
+    State.tables.reg = new DataTable($('#rgTable', el), {
+      title: 'Registrations', exportName: 'vehicle_registrations', rowKey: v => v.id, sort: { key: 'reg_expiry_date', dir: 'asc' },
+      columns: [FleetCols.plate, FleetCols.vehicle, FleetCols.chassis, FleetCols.status,
+        { key: 'reg_issue_date', label: 'Issued', type: 'date', html: v => U.fmtDate(v.reg_issue_date) || '—' },
+        FleetCols.reg,
+        { key: 'reg_days', label: 'Days left', align: 'right', numeric: true, html: v => v.reg_days == null ? '—' : `<b style="color:${v.reg_days < 0 ? 'var(--rose)' : v.reg_days <= gen().reg_alert_days ? 'var(--amber)' : 'inherit'}">${v.reg_days}</b>` },
+        { key: 'insurance_company', label: 'Insurance', html: v => U.esc(v.insurance_company || '—') },
+        { key: 'mortgaged_by', label: 'Mortgaged by', html: v => v.mortgaged_by ? U.esc(v.mortgaged_by) : '<span class="muted">—</span>' },
+        FleetCols.fines, { key: 'fines_count', label: 'No. of fines', hidden: true }],
+      onRowClick: v => { Drawer.tab = 'registration'; Drawer.open(v.id); Drawer.tab = 'registration'; Drawer.render(); }
+    });
+  },
+  update(el) {
+    const act = V.active(), c = State.ui.reg.chip || 'attention';
+    const chips = [['attention', 'Needs attention', act.filter(v => v.reg_state === 'expired' || v.reg_state === 'due').length, 'rose'], ['expired', 'Expired', act.filter(v => v.reg_state === 'expired').length, 'rose'],
+      ['due', `Due ≤ ${gen().reg_alert_days} days`, act.filter(v => v.reg_state === 'due').length, 'amber'], ['ok', 'Valid', act.filter(v => v.reg_state === 'ok').length, 'green'],
+      ['none', 'No date', act.filter(v => v.reg_state === 'none').length, 'slate'], ['fines', 'With fines', act.filter(v => +v.fines_amount > 0).length, 'orange'],
+      ['mortgaged', 'Mortgaged', act.filter(v => v.mortgaged_by).length, 'violet'], ['all', 'Active fleet', act.length, 'indigo']];
+    $('#rgChips', el).innerHTML = chipsHtml(chips, c);
+    let rows = act;
+    if (c === 'attention') rows = act.filter(v => v.reg_state === 'expired' || v.reg_state === 'due');
+    else if (['expired', 'due', 'ok', 'none'].includes(c)) rows = act.filter(v => v.reg_state === c);
+    else if (c === 'fines') rows = act.filter(v => +v.fines_amount > 0);
+    else if (c === 'mortgaged') rows = act.filter(v => v.mortgaged_by);
+    const t = State.tables.reg; t.o.title = 'Registrations - ' + chips.find(x => x[0] === c)[1];
+    t.setRows(rows);
+  }
+};
+
+/* ------------------------------ Salik ------------------------------ */
+Views.salik = {
+  build(el) {
+    el.innerHTML = `<div class="section-head"><div><h2>Salik tags</h2><p>Type a tag ID in the row and press Enter — it saves straight away. One tag per vehicle.</p></div><span class="spacer"></span>
+        ${canEdit() ? `<button class="btn btn-sm" id="skPaste">${icon('list')}Paste a list</button>` : ''}</div>
+      <div class="filter-chips" id="skChips"></div><div id="skTable"></div>`;
+    $('#skChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.salik.chip = c.dataset.chip; this.update(el); } });
+    const p = $('#skPaste', el); if (p) p.addEventListener('click', () => this.paste());
+    State.tables.salik = new DataTable($('#skTable', el), {
+      title: 'Salik tags', exportName: 'salik_tags', rowKey: v => v.id, sort: { key: 'plate', dir: 'asc' },
+      columns: [FleetCols.plate, FleetCols.vehicle, FleetCols.chassis, FleetCols.status,
+        { key: 'salik_tag_id', label: 'Salik tag ID', html: v => inlineInput(v, 'salik_tag_id', 'text', 150) },
+        { key: 'salik_account_no', label: 'Account No', html: v => inlineInput(v, 'salik_account_no', 'text', 130) },
+        { key: 'salik_tag_date', label: 'Tag date', type: 'date', html: v => U.fmtDate(v.salik_tag_date) || '—' }],
+      onRowClick: v => { Drawer.open(v.id); Drawer.tab = 'salik'; Drawer.render(); }
+    });
+    bindInline($('#skTable', el));
+  },
+  update(el) {
+    const all = State.vehicles, act = V.active(), c = State.ui.salik.chip || 'all';
+    const chips = [['all', 'Active fleet', act.length, 'indigo'], ['missing', 'No tag', act.filter(v => !v.salik_tag_id).length, 'amber'], ['has', 'Tagged', act.filter(v => v.salik_tag_id).length, 'green'],
+      ['off', 'Off-fleet with a tag', all.filter(v => !v.active && v.salik_tag_id).length, 'rose']];
+    $('#skChips', el).innerHTML = chipsHtml(chips, c);
+    const rows = c === 'missing' ? act.filter(v => !v.salik_tag_id) : c === 'has' ? act.filter(v => v.salik_tag_id) : c === 'off' ? all.filter(v => !v.active && v.salik_tag_id) : act;
+    State.tables.salik.setRows(rows);
+  },
+  paste() {
+    Modal.open({
+      title: 'Paste Salik tags', sub: 'One vehicle per line: plate or chassis number, then the tag ID (separated by a tab, comma or space). Copy two columns from Excel and paste.',
+      body: `<textarea class="input mono" id="skText" style="min-height:220px" placeholder="Q 87619	1234567890\nU5YPG8141NL061991, 1234567891"></textarea><div id="skPrev" class="small muted mt-sm"></div>`,
+      foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="skGo" disabled>${icon('check')}Save tags</button>`,
+      onOpen: m => {
+        let rows = [];
+        const parse = () => {
+          rows = []; const bad = [];
+          $('#skText', m).value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(l => {
+            const parts = l.split(/[\t,;]+|\s{2,}/).map(s => s.trim()).filter(Boolean);
+            let key, tag;
+            if (parts.length >= 2) { tag = parts.pop(); key = parts.join(' '); } else { const sp = l.split(/\s+/); tag = sp.pop(); key = sp.join(' '); }
+            const k = key.replace(/\s+/g, '').toUpperCase();
+            const v = State.vehicles.find(x => x.chassis_no === k) || State.vehicles.find(x => x.plate.replace(/\s+/g, '').toUpperCase() === k || (x.plate_no && String(x.plate_no) === k && State.vehicles.filter(y => String(y.plate_no) === k).length === 1));
+            if (v && tag) rows.push({ chassis_no: v.chassis_no, salik_tag_id: tag, _l: `${v.plate} → ${tag}` }); else bad.push(l);
+          });
+          $('#skPrev', m).innerHTML = `${U.plural(rows.length, 'vehicle')} matched${bad.length ? ` · <span style="color:var(--rose)">${bad.length} not matched: ${U.esc(bad.slice(0, 4).join(' | '))}${bad.length > 4 ? '…' : ''}</span>` : ''}`;
+          $('#skGo', m).disabled = !rows.length;
+        };
+        $('#skText', m).addEventListener('input', U.debounce(parse, 150));
+        $('#skGo', m).addEventListener('click', async () => {
+          $('#skGo', m).disabled = true;
+          try { const r = await bulkUpdate(rows.map(({ chassis_no, salik_tag_id }) => ({ chassis_no, salik_tag_id })), 'Salik tags'); Modal.close(); Toast.ok(`${r.updated} Salik tags saved`, `${r.unchanged} unchanged${r.errors.length ? ` · ${r.errors.length} errors: ${r.errors[0].error}` : ''}`); }
+          catch (e) { Toast.err('Could not save', e.message); $('#skGo', m).disabled = false; }
+        });
+      }
+    });
+  }
+};
+
+/* ------------------------------ Rates ------------------------------ */
+Views.rates = {
+  build(el) {
+    el.innerHTML = `<div class="section-head"><div><h2>Rental rates</h2><p>Set daily, weekly and monthly rates once per model — or fine-tune single vehicles.</p></div><span class="spacer"></span>
+        <div class="tpl-tabs" id="rtMode"><button data-mode="models">${icon('layers')}By model</button><button data-mode="vehicles">${icon('car')}Per vehicle</button></div></div>
+      <div id="rtModels"></div><div id="rtVehicles"></div>`;
+    $('#rtMode', el).addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) { State.ui.rates.mode = b.dataset.mode; this.update(el); } });
+    State.tables.rates = new DataTable($('#rtVehicles', el), {
+      title: 'Rental rates', exportName: 'rental_rates', rowKey: v => v.id, sort: { key: 'name', dir: 'asc' },
+      columns: [FleetCols.plate, FleetCols.vehicle, FleetCols.chassis, FleetCols.status,
+        { key: 'rate_daily', label: 'Daily', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'rate_daily', 'number', 96) },
+        { key: 'rate_weekly', label: 'Weekly', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'rate_weekly', 'number', 96) },
+        { key: 'rate_monthly', label: 'Monthly', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'rate_monthly', 'number', 106) },
+        { key: 'deposit_amount', label: 'Deposit', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'deposit_amount', 'number', 96) },
+        { key: 'km_limit_daily', label: 'KM / day', hidden: true }, { key: 'km_limit_monthly', label: 'KM / month', hidden: true }, { key: 'extra_km_rate', label: 'Extra KM', hidden: true }],
+      onRowClick: v => { Drawer.open(v.id); Drawer.tab = 'rates'; Drawer.render(); }
+    });
+    bindInline($('#rtVehicles', el));
+    $('#rtModels', el).addEventListener('click', e => { const b = e.target.closest('[data-apply]'); if (b) this.apply(b.closest('tr')); });
+    $('#rtModels', el).addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) this.apply(e.target.closest('tr')); });
+  },
+  groups() {
+    const g = new Map();
+    V.active().forEach(v => { const k = `${V.name(v)}|${v.model_year || ''}`; if (!g.has(k)) g.set(k, { name: V.name(v), year: v.model_year, list: [] }); g.get(k).list.push(v); });
+    return [...g.values()].sort((a, b) => a.name.localeCompare(b.name) || (b.year || 0) - (a.year || 0));
+  },
+  range(list, k) {
+    const vals = list.map(v => v[k]).filter(x => x != null && x !== '').map(Number);
+    if (!vals.length) return { txt: '<span class="muted">not set</span>', val: '' };
+    const mn = Math.min(...vals), mx = Math.max(...vals);
+    const missing = list.length - vals.length;
+    return { txt: (mn === mx ? U.money(mn) : `${U.money(mn)} – ${U.money(mx)}`) + (missing ? ` <small class="muted">(${missing} not set)</small>` : ''), val: mn === mx && !missing ? mn : '' };
+  },
+  update(el) {
+    const mode = State.ui.rates.mode;
+    $$('#rtMode button', el).forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+    $('#rtModels', el).hidden = mode !== 'models'; $('#rtVehicles', el).hidden = mode !== 'vehicles';
+    if (mode === 'vehicles') return State.tables.rates.setRows(V.active());
+    const groups = this.groups(); const ro = !canEdit();
+    this._groups = groups;
+    $('#rtModels', el).innerHTML = `<div class="card dt"><div class="dt-scroll"><table class="tbl vc-rates"><thead><tr><th>Model</th><th class="right">Vehicles</th><th class="right">Rented</th>
+        <th class="right">Daily</th><th class="right">Weekly</th><th class="right">Monthly</th>${ro ? '' : '<th style="width:96px"></th>'}</tr></thead><tbody>
+      ${groups.map((g, i) => { const d = this.range(g.list, 'rate_daily'), w = this.range(g.list, 'rate_weekly'), mo = this.range(g.list, 'rate_monthly'); return `<tr data-g="${i}">
+        <td><div class="cell-main">${U.esc(g.name)}</div><span class="cell-sub">${g.year || 'year not set'}</span></td><td class="right">${g.list.length}</td><td class="right">${g.list.filter(v => v.status === 'rented').length}</td>
+        ${ro ? `<td class="right">${d.txt}</td><td class="right">${w.txt}</td><td class="right">${mo.txt}</td>` : `
+        <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_daily" value="${d.val}" placeholder="${d.val === '' ? 'daily' : ''}" style="width:96px"><span class="cell-sub">${d.txt}</span></td>
+        <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_weekly" value="${w.val}" placeholder="${w.val === '' ? 'weekly' : ''}" style="width:96px"><span class="cell-sub">${w.txt}</span></td>
+        <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_monthly" value="${mo.val}" placeholder="${mo.val === '' ? 'monthly' : ''}" style="width:106px"><span class="cell-sub">${mo.txt}</span></td>
+        <td><button class="btn btn-xs btn-primary" data-apply>${icon('check')}Apply to ${g.list.length}</button></td>`}</tr>`; }).join('') || `<tr><td colspan="7"><div class="dt-empty">${icon('car')}<b>No active vehicles</b></div></td></tr>`}
+      </tbody></table></div></div>`;
+  },
+  async apply(tr) {
+    const g = this._groups[+tr.dataset.g]; if (!g) return;
+    const patch = {};
+    $$('[data-r]', tr).forEach(i => { if (i.value !== '') patch[i.dataset.r] = U.r2(+i.value); });
+    if (!Object.keys(patch).length) return Toast.warn('Enter at least one rate');
+    if (!(await Modal.confirm(`Set rates for ${U.plural(g.list.length, 'vehicle')}?`, `${U.esc(g.name)} ${g.year || ''}: ${Object.entries(patch).map(([k, v]) => `${FIELD[k].l} ${U.money(v)}`).join(' · ')}`, 'Apply rates'))) return;
+    try { const r = await bulkUpdate(g.list.map(v => Object.assign({ chassis_no: v.chassis_no }, patch)), `Rates for ${g.name}`); Toast.ok(`Rates saved for ${g.name}`, `${r.updated} updated · ${r.unchanged} already had these rates`); }
+    catch (e) { Toast.err('Could not save rates', e.message); }
+  }
+};
+
+/* =====================================================================
+   Import & update — RTA "Report Of Vehicles" file + quick-update CSV
+   Rules: new chassis numbers are added · existing vehicles are never
+   deleted · the RTA file only renews registration dates (and fines).
+   ===================================================================== */
+const Rta = {
+  TWO_WORD_MAKES: ['LAND ROVER', 'ALFA ROMEO', 'ASTON MARTIN', 'MERCEDES BENZ', 'ROLLS ROYCE', 'GREAT WALL', 'LYNK & CO'],
+  CATEGORIES: ['PRIVATE', 'RENT', 'RENTAL', 'COMMERCIAL', 'EXPORT', 'TAXI', 'PUBLIC', 'MOTORCYCLE', 'TRADE', 'CLASSIC'],
+  LABELS: { mortgagedby: 'mortgaged_by', insuranceco: 'insurance_company', insurancecompany: 'insurance_company', expirydate: 'reg_expiry_date', issuedate: 'reg_issue_date',
+    finesamount: 'fines_amount', nooffines: 'fines_count', registrationvalidfordays: '_days', makeyear: 'model_year', plateno: '_plate', chassisno: 'chassis_no', model: '_model' },
+  FIXED: [0, 3, 6, 8, 11, 14, 17, 18, 20, 23, 26],   // layout of the RTA export (fallback)
+  t(v) { return v == null ? '' : String(v).replace(/[\r\n\t ]+/g, ' ').replace(/\s{2,}/g, ' ').trim(); },
+  isRta(aoa) {
+    const top = aoa.slice(0, 12).map(r => r.map(c => Csv.norm(c)).join('|')).join('|');
+    return /chassisno/.test(top) && /plateno/.test(top) && (/reportofvehicles/.test(top) || /registrationvalidfordays/.test(top)) && !/salikta/.test(top);
+  },
+  parse(aoa) {
+    const h = aoa.findIndex(r => r.some(c => Csv.norm(c) === 'chassisno'));
+    const labels = []; aoa[h].forEach((c, i) => { const n = Csv.norm(c); if (n) labels.push({ i, key: Rta.LABELS[n] || null, label: Rta.t(c) }); });
+    const data = aoa.slice(h + 1).filter(r => r.some(c => /^[A-Z0-9]{8,20}$/i.test(Rta.t(c))));
+    const occupied = [];
+    const width = Math.max(...data.map(r => r.length), 0);
+    for (let c = 0; c < width; c++) if (data.some(r => Rta.t(r[c]) !== '')) occupied.push(c);
+    let cols;
+    if (occupied.length === labels.length) cols = labels.map((l, j) => ({ key: l.key, c: occupied[j] }));
+    else if (labels.length === Rta.FIXED.length) cols = labels.map((l, j) => ({ key: l.key, c: Rta.FIXED[j] }));
+    else throw new Error('The columns of this RTA file are not in the expected layout. Please send the file to the administrator.');
+    const rows = [], bad = [];
+    data.forEach((r, n) => {
+      const o = {};
+      cols.forEach(({ key, c }) => { if (key) o[key] = Rta.t(r[c]); });
+      const ch = (o.chassis_no || '').toUpperCase().replace(/\s+/g, '');
+      if (!/^[A-Z0-9]{8,20}$/.test(ch)) { bad.push({ row: h + n + 2, error: 'No valid chassis number' }); return; }
+      const out = { chassis_no: ch, emirate: 'Dubai' };
+      const pl = Rta.plate(o._plate); Object.assign(out, pl);
+      const mm = Rta.model(o._model); Object.assign(out, mm);
+      const y = parseInt(o.model_year, 10); if (y > 1950 && y < 2100) out.model_year = y;
+      out.reg_expiry_date = U.isoDate(o.reg_expiry_date); out.reg_issue_date = U.isoDate(o.reg_issue_date);
+      if (o.insurance_company) out.insurance_company = o.insurance_company;
+      if (o.mortgaged_by) out.mortgaged_by = o.mortgaged_by;
+      const fa = U.num(o.fines_amount), fc = U.num(o.fines_count);
+      out.fines_amount = fa == null ? 0 : U.r2(fa); out.fines_count = fc == null ? 0 : Math.round(fc);
+      Object.keys(out).forEach(k => { if (out[k] == null || out[k] === '') delete out[k]; });
+      out._row = h + n + 2;
+      rows.push(out);
+    });
+    // duplicates in the file: keep the last one
+    const seen = new Map(); rows.forEach(r => seen.set(r.chassis_no, r));
+    return { rows: [...seen.values()], errors: bad, dupes: rows.length - seen.size };
+  },
+  plate(s) {
+    const tk = Rta.t(s).split(' ').filter(Boolean);
+    const out = {};
+    const ni = tk.findIndex(x => /^\d+$/.test(x));
+    if (ni >= 0) out.plate_no = tk.splice(ni, 1)[0];
+    const cat = tk.filter(x => Rta.CATEGORIES.includes(x.toUpperCase()));
+    const code = tk.filter(x => !Rta.CATEGORIES.includes(x.toUpperCase()));
+    if (cat.length) out.plate_category = cat.map(x => x[0].toUpperCase() + x.slice(1).toLowerCase()).join(' ');
+    if (code.length) out.plate_code = code.join('').toUpperCase();
+    return out;
+  },
+  model(s) {
+    const m = Rta.t(s).toUpperCase(); if (!m) return {};
+    const two = Rta.TWO_WORD_MAKES.find(x => m.startsWith(x + ' '));
+    if (two) return { make: two, model: m.slice(two.length + 1) };
+    const sp = m.indexOf(' ');
+    return sp < 0 ? { make: m } : { make: m.slice(0, sp), model: m.slice(sp + 1) };
+  }
+};
+
+Views.import = {
+  plan: null,
+  build(el) {
+    el.innerHTML = `
+      <div class="grid g-12">
+        <div class="card"><div class="card-head"><div><h3>Upload a file</h3><p>The type is detected automatically</p></div></div>
+          <div class="card-body">
+            ${canEdit() ? `<label class="dropzone" id="imDz"><input type="file" id="imFile" accept=".xls,.xlsx,.csv,.htm,.html,text/csv">
+              <div class="dz-ico">${icon('upload')}</div><h3>Drop the file here or click to choose</h3>
+              <p>RTA <b>Report Of Vehicles</b> (my-vehicles.xls) · quick-update CSV / Excel</p></label>` : `<div class="notice">${icon('lock')}<span>Your access is view-only. Ask an administrator for edit access to import files.</span></div>`}
+            <div id="imPlan" class="mt"></div>
+          </div></div>
+        <div class="card"><div class="card-head"><div><h3>How updates work</h3><p>Nothing is ever deleted by an upload</p></div></div>
+          <div class="card-body vc-howto">
+            <div class="mini-item"><span class="kpi-ico t-indigo">${icon('file-check')}</span><div class="grow"><b>RTA “Report Of Vehicles”</b><small>New chassis numbers are added as new vehicles. For vehicles already in the fleet only the <b>registration issue/expiry dates</b> change (and the traffic fines, if you tick that option). Plates, rates, status, Salik tags and everything else stay as they are.</small></div></div>
+            <div class="mini-item"><span class="kpi-ico t-teal">${icon('csv')}</span><div class="grid" style="gap:6px;flex:1"><b>Quick-update CSV</b><small>Download the vehicles (or a blank template), change any cells in Excel, save as CSV and upload. Filled cells update the vehicle with that chassis number; empty cells are ignored; unknown chassis numbers are added.</small>
+              <div class="btn-group"><button class="btn btn-xs" id="imAll">${icon('download')}All vehicles (CSV)</button><button class="btn btn-xs" id="imActive">${icon('download')}Active fleet (CSV)</button><button class="btn btn-xs" id="imBlank">${icon('doc')}Blank template</button></div></div></div>
+            <div class="mini-item"><span class="kpi-ico t-amber">${icon('history')}</span><div class="grow"><b>Every change is recorded</b><small>Each vehicle’s History tab shows what changed, from which file and by whom.</small></div></div>
+          </div></div>
+      </div>`;
+    $('#imAll', el).addEventListener('click', () => Csv.download(State.vehicles, 'vehicles_all'));
+    $('#imActive', el).addEventListener('click', () => Csv.download(V.active(), 'vehicles_active'));
+    $('#imBlank', el).addEventListener('click', () => Csv.download([], 'vehicles_template'));
+    const dz = $('#imDz', el); if (!dz) return;
+    $('#imFile', el).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) this.read(f); });
+    ['dragenter', 'dragover'].forEach(t => dz.addEventListener(t, e => { e.preventDefault(); dz.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(t => dz.addEventListener(t, e => { e.preventDefault(); dz.classList.remove('over'); }));
+    dz.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) this.read(f); });
+    if (this.plan) this.show();
+  },
+  async read(file) {
+    const box = $('#imPlan');
+    box.innerHTML = `<div class="skeleton" style="height:90px"></div>`;
+    try {
+      await Libs.load('xlsx');
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const head = new TextDecoder('latin1').decode(buf.slice(0, 400)).trim().toLowerCase();
+      const isText = /\.csv$/i.test(file.name) || head.startsWith('<');
+      const wb = XLSX.read(buf, isText ? { type: 'array', raw: true, codepage: 65001 } : { type: 'array', cellDates: true });
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+      if (Rta.isRta(aoa)) {
+        const p = Rta.parse(aoa);
+        this.plan = this.planRta(p, file.name);
+      } else {
+        const p = Csv.parse(aoa);
+        this.plan = this.planCsv(p, file.name);
+      }
+      this.show();
+    } catch (e) { box.innerHTML = `<div class="notice rose">${icon('alert')}<span><b>${U.esc(file.name)}</b> could not be read: ${U.esc(e.message)}</span></div>`; this.plan = null; }
+  },
+  regDiff(v, r) { return (r.reg_expiry_date && (U.isoDate(v.reg_expiry_date) || null) !== r.reg_expiry_date) || (r.reg_issue_date && (U.isoDate(v.reg_issue_date) || null) !== r.reg_issue_date); },
+  finesDiff(v, r) { return (r.fines_amount != null && +v.fines_amount !== +r.fines_amount) || (r.fines_count != null && +v.fines_count !== +r.fines_count); },
+  planRta(p, file) {
+    const byCh = new Map(State.vehicles.map(v => [v.chassis_no, v]));
+    const inFile = new Set(p.rows.map(r => r.chassis_no));
+    const plan = { mode: 'rta', file, rows: p.rows, errors: p.errors, dupes: p.dupes, fines: true, lists: { new: [], renewed: [], fines: [], plate: [], same: [], missing: [] } };
+    p.rows.forEach(r => {
+      const v = byCh.get(r.chassis_no);
+      if (!v) return plan.lists.new.push({ r });
+      const reg = this.regDiff(v, r), fin = this.finesDiff(v, r);
+      if (reg) plan.lists.renewed.push({ r, v });
+      if (fin) plan.lists.fines.push({ r, v });
+      if (r.plate_no && (String(v.plate_no || '') !== String(r.plate_no) || (r.plate_code && (v.plate_code || '') !== r.plate_code))) plan.lists.plate.push({ r, v });
+      if (!reg && !fin) plan.lists.same.push({ r, v });
+    });
+    plan.lists.missing = State.vehicles.filter(v => v.active && !inFile.has(v.chassis_no)).map(v => ({ v }));
+    plan.tab = plan.lists.new.length ? 'new' : 'renewed';
+    return plan;
+  },
+  planCsv(p, file) {
+    const byCh = new Map(State.vehicles.map(v => [v.chassis_no, v]));
+    const plan = { mode: 'csv', file, rows: [], errors: p.errors.slice(), unknown: p.unknown, lists: { new: [], changed: [], same: [] } };
+    p.rows.forEach(r => {
+      let v = r.chassis_no ? byCh.get(r.chassis_no) : null;
+      if (!v && !r.chassis_no) {
+        v = (r.fleet_no && State.vehicles.find(x => x.fleet_no === r.fleet_no)) || (r.plate_no && State.vehicles.find(x => String(x.plate_no) === String(r.plate_no) && (!r.plate_code || x.plate_code === String(r.plate_code).toUpperCase())));
+        if (!v) { plan.errors.push({ row: r._row, error: 'No chassis number and no vehicle with this fleet no / plate' }); return; }
+        r.chassis_no = v.chassis_no;
+      }
+      if (!v) { plan.lists.new.push({ r }); plan.rows.push(r); return; }
+      const diff = Object.keys(r).filter(k => k !== '_row' && k !== 'chassis_no' && FIELD[k]).filter(k => {
+        const f = FIELD[k], a = v[k], b = r[k];
+        if (f.t === 'date') return (U.isoDate(a) || null) !== b;
+        if (f.t === 'num' || f.t === 'int') return a == null || +a !== +b;
+        return String(a == null ? '' : a) !== String(b);
+      });
+      if (diff.length) { plan.lists.changed.push({ r, v, diff }); plan.rows.push(r); } else plan.lists.same.push({ r, v });
+    });
+    plan.tab = plan.lists.changed.length ? 'changed' : 'new';
+    return plan;
+  },
+  show() {
+    const p = this.plan, box = $('#imPlan'); if (!p || !box) return;
+    const L = p.lists;
+    const tabs = p.mode === 'rta'
+      ? [['new', 'New vehicles', L.new.length, 'green'], ['renewed', 'Registration renewed', L.renewed.length, 'teal'], ['fines', 'Fines changed', L.fines.length, 'orange'], ['plate', 'Plate differs (kept)', L.plate.length, 'violet'], ['same', 'Unchanged', L.same.length, 'slate'], ['missing', 'In fleet, not in file (kept)', L.missing.length, 'amber']]
+      : [['changed', 'Will be updated', L.changed.length, 'teal'], ['new', 'New vehicles', L.new.length, 'green'], ['same', 'Unchanged', L.same.length, 'slate']];
+    if (p.errors.length) tabs.push(['errors', 'Rows with problems', p.errors.length, 'rose']);
+    const send = this.toSend();
+    box.innerHTML = `<div class="vc-plan">
+      <div class="vc-plan-head">${icon(p.mode === 'rta' ? 'file-check' : 'csv')}<div class="grow"><b>${U.esc(p.file)}</b><small>${p.mode === 'rta' ? 'RTA Report Of Vehicles' : 'Quick-update file'} · ${U.plural(p.mode === 'rta' ? p.rows.length : L.new.length + L.changed.length + L.same.length, 'vehicle')} in the file${p.dupes ? ` · ${p.dupes} duplicate rows ignored` : ''}${p.unknown && p.unknown.length ? ` · ignored columns: ${U.esc(p.unknown.join(', '))}` : ''}</small></div><button class="icon-btn ghost" id="imClear" title="Close">${icon('x')}</button></div>
+      ${p.mode === 'rta' ? `<label class="check mt-sm"><input type="checkbox" id="imFines" ${p.fines ? 'checked' : ''}><span></span>Also update the traffic fines (amount &amp; count) from this file</label>` : ''}
+      <div class="filter-chips mt-sm" id="imTabs">${tabs.map(([k, l, n, t]) => `<button class="fchip ${p.tab === k ? 'active' : ''}" data-tab="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('')}</div>
+      <div class="vc-plan-list">${this.list(p)}</div>
+      <div class="vc-plan-foot"><span class="muted small">${send.add ? `<b>${send.add}</b> to add` : 'Nothing to add'} · ${send.upd ? `<b>${send.upd}</b> to update` : 'nothing to update'} · no vehicle is deleted</span><span class="spacer"></span>
+        <button class="btn btn-primary" id="imGo" ${send.rows.length ? '' : 'disabled'}>${icon('check')}Apply ${U.int(send.rows.length)} change${send.rows.length === 1 ? '' : 's'}</button></div>
+    </div>`;
+    $('#imClear').addEventListener('click', () => { this.plan = null; box.innerHTML = ''; });
+    $('#imTabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { p.tab = b.dataset.tab; this.show(); } });
+    const fi = $('#imFines'); if (fi) fi.addEventListener('change', () => { p.fines = fi.checked; this.show(); });
+    $('#imGo').addEventListener('click', () => this.apply());
+  },
+  toSend() {
+    const p = this.plan, L = p.lists;
+    if (p.mode === 'csv') return { rows: p.rows.map(r => { const o = Object.assign({}, r); delete o._row; return o; }), add: L.new.length, upd: L.changed.length };
+    const ch = new Set(L.renewed.map(x => x.r.chassis_no)); if (p.fines) L.fines.forEach(x => ch.add(x.r.chassis_no));
+    const rows = L.new.map(x => x.r).concat(p.rows.filter(r => ch.has(r.chassis_no))).map(r => { const o = Object.assign({}, r); delete o._row; return o; });
+    return { rows, add: L.new.length, upd: ch.size };
+  },
+  list(p) {
+    const L = p.lists, k = p.tab, max = 300;
+    const tbl = (head, rows) => `<table class="tbl"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, max).join('') || `<tr><td colspan="${head.length}" class="muted">Nothing here</td></tr>`}</tbody></table>${rows.length > max ? `<p class="small muted mt-sm">…and ${rows.length - max} more</p>` : ''}`;
+    const pl = r => `<span class="plate"><i>${U.esc(r.plate_code || '')}</i>${U.esc(r.plate_no || '—')}</span>`;
+    const nm = r => U.esc([r.make, r.model].filter(Boolean).join(' ') + (r.model_year ? ' ' + r.model_year : ''));
+    if (k === 'errors') return tbl(['Row', 'Problem'], p.errors.map(e => `<tr><td>${e.row || ''}</td><td>${U.esc(e.error)}</td></tr>`));
+    if (k === 'new') return tbl(['Plate', 'Vehicle', 'Chassis No', 'Registration expiry', 'Fines'], L.new.map(({ r }) => `<tr><td>${pl(r)}</td><td>${nm(r)}</td><td class="mono small">${U.esc(r.chassis_no)}</td><td>${U.fmtDate(r.reg_expiry_date) || '—'}</td><td class="right">${r.fines_amount ? U.money(r.fines_amount) : '—'}</td></tr>`));
+    if (k === 'renewed') return tbl(['Plate', 'Vehicle', 'Expiry now', 'Expiry in file', 'Issue in file'], L.renewed.map(({ r, v }) => `<tr><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td><span class="chg-old">${U.fmtDate(v.reg_expiry_date) || '—'}</span></td><td><span class="chg-new">${U.fmtDate(r.reg_expiry_date) || '—'}</span></td><td>${U.fmtDate(r.reg_issue_date) || '—'}</td></tr>`));
+    if (k === 'fines') return tbl(['Plate', 'Vehicle', 'Fines now', 'Fines in file'], L.fines.map(({ r, v }) => `<tr><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td class="right"><span class="chg-old">${U.money(v.fines_amount || 0)} (${v.fines_count || 0})</span></td><td class="right"><span class="chg-new">${U.money(r.fines_amount || 0)} (${r.fines_count || 0})</span></td></tr>`));
+    if (k === 'plate') return tbl(['Vehicle', 'Plate in the fleet', 'Plate in the file', 'Chassis No'], L.plate.map(({ r, v }) => `<tr><td>${U.esc(V.title(v))}</td><td>${pl(v)}</td><td>${pl(r)}</td><td class="mono small">${U.esc(v.chassis_no)}</td></tr>`));
+    if (k === 'same') return tbl(['Plate', 'Vehicle', 'Chassis No'], L.same.map(({ v }) => `<tr><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td class="mono small">${U.esc(v.chassis_no)}</td></tr>`));
+    if (k === 'missing') return `<p class="small muted" style="margin-bottom:8px">These active vehicles are not in the file. They are <b>not changed</b> — if a car has left the fleet, set its status to Sold / Inactive.</p>` + tbl(['Plate', 'Vehicle', 'Status', 'Chassis No'], L.missing.map(({ v }) => `<tr class="click" data-open-vehicle="${v.id}"><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td>${R.status(v.status, true)}</td><td class="mono small">${U.esc(v.chassis_no)}</td></tr>`));
+    if (k === 'changed') return tbl(['Plate', 'Vehicle', 'Changes'], L.changed.map(({ r, v, diff }) => `<tr><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td class="small">${diff.map(d => `<div><span class="muted">${U.esc(FIELD[d].l)}:</span> <span class="chg-old">${U.esc(Hist.fmt(d, v[d]))}</span> → <span class="chg-new">${U.esc(Hist.fmt(d, r[d]))}</span></div>`).join('')}</td></tr>`));
+    return '';
+  },
+  async apply() {
+    const p = this.plan, s = this.toSend();
+    if (!s.rows.length) return;
+    if (!(await Modal.confirm('Apply this file?', `${s.add} new vehicle${s.add === 1 ? '' : 's'} will be added and ${s.upd} updated${p.mode === 'rta' ? ' (registration dates' + (p.fines ? ' and fines' : '') + ' only)' : ''}. No vehicle is deleted.`, 'Apply'))) return;
+    const btn = $('#imGo'); btn.disabled = true;
+    const tot = { added: 0, updated: 0, unchanged: 0, skipped: 0, errors: [] };
+    try {
+      for (let i = 0; i < s.rows.length; i += 150) {
+        btn.innerHTML = `${icon('refresh')}Saving ${Math.min(i + 150, s.rows.length)} / ${s.rows.length}…`;
+        const r = await API.call('vc_import', { p_rows: s.rows.slice(i, i + 150), p_mode: p.mode, p_file: p.file, p_opts: { fines: !!p.fines, label: 'CSV update' } });
+        ['added', 'updated', 'unchanged', 'skipped'].forEach(k => { tot[k] += r[k]; }); tot.errors = tot.errors.concat(r.errors || []);
+      }
+      await App.load(false);
+      this.plan = null;
+      const box = $('#imPlan');
+      if (box) box.innerHTML = `<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} applied.</b> ${tot.added} added · ${tot.updated} updated · ${tot.unchanged} unchanged${tot.skipped ? ` · <b style="color:var(--rose)">${tot.skipped} skipped</b>: ${U.esc(tot.errors.slice(0, 3).map(e => (e.chassis ? e.chassis + ' — ' : '') + e.error).join(' | '))}` : ''}</span></div>`;
+      Toast.ok('Import complete', `${tot.added} added · ${tot.updated} updated`);
+    } catch (e) { Toast.err('Import stopped', e.message); btn.disabled = false; btn.innerHTML = `${icon('check')}Try again`; }
+  }
+};
+
+/* =====================================================================
+   Reports & exports
+   ===================================================================== */
+const Reports = {
+  /** column sets for fleet exports */
+  SETS: {
+    standard: { label: 'Standard', keys: ['plate', 'name', 'model_year', 'chassis_no', 'status', 'reg_expiry_date', 'salik_tag_id', 'rate_daily', 'rate_weekly', 'rate_monthly'] },
+    registration: { label: 'Registration & fines', keys: ['plate', 'name', 'chassis_no', 'status', 'reg_issue_date', 'reg_expiry_date', 'reg_days', 'insurance_company', 'mortgaged_by', 'fines_amount', 'fines_count'] },
+    rates: { label: 'Rates', keys: ['plate', 'name', 'model_year', 'status', 'rate_daily', 'rate_weekly', 'rate_monthly', 'deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate'] },
+    full: { label: 'Every field', keys: null }
+  },
+  col(k) {
+    const special = {
+      plate: { key: 'plate', label: 'Plate', get: v => v.plate },
+      name: { key: 'name', label: 'Vehicle', get: v => V.name(v) },
+      status: { key: 'status', label: 'Status', get: v => STATUS[v.status] ? STATUS[v.status].label : v.status },
+      reg_days: { key: 'reg_days', label: 'Days left', get: v => v.reg_days },
+      wo_open: { key: 'wo_open', label: 'Open WOs', get: v => v.wo_open },
+      wo_cost: { key: 'wo_cost', label: 'WO cost', type: 'num' }
+    };
+    if (special[k]) return special[k];
+    const f = FIELD[k];
+    return { key: k, label: f.l, type: f.t === 'date' ? 'date' : f.t === 'num' ? 'num' : undefined };
+  },
+  cols(set) {
+    const keys = Reports.SETS[set].keys || ['plate', 'name', 'status'].concat(Csv.keys.filter(k => k !== 'status'), ['fines_amount', 'fines_count', 'wo_open', 'wo_cost']);
+    return keys.map(Reports.col);
+  },
+  rows(scope) {
+    if (scope === 'active') return V.active();
+    if (scope === 'all') return State.vehicles.slice();
+    if (scope.startsWith('status:')) return State.vehicles.filter(v => v.status === scope.slice(7));
+    if (scope === 'reg_attention') return V.active().filter(v => v.reg_state === 'expired' || v.reg_state === 'due');
+    if (scope === 'fines') return V.active().filter(v => +v.fines_amount > 0);
+    return [];
+  },
+  scopeLabel(scope) {
+    if (scope === 'active') return 'Active fleet'; if (scope === 'all') return 'All vehicles on record';
+    if (scope.startsWith('status:')) return (STATUS[scope.slice(7)] || {}).label || scope;
+    return { reg_attention: 'Registration expired / due', fines: 'Vehicles with traffic fines' }[scope] || scope;
+  },
+  sortRows(rows) { return rows.slice().sort((a, b) => (a.plate_code || '').localeCompare(b.plate_code || '') || String(a.plate_no || '').padStart(8, '0').localeCompare(String(b.plate_no || '').padStart(8, '0'))); },
+  async fleet(scope, set, fmt) {
+    const rows = Reports.sortRows(Reports.rows(scope));
+    if (!rows.length) return Toast.warn('No vehicles in this selection');
+    const cols = Reports.cols(set), title = `Vehicles - ${Reports.scopeLabel(scope)}`, name = `vehicles_${scope.replace(/[^a-z_]/gi, '_')}_${U.todayISO()}`;
+    try { await Libs.load(fmt === 'pdf' ? 'pdf' : 'xlsx'); } catch (e) { return Toast.err('Could not load the export library'); }
+    if (fmt === 'pdf') return Exporter.pdfTable(title, set === 'full' ? cols.slice(0, 16) : cols, rows, name, `${U.plural(rows.length, 'vehicle')} · ${Reports.SETS[set].label}`);
+    Exporter.sheet(cols, rows, name, 'xlsx', title.slice(0, 31));
+  },
+  /** status × model summary */
+  async summary(fmt) {
+    const models = [...new Set(State.vehicles.map(V.name))].sort();
+    const sts = Object.keys(STATUS).filter(s => State.vehicles.some(v => v.status === s));
+    const rows = models.map(m => { const l = State.vehicles.filter(v => V.name(v) === m); const o = { model: m, total: l.length, active: l.filter(v => v.active).length }; sts.forEach(s => { o[s] = l.filter(v => v.status === s).length; }); o.util = o.active ? Math.round((o.rented || 0) / o.active * 100) : 0; return o; });
+    const tot = { model: 'TOTAL', total: State.vehicles.length, active: V.active().length }; sts.forEach(s => { tot[s] = State.vehicles.filter(v => v.status === s).length; }); tot.util = tot.active ? Math.round((tot.rented || 0) / tot.active * 100) : 0;
+    rows.push(tot);
+    const cols = [{ key: 'model', label: 'Model' }, { key: 'total', label: 'Total' }, { key: 'active', label: 'Active' }].concat(sts.map(s => ({ key: s, label: STATUS[s].label })), [{ key: 'util', label: 'Rented %' }]);
+    await Libs.load(fmt === 'pdf' ? 'pdf' : 'xlsx');
+    if (fmt === 'pdf') return Exporter.pdfTable('Fleet status by model', cols, rows, `fleet_status_${U.todayISO()}`, `${U.plural(State.vehicles.length, 'vehicle')} on record`);
+    Exporter.sheet(cols, rows, `fleet_status_${U.todayISO()}`, 'xlsx', 'Status by model');
+  },
+  async workorders(from, to, fmt) {
+    const ws = (State.wos || []).filter(w => w.status !== 'cancelled' && (!from || w.opened_on >= from) && (!to || w.opened_on <= to));
+    if (!ws.length) return Toast.warn('No work orders in this period');
+    await Libs.load(fmt === 'pdf' ? 'pdf' : 'xlsx');
+    const per = {};
+    ws.forEach(w => { const k = w.vehicle_id; (per[k] = per[k] || { plate: w.plate, vehicle: w.vehicle, chassis_no: w.chassis_no, n: 0, parts: 0, labour: 0, vat: 0, total: 0 }); const p = per[k]; p.n++; p.parts += +w.parts_total; p.labour += +w.labour_total + +w.other_total - +w.discount; p.vat += +w.vat_amount; p.total += +w.total; });
+    const rows = Object.values(per).sort((a, b) => b.total - a.total);
+    const cols = [{ key: 'plate', label: 'Plate' }, { key: 'vehicle', label: 'Vehicle' }, { key: 'chassis_no', label: 'Chassis No' }, { key: 'n', label: 'Work orders' }, { key: 'parts', label: 'Parts', type: 'num' }, { key: 'labour', label: 'Labour & other', type: 'num' }, { key: 'vat', label: 'VAT', type: 'num' }, { key: 'total', label: 'Total', type: 'num' }];
+    const sub = `${from ? U.fmtDate(from) : 'start'} – ${to ? U.fmtDate(to) : 'today'} · ${U.plural(ws.length, 'work order')} · total ${gen().currency} ${U.money(U.sum(ws, w => +w.total))}`;
+    if (fmt === 'pdf') return Exporter.pdfTable('Maintenance cost by vehicle', cols, rows, `maintenance_cost_${U.todayISO()}`, sub);
+    // Excel: per-vehicle summary + every work order
+    const wb = XLSX.utils.book_new();
+    const sheet = (cs, rs) => XLSX.utils.json_to_sheet(rs.map(r => Object.fromEntries(cs.map(c => [c.label, Exporter.value(c, r)]))), { cellDates: true });
+    XLSX.utils.book_append_sheet(wb, sheet(cols, rows), 'By vehicle');
+    const wcols = [{ key: 'wo_no', label: 'WO No' }, { key: 'plate', label: 'Plate' }, { key: 'vehicle', label: 'Vehicle' }, { key: 'wo_type', label: 'Type', get: w => WO_TYPES[w.wo_type] }, { key: 'title', label: 'Job' }, { key: 'vendor', label: 'Vendor' },
+      { key: 'status', label: 'Status', get: w => WO_STATUS[w.status].label }, { key: 'opened_on', label: 'Opened', type: 'date' }, { key: 'completed_on', label: 'Completed', type: 'date' }, { key: 'odometer', label: 'Odometer' },
+      { key: 'parts_total', label: 'Parts', type: 'num' }, { key: 'labour_total', label: 'Labour', type: 'num' }, { key: 'other_total', label: 'Other', type: 'num' }, { key: 'discount', label: 'Discount', type: 'num' }, { key: 'vat_amount', label: 'VAT', type: 'num' }, { key: 'total', label: 'Total', type: 'num' }, { key: 'invoice_ref', label: 'Invoice' }];
+    XLSX.utils.book_append_sheet(wb, sheet(wcols, ws), 'Work orders');
+    XLSX.writeFile(wb, `maintenance_cost_${U.todayISO()}.xlsx`);
+  },
+
+  /* ---------------------- single vehicle report ---------------------- */
+  async vehicleData(v) {
+    const [ev] = await Promise.all([API.call('vc_history', { p_id: v.id }).catch(() => [])]);
+    return { ev: ev || [], wos: (State.wos || []).filter(w => w.vehicle_id === v.id) };
+  },
+  async vehiclePdf(v) {
+    try { await Libs.load('pdf'); } catch (e) { return Toast.err('Could not load the PDF library'); }
+    const { ev, wos } = await Reports.vehicleData(v);
+    const doc = Exporter.pdfDoc('portrait'); if (!doc) return;
+    let y = Exporter.pdfHeader(doc, `Vehicle report - ${v.plate} ${V.title(v)}`, `Chassis ${v.chassis_no}`);
+    const A = s => Exporter.ascii(String(s == null ? '' : s));
+    const kv = (title, pairs) => {
+      doc.autoTable({ startY: y + 6, head: [[{ content: A(title), colSpan: 4 }]], body: (function () { const out = []; for (let i = 0; i < pairs.length; i += 2) out.push([A(pairs[i][0]), A(pairs[i][1]), A(pairs[i + 1] ? pairs[i + 1][0] : ''), A(pairs[i + 1] ? pairs[i + 1][1] : '')]); return out; })(),
+        theme: 'grid', styles: { fontSize: 8, cellPadding: 3 }, headStyles: { fillColor: [79, 70, 229], fontSize: 8.5 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 95, textColor: [90, 90, 110] }, 2: { fontStyle: 'bold', cellWidth: 95, textColor: [90, 90, 110] } }, margin: { left: 32, right: 32 } });
+      y = doc.lastAutoTable.finalY;
+    };
+    const val = (k) => Hist.fmt(k, v[k]);
+    kv('Vehicle', [['Plate', V.plateFull(v)], ['Make / model', V.title(v)], ['Chassis No', v.chassis_no], ['Fleet No', val('fleet_no')], ['Colour', val('color')], ['Body / fuel', [v.body_type, v.fuel_type, v.transmission].filter(Boolean).join(' / ') || '-'],
+      ['Status', `${STATUS[v.status] ? STATUS[v.status].label : v.status} since ${U.fmtDate(new Date(v.status_since))}`], ['Status note', val('status_note')], ['Location', val('location')], ['Odometer', v.odometer ? U.int(v.odometer) + ' km' : '-']]);
+    kv('Registration, insurance & fines', [['Registration issue', val('reg_issue_date')], ['Registration expiry', `${val('reg_expiry_date')}${v.reg_days != null ? ` (${v.reg_days < 0 ? 'expired ' + -v.reg_days + 'd ago' : v.reg_days + 'd left'})` : ''}`], ['Insurance', val('insurance_company')], ['Insurance expiry', val('insurance_expiry')], ['Mortgaged by', val('mortgaged_by')], ['Traffic fines', `${U.money(v.fines_amount || 0)} (${v.fines_count || 0})`]]);
+    kv('Salik & rates', [['Salik tag ID', val('salik_tag_id')], ['Salik account', val('salik_account_no')], ['Daily rate', val('rate_daily')], ['Weekly rate', val('rate_weekly')], ['Monthly rate', val('rate_monthly')], ['Deposit', val('deposit_amount')], ['KM limit / day', val('km_limit_daily')], ['Extra KM rate', val('extra_km_rate')]]);
+    kv('Service & ownership', [['Last service', `${val('last_service_date')} at ${v.last_service_km ? U.int(v.last_service_km) + ' km' : '-'}`], ['Next service', `${v.next_service_km ? U.int(v.next_service_km) + ' km' : '-'} ${v.next_service_date ? '/ ' + U.fmtDate(v.next_service_date) : ''}`], ['Purchase', `${val('purchase_date')} ${v.purchase_price ? '/ ' + U.money(v.purchase_price) : ''}`], ['Supplier', val('supplier')], ['Sale', `${val('sale_date')} ${v.sale_price ? '/ ' + U.money(v.sale_price) : ''}`], ['Buyer', val('buyer')]]);
+    if (v.notes) kv('Notes', [['Notes', v.notes]]);
+    if (wos.length) {
+      doc.autoTable({ startY: y + 10, head: [['WO No', 'Opened', 'Type', 'Job', 'Vendor', 'Status', 'Total']], body: wos.map(w => [w.wo_no, U.fmtDate(w.opened_on), WO_TYPES[w.wo_type] || w.wo_type, w.title, w.vendor || '', WO_STATUS[w.status].label, U.money(w.total)].map(A)),
+        foot: [['', '', '', '', '', 'Total', U.money(U.sum(wos.filter(w => w.status !== 'cancelled'), w => +w.total))]], theme: 'striped', styles: { fontSize: 7.5, cellPadding: 3 }, headStyles: { fillColor: [79, 70, 229] }, footStyles: { fillColor: [241, 245, 249], textColor: 20, fontStyle: 'bold' }, columnStyles: { 6: { halign: 'right' } }, margin: { left: 32, right: 32 } });
+      y = doc.lastAutoTable.finalY;
+    }
+    if (ev.length) {
+      doc.autoTable({ startY: y + 10, head: [['When', 'By', 'What']], body: ev.slice(0, 120).map(e => [U.fmtTS(e.at), e.username || '', e.summary || Hist.label(e.kind)].map(A)), theme: 'striped', styles: { fontSize: 7.5, cellPadding: 3 }, headStyles: { fillColor: [100, 116, 139] }, columnStyles: { 0: { cellWidth: 110 }, 1: { cellWidth: 70 } }, margin: { left: 32, right: 32 } });
+    }
+    Exporter.pdfFooter(doc);
+    doc.save(`vehicle_${(v.plate || v.chassis_no).replace(/\s+/g, '_')}_${U.todayISO()}.pdf`);
+  },
+  async vehicleXlsx(v) {
+    try { await Libs.load('xlsx'); } catch (e) { return Toast.err('Could not load the Excel library'); }
+    const { ev, wos } = await Reports.vehicleData(v);
+    const wb = XLSX.utils.book_new();
+    const det = [['Field', 'Value']].concat([['Plate', v.plate], ['Vehicle', V.title(v)], ['Status', STATUS[v.status] ? STATUS[v.status].label : v.status], ['Status since', U.toJSDate(v.status_since)]],
+      FIELDS.filter(f => f.k !== 'status').map(f => [f.l, f.t === 'date' ? (v[f.k] ? U.toJSDate(v[f.k]) : '') : v[f.k] == null ? '' : v[f.k]]), [['Open work orders', v.wo_open || 0], ['Work-order cost', +v.wo_cost || 0]]);
+    const ws1 = XLSX.utils.aoa_to_sheet(det, { cellDates: true }); ws1['!cols'] = [{ wch: 24 }, { wch: 44 }];
+    XLSX.utils.book_append_sheet(wb, ws1, 'Vehicle');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(wos.map(w => ({ 'WO No': w.wo_no, Opened: U.toJSDate(w.opened_on), Type: WO_TYPES[w.wo_type], Job: w.title, Vendor: w.vendor || '', Status: WO_STATUS[w.status].label, Odometer: w.odometer || '', Parts: +w.parts_total, Labour: +w.labour_total, VAT: +w.vat_amount, Total: +w.total })), { cellDates: true }), 'Work orders');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ev.map(e => ({ When: new Date(e.at), By: e.username || '', Kind: Hist.label(e.kind), What: e.summary || '' })), { cellDates: true }), 'History');
+    XLSX.writeFile(wb, `vehicle_${(v.plate || v.chassis_no).replace(/\s+/g, '_')}_${U.todayISO()}.xlsx`);
+  }
+};
+
+Views.reports = {
+  build(el) {
+    const scopes = [['active', `Active fleet (${V.active().length})`], ['all', `All on record (${State.vehicles.length})`]].concat(
+      Object.keys(STATUS).filter(s => State.vehicles.some(v => v.status === s)).map(s => [`status:${s}`, `${STATUS[s].label} (${State.vehicles.filter(v => v.status === s).length})`]),
+      [['reg_attention', 'Registration expired / due'], ['fines', 'With traffic fines']]);
+    const y = new Date().getFullYear();
+    el.innerHTML = `<div class="grid g-2 vc-reports">
+      <div class="card"><div class="card-head"><div><h3>${icon('car')} Fleet list</h3><p>All cars, or only one status — as Excel or PDF</p></div></div><div class="card-body grid" style="gap:12px">
+        <div class="form-grid" style="grid-template-columns:1fr 1fr">
+          <label class="field"><span>Vehicles</span><select class="select" id="rpScope">${scopes.map(([k, l]) => `<option value="${k}">${U.esc(l)}</option>`).join('')}</select></label>
+          <label class="field"><span>Columns</span><select class="select" id="rpSet">${Object.entries(Reports.SETS).map(([k, s]) => `<option value="${k}">${s.label}</option>`).join('')}</select></label></div>
+        <div class="btn-group"><button class="btn btn-primary btn-sm" data-rp="fleet:xlsx">${icon('xls')}Excel</button><button class="btn btn-sm" data-rp="fleet:pdf">${icon('pdf')}PDF</button><button class="btn btn-sm" data-rp="fleet:csv">${icon('csv')}Quick-update CSV</button></div></div></div>
+      <div class="card"><div class="card-head"><div><h3>${icon('file-check')} Single vehicle report</h3><p>Every detail, work orders and full history</p></div></div><div class="card-body grid" style="gap:12px">
+        <label class="field"><span>Vehicle</span><input class="input" id="rpVeh" list="rpVehList" placeholder="Type plate, model or chassis…"><datalist id="rpVehList">${State.vehicles.map(v => `<option value="${U.esc(v.plate + ' · ' + V.title(v) + ' · ' + v.chassis_no)}">`).join('')}</datalist></label>
+        <div class="btn-group"><button class="btn btn-primary btn-sm" data-rp="veh:pdf">${icon('pdf')}PDF</button><button class="btn btn-sm" data-rp="veh:xlsx">${icon('xls')}Excel</button><button class="btn btn-sm" data-rp="veh:open">${icon('external')}Open panel</button></div></div></div>
+      <div class="card"><div class="card-head"><div><h3>${icon('pie')} Status by model</h3><p>How many cars of each model are available, rented, in the garage…</p></div></div><div class="card-body">
+        <div class="btn-group"><button class="btn btn-primary btn-sm" data-rp="sum:xlsx">${icon('xls')}Excel</button><button class="btn btn-sm" data-rp="sum:pdf">${icon('pdf')}PDF</button></div></div></div>
+      <div class="card"><div class="card-head"><div><h3>${icon('wrench')} Maintenance cost</h3><p>Work-order cost per vehicle for a period (cancelled excluded)</p></div></div><div class="card-body grid" style="gap:12px">
+        <div class="form-grid" style="grid-template-columns:1fr 1fr"><label class="field"><span>From</span><input class="input" type="date" id="rpFrom" value="${y}-01-01"></label><label class="field"><span>To</span><input class="input" type="date" id="rpTo" value="${U.todayISO()}"></label></div>
+        <div class="btn-group"><button class="btn btn-primary btn-sm" data-rp="wo:xlsx">${icon('xls')}Excel</button><button class="btn btn-sm" data-rp="wo:pdf">${icon('pdf')}PDF</button></div></div></div>
+    </div>`;
+    el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-rp]'); if (!b) return;
+      const [what, fmt] = b.dataset.rp.split(':');
+      b.disabled = true;
+      try {
+        if (what === 'fleet') { const sc = $('#rpScope', el).value; if (fmt === 'csv') Csv.download(Reports.sortRows(Reports.rows(sc)), 'vehicles_' + sc.replace(/[^a-z_]/gi, '_')); else await Reports.fleet(sc, $('#rpSet', el).value, fmt); }
+        if (what === 'sum') await Reports.summary(fmt);
+        if (what === 'wo') await Reports.workorders($('#rpFrom', el).value, $('#rpTo', el).value, fmt);
+        if (what === 'veh') {
+          const t = $('#rpVeh', el).value.trim(); const ch = t.split(' · ').pop();
+          const v = State.vehicles.find(x => x.chassis_no === ch) || State.vehicles.find(x => t && x.search.includes(t.toLowerCase()));
+          if (!v) Toast.warn('Choose a vehicle from the list');
+          else if (fmt === 'pdf') await Reports.vehiclePdf(v); else if (fmt === 'xlsx') await Reports.vehicleXlsx(v); else Drawer.open(v.id);
+        }
+      } catch (err) { Toast.err('Report failed', err.message); }
+      finally { b.disabled = false; }
+    });
+  }
+};
+
+/* =====================================================================
+   Activity · Settings
+   ===================================================================== */
+Views.activity = {
+  build(el) {
+    el.innerHTML = `<div class="filter-chips" id="acChips"></div><div id="acTable"><div class="skeleton" style="height:200px"></div></div>`;
+    this.load(el);
+  },
+  async load(el) {
+    try { State.events = await API.call('vc_recent_events', { p_limit: 500 }); }
+    catch (e) { $('#acTable', el).innerHTML = `<div class="notice rose">${icon('alert')}<span>${U.esc(e.message)}</span></div>`; return; }
+    this.kind = this.kind || 'all';
+    const draw = () => {
+      const ev = State.events || [], kinds = [...new Set(ev.map(e => e.kind))];
+      $('#acChips', el).innerHTML = chipsHtml([['all', 'Everything', ev.length, 'indigo']].concat(kinds.map(k => [k, Hist.label(k), ev.filter(e => e.kind === k).length, Hist.tone(k)])), this.kind);
+      this.table.setRows(this.kind === 'all' ? ev : ev.filter(e => e.kind === this.kind));
+    };
+    $('#acTable', el).innerHTML = '';
+    this.table = new DataTable($('#acTable', el), {
+      title: 'Vehicle activity', exportName: 'vehicle_activity', rowKey: e => e.id, sort: { key: 'at', dir: 'desc' },
+      columns: [
+        { key: 'at', label: 'When', type: 'date', dt: true, html: e => `${U.fmtTS(e.at)}<span class="cell-sub">${R.ago(e.at)}</span>`, sortGet: e => e.at, get: e => e.at },
+        { key: 'plate', label: 'Vehicle', get: e => [e.plate_code, e.plate_no].filter(Boolean).join(' '), html: e => `<span class="plate"><i>${U.esc(e.plate_code || '')}</i>${U.esc(e.plate_no || '—')}</span><span class="cell-sub">${U.esc([e.make, e.model].filter(Boolean).join(' '))}</span>` },
+        { key: 'kind', label: 'Type', get: e => Hist.label(e.kind), html: e => `<span class="chip sm t-${Hist.tone(e.kind)}">${Hist.label(e.kind)}</span>` },
+        { key: 'summary', label: 'What changed', html: e => U.esc(e.summary || '') },
+        { key: 'username', label: 'By' }],
+      onRowClick: e => Drawer.open(e.vehicle_id)
+    });
+    $('#acChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { this.kind = c.dataset.chip; draw(); } });
+    draw();
+  }
+};
+
+Views.settings = {
+  build(el) {
+    const g = gen(), w = Object.assign({ terms: '', show_prices: true, company_name: 'Premium Car Rentals', company_address: '', company_phone: '', company_trn: '' }, State.settings.work_order || {});
+    const ro = !canEdit() ? 'disabled' : '';
+    el.innerHTML = `<div class="grid g-2">
+      <div class="card"><div class="card-head"><div><h3>Alerts &amp; defaults</h3><p>Used by the dashboard, badges and work orders</p></div></div><div class="card-body grid" style="gap:14px">
+        <div class="form-grid" style="grid-template-columns:1fr 1fr">
+          <label class="field"><span>Registration alert (days before expiry)</span><input class="input" type="number" min="1" id="sgReg" value="${g.reg_alert_days}" ${ro}></label>
+          <label class="field"><span>Service alert (km before next service)</span><input class="input" type="number" min="0" id="sgSvc" value="${g.service_alert_km}" ${ro}></label>
+          <label class="field"><span>Default VAT % on work orders</span><input class="input" type="number" min="0" step="0.01" id="sgVat" value="${g.vat_rate}" ${ro}></label>
+          <label class="field"><span>Currency</span><input class="input" id="sgCur" value="${U.esc(g.currency)}" maxlength="5" ${ro}></label>
+        </div>
+        ${ro ? '' : `<div><button class="btn btn-primary btn-sm" id="sgSave1">${icon('check')}Save</button></div>`}</div></div>
+      <div class="card"><div class="card-head"><div><h3>Printed work order</h3><p>Header and terms on every printed work order</p></div></div><div class="card-body grid" style="gap:14px">
+        <div class="form-grid" style="grid-template-columns:1fr 1fr">
+          <label class="field"><span>Company name</span><input class="input" id="sgCo" value="${U.esc(w.company_name)}" ${ro}></label>
+          <label class="field"><span>Phone</span><input class="input" id="sgPh" value="${U.esc(w.company_phone)}" ${ro}></label>
+          <label class="field"><span>Address</span><input class="input" id="sgAd" value="${U.esc(w.company_address)}" ${ro}></label>
+          <label class="field"><span>TRN</span><input class="input" id="sgTrn" value="${U.esc(w.company_trn)}" ${ro}></label>
+        </div>
+        <label class="field"><span>Terms / instructions for the workshop</span><textarea class="input" id="sgTerms" rows="3" ${ro}>${U.esc(w.terms)}</textarea></label>
+        <label class="switch"><input type="checkbox" id="sgPrices" ${w.show_prices !== false ? 'checked' : ''} ${ro}><i></i><span>Show prices and totals on the printed work order</span></label>
+        ${ro ? '' : `<div><button class="btn btn-primary btn-sm" id="sgSave2">${icon('check')}Save</button></div>`}</div></div>
+      <div class="card"><div class="card-head"><div><h3>Your account</h3><p>${U.esc(State.user.full_name || State.user.username)} · @${U.esc(State.user.username)} · ${canEdit() ? 'can edit' : 'view only'}</p></div></div><div class="card-body grid" style="gap:12px">
+        <div class="form-grid" style="grid-template-columns:1fr 1fr 1fr">
+          <label class="field"><span>Current password</span><input class="input" type="password" id="pwOld" autocomplete="current-password"></label>
+          <label class="field"><span>New password</span><input class="input" type="password" id="pwNew" autocomplete="new-password"></label>
+          <label class="field"><span>Repeat new password</span><input class="input" type="password" id="pwNew2" autocomplete="new-password"></label></div>
+        <div><button class="btn btn-sm" id="pwSave">${icon('key')}Change password</button></div>
+        <p class="small muted">One password for every module. At least 8 characters.</p></div></div>
+      <div class="card"><div class="card-head"><div><h3>Users &amp; access</h3><p>One sign-in for every module</p></div></div><div class="card-body grid" style="gap:12px">
+        <p class="muted">Each user gets <b>No access</b>, <b>View</b> or <b>Edit</b> for the Vehicles Center. View = see everything and download reports. Edit = add vehicles, import files, change status, rates, Salik tags and work orders. Deleting vehicles or work orders is for administrators only.</p>
+        ${isAdmin() ? `<div><a class="btn btn-primary btn-sm" href="${ROOT}collection-center/#users">${icon('user')}Manage users</a></div>` : '<p class="small muted">Ask an administrator to change access.</p>'}</div></div>
+    </div>`;
+    const s1 = $('#sgSave1', el);
+    if (s1) s1.addEventListener('click', () => this.save('general', Object.assign({}, State.settings.general || {}, { reg_alert_days: +$('#sgReg', el).value || 30, service_alert_km: +$('#sgSvc', el).value || 0, vat_rate: +$('#sgVat', el).value || 0, currency: $('#sgCur', el).value.trim() || 'AED' })));
+    const s2 = $('#sgSave2', el);
+    if (s2) s2.addEventListener('click', () => this.save('work_order', { company_name: $('#sgCo', el).value.trim(), company_phone: $('#sgPh', el).value.trim(), company_address: $('#sgAd', el).value.trim(), company_trn: $('#sgTrn', el).value.trim(), terms: $('#sgTerms', el).value.trim(), show_prices: $('#sgPrices', el).checked }));
+    $('#pwSave', el).addEventListener('click', async () => {
+      const o = $('#pwOld', el).value, n = $('#pwNew', el).value, n2 = $('#pwNew2', el).value;
+      if (n.length < 8) return Toast.warn('The new password must be at least 8 characters');
+      if (n !== n2) return Toast.warn('The new passwords do not match');
+      try { await API.call('dw_change_password', { p_old: o, p_new: n }); Toast.ok('Password changed'); ['#pwOld', '#pwNew', '#pwNew2'].forEach(s => { $(s, el).value = ''; }); }
+      catch (e) { Toast.err('Password not changed', e.message); }
+    });
+  },
+  async save(key, value) {
+    try { State.settings = await API.call('vc_save_settings', { p_key: key, p_value: value }); V.set(State.vehicles); App.badges(); Toast.ok('Settings saved'); }
+    catch (e) { Toast.err('Could not save', e.message); }
+  }
+};
+
+/* =====================================================================
+   Boot
+   ===================================================================== */
+global.VC = { App, State, V, Views, Drawer, WO, Forms, Reports, Rta, Csv };
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => App.boot());
+else App.boot();
+})(window);

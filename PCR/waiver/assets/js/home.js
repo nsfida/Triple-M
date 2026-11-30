@@ -1,0 +1,219 @@
+/* =====================================================================
+   Premium Car Rentals workspace — home page (assets/js/home.js)
+   Sign-in for every module + the launcher with one tile per module.
+   Links:  /                       home (sign in when needed)
+           /?next=vehicles/#/fleet come back to a module after sign-in
+           /?expired=1             session ended — sign in again
+           /?denied=cc             tried to open a module without access
+   ===================================================================== */
+(function () {
+'use strict';
+const { API, $, $$, icon, U, Toast, Modal, Apps, Theme, ROOT } = window.PCR;
+
+// Old deep links (index.html#/dashboard) belong to the Deposit Waiver module now
+const legacy = location.hash.replace(/^#\/?/, '');
+if (legacy && legacy !== 'home') { location.replace(ROOT + 'deposit-waiver/#/' + legacy); return; }
+
+const params = new URLSearchParams(location.search);
+// Only module paths are accepted as "next" (no open redirects)
+const NEXT = (function () { const n = params.get('next') || ''; return /^[a-z][a-z0-9-]*\/(#[^\s]*)?$/.test(n) ? n : ''; })();
+let user = null, company;
+
+function hideBoot() { const b = $('#boot'); if (!b) return; b.classList.add('out'); setTimeout(() => b.remove(), 350); }
+function cleanUrl() { if (location.search || location.hash) history.replaceState(null, '', ROOT); }
+
+/* ---------------------------- sign in ---------------------------- */
+function showLogin(msg) {
+  $('#home').hidden = true; $('#login').hidden = false;
+  document.title = 'Sign in · Premium Car Rentals';
+  if (msg) loginError(msg);
+  setTimeout(() => { const u = $('#loginUser'); if (u) (u.value ? $('#loginPass') : u).focus(); }, 60);
+}
+function loginError(msg) {
+  const el = $('#loginError');
+  el.innerHTML = `${icon('alert')}<span>${U.esc(msg)}</span>`; el.hidden = false;
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+}
+function bindLogin() {
+  const f = $('#loginForm'), pass = $('#loginPass');
+  $('#passToggle').addEventListener('click', () => {
+    const show = pass.type === 'password'; pass.type = show ? 'text' : 'password';
+    $('#passToggle').innerHTML = icon(show ? 'eye-off' : 'eye'); pass.focus();
+  });
+  pass.addEventListener('keyup', e => { $('#capsWarn').hidden = !(e.getModifierState && e.getModifierState('CapsLock')); });
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const u = $('#loginUser').value.trim(), p = pass.value;
+    $('#loginError').hidden = true;
+    if (!u || !p) return loginError('Enter your user ID and password.');
+    const btn = $('#loginBtn'); btn.classList.add('loading'); btn.disabled = true;
+    try {
+      const r = await API.rpc('dw_login', { p_username: u, p_password: p, p_user_agent: navigator.userAgent });
+      if (!r || r.error) throw new Error((r && r.error) || 'Login failed');
+      API.token = r.token; user = r.user;
+      API.saveSession({ token: r.token, user: r.user }, $('#loginRemember').checked);
+      pass.value = '';
+      if (goNext()) return;
+      showHome();
+      Toast.ok(`Welcome, ${r.user.full_name || r.user.username}`);
+    } catch (err) { loginError(err.message); pass.select(); }
+    finally { btn.classList.remove('loading'); btn.disabled = false; }
+  });
+}
+/** After sign-in, return to the module the person was opening */
+function goNext() {
+  if (!NEXT) return false;
+  const app = Apps.list.find(a => NEXT.startsWith(a.path));
+  if (app && !Apps.canOpen(app.id, user)) { Toast.warn(`No access to the ${app.full}`, 'Ask an administrator for access.'); return false; }
+  location.replace(ROOT + NEXT);
+  return true;
+}
+async function logout() {
+  try { if (API.token) await API.rpc('dw_logout', { p_token: API.token }); } catch (e) { /* ignore */ }
+  API.clearSession(); API.token = null; user = null; company = undefined;
+  showLogin();
+}
+
+/* ------------------------------ home ------------------------------ */
+function greeting() {
+  const h = new Date().getHours();
+  return h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+function art(kind, fallback) {
+  if (kind === 'dw') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmA1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#14b8a6"/></linearGradient>
+    <linearGradient id="hmA2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#e0e7ff" stop-opacity=".9"/></linearGradient></defs>
+    <rect x="14" y="22" width="52" height="62" rx="10" fill="#c7d2fe"/><rect x="20" y="16" width="52" height="62" rx="10" fill="url(#hmA2)" stroke="#c7d2fe"/>
+    <path d="M30 32h26M30 41h20M30 50h24" stroke="#a5b4fc" stroke-width="4" stroke-linecap="round"/>
+    <path d="M62 44l18 7v12c0 11-7.6 19.6-18 23.5C51.6 82.6 44 74 44 63V51z" fill="url(#hmA1)"/>
+    <path d="M53.5 63.5l6 6 11-12" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  if (kind === 'cc') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmB1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10b981"/><stop offset="1" stop-color="#0d9488"/></linearGradient>
+    <linearGradient id="hmB2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fcd34d"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs>
+    <rect x="10" y="30" width="60" height="36" rx="7" fill="#a7f3d0" transform="rotate(-8 40 48)"/>
+    <rect x="14" y="34" width="60" height="36" rx="7" fill="url(#hmB1)"/>
+    <circle cx="44" cy="52" r="9" fill="none" stroke="#d1fae5" stroke-width="4"/><path d="M22 44v16M66 44v16" stroke="#d1fae5" stroke-width="4" stroke-linecap="round"/>
+    <ellipse cx="72" cy="74" rx="15" ry="5.5" fill="#d97706"/><rect x="57" y="66" width="30" height="8" fill="#d97706"/><ellipse cx="72" cy="66" rx="15" ry="5.5" fill="url(#hmB2)"/>
+    <ellipse cx="72" cy="60" rx="15" ry="5.5" fill="#d97706"/><rect x="57" y="52" width="30" height="8" fill="#d97706"/><ellipse cx="72" cy="52" rx="15" ry="5.5" fill="url(#hmB2)"/></svg>`;
+  if (kind === 'vc') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmC1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0ea5e9"/><stop offset="1" stop-color="#6366f1"/></linearGradient>
+    <linearGradient id="hmC2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e0f2fe"/><stop offset="1" stop-color="#bae6fd"/></linearGradient>
+    <linearGradient id="hmC3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#f97316"/></linearGradient></defs>
+    <rect x="8" y="16" width="44" height="30" rx="7" fill="#c7d2fe" transform="rotate(-6 30 31)"/>
+    <rect x="12" y="20" width="44" height="30" rx="7" fill="#fff" stroke="#c7d2fe"/>
+    <path d="M20 29h18M20 36h26M20 43h14" stroke="#a5b4fc" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M20 70V60l7-13h36l8 13v10z" fill="url(#hmC1)"/>
+    <path d="M30 50h30l5 9H25z" fill="url(#hmC2)"/>
+    <rect x="16" y="66" width="62" height="12" rx="5" fill="url(#hmC1)"/>
+    <circle cx="30" cy="79" r="7.5" fill="#1e293b"/><circle cx="30" cy="79" r="3" fill="#e2e8f0"/>
+    <circle cx="66" cy="79" r="7.5" fill="#1e293b"/><circle cx="66" cy="79" r="3" fill="#e2e8f0"/>
+    <rect x="42" y="69" width="12" height="5" rx="1.5" fill="#fff"/>
+    <circle cx="74" cy="28" r="14" fill="url(#hmC3)"/><path d="M68 28.5l4.2 4.2 7.8-8.4" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  return `<span class="hm-generic">${icon(fallback || 'grid')}</span>`;
+}
+
+function showHome() {
+  const u = user || {};
+  $('#login').hidden = true;
+  const el = $('#home'); el.hidden = false;
+  const first = String(u.full_name || u.username || '').trim().split(/\s+/)[0] || 'there';
+  const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const apps = Apps.forUser(u);
+  const g = company || {};
+  const contact = [g.trn ? `TRN: ${g.trn}` : '', g.phone, g.email].filter(Boolean).join(' · ');
+  el.innerHTML = `
+    <div class="hm-orbs" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i><i class="o4"></i><i class="o5"></i><i class="o6"></i></div>
+    <header class="hm-top">
+      <div class="hm-org">
+        <span class="hm-logo">PCR</span>
+        <div><b>${U.esc(g.name || 'Premium Car Rentals')}</b>${contact ? `<small class="hm-contact">${U.esc(contact)}</small>` : ''}${g.address ? `<small>${U.esc(g.address)}</small>` : ''}</div>
+      </div>
+      <div class="hm-actions">
+        <button class="hm-round" id="hmTheme" title="Toggle dark mode">${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}</button>
+        <button class="hm-round" id="hmLogout" title="Sign out">${icon('logout')}</button>
+        <div class="hm-user" title="${U.esc(u.username || '')}">
+          ${u.avatar ? `<img src="${U.esc(u.avatar)}" alt="">` : `<span>${U.esc(U.initials(u.full_name || u.username))}</span>`}
+          <div><b>${U.esc(u.full_name || u.username || '')}</b><small>${U.esc(u.role === 'admin' ? 'Administrator' : (u.role || ''))}</small></div>
+        </div>
+      </div>
+    </header>
+    <main class="hm-main">
+      <div class="hm-hello">
+        <div>
+          <div class="hm-chip"><span>${icon('grid')}WORKSPACE</span><b>${U.esc(today)}</b></div>
+          <h1>${greeting()}, ${U.esc(first)}</h1>
+          <p>Open any area of Premium Car Rentals from your personalised workspace.</p>
+        </div>
+        <label class="hm-search">${icon('search')}<input id="hmSearch" type="search" placeholder="Search apps… (cash, claims, vehicles)" autocomplete="off"><kbd>Ctrl K</kbd></label>
+      </div>
+      <div class="hm-grid" id="hmGrid">
+        ${apps.map(a => `<a class="hm-app" href="${Apps.href(a)}" data-app="${a.id}" data-keys="${U.esc(a.keys)}">
+            <span class="hm-icon hm-${a.art}">${art(a.art, a.icon)}</span>
+            <b>${U.esc(a.full)}</b><small>${U.esc(a.desc)}</small>
+            <span class="hm-open">Open ${icon('arrow-right')}</span>
+          </a>`).join('') || `<div class="hm-empty">${icon('lock')}<b>No modules yet</b><small>Ask an administrator to give your user access.</small></div>`}
+      </div>
+    </main>
+    <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · ${PCR.VERSION}</footer>`;
+  $('#hmLogout').addEventListener('click', async () => { if (await Modal.confirm('Sign out?', 'You will need your user ID and password to sign in again.', 'Sign out')) logout(); });
+  $('#hmTheme').addEventListener('click', () => { Theme.toggle(); $('#hmTheme').innerHTML = icon(Theme.get() === 'dark' ? 'sun' : 'moon'); });
+  const s = $('#hmSearch');
+  s.addEventListener('input', () => {
+    const q = s.value.trim().toLowerCase();
+    $$('#hmGrid .hm-app').forEach(a => { a.hidden = !!q && !a.dataset.keys.includes(q) && !a.textContent.toLowerCase().includes(q); });
+  });
+  s.addEventListener('keydown', e => { if (e.key === 'Enter') { const a = $$('#hmGrid .hm-app').find(x => !x.hidden); if (a) a.click(); } });
+  document.title = 'Home · Premium Car Rentals';
+  prefetch(apps);
+  loadCompany();
+}
+// Warm the browser cache for the modules this person can open → instant module switch
+function prefetch(apps) {
+  const go = () => apps.forEach(a => (a.assets || []).forEach(src => {
+    const href = ROOT + a.path + src;
+    if (document.querySelector(`link[rel=prefetch][href="${href}"]`)) return;
+    const l = document.createElement('link'); l.rel = 'prefetch'; l.href = href; document.head.appendChild(l);
+  }));
+  (window.requestIdleCallback || (f => setTimeout(f, 600)))(go);
+}
+async function loadCompany() {
+  if (company !== undefined || !Apps.canOpen('cc', user)) return;
+  company = null;
+  try {
+    const r = await API.call('cc_query', { p_req: { table: 'app_settings', op: 'select', filters: [{ col: 'key', op: 'eq', val: 'company' }] } });
+    const row = r && r.data && r.data[0];
+    if (row && row.value) { company = row.value; if (!$('#home').hidden) showHome(); }
+  } catch (e) { /* not set up yet or no access: keep the default name */ }
+}
+
+/* ------------------------------ boot ------------------------------ */
+API.onExpired = () => { API.clearSession(); API.token = null; user = null; showLogin('Your session has expired. Please sign in again.'); };
+document.addEventListener('keydown', e => {
+  const home = $('#home');
+  if (home && !home.hidden && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); const s = $('#hmSearch'); if (s) s.focus(); }
+});
+
+(async function boot() {
+  bindLogin();
+  try { API.init(); } catch (e) { showLogin(e.message); return hideBoot(); }
+  const s = API.loadSession();
+  const expired = params.has('expired'), denied = params.get('denied');
+  if (!NEXT) cleanUrl();
+  if (s && s.token && !expired) {
+    API.token = s.token;
+    try {
+      const r = await API.rpc('dw_session', { p_token: s.token });
+      user = r.user;
+      if (!goNext()) {
+        cleanUrl(); showHome();
+        const app = denied && Apps.list.find(a => a.id === denied);
+        if (app) Toast.warn(`No access to the ${app.full}`, 'Ask an administrator for access.');
+      }
+      return hideBoot();
+    } catch (e) { API.clearSession(); API.token = null; }
+  }
+  if (expired) API.clearSession();
+  showLogin(expired ? 'Your session has expired. Please sign in again.' : '');
+  hideBoot();
+})();
+})();
