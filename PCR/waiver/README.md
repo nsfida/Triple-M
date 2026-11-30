@@ -1,4 +1,4 @@
-# Premium Car Rentals Workspace — v17
+# Premium Car Rentals Workspace — v18
 
 ## Folders
 | Link | Folder | What |
@@ -9,6 +9,9 @@
 | `/vehicles/` | `vehicles/` | Vehicles Center (new) |
 | — | `migrations/` | Database SQL files (run in Supabase, in order) |
 | — | `Deposit Waiver/` | Your report files |
+
+## Updating from v17
+No database change. Upload the new files (replace everything). Then Vehicles Center → Salik tags → **Upload Salik list** (or Import & update) with the Salik “Vehicle and Tag List” Excel.
 
 ## Updating from v16
 1. Supabase → SQL Editor → run **migrations/SQL_008.sql** (only this one is new). Existing data is not touched.
