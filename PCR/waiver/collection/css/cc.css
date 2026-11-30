@@ -1384,3 +1384,27 @@ body.cc-page { overflow: hidden; }
 @media (max-width: 1180px) { .cc-top .gs-field { width: 170px; } }
 .cc-root .expense-table th { font-size: 9.5px; letter-spacing: -.01em; }
 .cc-root .ap-seg button.on[data-level="none"], .cc-root .ap-seg button.on[data-role-value="none"] { background: var(--surface); color: var(--muted); box-shadow: var(--shadow-xs); }
+
+/* restore from backup */
+.cc-root .rs-list { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 12.5px; line-height: 1.7; }
+.cc-root .rs-sheets { display: grid; gap: 8px; }
+.cc-root .rs-sheet { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+.cc-root .rs-sheet:hover { border-color: color-mix(in srgb, var(--brand) 35%, var(--border)); }
+.cc-root .rs-sheet.rs-off { opacity: .55; cursor: not-allowed; }
+.cc-root .rs-sheet input { width: 16px; height: 16px; accent-color: var(--brand); }
+.cc-root .rs-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.cc-root .rs-main strong { font-size: 13px; font-weight: 600; }
+.cc-root .rs-main small, .cc-root .rs-add small { color: var(--muted); font-size: 11.5px; }
+.cc-root .rs-add { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.cc-root .rs-add b { color: var(--green); font: 600 14px var(--mono); }
+.cc-root .rs-log { display: grid; gap: 8px; }
+.cc-root .rs-step { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.cc-root .rs-step span:last-child { display: flex; flex-direction: column; }
+.cc-root .rs-step small { color: var(--muted); font-size: 11.5px; }
+.cc-root .rs-dot { width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; background: var(--border-2); flex: none; }
+.cc-root .rs-step.run .rs-dot { background: var(--brand); animation: ev-sync-pulse 1s infinite; }
+.cc-root .rs-step.ok .rs-dot { background: var(--green); }
+.cc-root .rs-step.err { border-color: color-mix(in srgb, var(--rose) 40%, var(--border)); }
+.cc-root .rs-step.err .rs-dot { background: var(--rose); }
+.cc-root .rs-step.err small { color: var(--rose); }
+.cc-top #restoreButton { height: 32px; }

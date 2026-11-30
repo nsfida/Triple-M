@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style/styles.css?v=14">
-  <link rel="stylesheet" href="collection/css/cc.css?v=cc-1">
+  <link rel="stylesheet" href="style/styles.css?v=15">
+  <link rel="stylesheet" href="collection/css/cc.css?v=cc-2">
   <script>
     try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
@@ -31,10 +31,10 @@
   <div id="app" class="app cc-app">
     <aside class="sidebar" id="sidebar">
       <div class="side-head">
-        <div class="brand">
+        <a class="brand" href="index.html#/home" title="Home">
           <span class="brand-mark cc-mark"><svg viewBox="0 0 24 24"><use href="#i-cash"/></svg></span>
-          <span class="brand-text"><b>Collection Center</b><small>Cash · Ledgers · v14</small></span>
-        </div>
+          <span class="brand-text"><b>Collection Center</b><small>Cash · Ledgers · v15</small></span>
+        </a>
         <button class="icon-btn ghost side-collapse" id="sideCollapse" title="Collapse sidebar"><svg viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
       </div>
       <nav class="nav" id="nav">
@@ -43,9 +43,7 @@
         <a href="#expenses" class="tab-button" data-tab="expenses"><svg viewBox="0 0 24 24"><use href="#i-out"/></svg><span>Expenses</span></a>
         <a href="#received" class="tab-button" data-tab="received"><svg viewBox="0 0 24 24"><use href="#i-in"/></svg><span>Received</span></a>
         <a href="#reports" class="tab-button" data-tab="reports"><svg viewBox="0 0 24 24"><use href="#i-pie"/></svg><span>Reports</span></a>
-        <div class="nav-group">Apps</div>
-        <a href="index.html#/home" class="nav-app"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg><span>Home</span></a>
-        <a href="index.html#/dashboard" class="nav-app" id="navDw" hidden><svg viewBox="0 0 24 24"><use href="#i-shield"/></svg><span>Deposit Waiver</span></a>
+        <div id="navApps" class="nav-apps"><div class="nav-group">Apps</div><a href="index.html#/home" class="nav-app"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg><span>Home</span></a></div>
         <div class="nav-group">System</div>
         <a href="#settings" id="navSettings" class="nav-app"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg><span>Settings</span></a>
       </nav>
@@ -64,6 +62,7 @@
     <main class="main cc-main">
       <header class="topbar">
         <button class="icon-btn ghost only-mobile" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button>
+        <a class="icon-btn home-btn" id="homeBtn" href="index.html#/home" title="Home — all modules"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg></a>
         <div class="page-title">
           <h1 id="pageTitle">Cash Vault</h1>
           <p id="pageSub" class="muted">Cash position and daily denomination count</p>
@@ -87,7 +86,7 @@
           <div id="exportMenu" class="export-menu" role="menu" hidden>
             <button type="button" class="export-option" data-export="full" role="menuitem">
               <span class="export-icon">▦</span>
-              <span><strong>Full workbook</strong><small>Every date · Cash Vault, Expenses, Received, Refunds, Collections</small></span>
+              <span><strong>Full workbook</strong><small>Every date · Cash Vault, Staff Balance, Expenses, Received, Refunds, Collections — also your backup</small></span>
             </button>
             <div class="export-range">
               <div class="export-range-head"><span class="export-icon">◷</span><span><strong>Date range</strong><small>Only entries between two dates, with a Summary sheet</small></span></div>
@@ -105,6 +104,7 @@
             </div>
           </div>
         </div>
+          <button id="restoreButton" class="button button-outline hidden" type="button" title="Restore an Excel backup (from this Collection Center or the old Expense Vault)">⬆ Restore</button>
         </div>
         <div class="top-actions">
           <button class="icon-btn" id="themeBtn" title="Toggle dark mode"><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg></button>
@@ -486,6 +486,18 @@
     </div>
   </dialog>
 
+        <dialog id="restorePanel" class="cash-side-panel staff-panel app-panel" aria-labelledby="restoreTitle">
+          <div class="cash-side-panel-shell">
+            <header class="sp-header">
+              <div class="sp-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></div>
+              <div class="sp-title"><h2 id="restoreTitle">Restore from backup</h2><p id="restoreSub" class="sp-sub"></p></div>
+              <button id="closeRestorePanel" class="sp-close" type="button" aria-label="Close">×</button>
+            </header>
+            <div id="restoreBody" class="cash-side-panel-content sp-body"></div>
+            <footer id="restoreFooter" class="ri-footer"></footer>
+          </div>
+        </dialog>
+
         <div id="toast" class="toast" role="status" aria-live="polite"></div>
       </div>
     </main>
@@ -556,7 +568,8 @@
   </svg>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="collection/js/shell.js?v=cc-1"></script>
-  <script type="module" src="collection/js/app.js?v=cc-1"></script>
+  <script src="shared/apps.js?v=cc-2"></script>
+  <script src="collection/js/shell.js?v=cc-2"></script>
+  <script type="module" src="collection/js/app.js?v=cc-2"></script>
 </body>
 </html>

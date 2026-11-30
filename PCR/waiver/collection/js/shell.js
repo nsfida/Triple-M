@@ -64,8 +64,9 @@
     var user = (e.detail && e.detail.user) || {};
     var p = (e.detail && e.detail.permissions) || {};
     var any = ['cash_vault', 'expenses', 'received'].some(function (k) { return p[k] === 'view' || p[k] === 'edit'; });
-    var dw = $('#navDw');
-    if (dw) dw.hidden = !(user.role === 'owner' || (user.dw_role && user.dw_role !== 'none'));
+    // "Apps" group from the shared registry (shared/apps.js)
+    var na = $('#navApps');
+    if (na && window.PCR) na.innerHTML = PCR.navHtml('cc', user);
     if (!any) {
       $('#appScreen').hidden = true;
       $('#ccNoAccess').hidden = false;

@@ -124,7 +124,9 @@ const RPC = {
   get_person_balances_as_of: 'cc_get_person_balances_as_of',
   add_staff_transaction: 'cc_add_staff_transaction',
   update_staff_transaction: 'cc_update_staff_transaction',
-  delete_staff_transaction: 'cc_delete_staff_transaction'
+  delete_staff_transaction: 'cc_delete_staff_transaction',
+  restore_staff: 'cc_restore_staff',
+  log_restore: 'cc_log_restore'
 };
 
 async function rpc(name, args) {

@@ -4,6 +4,7 @@ import { setupReceiptImport } from './receipt-import.js?v=recon-8';
 import { createRefundMessenger } from './refunds.js?v=recon-8';
 import { createReports } from './reports.js?v=recon-8';
 import { createAccountPanel } from './account-panel.js?v=recon-8';
+import { createRestore } from './restore.js?v=cc-2';
 import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
 
 // Database access goes through the token-checked API of this project
@@ -1096,6 +1097,7 @@ function applySectionVisibility() {
     button.classList.toggle('hidden', !canViewTab(button.dataset.tab));
   });
   el('exportExcelButton').classList.toggle('hidden', !permissions.export);
+  el('restoreButton')?.classList.toggle('hidden', currentUser?.role !== 'owner');
   el('cashStaffCard').classList.toggle('is-disabled', !canView('cash_vault'));
 }
 
@@ -2788,13 +2790,17 @@ async function exportToExcel(range = null) {
   try {
     if (pendingChangeCount() > 0) await syncAll();
     const optional = promise => promise.then(result => result.rows).catch(() => []);
-    const [XLSX, cashRecords, expenseRecords, receivedRecords, refundRecords, collectionRecords] = await Promise.all([
+    const staffExport = canView('cash_vault')
+      ? Promise.all([fetchAllRows('staff_balance_transactions', ['txn_date', 'created_at', 'id']), fetchAllRows('cash_people', ['name', 'id'])]).catch(() => [[], []])
+      : Promise.resolve([[], []]);
+    const [XLSX, cashRecords, expenseRecords, receivedRecords, refundRecords, collectionRecords, [staffRecords, staffPeople]] = await Promise.all([
       import(new URL('./vendor/sheetjs/xlsx.js', import.meta.url).href),
       canView('cash_vault') ? fetchAllRows('cash_vault_counts', ['count_date', 'id']) : [],
       canView('expenses') ? fetchAllRows('expense_records', ['sort_order', 'created_at', 'id']) : [],
       canView('received') ? fetchAllRows('received_records', ['sort_order', 'created_at', 'id']) : [],
       optional(loadRefunds(range || {})),
-      canView('received') ? optional(loadCollectionReports(range || {})) : []
+      canView('received') ? optional(loadCollectionReports(range || {})) : [],
+      staffExport
     ]);
     const within = value => !range || (value >= range.from && value <= range.to);
     const cash = cashRecords.filter(record => within(record.count_date));
@@ -2850,6 +2856,15 @@ async function exportToExcel(range = null) {
         if (column.kind === 'amount') return numberOrBlank(record[column.field]);
         return textOrBlank(record[column.field]);
       }), 'Received');
+    }
+    if (staffRecords.length) {
+      // Staff Balance entries (restorable with ⬆ Restore)
+      const names = new Map(staffPeople.map(person => [person.id, person.name]));
+      const rowsOut = [['Date', 'Staff', 'Amount', 'Note'],
+        ...staffRecords.filter(item => within(item.txn_date)).map(item => [excelDateCell(item.txn_date), names.get(item.person_id) || '', Number(item.amount) || 0, textOrBlank(item.note)])];
+      const sheet = XLSX.utils.aoa_to_sheet(rowsOut);
+      sheet['!cols'] = [{ wch: 12 }, { wch: 22 }, { wch: 12 }, { wch: 40 }];
+      XLSX.utils.book_append_sheet(workbook, sheet, 'Staff Balance');
     }
     if (refundRecords.length) {
       const rowsOut = [['Refund date', 'Original date', 'Type', 'Card', 'Customer', 'Contract', 'Amount', 'Fee returned', 'Net effect', 'ARN', 'Auth', 'Email', 'Phone', 'Emailed', 'WhatsApp'],
@@ -3863,6 +3878,23 @@ const accountPanel = createAccountPanel({
   companyManaged: () => companyManaged,
   saveCompany
 });
+
+// Restore from an Excel backup (administrator): see restore.js
+const restorePanel = createRestore({
+  backend: supabase,
+  loadXLSX: () => import(new URL('./vendor/sheetjs/xlsx.js', import.meta.url).href),
+  columns: { expenses: COLUMNS, received: RECEIVING_COLUMNS, cash: CASH_COUNT_COLUMNS },
+  amountFields: { expenses: AMOUNT_FIELDS, received: RECEIVING_AMOUNT_FIELDS },
+  quantityFields: CASH_QUANTITY_FIELDS,
+  getPaymentTypes: () => paymentTypes,
+  reloadPaymentTypes,
+  showToast,
+  canEdit,
+  isOwner: () => currentUser?.role === 'owner',
+  editStart: () => editCutoffDate(),
+  flush: async () => { if (pendingChangeCount() > 0) await syncAll(); }
+});
+el('restoreButton')?.addEventListener('click', () => restorePanel.open());
 
 const userStorageKey = name => `expense-vault:${name}:${currentUser?.id || currentUser?.label || 'user'}`;
 function collectionTypeMap() {

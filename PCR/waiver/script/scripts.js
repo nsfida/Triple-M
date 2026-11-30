@@ -2411,7 +2411,7 @@ const App = {
     State.ui.collections.task = '';
     $('#login').hidden = true; Home.hide(); $('#app').hidden = false;
     this.entered = true;
-    const nc = $('#navCC'); if (nc) nc.hidden = !Home.canCC();
+    const na = $('#navApps'); if (na && global.PCR) na.innerHTML = PCR.navHtml('dw', State.user);
     const u = State.user || {};
     $('#userName').textContent = u.full_name || u.username;
     $('#userRole').textContent = u.role || '';
@@ -3212,23 +3212,14 @@ Views.activity = {
        Deposit Waiver Control Center · Collection Center
    ===================================================================== */
 const Home = {
-  APPS: [
-    { id: 'dw', name: 'Deposit Waiver', full: 'Deposit Waiver Control Center', desc: 'Waivers, collections, Cardoo claims, matching & account', href: '#/dashboard', art: 'dw', keys: 'deposit waiver cardoo claims collections contracts bookings matching dashboard' },
-    { id: 'cc', name: 'Collection Center', full: 'Collection Center', desc: 'Cash Vault, Expenses, Received, daily reconciliation & reports', href: 'collection.html', art: 'cc', keys: 'collection center cash vault expenses received reports refunds reconciliation staff balance' }
-  ],
-  canDW(u) { u = u || State.user || {}; return u.role === 'admin' || u.dw_access !== false; },
-  canCC(u) {
-    u = u || State.user || {};
-    if (u.role === 'admin') return true;
-    const c = u.cc;
-    if (!c) return true; // SQL_006 not run yet: show the tile, the page explains
-    return ['cash_vault', 'expenses', 'received'].some(k => c[k] === 'view' || c[k] === 'edit');
-  },
+  canDW(u) { return global.PCR ? PCR.canOpen('dw', u || State.user) : true; },
+  canCC(u) { return global.PCR ? PCR.canOpen('cc', u || State.user) : true; },
   greeting() {
     const h = new Date().getHours();
     return h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   },
-  art(kind) {
+  art(kind, fallbackIcon) {
+    if (kind !== 'dw' && kind !== 'cc') return `<span class="hm-generic">${icon(fallbackIcon || 'grid')}</span>`;
     if (kind === 'dw') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
       <defs><linearGradient id="hmA1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#14b8a6"/></linearGradient>
       <linearGradient id="hmA2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#e0e7ff" stop-opacity=".9"/></linearGradient></defs>
@@ -3251,7 +3242,8 @@ const Home = {
     const el = $('#home'); el.hidden = false;
     const first = String(u.full_name || u.username || '').trim().split(/\s+/)[0] || 'there';
     const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    const apps = this.APPS.filter(a => a.id === 'dw' ? this.canDW(u) : this.canCC(u));
+    // Tiles come from the shared app registry (shared/apps.js): new modules appear here automatically
+    const apps = (global.PCR ? PCR.appsFor(u) : []).map(a => Object.assign({}, a, { href: a.id === 'dw' ? '#/dashboard' : a.href }));
     const g = (this.company || {});
     const contact = [g.trn ? `TRN: ${g.trn}` : '', g.phone, g.email].filter(Boolean).join(' · ');
     el.innerHTML = `
@@ -3281,7 +3273,7 @@ const Home = {
         </div>
         <div class="hm-grid" id="hmGrid">
           ${apps.map(a => `<a class="hm-app" href="${a.href}" data-app="${a.id}" data-keys="${U.esc(a.keys)}">
-              <span class="hm-icon hm-${a.art}">${this.art(a.art)}</span>
+              <span class="hm-icon hm-${a.art}">${this.art(a.art, a.icon)}</span>
               <b>${U.esc(a.full)}</b><small>${U.esc(a.desc)}</small>
               <span class="hm-open">Open ${icon('arrow-right')}</span>
             </a>`).join('') || `<div class="hm-empty">${icon('lock')}<b>No modules yet</b><small>Ask an administrator to give your user access.</small></div>`}

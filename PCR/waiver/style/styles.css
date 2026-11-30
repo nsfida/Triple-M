@@ -826,3 +826,9 @@ html { overflow-x: hidden; }
 .hm-empty small { font-size: 12.5px; }
 .hm-foot { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 18px; font-size: 11.5px; color: var(--muted); }
 @media (max-width: 700px) { .hm-top { padding: 16px; } .hm-user div { display: none; } .hm-hello h1 { font-size: 28px; } .hm-org small { display: none; } }
+
+/* shared shell: Home button, clickable brand, app registry icons */
+.home-btn { flex: none; color: var(--text-2); }
+.home-btn:hover { color: var(--brand); }
+a.brand { color: inherit; text-decoration: none; }
+.hm-generic { width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; font-size: 40px; color: #fff; background: linear-gradient(135deg, #6366f1, #14b8a6); box-shadow: 0 14px 28px -12px rgba(79, 70, 229, .6); }
