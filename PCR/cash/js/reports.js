@@ -160,7 +160,7 @@ export function createReports(app) {
     });
 
     // Saved reconciliations: charges, report totals, differences.
-    const recon = { days: 0, linkFees: 0, posFees: 0, linkGross: 0, linkNet: 0, posSales: 0, posSalesNet: 0, posNet: 0, carNonCash: 0, carLink: 0, carCard: 0, carBank: 0, linkDiff: 0, posDiff: 0, diffDays: [], refundsInReports: 0 };
+    const recon = { days: 0, linkFees: 0, posFees: 0, linkGross: 0, linkNet: 0, posSales: 0, posSalesNet: 0, posNet: 0, carNonCash: 0, carLink: 0, carCard: 0, carBank: 0, linkDiff: 0, posDiff: 0, diffDays: [], softDays: [], refundsInReports: 0 };
     collections.filter(item => inRange(item.report_date)).forEach(item => {
       const t = item.totals || {};
       recon.days += 1;
@@ -178,10 +178,14 @@ export function createReports(app) {
       recon.linkDiff += t.linkDiff || 0;
       recon.posDiff += t.posDiff || 0;
       recon.refundsInReports += t.refunds || 0;
-      if ((t.linkDiff || 0) !== 0 || (t.posDiff || 0) !== 0 || (t.exceptions || 0) > 0) recon.diffDays.push(item.report_date);
+      // version 2: differences can be resolved / ignored, fils differences are "small".
+      const open = t.version >= 2 ? (t.exceptions || 0) > 0 : ((t.linkDiff || 0) !== 0 || (t.posDiff || 0) !== 0 || (t.exceptions || 0) > 0);
+      const soft = t.version >= 2 && !open && ((t.smallCount || 0) > 0 || (t.resolved || 0) > 0);
+      if (open) recon.diffDays.push(item.report_date);
+      if (soft) recon.softDays.push(item.report_date);
       const d = day(item.report_date);
       d.charges += (t.linkFees || 0) + (t.posFees || 0);
-      d.recon = { ok: !((t.linkDiff || 0) || (t.posDiff || 0) || (t.exceptions || 0)), diff: (t.linkDiff || 0) + (t.posDiff || 0), files: item.files || [] };
+      d.recon = { ok: !open, soft, diff: (t.linkDiff || 0) + (t.posDiff || 0), resolved: t.resolved || 0, small: t.smallCount || 0, files: item.files || [] };
     });
 
     const refundList = refunds.filter(item => inRange(item.refund_date));
@@ -199,6 +203,19 @@ export function createReports(app) {
     const untold = refundList.filter(item => !item.emailed_at && !item.whatsapp_at);
 
     const cashCounts = app.cashCounts().filter(item => inRange(item.count_date));
+
+    // Expenses report: suppliers and largest entries.
+    const supplierMap = new Map();
+    expenses.forEach(row => {
+      const name = String(row.supplier || row.spent_by || '(no supplier)').trim() || '(no supplier)';
+      const entry = supplierMap.get(name.toUpperCase()) || { label: name, cents: 0, count: 0 };
+      entry.cents += rowCents(row, expenseFields);
+      entry.count += 1;
+      supplierMap.set(name.toUpperCase(), entry);
+    });
+    const topSuppliers = [...supplierMap.values()].sort((a, b) => b.cents - a.cents).slice(0, 12);
+    const largestExpenses = expenses.map(row => ({ row, cents: rowCents(row, expenseFields) })).sort((a, b) => b.cents - a.cents).slice(0, 10);
+    const cashBook = buildCashBook(from, to, receivedFields, expenseFields);
     return {
       from, to,
       received, expenses,
@@ -208,8 +225,148 @@ export function createReports(app) {
       days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
       recon, refunds: refundList, refundsCents, refundFees,
       nonCash, charges, netAfter,
-      unreconciled, untold, cashCounts
+      unreconciled, untold, cashCounts,
+      topSuppliers, largestExpenses, cashBook
     };
+  }
+
+  // Cash book: opening ledger cash, cash in / out, staff balance movements, expected
+  // closing cash and the physical count of each day.
+  let staffTxns = [];
+  function buildCashBook(from, to, receivedFields, expenseFields) {
+    const canReceived = app.canViewReceived();
+    const canExpenses = app.canViewExpenses();
+    const cashIn = new Map();
+    const cashOut = new Map();
+    const staff = new Map();
+    let opening = 0;
+    const add = (map, date, cents) => map.set(date, (map.get(date) || 0) + cents);
+    if (canReceived) app.receivedRows().forEach(row => {
+      if (!row.entry_date || !app.isCashType(row.transaction_type || 'Cash')) return;
+      const cents = rowCents(row, receivedFields);
+      if (!cents) return;
+      if (row.entry_date < from) opening += cents; else if (row.entry_date <= to) add(cashIn, row.entry_date, cents);
+    });
+    if (canExpenses) app.expenseRows().forEach(row => {
+      if (!row.entry_date || !app.isCashType(row.transaction_type || 'Cash')) return;
+      const cents = rowCents(row, expenseFields);
+      if (!cents) return;
+      if (row.entry_date < from) opening -= cents; else if (row.entry_date <= to) add(cashOut, row.entry_date, cents);
+    });
+    staffTxns.forEach(txn => {
+      const cents = toCents(txn.amount);
+      if (txn.txn_date < from) opening -= cents; else if (txn.txn_date <= to) add(staff, txn.txn_date, cents);
+    });
+    const counts = new Map(app.cashCounts().filter(item => item.count_date >= from && item.count_date <= to).map(item => [item.count_date, app.countCents(item)]));
+    const dates = [...new Set([...cashIn.keys(), ...cashOut.keys(), ...staff.keys(), ...counts.keys()])].sort();
+    let running = opening;
+    const rowsOut = dates.map(date => {
+      const inCents = cashIn.get(date) || 0;
+      const outCents = cashOut.get(date) || 0;
+      const staffCents = staff.get(date) || 0;
+      const open = running;
+      running += inCents - outCents - staffCents;
+      const counted = counts.has(date) ? counts.get(date) : null;
+      return { date, open, in: inCents, out: outCents, staff: staffCents, close: running, counted, diff: counted == null ? null : counted - running };
+    });
+    return {
+      opening, closing: running, rows: rowsOut,
+      totalIn: [...cashIn.values()].reduce((a, b) => a + b, 0),
+      totalOut: [...cashOut.values()].reduce((a, b) => a + b, 0),
+      totalStaff: [...staff.values()].reduce((a, b) => a + b, 0),
+      complete: canReceived && canExpenses && app.canViewCash(),
+      countDiffDays: rowsOut.filter(row => row.diff != null && row.diff !== 0).length
+    };
+  }
+
+  // Payment-link payouts: the provider pays every Monday (configurable) for the
+  // previous Monday–Sunday. Gross from Received (Link type), fees from saved daily
+  // reconciliations, estimated with the average rate on days without one.
+  let linkWeek = null;      // Monday (ISO) of the week shown in detail
+  let collectionRows = [];
+  const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const mondayOf = iso => { const date = parseIso(iso); const shift = (date.getDay() + 6) % 7; date.setDate(date.getDate() - shift); return isoOf(date); };
+  function payoutDate(weekStart) {
+    const target = WEEKDAYS.indexOf(String(app.getCompany().link_payout_day || 'Monday').trim().toLowerCase());
+    let date = addDays(weekStart, 7); // the Monday after the week
+    if (target >= 0) while (parseIso(date).getDay() !== target) date = addDays(date, 1);
+    return date;
+  }
+  function linkRate() {
+    const rows = collectionRows.filter(item => (item.totals?.linkReport || 0) > 0 && item.totals?.linkFees != null);
+    const gross = rows.reduce((sum, item) => sum + item.totals.linkReport, 0);
+    const fees = rows.reduce((sum, item) => sum + item.totals.linkFees, 0);
+    return gross ? fees / gross : null;
+  }
+  function linkWeekData(weekStart) {
+    const receivedFields = app.receivedColumns().map(([, field]) => field);
+    const rate = linkRate();
+    const byDate = new Map(collectionRows.map(item => [item.report_date, item.totals || {}]));
+    const days = [];
+    for (let i = 0; i < 7; i += 1) {
+      const date = addDays(weekStart, i);
+      const rowsOfDay = app.canViewReceived() ? app.receivedRows().filter(row => row.entry_date === date && channelOf(row.transaction_type) === 'link') : [];
+      const gross = rowsOfDay.reduce((sum, row) => sum + rowCents(row, receivedFields), 0);
+      const t = byDate.get(date);
+      const actual = t && t.linkReport != null && t.linkFees != null;
+      const fees = actual ? Math.round(gross * (t.linkReport ? t.linkFees / t.linkReport : 0)) : rate != null ? Math.round(gross * rate) : 0;
+      days.push({ date, count: rowsOfDay.length, gross, fees, net: gross - fees, actual, reportGross: t?.linkReport ?? null, future: date > app.today() });
+    }
+    const gross = days.reduce((sum, d) => sum + d.gross, 0);
+    const fees = days.reduce((sum, d) => sum + d.fees, 0);
+    return { weekStart, weekEnd: addDays(weekStart, 6), payout: payoutDate(weekStart), days, gross, fees, net: gross - fees, count: days.reduce((sum, d) => sum + d.count, 0), estimated: days.some(d => d.gross && !d.actual), rate };
+  }
+
+  function linkPayoutHtml() {
+    if (!app.canViewReceived()) return '';
+    const today = app.today();
+    const current = mondayOf(today);
+    const week = linkWeek || current;
+    const shown = linkWeekData(week);
+    const lastWeek = linkWeekData(addDays(current, -7));
+    const thisWeek = linkWeekData(current);
+    const payouts = app.getLinkPayouts();
+    const history = Array.from({ length: 8 }, (_, i) => linkWeekData(addDays(current, -7 * (i + 1))));
+    const status = w => {
+      const record = payouts[w.weekStart];
+      if (record) return `<span class="rp-pill ok" title="${escapeHtml(record.note || '')}">Received ${record.amount != null ? money(record.amount) : ''}${record.amount != null && record.amount !== w.net ? ` (${record.amount - w.net > 0 ? '+' : '−'}${money(Math.abs(record.amount - w.net))})` : ''}</span>${app.canMarkPayouts() ? ` <button type="button" class="rp-link-btn" data-payout-undo="${w.weekStart}">undo</button>` : ''}`;
+      if (w.payout > today) return '<span class="rp-pill grey">Upcoming</span>';
+      if (!w.gross) return '<span class="rp-pill grey">Nothing due</span>';
+      return `<span class="rp-pill ${w.payout === today ? 'warn' : 'bad'}">${w.payout === today ? 'Due today' : 'Not marked'}</span>${app.canMarkPayouts() ? ` <button type="button" class="rp-link-btn" data-payout-mark="${w.weekStart}" data-payout-net="${w.net}">Mark received</button>` : ''}`;
+    };
+    return `
+      <section class="rp-card rp-link-card">
+        <header><h3>Payment-link payouts</h3><span>Paid every ${escapeHtml(app.getCompany().link_payout_day || 'Monday')} for the previous Monday–Sunday${shown.rate != null ? ` · charges ≈ ${(shown.rate * 100).toFixed(2)}%` : ''}</span></header>
+        <div class="rp-link-tiles">
+          <div class="rp-link-tile due ${lastWeek.payout === today ? 'today' : ''}">
+            <span>${lastWeek.payout === today ? 'Due today' : lastWeek.payout < today ? 'Was due' : 'Due'} · ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][parseIso(lastWeek.payout).getDay()]} ${dmy(lastWeek.payout)}</span>
+            <strong>${money(lastWeek.net)}</strong>
+            <small>Week ${dmy(lastWeek.weekStart)} – ${dmy(lastWeek.weekEnd)} · ${lastWeek.count} link payment${lastWeek.count === 1 ? '' : 's'} · gross ${money(lastWeek.gross)} − charges ${money(lastWeek.fees)}${lastWeek.estimated ? ' (est.)' : ''}</small>
+            <div>${status(lastWeek)}</div>
+          </div>
+          <div class="rp-link-tile next">
+            <span>This week so far · expected ${dmy(thisWeek.payout)}</span>
+            <strong>${money(thisWeek.net)}</strong>
+            <small>Week ${dmy(thisWeek.weekStart)} – ${dmy(thisWeek.weekEnd)} · ${thisWeek.count} payment${thisWeek.count === 1 ? '' : 's'} · gross ${money(thisWeek.gross)}${thisWeek.estimated ? ' · charges estimated' : ''}</small>
+          </div>
+        </div>
+        <div class="rp-week-nav">
+          <button type="button" class="rp-step" data-week="prev" aria-label="Previous week">‹</button>
+          <strong>Week ${dmy(shown.weekStart)} – ${dmy(shown.weekEnd)}</strong>
+          <button type="button" class="rp-step" data-week="next" aria-label="Next week">›</button>
+          ${week !== current ? '<button type="button" class="rp-link-btn" data-week="current">This week</button>' : ''}
+          <span class="rp-week-payout">→ expected in the bank <b>${dmy(shown.payout)}</b></span>
+        </div>
+        <table class="rp-table">
+          <thead><tr><th>Day</th><th class="num">Payments</th><th class="num">Gross</th><th class="num">Charges</th><th class="num">Net</th><th>Source</th></tr></thead>
+          <tbody>${shown.days.map(day => `<tr class="${day.future ? 'rp-future' : ''}"><td>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][shown.days.indexOf(day)]} ${dmy(day.date)}</td><td class="num">${day.count || ''}</td><td class="num">${day.gross ? money(day.gross) : ''}</td><td class="num">${day.fees ? `−${money(day.fees)}` : ''}</td><td class="num">${day.gross ? money(day.net) : ''}</td><td>${day.gross ? (day.actual ? '<span class="rp-pill ok">from link report</span>' : '<span class="rp-pill warn">charges estimated</span>') : ''}${day.actual && day.reportGross != null && day.reportGross !== day.gross ? ` <small>report ${money(day.reportGross)}</small>` : ''}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td>Expected payout ${dmy(shown.payout)}</td><td class="num">${shown.count}</td><td class="num">${money(shown.gross)}</td><td class="num">−${money(shown.fees)}</td><td class="num">${money(shown.net)}</td><td>${status(shown)}</td></tr></tfoot>
+        </table>
+        <details class="rp-history"><summary>Last 8 weeks</summary>
+          <table class="rp-table"><thead><tr><th>Week</th><th>Payout</th><th class="num">Payments</th><th class="num">Gross</th><th class="num">Charges</th><th class="num">Expected net</th><th>Status</th></tr></thead>
+          <tbody>${history.map(w => `<tr><td>${dmy(w.weekStart)} – ${dmy(w.weekEnd)}</td><td>${dmy(w.payout)}</td><td class="num">${w.count || ''}</td><td class="num">${w.gross ? money(w.gross) : ''}</td><td class="num">${w.fees ? `−${money(w.fees)}` : ''}</td><td class="num">${w.gross ? money(w.net) : ''}</td><td>${status(w)}</td></tr>`).join('')}</tbody></table>
+        </details>
+      </section>`;
   }
 
   async function load() {
@@ -224,10 +381,16 @@ export function createReports(app) {
       ]);
       const length = daysIn(period.from, period.to);
       const previous = { from: addDays(period.from, -length), to: addDays(period.from, -1) };
-      const [collections, refunds] = await Promise.all([
-        app.canViewReceived() ? app.loadCollectionReports({ from: previous.from, to: period.to }).catch(() => ({ rows: [], managed: false })) : { rows: [], managed: true },
-        app.loadRefunds({ from: previous.from, to: period.to }).catch(() => ({ rows: [], managed: false }))
+      const weeksFrom = addDays(mondayOf(app.today()), -7 * 9);
+      const earliest = [previous.from, weeksFrom, linkWeek || weeksFrom].sort()[0];
+      const latest = [period.to, addDays(mondayOf(app.today()), 6), linkWeek ? addDays(linkWeek, 6) : period.to].sort().pop();
+      const [collections, refunds, staff] = await Promise.all([
+        app.canViewReceived() ? app.loadCollectionReports({ from: earliest, to: latest }).catch(() => ({ rows: [], managed: false })) : { rows: [], managed: true },
+        app.loadRefunds({ from: previous.from, to: period.to }).catch(() => ({ rows: [], managed: false })),
+        app.canViewCash() ? app.loadStaffTransactions().catch(() => []) : []
       ]);
+      staffTxns = staff || [];
+      collectionRows = collections.rows;
       collectionsManaged = collections.managed;
       refundsManaged = refunds.managed;
       data = summarise(period.from, period.to, collections.rows, refunds.rows);
@@ -315,6 +478,42 @@ export function createReports(app) {
     return list.map(item => `<div class="rp-bar-row"><span class="rp-bar-label">${escapeHtml(item.label)}</span><span class="rp-bar"><i style="width:${total ? Math.max(0.5, (Math.abs(item.cents) / total) * 100) : 0}%;background:${colorFor(item)}"></i></span><span class="rp-bar-value">${money(item.cents)}</span><span class="rp-bar-pct">${pct(item.cents, total)}</span></div>`).join('');
   }
 
+  function cashBookHtml(d) {
+    const book = d.cashBook;
+    if (!app.canViewReceived() && !app.canViewExpenses()) return '';
+    return `<section class="rp-card" id="rp-sec-cash">
+      <header><h3>Cash book</h3><span>${book.complete ? 'Opening and closing match the Cash Vault (Available Cash)' : 'Partial: some sections are not visible to this user'}</span></header>
+      <div class="rp-cash-tiles">
+        <div><span>Opening cash ${dmy(d.from)}</span><strong>${money(book.opening)}</strong></div>
+        <div class="in"><span>Cash received</span><strong>+${money(book.totalIn)}</strong></div>
+        <div class="out"><span>Cash expenses</span><strong>−${money(book.totalOut)}</strong></div>
+        <div class="out"><span>Staff balance movements</span><strong>${book.totalStaff ? `${book.totalStaff > 0 ? '−' : '+'}${money(Math.abs(book.totalStaff))}` : '0.00'}</strong></div>
+        <div class="close"><span>Expected closing cash</span><strong>${money(book.closing)}</strong></div>
+      </div>
+      ${book.rows.length ? `<div class="rp-scroll"><table class="rp-table rp-daily">
+        <thead><tr><th>Date</th><th class="num">Opening</th><th class="num">Cash in</th><th class="num">Cash out</th><th class="num">Staff</th><th class="num">Expected close</th><th class="num">Counted</th><th class="num">Difference</th></tr></thead>
+        <tbody>${book.rows.map(row => `<tr><td>${dmy(row.date)}</td><td class="num">${money(row.open)}</td><td class="num">${row.in ? `+${money(row.in)}` : ''}</td><td class="num">${row.out ? `−${money(row.out)}` : ''}</td><td class="num">${row.staff ? `${row.staff > 0 ? '−' : '+'}${money(Math.abs(row.staff))}` : ''}</td><td class="num strong">${money(row.close)}</td><td class="num">${row.counted == null ? '<small>no count</small>' : money(row.counted)}</td><td class="num">${row.diff == null ? '' : row.diff === 0 ? '<span class="rp-pill ok">✓ 0.00</span>' : `<span class="rp-pill ${Math.abs(row.diff) <= 100 ? 'warn' : 'bad'}">${row.diff > 0 ? '+' : '−'}${money(Math.abs(row.diff))}</span>`}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Period</td><td class="num">${money(book.opening)}</td><td class="num">+${money(book.totalIn)}</td><td class="num">−${money(book.totalOut)}</td><td class="num">${book.totalStaff >= 0 ? '−' : '+'}${money(Math.abs(book.totalStaff))}</td><td class="num">${money(book.closing)}</td><td></td><td>${book.countDiffDays ? `<span class="rp-pill bad">${book.countDiffDays} day${book.countDiffDays === 1 ? '' : 's'} differ</span>` : ''}</td></tr></tfoot>
+      </table></div>` : '<p class="rp-empty">No cash movements in this period.</p>'}
+    </section>`;
+  }
+
+  function expensesReportHtml(d, expenseColumns) {
+    if (!app.canViewExpenses()) return '';
+    const cashShare = d.expensesTotal ? d.expensesCash / d.expensesTotal : 0;
+    return `<section class="rp-card" id="rp-sec-expenses">
+      <header><h3>Expenses report</h3><span>${d.expenses.length} entries · ${money(d.expensesTotal)} · cash ${(cashShare * 100).toFixed(0)}% ${delta(d.expensesTotal, d.previous.expensesTotal, { invert: true })}</span></header>
+      <div class="rp-grid-3">
+        <div><h4>By category</h4><div class="rp-bars">${bars(expenseColumns, d.expensesTotal, () => '#b5542c')}</div></div>
+        <div><h4>By supplier (top ${d.topSuppliers.length})</h4><div class="rp-bars">${bars(d.topSuppliers.map(item => ({ label: `${item.label} (${item.count})`, cents: item.cents })), d.expensesTotal, () => '#6b5bd6')}</div></div>
+        <div><h4>By payment type</h4><div class="rp-bars">${bars(d.byExpenseType.map(item => ({ label: `${item.type}${item.cash ? ' (cash)' : ''}`, cents: item.cents })), d.expensesTotal, item => (/\(cash\)/.test(item.label) ? '#c98a1a' : '#5d6b82'))}</div>
+          <h4 class="rp-sub-h">Largest expenses</h4>
+          <table class="rp-table rp-compact"><tbody>${d.largestExpenses.map(({ row, cents }) => `<tr><td>${dmy(row.entry_date)}</td><td>${escapeHtml(row.supplier || row.spent_by || '—')}<small> ${escapeHtml(row.invoice_number || '')}</small></td><td class="num">${money(cents)}</td></tr>`).join('')}</tbody></table>
+        </div>
+      </div>
+    </section>`;
+  }
+
   function render() {
     if (!period) period = presetPeriod('this-month');
     const controls = `
@@ -369,6 +568,12 @@ export function createReports(app) {
     if (d.recon.diffDays.length) checks.push({ tone: 'bad', text: `${d.recon.diffDays.length} reconciled day${d.recon.diffDays.length === 1 ? '' : 's'} with differences: ${d.recon.diffDays.map(dmy).join(', ')}.` });
     if (d.untold.length) checks.push({ tone: 'warn', text: `${d.untold.length} refund${d.untold.length === 1 ? '' : 's'} not yet communicated to the customer.` });
     if (d.channels.other.count) checks.push({ tone: 'info', text: `${d.channels.other.count} Received entr${d.channels.other.count === 1 ? 'y has' : 'ies have'} a type that is not cash, card, link or bank (${d.byType.filter(item => item.channel === 'other').map(item => item.type).join(', ')}).` });
+    if (d.recon.softDays.length) checks.push({ tone: 'info', text: `${d.recon.softDays.length} day${d.recon.softDays.length === 1 ? '' : 's'} matched with small (fils) or resolved differences: ${d.recon.softDays.map(dmy).join(', ')}.` });
+    if (d.cashBook.countDiffDays) checks.push({ tone: 'warn', text: `${d.cashBook.countDiffDays} day${d.cashBook.countDiffDays === 1 ? '' : 's'} where the counted cash differs from the expected cash (see Cash book).` });
+    if (showReceived) {
+      const due = linkWeekData(addDays(mondayOf(app.today()), -7));
+      if (due.gross && due.payout <= app.today() && !app.getLinkPayouts()[due.weekStart]) checks.push({ tone: 'warn', text: `Payment-link payout of about ${money(due.net)} for ${dmy(due.weekStart)} – ${dmy(due.weekEnd)} ${due.payout === app.today() ? 'is due today' : `was due on ${dmy(due.payout)}`}: mark it when it arrives.` });
+    }
     if (!checks.length) checks.push({ tone: 'ok', text: 'All good: every day with card or link collections is reconciled without differences, and every refund was communicated.' });
 
     pane.innerHTML = `${controls}
@@ -386,8 +591,11 @@ export function createReports(app) {
 
       <div class="rp-checks">${checks.map(check => `<div class="rp-check ${check.tone}">${escapeHtml(check.text)}</div>`).join('')}</div>
 
+      <nav class="rp-jump">${[['rp-sec-link', 'Link payouts'], ['rp-sec-collections', 'Collections'], ['rp-sec-cash', 'Cash book'], ['rp-sec-expenses', 'Expenses'], ['rp-sec-daily', 'Day by day'], ['rp-sec-refunds', 'Refunds']].map(([id, label]) => `<a href="#${id}" data-jump="${id}">${label}</a>`).join('')}</nav>
+      <div id="rp-sec-link">${linkPayoutHtml()}</div>
+
       ${showReceived ? `
-      <div class="rp-grid-2">
+      <div class="rp-grid-2" id="rp-sec-collections">
         <section class="rp-card">
           <header><h3>Collections by channel</h3><span>${d.received.length} entries</span></header>
           <table class="rp-table">
@@ -428,7 +636,10 @@ export function createReports(app) {
         ${chartSvg(d.days, monthly)}
       </section>` : ''}
 
-      <section class="rp-card">
+      ${cashBookHtml(d)}
+      ${expensesReportHtml(d, expenseColumns)}
+
+      <section class="rp-card" id="rp-sec-daily">
         <header><h3>${monthly ? 'Month by month' : 'Day by day'}</h3><span>${table.length} ${monthly ? 'month' : 'day'}${table.length === 1 ? '' : 's'} with entries</span></header>
         <div class="rp-scroll"><table class="rp-table rp-daily">
           <thead><tr><th>${monthly ? 'Month' : 'Date'}</th>${showReceived ? '<th class="num">Cash</th><th class="num">Card</th><th class="num">Link</th><th class="num">Bank</th><th class="num">Other</th><th class="num">Received</th>' : ''}${showExpenses ? '<th class="num">Expenses</th>' : ''}${showReceived ? '<th class="num">Charges</th>' : ''}<th class="num">Refunds</th>${showReceived ? '<th>Reconciled</th>' : ''}</tr></thead>
@@ -438,7 +649,7 @@ export function createReports(app) {
             ${showExpenses ? `<td class="num">${row.expenses ? money(row.expenses) : ''}</td>` : ''}
             ${showReceived ? `<td class="num">${row.charges ? `−${money(row.charges)}` : ''}</td>` : ''}
             <td class="num">${row.refunds ? `−${money(row.refunds)}` : ''}</td>
-            ${showReceived ? `<td>${monthly ? `${row.reconDays} day${row.reconDays === 1 ? '' : 's'}${row.diffDays ? ` <span class="rp-pill bad">${row.diffDays} diff</span>` : ''}` : row.recon ? (row.recon.ok ? '<span class="rp-pill ok">✓ matched</span>' : `<span class="rp-pill bad">diff ${money(row.recon.diff)}</span>`) : (row.card || row.link ? '<span class="rp-pill warn">not reconciled</span>' : '')}</td>` : ''}
+            ${showReceived ? `<td>${monthly ? `${row.reconDays} day${row.reconDays === 1 ? '' : 's'}${row.diffDays ? ` <span class="rp-pill bad">${row.diffDays} diff</span>` : ''}` : row.recon ? (row.recon.ok ? (row.recon.soft ? `<span class="rp-pill warn" title="${row.recon.small} small (fils) · ${row.recon.resolved} resolved">≈ matched</span>` : '<span class="rp-pill ok">✓ matched</span>') : `<span class="rp-pill bad">diff ${money(row.recon.diff)}</span>`) : (row.card || row.link ? '<span class="rp-pill warn">not reconciled</span>' : '')}</td>` : ''}
           </tr>`).join('') || '<tr><td colspan="12" class="rp-empty">No entries in this period.</td></tr>'}</tbody>
           <tfoot><tr><td>Total</td>${showReceived ? `<td class="num">${money(d.channels.cash.cents)}</td><td class="num">${money(d.channels.card.cents)}</td><td class="num">${money(d.channels.link.cents)}</td><td class="num">${money(d.channels.bank.cents)}</td><td class="num">${money(d.channels.other.cents)}</td><td class="num">${money(d.receivedTotal)}</td>` : ''}${showExpenses ? `<td class="num">${money(d.expensesTotal)}</td>` : ''}${showReceived ? `<td class="num">−${money(d.charges)}</td>` : ''}<td class="num">−${money(d.refundsCents)}</td>${showReceived ? '<td></td>' : ''}</tr></tfoot>
         </table></div>
@@ -449,14 +660,13 @@ export function createReports(app) {
           <header><h3>Received by column</h3><span>VAT collected ${money(vat)}</span></header>
           <div class="rp-bars">${bars(receivedColumns, d.receivedTotal, item => (item.label === 'VAT' ? '#7a3fc2' : '#126449'))}</div>
         </section>` : ''}
-        ${showExpenses ? `<section class="rp-card">
-          <header><h3>Expenses by category</h3><span>${money(d.expensesTotal)}</span></header>
-          <div class="rp-bars">${bars(expenseColumns, d.expensesTotal, () => '#b5542c')}</div>
-          <div class="rp-types">${d.byExpenseType.map(item => `<span><i class="rp-dot" style="background:${item.cash ? '#c98a1a' : '#5d6b82'}"></i>${escapeHtml(item.type)} <b>${money(item.cents)}</b> <small>${item.count}</small></span>`).join('')}</div>
+        ${showReceived ? `<section class="rp-card">
+          <header><h3>Received by type</h3><span>${d.byType.length} types</span></header>
+          <div class="rp-bars">${bars(d.byType.map(item => ({ label: item.type, cents: item.cents })), d.receivedTotal, item => CHANNEL_OF[channelOf(item.label)].color)}</div>
         </section>` : ''}
       </div>
 
-      <section class="rp-card">
+      <section class="rp-card" id="rp-sec-refunds">
         <header><h3>Card refunds</h3><span>${d.refunds.length} · ${money(d.refundsCents)}</span></header>
         ${d.refunds.length ? `<div class="rp-scroll"><table class="rp-table">
           <thead><tr><th>Refund date</th><th>Customer</th><th>Card</th><th>Original</th><th class="num">Amount</th><th class="num">Fee back</th><th>Reference</th><th>Customer told</th><th></th></tr></thead>
@@ -562,6 +772,21 @@ export function createReports(app) {
           ['Expected into the bank', m(d.recon.posSales + d.recon.linkGross + d.recon.carBank - d.recon.posFees - d.recon.linkFees - d.refundsCents + d.refundFees)]
         ], { totalRow: true, columnStyles: { 1: { halign: 'right' } } });
       }
+      if (showReceived) {
+        const current = mondayOf(app.today());
+        const weeks = Array.from({ length: 9 }, (_, i) => linkWeekData(addDays(current, -7 * i)));
+        const payouts = app.getLinkPayouts();
+        section(`Payment-link payouts (paid ${app.getCompany().link_payout_day || 'Monday'} for the previous Monday–Sunday)`);
+        table(['Week', 'Payout date', 'Payments', 'Gross', 'Charges', 'Expected net', 'Status'], weeks.map(w => [`${dmy(w.weekStart)} – ${dmy(w.weekEnd)}`, dmy(w.payout), String(w.count || ''), w.gross ? m(w.gross) : '', w.fees ? `-${m(w.fees)}${w.estimated ? ' (est.)' : ''}` : '', w.gross ? m(w.net) : '', payouts[w.weekStart] ? `Received ${m(payouts[w.weekStart].amount)}` : w.payout > app.today() ? 'Upcoming' : w.gross ? (w.payout === app.today() ? 'Due today' : 'Not marked') : '']), { columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } } });
+      }
+      if (d.cashBook.rows.length) {
+        const book = d.cashBook;
+        section('Cash book');
+        table(['Date', 'Opening', 'Cash in', 'Cash out', 'Staff', 'Expected close', 'Counted', 'Difference'], [
+          ...book.rows.map(row => [dmy(row.date), m(row.open), row.in ? m(row.in) : '', row.out ? `-${m(row.out)}` : '', row.staff ? m(-row.staff) : '', m(row.close), row.counted == null ? '' : m(row.counted), row.diff == null ? '' : m(row.diff)]),
+          ['Period', m(book.opening), m(book.totalIn), `-${m(book.totalOut)}`, book.totalStaff ? m(-book.totalStaff) : '', m(book.closing), '', '']
+        ], { totalRow: true, extra: { styles: { fontSize: 7.5, cellPadding: 3, lineColor: [228, 232, 240], lineWidth: 0.5 } } });
+      }
       const monthly = daysIn(d.from, d.to) > 62;
       const rowsTable = monthly ? groupMonthly(d.days) : d.days;
       section(monthly ? 'Month by month' : 'Day by day');
@@ -579,6 +804,10 @@ export function createReports(app) {
         section('Expenses by category');
         const cols = app.expenseColumns().map(([label, field]) => [label, d.byExpenseColumn[field] || 0]).filter(([, cents]) => cents).sort((a, b) => b[1] - a[1]);
         table(['Category', 'AED', 'Share'], [...cols.map(([label, cents]) => [label, m(cents), pct(cents, d.expensesTotal)]), ['Total', m(d.expensesTotal), '100%']], { totalRow: true, columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' } } });
+        section('Expenses by supplier (top 12)');
+        table(['Supplier', 'Entries', 'AED', 'Share'], d.topSuppliers.map(item => [item.label, String(item.count), m(item.cents), pct(item.cents, d.expensesTotal)]), { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } } });
+        section('Largest expenses');
+        table(['Date', 'Supplier', 'Name', 'Inv#', 'Type', 'AED'], d.largestExpenses.map(({ row, cents }) => [dmy(row.entry_date), row.supplier || '', row.spent_by || '', row.invoice_number || '', row.transaction_type || '', m(cents)]), { columnStyles: { 5: { halign: 'right' } } });
         section('Expenses by type');
         table(['Type', 'Entries', 'AED'], d.byExpenseType.map(item => [`${item.type}${item.cash ? ' (cash)' : ''}`, String(item.count), m(item.cents)]), { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' } } });
       }
@@ -624,6 +853,12 @@ export function createReports(app) {
       XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Cash', 'Card', 'Link', 'Bank', 'Other', 'Received', 'Expenses', 'Charges', 'Refunds', 'Reconciled'], ...d.days.map(row => [dmy(row.date), a(row.cash), a(row.card), a(row.link), a(row.bank), a(row.other), a(row.received), a(row.expenses), a(-row.charges), a(-row.refunds), row.recon ? (row.recon.ok ? 'Matched' : `Diff ${money(row.recon.diff)}`) : (row.card || row.link ? 'Not reconciled' : null)])]), 'Daily');
       XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Month', 'Cash', 'Card', 'Link', 'Bank', 'Other', 'Received', 'Expenses', 'Charges', 'Refunds'], ...groupMonthly(d.days).map(row => [row.label, a(row.cash), a(row.card), a(row.link), a(row.bank), a(row.other), a(row.received), a(row.expenses), a(-row.charges), a(-row.refunds)])]), 'Monthly');
       XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Received column', 'AED'], ...app.receivedColumns().map(([label, field]) => [label, a(d.byReceivedColumn[field])]), [], ['Expense category', 'AED'], ...app.expenseColumns().map(([label, field]) => [label, a(d.byExpenseColumn[field])])]), 'Columns');
+      if (d.cashBook.rows.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Opening', 'Cash in', 'Cash out', 'Staff', 'Expected close', 'Counted', 'Difference'], ...d.cashBook.rows.map(row => [dmy(row.date), a(row.open) ?? 0, a(row.in), a(-row.out), a(-row.staff), a(row.close) ?? 0, row.counted == null ? null : a(row.counted) ?? 0, row.diff == null ? null : a(row.diff) ?? 0])]), 'Cash book');
+      if (app.canViewReceived()) {
+        const current = mondayOf(app.today());
+        XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Week from', 'Week to', 'Payout date', 'Payments', 'Gross', 'Charges', 'Expected net', 'Charges estimated', 'Received'], ...Array.from({ length: 12 }, (_, i) => linkWeekData(addDays(current, -7 * i))).map(w => [dmy(w.weekStart), dmy(w.weekEnd), dmy(w.payout), w.count, a(w.gross), a(-w.fees), a(w.net), w.estimated ? 'Yes' : null, app.getLinkPayouts()[w.weekStart] ? a(app.getLinkPayouts()[w.weekStart].amount) : null])]), 'Link payouts');
+      }
+      if (d.topSuppliers.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Supplier', 'Entries', 'AED'], ...d.topSuppliers.map(item => [item.label, item.count, a(item.cents)])]), 'Suppliers');
       if (d.refunds.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Refund date', 'Customer', 'Contract', 'Card', 'Original date', 'Amount', 'Fee returned', 'Net', 'ARN', 'Auth', 'Email', 'Phone', 'Emailed', 'WhatsApp'], ...d.refunds.map(item => [dmy(item.refund_date), item.customer_name || null, item.contract_no || null, `${item.card_brand} ****${item.card_last4}`, dmy(item.original_date), Number(item.amount), Number(item.fee_returned), Number(item.net_amount), item.arn, item.auth_code, item.customer_email || null, item.customer_phone || null, item.emailed_at ? new Date(item.emailed_at).toLocaleString('en-GB') : null, item.whatsapp_at ? new Date(item.whatsapp_at).toLocaleString('en-GB') : null])]), 'Refunds');
       XLSX.writeFile(book, `Report_${period.from}_to_${period.to}.xlsx`);
     } catch (error) {
@@ -633,6 +868,28 @@ export function createReports(app) {
 
   // ---- Events -----------------------------------------------------------------------
   pane.addEventListener('click', event => {
+    const jump = event.target.closest('[data-jump]');
+    if (jump) { event.preventDefault(); document.getElementById(jump.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    const weekButton = event.target.closest('[data-week]');
+    if (weekButton) {
+      const base = linkWeek || mondayOf(app.today());
+      linkWeek = weekButton.dataset.week === 'current' ? null : addDays(base, weekButton.dataset.week === 'prev' ? -7 : 7);
+      const needs = linkWeek && !collectionRows.some(item => item.report_date >= linkWeek && item.report_date <= addDays(linkWeek, 6));
+      if (needs && linkWeek < addDays(mondayOf(app.today()), -63)) load(); else render();
+      return;
+    }
+    const mark = event.target.closest('[data-payout-mark]');
+    if (mark) {
+      const expected = Number(mark.dataset.payoutNet) / 100;
+      const answer = window.prompt('Amount received in the bank for this week (AED):', expected.toFixed(2));
+      if (answer === null) return;
+      const amount = String(answer).trim() === '' ? Math.round(expected * 100) : Math.round(Number(String(answer).replace(/,/g, '')) * 100);
+      if (!Number.isFinite(amount)) { app.showToast('Enter an amount, e.g. 9583.57', true); return; }
+      app.saveLinkPayout(mark.dataset.payoutMark, { amount, at: new Date().toISOString() }).then(() => render()).catch(error => app.showToast(error?.message || 'Could not save.', true));
+      return;
+    }
+    const undo = event.target.closest('[data-payout-undo]');
+    if (undo) { app.saveLinkPayout(undo.dataset.payoutUndo, null).then(() => render()).catch(error => app.showToast(error?.message || 'Could not save.', true)); return; }
     const preset = event.target.closest('[data-preset]');
     if (preset) { period = presetPeriod(preset.dataset.preset); load(); return; }
     const notify = event.target.closest('[data-notify]');

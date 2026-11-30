@@ -8,7 +8,7 @@
  * and can be downloaded as Excel.
  */
 
-import { reconcile, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=refunds-7';
+import { reconcile, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-8';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -26,6 +26,8 @@ const STATUS = {
   unmatched: { label: 'Not found in bank / link', css: 'bad' },
   unknown: { label: 'Payment method unknown', css: 'warn' },
   imported: { label: 'Already in Received', css: 'grey' },
+  resolved: { label: 'Resolved', css: 'ok' },
+  small: { label: 'Matched · fils diff', css: 'warn' },
   old: { label: 'Before edit window', css: 'warn' }
 };
 
@@ -39,6 +41,8 @@ export function createCollectionsImport(app, { section, footer }) {
   let snapshot = null;           // reconciliation shown in 'done' / 'last'
   let busy = false;
   let typeMap = loadTypeMap();
+  let acks = {};            // exception key → { status: 'resolved' | 'ignored', note, at }
+  let storedAdded = null;   // entries_added of the saved reconciliation for this date (if any)
 
   function loadTypeMap() {
     try { return JSON.parse(localStorage.getItem(app.storageKey('collection-types')) || '{}') || {}; } catch (_) { return {}; }
@@ -57,9 +61,41 @@ export function createCollectionsImport(app, { section, footer }) {
   }
 
   function recompute() {
-    result = reports.caryaati ? reconcile(reports) : null;
+    result = reports.caryaati ? reconcile({ ...reports, tolerance: Math.round((app.matchTolerance?.() ?? 1) * 100) }) : null;
     include = new Map();
-    if (result) refreshStatuses(true);
+    if (result) {
+      loadAcks(result.date);
+      refreshStatuses(true);
+    }
+  }
+
+  // ---- Resolve / ignore differences ----------------------------------------------
+  const ackKey = date => app.storageKey(`recon-acks:${date}`);
+  function loadAcks(date) {
+    try { acks = JSON.parse(localStorage.getItem(ackKey(date)) || '{}') || {}; } catch (_) { acks = {}; }
+    storedAdded = null;
+    // A reconciliation saved earlier (any computer) brings its resolutions along.
+    app.loadCollectionReportFor?.(date).then(saved => {
+      if (!saved || !result || result.date !== date) return;
+      storedAdded = saved.entries_added ?? 0;
+      (saved.snapshot?.exceptions || []).forEach(item => { if (item.key && item.ack && !acks[item.key]) acks[item.key] = item.ack; });
+      saveAcksLocal();
+      render();
+    }).catch(() => {});
+  }
+  function saveAcksLocal() {
+    if (!result) return;
+    try { localStorage.setItem(ackKey(result.date), JSON.stringify(acks)); } catch (_) { /* ignore */ }
+  }
+  const openErrors = () => (result ? result.exceptions.filter(item => item.severity === 'error' && !acks[item.key]) : []);
+  function setAck(key, value) {
+    if (value) acks[key] = value; else delete acks[key];
+    saveAcksLocal();
+    refreshStatuses();
+    if (phase === 'done' && snapshot) { snapshot = buildSnapshot(snapshot.added); saveLast(snapshot); }
+    // Keep the saved reconciliation (Reports) in step.
+    if (storedAdded != null) storeReconciliation(buildSnapshot(storedAdded), storedAdded);
+    render();
   }
 
   // Duplicate / edit-window checks against the Received sheet as it is now.
@@ -67,6 +103,8 @@ export function createCollectionsImport(app, { section, footer }) {
     const existing = app.existingReceivedVouchers();
     result.entries.forEach(entry => {
       entry.uiStatus = entry.status;
+      if (entry.status === 'unmatched' && result.exceptions.some(item => item.entry === entry && acks[item.key])) entry.uiStatus = 'resolved';
+      if (entry.status === 'matched' && entry.smallDiff) entry.uiStatus = 'small';
       if (entry.vouchers.some(voucher => existing.has(voucher))) entry.uiStatus = 'imported';
       if (resetTicks || !include.has(entry.key)) {
         include.set(entry.key, !['imported', 'old', 'unknown'].includes(entry.uiStatus));
@@ -104,15 +142,16 @@ export function createCollectionsImport(app, { section, footer }) {
   }
 
   function merchantText(entry) {
-    const how = entry.channel === 'link' ? `Link ****${entry.last4 || '----'}`
-      : entry.channel === 'card' ? `POS ****${entry.last4 || '----'}`
-        : `Transfer ${entry.ref || ''}`.trim();
-    return `CN ${entry.contract} · ${how} · ${entry.vouchers.join(', ')}`;
+    const cards = (entry.cards || [entry.last4]).filter(Boolean).map(last4 => `****${last4}`).join(' ') || '****----';
+    const refs = (entry.refs || [entry.ref]).filter(Boolean).join(', ');
+    const how = entry.channel === 'link' ? `Link ${cards}` : entry.channel === 'card' ? `POS ${cards}` : `Transfer ${refs}`.trim();
+    const contracts = (entry.contracts || [entry.contract]).filter(Boolean).join('/');
+    return `CN ${contracts} · ${how} · ${entry.vouchers.join(', ')}`;
   }
 
   // ---- Snapshot (what the reconciliation report shows / saves / exports) ---------
   function buildSnapshot(addedCount = 0) {
-    const entryOf = new Map(result.entries.filter(entry => entry.match).map(entry => [entry.match, entry]));
+    const entryOf = new Map(result.entries.flatMap(entry => (entry.matches?.length ? entry.matches : entry.match ? [entry.match] : []).map(match => [match, entry])));
     const cash = app.receivedCashOn(result.date);
     return {
       savedAt: new Date().toISOString(),
@@ -121,7 +160,7 @@ export function createCollectionsImport(app, { section, footer }) {
       totals: result.totals,
       cash: { cents: result.cash.cents, vouchers: result.cash.vouchers.length, customers: result.cash.customers, sheetCents: cash.cents, sheetCount: cash.count },
       warnings: result.warnings,
-      exceptions: result.exceptions.map(item => ({ title: item.title, detail: item.detail, severity: item.severity, cents: item.cents })),
+      exceptions: result.exceptions.map(item => ({ key: item.key, title: item.title, detail: item.detail, severity: item.severity, cents: item.cents, ack: acks[item.key] || null })),
       counts: {
         link: reports.link?.txns.length ?? null,
         linkMatched: result.link.matched.length,
@@ -157,7 +196,7 @@ export function createCollectionsImport(app, { section, footer }) {
     try {
       return await app.saveCollectionReport({
         report_date: snap.date,
-        totals: { ...snap.totals, cashSheet: snap.cash.sheetCents, cashCount: snap.cash.vouchers, linkCount: snap.counts.link, linkMatched: snap.counts.linkMatched, posCount: snap.counts.pos, posMatched: snap.counts.posMatched, exceptions: snap.exceptions.filter(item => item.severity === 'error').length },
+        totals: { ...snap.totals, cashSheet: snap.cash.sheetCents, cashCount: snap.cash.vouchers, linkCount: snap.counts.link, linkMatched: snap.counts.linkMatched, posCount: snap.counts.pos, posMatched: snap.counts.posMatched, exceptions: snap.exceptions.filter(item => item.severity === 'error' && !item.ack).length, resolved: snap.exceptions.filter(item => item.ack).length, smallCount: snap.exceptions.filter(item => item.severity === 'small').length, version: 2 },
         snapshot: { ...rest, entries, bank, link },
         files: snap.files.map(file => file.fileName),
         entries_added: added
@@ -177,18 +216,37 @@ export function createCollectionsImport(app, { section, footer }) {
   }
 
   // ---- Rendering ------------------------------------------------------------------
+  // Red: differences still to resolve. Yellow: only fils differences or resolved/ignored ones.
   function statusPill(snap) {
-    const issues = snap.exceptions.filter(item => item.severity === 'error').length;
-    const diffs = ['linkDiff', 'posDiff'].filter(key => snap.totals[key] != null && snap.totals[key] !== 0).length;
-    if (!issues && !diffs && snap.totals.linkReport != null && snap.totals.posReport != null) return '<span class="rc-pill ok">All matched</span>';
-    if (issues || diffs) return `<span class="rc-pill bad">${issues + diffs} difference${issues + diffs === 1 ? '' : 's'}</span>`;
+    const open = snap.exceptions.filter(item => item.severity === 'error' && !item.ack).length;
+    const small = snap.exceptions.filter(item => item.severity === 'small').length;
+    const resolved = snap.exceptions.filter(item => item.ack).length;
+    if (open) return `<span class="rc-pill bad">${open} to resolve</span>`;
+    if (small || resolved) return `<span class="rc-pill warn">Matched · ${[small && `${small} small`, resolved && `${resolved} resolved`].filter(Boolean).join(' · ')}</span>`;
+    if (snap.totals.linkReport != null && snap.totals.posReport != null) return '<span class="rc-pill ok">All matched</span>';
     return '<span class="rc-pill grey">Partly checked</span>';
   }
 
-  function diffCell(diff) {
+  function diffCell(diff, snap) {
     if (diff == null) return '<td class="num muted">—</td>';
     if (diff === 0) return '<td class="num rc-ok">✓ 0.00</td>';
-    return `<td class="num rc-bad">${diff > 0 ? '+' : '−'}${money(Math.abs(diff))}</td>`;
+    const open = snap ? snap.exceptions.some(item => item.severity === 'error' && !item.ack) : true;
+    const tolerance = snap?.totals?.tolerance ?? 100;
+    const small = !open || Math.abs(diff) <= tolerance;
+    return `<td class="num ${small ? 'rc-warn' : 'rc-bad'}" title="${small ? 'Small or resolved difference' : 'Difference to resolve'}">${diff > 0 ? '+' : '−'}${money(Math.abs(diff))}</td>`;
+  }
+
+  function exceptionHtml(item, editable) {
+    const ack = item.ack;
+    const tone = ack ? 'acked' : item.severity;
+    const label = { error: 'Difference', small: 'Fils difference', warn: 'Check', info: 'Info' }[item.severity] || '';
+    return `<div class="rc-ex ${tone}">
+      <div class="rc-ex-text"><span><em class="rc-ex-tag">${ack ? (ack.status === 'resolved' ? 'Resolved' : 'Ignored') : label}</em>${escapeHtml(item.title)}</span><small>${escapeHtml(item.detail)}</small>
+        ${ack ? `<small class="rc-ack-note">${ack.status === 'resolved' ? '✓ Resolved' : 'Ignored'}${ack.note ? `: ${escapeHtml(ack.note)}` : ''}${ack.by ? ` · ${escapeHtml(ack.by)}` : ''} · ${escapeHtml(new Date(ack.at).toLocaleString('en-GB'))}</small>` : ''}</div>
+      ${editable && item.key && (item.severity === 'error' || item.severity === 'warn' || ack) ? `<div class="rc-ex-actions">${ack
+        ? `<button type="button" class="rc-act" data-ack-undo="${escapeHtml(item.key)}">Undo</button>`
+        : `<button type="button" class="rc-act resolve" data-ack-resolve="${escapeHtml(item.key)}" title="Mark as resolved (e.g. corrected manually in Caryaati) with a note">✓ Resolve</button><button type="button" class="rc-act" data-ack-ignore="${escapeHtml(item.key)}" title="Ignore this difference">Ignore</button>`}</div>` : ''}
+    </div>`;
   }
 
   function reconciliationHtml(snap) {
@@ -202,11 +260,11 @@ export function createCollectionsImport(app, { section, footer }) {
         <table class="rc-table">
           <thead><tr><th>Channel</th><th class="num">Caryaati</th><th class="num">Report</th><th class="num">Diff</th></tr></thead>
           <tbody>
-            <tr><td>Payment link<small>${snap.counts.link == null ? 'link report not uploaded' : `${snap.counts.linkMatched} of ${snap.counts.link} payments identified`}</small></td><td class="num">${money(t.link)}</td><td class="num">${t.linkReport == null ? '—' : money(t.linkReport)}</td>${diffCell(t.linkDiff)}</tr>
-            <tr><td>Card machine (POS)<small>${snap.counts.pos == null ? 'bank report not uploaded' : `${snap.counts.posMatched} of ${snap.counts.pos} transactions matched${snap.counts.voided ? ` · ${snap.counts.voided} voided` : ''}`}</small></td><td class="num">${money(t.pos)}</td><td class="num">${t.posReport == null ? '—' : money(t.posReport)}</td>${diffCell(t.posDiff)}</tr>
+            <tr><td>Payment link<small>${snap.counts.link == null ? 'link report not uploaded' : `${snap.counts.linkMatched} of ${snap.counts.link} payments identified`}</small></td><td class="num">${money(t.link)}</td><td class="num">${t.linkReport == null ? '—' : money(t.linkReport)}</td>${diffCell(t.linkDiff, snap)}</tr>
+            <tr><td>Card machine (POS)<small>${snap.counts.pos == null ? 'bank report not uploaded' : `${snap.counts.posMatched} of ${snap.counts.pos} transactions matched${snap.counts.voided ? ` · ${snap.counts.voided} voided` : ''}`}</small></td><td class="num">${money(t.pos)}</td><td class="num">${t.posReport == null ? '—' : money(t.posReport)}</td>${diffCell(t.posDiff, snap)}</tr>
             <tr><td>Bank transfer<small>not in these reports: check the bank statement</small></td><td class="num">${money(t.bank)}</td><td class="num muted">—</td><td class="num muted">—</td></tr>
             ${t.unknown ? `<tr><td>Unknown method</td><td class="num">${money(t.unknown)}</td><td class="num muted">—</td><td class="num muted">—</td></tr>` : ''}
-            <tr class="rc-total"><td>Total non-cash<small>link + POS + bank transfer</small></td><td class="num">${money(t.nonCash)}</td><td class="num">${reportSum == null ? '—' : money(reportSum)}</td>${diffCell(reportSum == null ? null : t.nonCash - reportSum)}</tr>
+            <tr class="rc-total"><td>Total non-cash<small>link + POS + bank transfer</small></td><td class="num">${money(t.nonCash)}</td><td class="num">${reportSum == null ? '—' : money(reportSum)}</td>${diffCell(reportSum == null ? null : t.nonCash - reportSum, snap)}</tr>
           </tbody>
         </table>
         <div class="rc-grid">
@@ -218,7 +276,7 @@ export function createCollectionsImport(app, { section, footer }) {
           ${t.linkNet != null || t.posNet != null ? `<div class="rc-wide"><span>Expected card settlement (net)</span><strong>${money(settlement)}</strong><small>link net + bank net payable${t.refundsCount ? ' (after refunds)' : ''}${t.linkNet == null || t.posNet == null ? ' (one report missing)' : ''}</small></div>` : ''}
         </div>
         ${snap.warnings.length ? `<ul class="rc-notes">${snap.warnings.map(text => `<li>${escapeHtml(text)}</li>`).join('')}</ul>` : ''}
-        ${snap.exceptions.length ? `<div class="rc-exceptions"><strong>${snap.exceptions.some(item => item.severity !== 'info') ? 'Needs attention' : 'Good to know'} (${snap.exceptions.length})</strong>${snap.exceptions.map(item => `<div class="rc-ex ${item.severity}"><span>${escapeHtml(item.title)}</span><small>${escapeHtml(item.detail)}</small></div>`).join('')}</div>` : ''}
+        ${snap.exceptions.length ? `<div class="rc-exceptions"><strong>${snap.exceptions.some(item => item.severity === 'error' && !item.ack) ? `Needs attention (${snap.exceptions.filter(item => item.severity === 'error' && !item.ack).length})` : 'Checks'} <span class="rc-ex-legend"><i class="lg-bad"></i>to resolve <i class="lg-warn"></i>small / fils <i class="lg-ok"></i>resolved</span></strong>${snap.exceptions.slice().sort((a, b) => (Number(Boolean(a.ack)) - Number(Boolean(b.ack))) || (['error', 'warn', 'small', 'info'].indexOf(a.severity) - ['error', 'warn', 'small', 'info'].indexOf(b.severity))).map(item => exceptionHtml(item, phase === 'review' || phase === 'done')).join('')}</div>` : ''}
       </div>`;
   }
 
@@ -246,11 +304,11 @@ export function createCollectionsImport(app, { section, footer }) {
     const status = STATUS[entry.uiStatus] || STATUS.matched;
     const canTick = !['imported', 'old'].includes(entry.uiStatus) && entry.channel !== 'unknown';
     const channel = entry.channel === 'unknown' ? '?' : CHANNELS[entry.channel].short;
-    const matchText = entry.match ? (entry.match.source === 'link' ? `link ${entry.match.order || entry.match.rrn}` : `POS auth ${entry.match.auth}`) : '';
+    const matchText = (entry.matches?.length ? entry.matches : entry.match ? [entry.match] : []).map(match => (match.source === 'link' ? `link ${match.order || match.rrn}` : `POS auth ${match.auth}`)).join(' + ');
     return `<tr class="cl-${status.css}">
       <td class="ri-check"><input type="checkbox" data-key="${escapeHtml(entry.key)}" ${include.get(entry.key) && canTick ? 'checked' : ''} ${canTick ? '' : 'disabled'} aria-label="Add ${escapeHtml(entry.name)}"></td>
       <td><strong class="cl-name">${escapeHtml(entry.name)}</strong>
-        <div class="ri-sub">CN ${escapeHtml(entry.contract)} · ${escapeHtml(entry.vouchers.join(', '))}${entry.last4 ? ` · ****${escapeHtml(entry.last4)}` : ''}${entry.ref ? ` · ref ${escapeHtml(entry.ref)}` : ''}</div>
+        <div class="ri-sub">CN ${escapeHtml((entry.contracts || [entry.contract]).filter(Boolean).join('/'))} · ${escapeHtml(entry.vouchers.join(', '))}${(entry.cards || [entry.last4]).filter(Boolean).length ? ` · ${(entry.cards || [entry.last4]).filter(Boolean).map(last4 => `****${escapeHtml(last4)}`).join(' ')}` : ''}${(entry.refs || [entry.ref]).filter(Boolean).length ? ` · ref ${escapeHtml((entry.refs || [entry.ref]).filter(Boolean).join(', '))}` : ''}${entry.merged ? ` · <b>${entry.merged} payments in one row</b>` : ''}</div>
         <div class="ri-sub">${escapeHtml(columnsText(entry.columns))}</div>
         ${entry.notes.length || entry.others.length ? `<div class="ri-sub ri-note">${[...entry.notes, ...entry.others.map(text => `OTHERS: ${text}`)].map(escapeHtml).join('<br>')}</div>` : ''}</td>
       <td class="num"><span class="strong">${money(entry.cents)}</span>
@@ -295,7 +353,7 @@ export function createCollectionsImport(app, { section, footer }) {
     refreshStatuses();
     const counts = { all: result.entries.length };
     ['link', 'card', 'bank'].forEach(channel => { counts[channel] = result.entries.filter(entry => entry.channel === channel).length; });
-    const isIssue = entry => !['matched', 'unverified'].includes(entry.uiStatus) || entry.split || entry.matchedBy?.[0] === 'amount only';
+    const isIssue = entry => !['matched', 'unverified', 'resolved'].includes(entry.uiStatus) || entry.split || entry.matchedBy?.[0] === 'amount only';
     counts.issues = result.entries.filter(isIssue).length;
     const shown = result.entries.filter(entry => filter === 'all' ? true : filter === 'issues' ? isIssue(entry) : entry.channel === filter);
     const snap = buildSnapshot();
@@ -306,6 +364,7 @@ export function createCollectionsImport(app, { section, footer }) {
       <div class="sp-toolbar ap-tight"><span class="sp-section-label">RECEIVED TYPE FOR EACH CHANNEL</span></div>
       <div class="cl-types">${Object.keys(CHANNELS).map(typeSelectHtml).join('')}</div>
       <p class="ri-hint">Cash postings are not imported: you enter cash yourself when it is received.</p>
+      <p class="ri-hint">One row per customer per day and payment channel: deposit, rent, VAT, Salik… paid in several payments go into the matching columns of the same row.</p>
       <div class="sp-toolbar ap-tight"><span class="sp-section-label">ENTRIES FROM CARYAATI</span>
         <span class="cl-bulk"><button type="button" class="sp-btn-link" data-action="tick-all">Tick all</button> · <button type="button" class="sp-btn-link" data-action="tick-none">None</button></span></div>
       <div class="cl-filters">${[['all', 'All'], ['link', 'Link'], ['card', 'Card'], ['bank', 'Bank'], ['issues', 'Issues']].map(([key, label]) => `<button type="button" class="cl-filter ${filter === key ? 'on' : ''}" data-filter="${key}">${label} <span>${counts[key]}</span></button>`).join('')}</div>
@@ -361,6 +420,8 @@ export function createCollectionsImport(app, { section, footer }) {
   // ---- Actions --------------------------------------------------------------------
   async function addEntries() {
     if (busy) return;
+    const unresolved = openErrors().length;
+    if (unresolved && !window.confirm(`${unresolved} difference${unresolved === 1 ? ' is' : 's are'} not resolved yet (red). Add the entries anyway?\n\nTip: use Resolve or Ignore on each difference first.`)) return;
     const missing = missingReports();
     if (missing.length && !window.confirm(`${missing.map(slot => slot.label).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not added, so the entries cannot be fully matched.\n\nAdd the entries anyway?`)) return;
     busy = true;
@@ -388,6 +449,7 @@ export function createCollectionsImport(app, { section, footer }) {
       snapshot = buildSnapshot(added);
       saveLast(snapshot);
       storeReconciliation(snapshot, added);
+      storedAdded = added;
       phase = 'done';
       app.showToast(`Added ${added} Received entr${added === 1 ? 'y' : 'ies'} (AED ${money(chosen.reduce((sum, entry) => sum + entry.cents, 0))}). Saving automatically.`);
     } catch (error) {
@@ -440,6 +502,17 @@ export function createCollectionsImport(app, { section, footer }) {
   }
 
   function onClick(event) {
+    const ackButton = event.target.closest('[data-ack-resolve], [data-ack-ignore], [data-ack-undo]');
+    if (ackButton) {
+      const { ackResolve, ackIgnore, ackUndo } = ackButton.dataset;
+      if (ackUndo) { setAck(ackUndo, null); return; }
+      if (ackResolve) {
+        const note = window.prompt('How was this resolved? (e.g. “corrected manually in Caryaati”, “customer paid in two parts”)', '');
+        if (note === null) return;
+        setAck(ackResolve, { status: 'resolved', note: note.trim(), at: new Date().toISOString(), by: app.userName?.() || '' });
+      } else setAck(ackIgnore, { status: 'ignored', note: '', at: new Date().toISOString(), by: app.userName?.() || '' });
+      return;
+    }
     const target = event.target.closest('[data-action], [data-filter]');
     if (!target) return;
     if (target.dataset.filter) { filter = target.dataset.filter; render(); return; }
@@ -449,7 +522,8 @@ export function createCollectionsImport(app, { section, footer }) {
     else if (action === 'save-recon') {
       const snap = buildSnapshot(0);
       saveLast(snap);
-      storeReconciliation(snap, 0).then(ok => { if (ok) app.showToast(`Reconciliation for ${dmy(snap.date)} saved. It now shows in Reports.`); });
+      storedAdded = storedAdded ?? 0;
+      storeReconciliation(snap, storedAdded).then(ok => { if (ok) app.showToast(`Reconciliation for ${dmy(snap.date)} saved. It now shows in Reports.`); });
     }
     else if (action === 'tick-all' || action === 'tick-none') {
       result.entries.forEach(entry => include.set(entry.key, action === 'tick-all' && !['imported', 'old', 'unknown'].includes(entry.uiStatus)));

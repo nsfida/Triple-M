@@ -8,12 +8,12 @@ import {
   getEncryptedSessionDiagnostics,
   getEncryptedSessionPersistenceStatus
 } from './secure-session-storage.js?v=fast-autosave-1';
-import { createVirtualSheet } from './virtual-sheet.js?v=refunds-7';
-import { setupReceiptImport } from './receipt-import.js?v=refunds-7';
-import { createRefundMessenger } from './refunds.js?v=refunds-7';
-import { createReports } from './reports.js?v=refunds-7';
-import { createAccountPanel } from './account-panel.js?v=refunds-7';
-import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=refunds-7';
+import { createVirtualSheet } from './virtual-sheet.js?v=recon-8';
+import { setupReceiptImport } from './receipt-import.js?v=recon-8';
+import { createRefundMessenger } from './refunds.js?v=recon-8';
+import { createReports } from './reports.js?v=recon-8';
+import { createAccountPanel } from './account-panel.js?v=recon-8';
+import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
 
 const SUPABASE_URL = 'https://hmtbalmgpyrnxbifnvzg.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_vThwCqEu6D5kFSNNI5SQaQ_C5e5ViGj';
@@ -846,19 +846,24 @@ const DEFAULT_COMPANY = {
   whatsapp: '',
   signature: 'Accounts Team',
   refund_days: '5–10 working days',
-  trn: ''
+  trn: '',
+  match_tolerance: '1.00',
+  link_payout_day: 'Monday'
 };
 let companySettings = { ...DEFAULT_COMPANY };
 let companyManaged = false;
 const isMissingTable = error => /relation .* does not exist|schema cache|Could not find the table|42P01|PGRST205/i.test(`${error?.code || ''} ${error?.message || ''}`);
 
+let linkPayouts = {};
 async function loadCompany() {
   try {
-    const { data, error } = await supabase.from('app_settings').select('value').eq('key', 'company').maybeSingle();
+    const { data, error } = await supabase.from('app_settings').select('key, value').in('key', ['company', 'link_payouts']);
     if (error) throw error;
     companyManaged = true;
-    companySettings = { ...DEFAULT_COMPANY, ...(data?.value || {}) };
+    companySettings = { ...DEFAULT_COMPANY, ...((data || []).find(row => row.key === 'company')?.value || {}) };
+    linkPayouts = (data || []).find(row => row.key === 'link_payouts')?.value || {};
   } catch (_) {
+    try { linkPayouts = JSON.parse(localStorage.getItem('expense-vault:link-payouts') || '{}') || {}; } catch (__) { linkPayouts = {}; }
     companyManaged = false;
     try { companySettings = { ...DEFAULT_COMPANY, ...JSON.parse(localStorage.getItem('expense-vault:company') || '{}') }; } catch (__) { companySettings = { ...DEFAULT_COMPANY }; }
   }
@@ -873,6 +878,25 @@ async function saveCompany(value) {
     localStorage.setItem('expense-vault:company', JSON.stringify(next));
   }
   companySettings = next;
+}
+
+// Weekly payment-link payouts marked as received (Reports). Owner only, like company details.
+async function saveLinkPayout(weekStart, record) {
+  const next = { ...linkPayouts };
+  if (record) next[weekStart] = { ...record, by: currentUser?.name || currentUser?.label || '' }; else delete next[weekStart];
+  if (companyManaged) {
+    const { error } = await supabase.from('app_settings').upsert({ key: 'link_payouts', value: next }, { onConflict: 'key' });
+    if (error) throw error;
+  } else {
+    localStorage.setItem('expense-vault:link-payouts', JSON.stringify(next));
+  }
+  linkPayouts = next;
+}
+
+async function loadStaffTransactions() {
+  const { data, error } = await supabase.from('staff_balance_transactions').select('txn_date, amount').order('txn_date');
+  if (error) return [];
+  return data || [];
 }
 
 let refundTableMissingWarned = false;
@@ -914,6 +938,12 @@ async function saveCollectionReport(report) {
     throw error;
   }
   return true;
+}
+
+async function loadCollectionReportFor(date) {
+  const { data, error } = await supabase.from('collection_reports').select('report_date, snapshot, entries_added').eq('report_date', date).maybeSingle();
+  if (error) return null;
+  return data;
 }
 
 async function loadCollectionReports({ from = null, to = null } = {}) {
@@ -3988,7 +4018,10 @@ setupReceiptImport({
     enableTypeForReceived: name => updatePaymentType(name, { use_in_received: true }),
     addPaymentType,
     openReceived: () => setActiveTab('received'),
-    storageKey: userStorageKey
+    storageKey: userStorageKey,
+    matchTolerance: () => { const value = Number(companySettings.match_tolerance); return Number.isFinite(value) && value >= 0 ? Math.min(value, 50) : 1; },
+    loadCollectionReportFor,
+    userName: () => currentUser?.name || currentUser?.label || ''
   }
 });
 
@@ -4004,6 +4037,13 @@ reports = createReports({
   receivedRows: () => receivedRows,
   expenseRows: () => rows,
   cashCounts: () => cashCounts,
+  countCents: record => calculateCashCountCents(record),
+  ensureCashCountsLoaded: async () => { if (canView('cash_vault') && !cashVaultLoaded) await loadCashVault(); },
+  canViewCash: () => canView('cash_vault'),
+  loadStaffTransactions,
+  getLinkPayouts: () => ({ ...linkPayouts }),
+  saveLinkPayout,
+  canMarkPayouts: () => currentUser?.role === 'owner',
   ensureExpensesLoaded,
   ensureReceivedLoaded,
   loadCollectionReports,

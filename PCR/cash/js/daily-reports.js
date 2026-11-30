@@ -140,7 +140,8 @@ export function isCaryaatiRows(rows) {
 const RECEIVED_RULES = [
   { field: 'vat', test: text => /^\s*vat\b/i.test(text) || /\bvat\s+against\b/i.test(text) },
   { field: 'salik', test: text => /^\s*salik\b/i.test(text) },
-  { field: 'fine_deposit', test: text => /fine\s+deposit|deposit\s+(?:against|for)\s+fine/i.test(text) },
+  // Security / fine deposits (not "Deposit Waiver", which is a charge) → Fine Deposit.
+  { field: 'fine_deposit', test: text => /fine\s+deposit|deposit\s+(?:against|for)\s+fine/i.test(text) || (/\bdeposit\b/i.test(text) && !/w(?:ai|ie|ia)ver/i.test(text)) },
   { field: 'fines', test: text => /^\s*fines?\b|\bfine\s+against\b|^\s*fine\s+no/i.test(text) },
   { field: 'waiver', test: text => /deposit\s+w(?:ai|ie|ia)ver|\bwaiver\b/i.test(text) },
   { field: 'rent', test: text => /^\s*rent\b/i.test(text) },
@@ -456,6 +457,28 @@ export function cardBrand(cardNo) {
 // Reconciliation
 // ---------------------------------------------------------------------------
 
+// Subset of vouchers whose sum is within `tolerance` cents of `target`, closest first
+// (used only after an exact match failed: fils differences between systems).
+function findNearSubset(vouchers, target, tolerance) {
+  if (!tolerance) return null;
+  const list = vouchers.slice(0, 16);
+  let best = null;
+  let bestGap = tolerance + 1;
+  const search = (index, sum, chosen) => {
+    if (chosen.length) {
+      const gap = Math.abs(sum - target);
+      if (gap < bestGap) { bestGap = gap; best = chosen.slice(); }
+    }
+    if (index >= list.length || bestGap === 0) return;
+    chosen.push(list[index]);
+    search(index + 1, sum + list[index].cents, chosen);
+    chosen.pop();
+    search(index + 1, sum, chosen);
+  };
+  search(0, 0, []);
+  return best && bestGap <= tolerance ? best : null;
+}
+
 // Subset of vouchers whose totals add up exactly to `target` (small sets, exact search).
 function findSubset(vouchers, target) {
   const total = vouchers.reduce((sum, voucher) => sum + voucher.cents, 0);
@@ -517,11 +540,42 @@ function makeEntry(channel, vouchers, extra = {}) {
   };
 }
 
+const STATUS_RANK = { unmatched: 3, unknown: 3, unverified: 2, matched: 1 };
+const customerKey = name => String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+export function mergeByCustomer(entries) {
+  const groups = new Map();
+  const out = [];
+  entries.forEach(entry => {
+    if (entry.channel === 'unknown') { out.push(entry); return; }
+    const key = `${entry.date}|${entry.channel}|${customerKey(entry.name) || entry.contract}`;
+    if (!groups.has(key)) { groups.set(key, entry); entry.matches = entry.match ? [entry.match] : []; out.push(entry); return; }
+    const into = groups.get(key);
+    into.vouchers = [...into.vouchers, ...entry.vouchers];
+    Object.entries(entry.columns).forEach(([field, cents]) => { into.columns[field] = (into.columns[field] || 0) + cents; });
+    into.cents += entry.cents;
+    into.others = [...into.others, ...entry.others];
+    into.notes = [...into.notes, ...entry.notes];
+    if (entry.match) into.matches.push(entry.match);
+    if (!into.match && entry.match) into.match = entry.match;
+    if ((STATUS_RANK[entry.status] || 0) > (STATUS_RANK[into.status] || 0)) into.status = entry.status;
+    into.split = into.split || entry.split;
+    if (entry.smallDiff) into.smallDiff = (into.smallDiff || 0) + entry.smallDiff;
+    into.contracts = [...new Set([...(into.contracts || [into.contract]), entry.contract].filter(Boolean))];
+    into.cards = [...new Set([...(into.cards || [into.last4]), entry.last4].filter(Boolean))];
+    into.refs = [...new Set([...(into.refs || [into.ref]), entry.ref].filter(Boolean))];
+    into.matchedBy = into.matchedBy || entry.matchedBy;
+    into.key = `${into.key}|${entry.key}`;
+    into.merged = (into.merged || 1) + 1;
+  });
+  return out;
+}
+
 /**
  * @param {{caryaati?, link?, bank?}} reports parsed reports (any may be missing)
  * @returns reconciliation result: entries to add, matches, exceptions and totals
  */
-export function reconcile({ caryaati = null, link = null, bank = null }) {
+export function reconcile({ caryaati = null, link = null, bank = null, tolerance = 100 }) {
   const result = {
     date: caryaati?.date || link?.date || bank?.date || '',
     entries: [],
@@ -544,6 +598,20 @@ export function reconcile({ caryaati = null, link = null, bank = null }) {
   const card = vouchers.filter(voucher => voucher.method === 'card');
   const used = new Set();
   const free = list => list.filter(voucher => !used.has(voucher));
+  const aed = cents => `AED ${(cents / 100).toFixed(2)}`;
+  // Matched with a few fils difference: flagged yellow, not as an error.
+  const noteSmallDiff = (entry, txn, source) => {
+    const diff = entry.cents - txn.cents;
+    if (!diff) return;
+    entry.smallDiff = diff;
+    entry.notes.push(`Small difference ${diff > 0 ? '+' : '−'}${(Math.abs(diff) / 100).toFixed(2)}: Caryaati ${aed(entry.cents)}, ${source === 'pos' ? 'bank' : 'link report'} ${aed(txn.cents)}.`);
+    result.exceptions.push({
+      key: `small:${source}:${txn.auth || txn.rrn || ''}:${txn.cents}`,
+      kind: 'small-diff', severity: 'small', cents: diff,
+      title: `Small difference ${diff > 0 ? '+' : '−'}${(Math.abs(diff) / 100).toFixed(2)} · ${entry.name}`,
+      detail: `CN ${entry.contract} · ****${txn.last4 || entry.last4 || '----'} · Caryaati ${aed(entry.cents)} vs ${source === 'pos' ? 'bank POS' : 'payment link'} ${aed(txn.cents)}`
+    });
+  };
 
   // Cash: reported only (entered manually in Received).
   const cashVouchers = vouchers.filter(voucher => voucher.method === 'cash');
@@ -565,10 +633,13 @@ export function reconcile({ caryaati = null, link = null, bank = null }) {
           if (chosen) break;
         }
       }
+      // Fils difference between Caryaati and the link report (same contract only).
+      if (!chosen && byContract.length) chosen = findNearSubset(byContract, txn.cents, tolerance);
       if (chosen) {
         chosen.forEach(voucher => used.add(voucher));
         const how = [txn.contract && chosen[0].contract === txn.contract ? 'contract' : '', txn.last4 && chosen.some(voucher => voucher.last4 === txn.last4) ? 'card digits' : '', 'amount'].filter(Boolean);
         const entry = makeEntry('link', chosen, { status: 'matched', match: txn, matchedBy: how });
+        noteSmallDiff(entry, txn, 'link');
         if (txn.date && entry.date && txn.date !== entry.date) entry.notes.push(`Link paid on ${txn.date.split('-').reverse().join('/')}, posted in Caryaati on ${entry.date.split('-').reverse().join('/')}.`);
         if (txn.last4 && entry.last4 && txn.last4 !== entry.last4) entry.notes.push(`Card digits differ: link ****${txn.last4}, Caryaati ****${entry.last4}.`);
         result.entries.push(entry);
@@ -590,14 +661,18 @@ export function reconcile({ caryaati = null, link = null, bank = null }) {
       const groups = [...groupBy(pool, voucher => voucher.contract).values()].sort((a, b) => Math.abs(sumCents(a) - txn.cents) - Math.abs(sumCents(b) - txn.cents));
       for (const group of groups) { chosen = findSubset(group, txn.cents); if (chosen) break; }
       if (!chosen) chosen = findSubset(pool, txn.cents);
+      // Fils difference: same card digits, per contract, within the tolerance.
+      if (!chosen) for (const group of groups) { chosen = findNearSubset(group, txn.cents, tolerance); if (chosen) break; }
       if (chosen) {
         chosen.forEach(voucher => used.add(voucher));
-        result.entries.push(makeEntry('card', chosen, { status: 'matched', match: txn, matchedBy: ['card digits', 'amount'] }));
+        const entry = makeEntry('card', chosen, { status: 'matched', match: txn, matchedBy: ['card digits', 'amount'] });
+        noteSmallDiff(entry, txn, 'pos');
+        result.entries.push(entry);
         result.pos.matched.push({ txn });
       } else {
         result.pos.unmatched.push(txn);
         const near = free(card).filter(voucher => voucher.last4 === txn.last4);
-        result.exceptions.push({ kind: 'pos-unmatched', severity: 'error', txn, cents: txn.cents, title: `Bank POS payment not found in Caryaati`, detail: `AED ${(txn.cents / 100).toFixed(2)} · card ${txn.bin}…${txn.last4} · auth ${txn.auth}${near.length ? ` · Caryaati has ****${txn.last4} for AED ${(sumCents(near) / 100).toFixed(2)}` : ''}` });
+        result.exceptions.push({ key: `pos:${txn.auth}:${txn.cents}:${txn.last4}`, kind: 'pos-unmatched', severity: 'error', txn, cents: txn.cents, title: `Bank POS payment not found in Caryaati`, detail: `AED ${(txn.cents / 100).toFixed(2)} · card ${txn.bin}…${txn.last4} · auth ${txn.auth}${near.length ? ` · Caryaati has ****${txn.last4} for AED ${(sumCents(near) / 100).toFixed(2)}` : ''}` });
       }
     });
   }
@@ -622,7 +697,7 @@ export function reconcile({ caryaati = null, link = null, bank = null }) {
     }
     if (!chosen) {
       result.link.unmatched.push(txn);
-      result.exceptions.push({ kind: 'link-unmatched', severity: 'error', txn, cents: txn.cents, title: `Payment link ${txn.order || txn.rrn} not found in Caryaati`, detail: `AED ${(txn.cents / 100).toFixed(2)} · card ****${txn.last4 || '----'} · ${txn.date}${txn.contract ? ` · contract ${txn.contract}` : ''}` });
+      result.exceptions.push({ key: `link:${txn.rrn || txn.order}:${txn.cents}`, kind: 'link-unmatched', severity: 'error', txn, cents: txn.cents, title: `Payment link ${txn.order || txn.rrn} not found in Caryaati`, detail: `AED ${(txn.cents / 100).toFixed(2)} · card ****${txn.last4 || '----'} · ${txn.date}${txn.contract ? ` · contract ${txn.contract}` : ''}` });
       return;
     }
     chosen.forEach(voucher => used.add(voucher));
@@ -639,6 +714,7 @@ export function reconcile({ caryaati = null, link = null, bank = null }) {
     });
     result.link.matched.push({ txn, entries: groups.length });
     result.exceptions.push({
+      key: `linksplit:${txn.rrn || txn.order}:${txn.cents}`,
       kind: groups.length > 1 ? 'link-split' : 'link-other-contract',
       severity: how[0] === 'amount only' ? 'warn' : 'info',
       txn,
@@ -657,7 +733,7 @@ export function reconcile({ caryaati = null, link = null, bank = null }) {
     const entry = makeEntry(viaLink ? 'link' : 'card', group, { status: (link || bank) ? 'unmatched' : 'unverified' });
     if (link || bank) {
       entry.notes.push(`Not found in the ${[link ? 'payment-link' : '', bank ? 'bank POS' : ''].filter(Boolean).join(' or ')} report.`);
-      result.exceptions.push({ kind: 'caryaati-unmatched', severity: 'error', entry, cents: entry.cents, title: `Caryaati card payment not found in ${bank && link ? 'bank or link report' : bank ? 'bank report' : 'link report'}`, detail: `${entry.name} · CN ${entry.contract} · ****${entry.last4 || '----'} · AED ${(entry.cents / 100).toFixed(2)}` });
+      result.exceptions.push({ key: `car:${entry.vouchers.join('+')}`, kind: 'caryaati-unmatched', severity: 'error', entry, cents: entry.cents, title: `Caryaati card payment not found in ${bank && link ? 'bank or link report' : bank ? 'bank report' : 'link report'}`, detail: `${entry.name} · CN ${entry.contract} · ****${entry.last4 || '----'} · AED ${(entry.cents / 100).toFixed(2)}` });
     }
     group.forEach(voucher => used.add(voucher));
     result.entries.push(entry);
@@ -674,8 +750,12 @@ export function reconcile({ caryaati = null, link = null, bank = null }) {
     const entry = makeEntry('unknown', [voucher], { status: 'unknown' });
     entry.notes.push('Payment method could not be read from Caryaati.');
     result.entries.push(entry);
-    result.exceptions.push({ kind: 'unknown-method', severity: 'warn', entry, cents: entry.cents, title: `Payment method unknown for ${voucher.voucher}`, detail: `${voucher.customer} · AED ${(voucher.cents / 100).toFixed(2)}` });
+    result.exceptions.push({ key: `unknown:${voucher.voucher}`, kind: 'unknown-method', severity: 'warn', entry, cents: entry.cents, title: `Payment method unknown for ${voucher.voucher}`, detail: `${voucher.customer} · AED ${(voucher.cents / 100).toFixed(2)}` });
   });
+
+  // One Received row per customer, per day and payment channel: deposit, rent, VAT… paid in
+  // several card / link payments are combined into the matching columns of one row.
+  result.entries = mergeByCustomer(result.entries);
 
   // Sort entries like the Caryaati report (by first voucher).
   const order = new Map(vouchers.map((voucher, index) => [voucher.voucher, index]));
@@ -711,6 +791,8 @@ export function reconcile({ caryaati = null, link = null, bank = null }) {
   result.totals.linkDiff = linkTotal == null ? null : result.totals.link - linkTotal;
   result.totals.posDiff = posTotal == null ? null : result.totals.pos - posTotal;
   result.totals.cardDiff = (linkTotal == null || posTotal == null) ? null : result.totals.card - linkTotal - posTotal;
+  result.totals.smallDiff = result.exceptions.filter(item => item.severity === 'small').reduce((sum, item) => sum + item.cents, 0);
+  result.totals.tolerance = tolerance;
 
   // Report dates should agree.
   const iso = value => value ? value.split('-').reverse().join('/') : '';

@@ -18,7 +18,39 @@ A single-page, Excel-style expense register using Supabase. The project is split
 - **Owner permissions:** the active `owner` key has unrestricted read, add, edit and delete permissions for Expenses, Received, Cash Vault counts and signed person balances, plus owner-key and alternate-key management. RLS remains enabled. This is full administrator access inside Expense Vault, not Supabase project-owner or database-superuser access.
 - **Spreadsheet selection, copy and paste (Excel style):** with a mouse, click a cell to select it, or drag (or Shift+click / Shift+arrow keys) to select a rectangular block, in the Expenses, Received and Cash Vault tables. `Ctrl+C` (`Cmd+C` on Mac) copies the block as tab-separated text that pastes straight into Excel, Google Sheets or Numbers; `Ctrl+X` copies and clears; `Ctrl+V` pastes a block starting at the top-left selected cell (one copied value fills the whole selection). Click anywhere outside the selected cells, switch tabs, or press `Esc` to clear the selection (using the table scrollbars keeps it). Double-click, `Enter`, `F2`, or simply start typing to edit a cell; `Enter`/`Tab` confirm and move, `Esc` cancels the edit; `Delete` clears the selected free-entry cells. Dragging past the edge of the table scrolls it. Computed total columns are read-only and are recalculated after paste; copied totals are plain numbers. Paste accepts common date formats including ISO and day-first dates (`DD/MM/YYYY`), Excel date serials, and comma-separated AED amounts such as `1,250.50`. On touch-only devices the cells remain ordinary tap-to-edit inputs.
 
-## Latest update: Reports, card refunds, customer messages, Excel ranges (migration 017)
+## Latest update: link payouts, cash book, one row per customer, small / resolved differences (no new SQL)
+
+**No SQL to run** if migration 017 is already in place. Manual entry in Expenses, Received and Cash Vault works exactly as before.
+
+### Import (daily collections)
+* **One row per customer:** one Received row per customer, per day and per payment channel. If a customer paid in several payments (deposit, rent, VAT, Salik…), they are combined into the matching columns of a single row.
+  * The merchant text lists every voucher, card and contract, e.g. "CN 19702 · POS ****7605 · RCV-144327, RCV-144328".
+  * The entry list shows "2 payments in one row".
+* **Deposits:** "Deposit Against Contract…" now goes to **Fine Deposit** instead of OTHERS. "Deposit Waiver" stays in Waiver.
+* **Small differences (fils):** a card or link payment that differs from Caryaati by up to the *small difference limit* (default AED 1.00, set in Settings → Company & messages) is still matched. It is shown in **yellow**.
+* **Big differences** are shown in **red** with two buttons:
+  * **✓ Resolve** asks for a note, e.g. "corrected manually in Caryaati".
+  * **Ignore** dismisses the difference.
+
+  Resolved and ignored items turn green, and **Undo** is available. Resolutions are saved with the day's reconciliation, so they come back on re-import and in Reports. Adding entries while red items are open asks for confirmation.
+
+### Reports
+* **Payment-link payouts:** the provider pays every Monday for the previous Monday–Sunday. The payout day can be changed in Settings.
+  * **Due tile:** last week's expected net (gross from Received *Link* entries minus charges), highlighted on the payout day.
+  * **This week so far** tile.
+  * A Mon–Sun table for any week (‹ ›), with charges taken from the link report, or estimated from your average rate on days without one.
+  * The last 8 weeks.
+  * **Mark received**, with the actual amount (owner). The difference to the expected amount is shown.
+* **Cash book:** opening cash, cash received, cash expenses, Staff Balance movements and expected closing cash, day by day. Each day is compared with the counted cash; small differences are yellow, big ones red.
+* **Expenses report:** by category, by supplier (top 12), by payment type, and the largest expenses. Compared with the previous period.
+* **Received by type** chart, and quick links to every section.
+* Day status: ✓ matched, **≈ matched** (only fils or resolved differences, yellow), or diff (red).
+* The PDF and Excel downloads include the link payouts, cash book, suppliers and largest expenses.
+
+### Styling
+Cleaner buttons with focus rings and hover states, panel headers, section dividers and footer shadows, plus clearer colours for red, yellow and green states.
+
+## Earlier update: Reports, card refunds, customer messages, Excel ranges (migration 017)
 
 **Run one SQL file:** in Supabase → SQL Editor, paste the whole of `sql/migrations/017_collections_refunds_reports.sql` and run it once. Run 016 first if you have not yet. 017 is safe to run again and changes no existing data. It adds three tables:
 

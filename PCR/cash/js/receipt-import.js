@@ -16,10 +16,10 @@
  * Every receipt's entries add up exactly to the receipt's printed Total Amount.
  */
 
-import { parseRtaReceiptPdf } from './rta-receipt-parser.js?v=refunds-7';
-import { createCollectionsImport } from './collections-import.js?v=refunds-7';
-import { createRefundsImport } from './refunds.js?v=refunds-7';
-import { parseDelimitedText, isCaryaatiRows, parseCaryaati, isLinkReportRows, parseLinkReport, isBankPosPdf, parseBankPosPdf } from './daily-reports.js?v=refunds-7';
+import { parseRtaReceiptPdf } from './rta-receipt-parser.js?v=recon-8';
+import { createCollectionsImport } from './collections-import.js?v=recon-8';
+import { createRefundsImport } from './refunds.js?v=recon-8';
+import { parseDelimitedText, isCaryaatiRows, parseCaryaati, isLinkReportRows, parseLinkReport, isBankPosPdf, parseBankPosPdf } from './daily-reports.js?v=recon-8';
 
 const PDFJS_URL = new URL('./vendor/pdfjs/pdf.min.js', import.meta.url).href;
 const PDFJS_WORKER_URL = new URL('./vendor/pdfjs/pdf.worker.min.js', import.meta.url).href;

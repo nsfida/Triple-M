@@ -247,6 +247,10 @@ export function createAccountPanel(app) {
         ${field('signature', 'Signed by', company.signature, 'maxlength="120"', 'Shown under “Kind regards” in customer messages, e.g. Accounts Team.')}
         ${field('refund_days', 'Refund arrival time', company.refund_days, 'maxlength="60"', 'Told to customers, e.g. “5–10 working days”.')}
         ${field('trn', 'Tax registration number (TRN)', company.trn, 'maxlength="30"', 'Optional: printed on PDF reports.')}
+        <div class="ap-two">
+          ${field('match_tolerance', 'Small difference limit (AED)', company.match_tolerance, 'maxlength="6" inputmode="decimal"', 'Card / link amounts that differ by up to this (fils) are matched and shown in yellow.')}
+          ${field('link_payout_day', 'Payment-link payout day', company.link_payout_day, 'maxlength="12"', 'Weekday the link provider pays the previous week (Mon–Sun).')}
+        </div>
         ${message()}
         <div class="sp-actions"><button class="sp-btn sp-btn-primary" type="submit">Save</button><button class="sp-btn" type="button" data-go="home">Cancel</button></div>
       </form>`;
