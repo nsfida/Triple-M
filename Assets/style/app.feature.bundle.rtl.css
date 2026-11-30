@@ -15276,3 +15276,89 @@ html[data-theme="dark"] .tm-mk-next.is-ok,.theme-dark .tm-mk-next.is-ok{color:#8
   .workspace-card-menu[aria-expanded="true"],
   .workspace-card-menu:focus-visible{opacity:1!important}
 }
+
+/* ===== SOURCE: Assets/style/79-team-access.css ===== */
+/* Triplem VIP · Team Access v2 (2026-12-01)
+   The access editor lives in the shared side panel (aum-* styles); these rules add the template
+   cards, permission rows, wallet rows, the save bar, locked wallet cards and the member notice. */
+
+.tm-ta-tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tm-ta-tpl{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:auto 1fr;column-gap:8px;row-gap:2px;align-items:center;padding:9px 10px;
+  border:1px solid var(--line,rgba(15,23,42,.12));border-radius:12px;background:var(--surface,transparent)}
+.tm-ta-tpl i{grid-row:1/3;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:.78rem;color:var(--primary,#2563eb);
+  background:color-mix(in srgb,var(--primary,#2563eb) 10%,transparent)}
+.tm-ta-tpl b{font-size:.78rem;font-weight:500}
+.tm-ta-tpl small{font-size:.66rem;color:var(--muted,#64748b);line-height:1.3}
+.tm-ta-tpl:hover{border-color:color-mix(in srgb,var(--primary,#2563eb) 40%,transparent)}
+.tm-ta-tpl.is-on{border-color:var(--primary,#2563eb);box-shadow:0 0 0 1px var(--primary,#2563eb) inset;background:color-mix(in srgb,var(--primary,#2563eb) 5%,transparent)}
+.tm-ta-tpl:focus-visible{outline:2px solid var(--primary,#2563eb);outline-offset:2px}
+.tm-ta-tpl[disabled]{cursor:not-allowed;opacity:.55}
+
+.tm-ta-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
+.tm-ta-search{flex:1 1 180px;display:flex;align-items:center;gap:7px;height:34px;padding:0 10px;border:1px solid var(--line,rgba(15,23,42,.12));border-radius:10px;color:var(--muted,#64748b);margin:0 0 8px}
+.tm-ta-tools .tm-ta-search{margin:0}
+.tm-ta-search:focus-within{border-color:var(--primary,#2563eb);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary,#2563eb) 14%,transparent)}
+.tm-ta-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text,#0f172a);font:inherit;font-size:.78rem;padding:0;box-shadow:none}
+
+.tm-ta-mods,.tm-ta-wallets{display:grid}
+.tm-ta-mod,.tm-ta-wallet{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:10px 0;border-top:1px solid color-mix(in srgb,var(--line,#e2e8f0) 60%,transparent)}
+.tm-ta-mods .tm-ta-mod:first-child,.tm-ta-wallets .tm-ta-wallet:first-child{border-top:0}
+.tm-ta-mod.hide,.tm-ta-wallet.hide{display:none}
+.tm-ta-mod-ico{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:.8rem;color:var(--primary,#2563eb);background:color-mix(in srgb,var(--primary,#2563eb) 9%,transparent)}
+.tm-ta-wallet.is-off .tm-ta-mod-ico{color:var(--muted,#64748b);background:color-mix(in srgb,var(--muted,#64748b) 10%,transparent)}
+.tm-ta-mod-txt{min-width:0}
+.tm-ta-mod-txt b{display:block;font-size:.8rem;font-weight:500;overflow-wrap:anywhere}
+.tm-ta-mod-txt small{display:block;font-size:.66rem;color:var(--muted,#64748b);line-height:1.35}
+.tm-ta-all{all:unset;cursor:pointer;font-size:.7rem;color:var(--primary,#2563eb);padding:3px 8px;border-radius:999px}
+.tm-ta-all:hover{background:color-mix(in srgb,var(--primary,#2563eb) 8%,transparent)}
+.tm-ta-all:focus-visible{outline:2px solid var(--primary,#2563eb)}
+.tm-ta-all[disabled]{opacity:.5;cursor:not-allowed}
+.tm-ta-acts{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:5px}
+.tm-ta-act{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:3px 10px;border-radius:999px;font-size:.72rem;
+  border:1px solid var(--line,rgba(15,23,42,.14));color:var(--muted,#64748b)}
+.tm-ta-act i{font-size:.62rem}
+.tm-ta-act.is-on{color:var(--primary,#2563eb);border-color:color-mix(in srgb,var(--primary,#2563eb) 55%,transparent);background:color-mix(in srgb,var(--primary,#2563eb) 9%,transparent)}
+.tm-ta-act:hover:not([disabled]){border-color:color-mix(in srgb,var(--primary,#2563eb) 45%,transparent)}
+.tm-ta-act:focus-visible{outline:2px solid var(--primary,#2563eb);outline-offset:1px}
+.tm-ta-act[disabled]{cursor:not-allowed;opacity:.45}
+.tm-ta-empty{color:var(--muted,#64748b);font-size:.76rem;margin:8px 0 0}
+.tm-ta-empty.hide{display:none}
+.tm-ta-help{margin:8px 0 0;color:var(--muted,#64748b);font-size:.72rem;line-height:1.45}
+.tm-ta-wseg button{font-size:.68rem;padding:5px 9px}
+.aum-seg button.is-on{background:var(--surface-elevated,#fff);color:var(--text,#0f172a);box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.aum-seg button[disabled]{opacity:.45;cursor:not-allowed}
+
+.tm-ta-sum{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.tm-ta-sum li{display:grid;grid-template-columns:minmax(120px,34%) 1fr;gap:10px;font-size:.78rem}
+.tm-ta-sum li span{color:var(--muted,#64748b)}
+.tm-ta-hist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.tm-ta-hist > li{font-size:.76rem}
+.tm-ta-hist > li > b{font-weight:500}
+.tm-ta-hist small{color:var(--muted,#64748b);margin-right:6px}
+.tm-ta-hist ul{margin:4px 0 0;padding-right:18px;color:var(--muted,#64748b)}
+
+.tm-ta-savebar{position:sticky;bottom:-1px;z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:12px -2px 0;padding:10px 12px;
+  border:1px solid var(--line,rgba(15,23,42,.12));border-radius:14px;background:var(--surface-elevated,#fff);font-size:.74rem;color:var(--muted,#64748b);
+  box-shadow:0 -6px 18px rgba(15,23,42,.06)}
+.tm-ta-savebar.is-on{border-color:color-mix(in srgb,#f59e0b 55%,transparent);color:var(--text,#0f172a)}
+.tm-ta-savebar-btns{display:inline-flex;gap:6px}
+
+/* above the Company Team panel (2147482600), below confirmation dialogs */
+.aum-root.tm-dp-root.tm-ta-above{z-index:2147482700}
+
+/* wallets a member cannot open: blurred placeholder (no real figures) + lock + name */
+.summary.tm-ta-locked{position:relative;overflow:hidden;min-height:112px;cursor:not-allowed;user-select:none}
+.tm-ta-locked-fake{display:grid;gap:9px;padding:6px 2px;filter:blur(5px);opacity:.55}
+.tm-ta-locked-fake span{display:block;height:11px;border-radius:6px;background:color-mix(in srgb,var(--muted,#64748b) 35%,transparent)}
+.tm-ta-locked-fake span:nth-child(1){width:58%}.tm-ta-locked-fake span:nth-child(2){width:82%}.tm-ta-locked-fake span:nth-child(3){width:70%}.tm-ta-locked-fake span:nth-child(4){width:45%}
+.tm-ta-locked-cover{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;padding:10px;
+  background:color-mix(in srgb,var(--surface-elevated,#fff) 45%,transparent);backdrop-filter:blur(2px)}
+.tm-ta-locked-ico{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--muted,#64748b);background:color-mix(in srgb,var(--muted,#64748b) 14%,transparent);margin-bottom:3px}
+.tm-ta-locked-cover b{font-size:.86rem;font-weight:500;color:var(--text,#0f172a);overflow-wrap:anywhere}
+.tm-ta-locked-cover small{font-size:.68rem;color:var(--muted,#64748b)}
+#expenseOverviewWallets .empty.tm-ta-has-locked{display:none!important}
+
+.tm-ta-notice{position:fixed;left:50%;bottom:22px;z-index:2147483000;transform:translate(-50%,20px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:9px;
+  padding:10px 16px;border-radius:999px;font-size:.8rem;color:#fff;background:#0f172a;box-shadow:0 12px 30px rgba(15,23,42,.3);transition:opacity .2s,transform .2s;max-width:calc(100vw - 24px)}
+.tm-ta-notice.is-on{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){ .tm-ta-notice{transition:none} }

@@ -267,6 +267,7 @@ const CANONICAL_MIGRATION_FILES = [
   "249_marketing_crm_campaigns.sql",
   "250_marketing_journeys_tasks_templates.sql",
   "251_marketing_ai_sales_department.sql",
+  "252_team_access_v2.sql",
 ];
 
 /** Prefix key used for uniqueness: "001", "001a", "038", … */

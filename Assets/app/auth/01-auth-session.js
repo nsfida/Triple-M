@@ -2372,7 +2372,13 @@ async function openCompanyTeamModal(){
               <label class="form-group"><span class="form-label">Display name</span><input id="teamAddDisplayName" class="input" autocomplete="off" /></label>
               <label class="form-group"><span class="form-label">Title</span><input id="teamAddTitle" class="input" autocomplete="off" maxlength="80" placeholder="Accountant, Sales, Clerk..." /></label>
               <label class="form-group"><span class="form-label">Password</span><input id="teamAddPassword" class="input" type="password" autocomplete="new-password" placeholder="Strong password" required /></label>
-              <div class="form-group company-team-form-wide"><span class="form-label">Privileges</span><div class="company-team-perm-grid">${companyTeamPermCheckboxesHtml("teamAdd", { can_edit_entries: true, can_edit_invoices: true })}</div></div>
+              ${window.TriplemTeamAccess ? `<label class="form-group"><span class="form-label">Starting access</span><select id="teamAddTemplate" class="input">
+                <option value="">No access yet - set it after creating</option>
+                ${Object.entries(window.TriplemTeamAccess.templates).filter(([id]) => id !== "custom").map(([id, t]) => `<option value="${id}">${escapeHtml(t.label)}</option>`).join("")}
+              </select></label>
+              <label class="form-group"><span class="form-label">Wallets</span><select id="teamAddWallets" class="input"><option value="none">No wallets yet</option><option value="all">All wallets</option></select></label>
+              <div class="company-team-security-note company-team-form-wide"><i class="fa-solid fa-user-shield"></i><span>New members start with no access. Choose a template here, then fine-tune permissions and wallets with <b>Access</b> on the member.</span></div>`
+              : `<div class="form-group company-team-form-wide"><span class="form-label">Privileges</span><div class="company-team-perm-grid">${companyTeamPermCheckboxesHtml("teamAdd", { can_edit_entries: true, can_edit_invoices: true })}</div></div>`}
               <div class="company-team-security-note company-team-form-wide"><i class="fa-solid fa-lock"></i><span>Passwords are hashed server-side and are never recoverable. Use Edit member only to reset a password.</span></div>
               <div class="company-team-form-actions company-team-form-wide"><div id="companyTeamAddError" class="lock-error"></div><button type="submit" class="btn primary tiny"><i class="fa-solid fa-user-plus"></i> Create member</button></div>
             </form>
@@ -2447,7 +2453,18 @@ async function openCompanyTeamModal(){
         const title = modal.querySelector("#teamAddTitle")?.value.trim() || "";
         if (!username) throw new Error("Username is required.");
         assertPasswordPolicy(password);
-        await supabaseRpc("app_team_create_member_v2", { p_username: username, p_password: password, p_display_name: displayName, p_title: title || null, p_permissions: readCompanyTeamPermCheckboxes("teamAdd") });
+        const created = await supabaseRpc("app_team_create_member_v2", { p_username: username, p_password: password, p_display_name: displayName, p_title: title || null, p_permissions: readCompanyTeamPermCheckboxes("teamAdd") });
+        // Team Access v2 (2026-12-01): the member starts with no access; apply the chosen template.
+        const tplId = modal.querySelector("#teamAddTemplate")?.value || "";
+        const walletMode = modal.querySelector("#teamAddWallets")?.value || "none";
+        const newId = created?.id || created?.user?.id || null;
+        if (window.TriplemTeamAccess && newId && (tplId || walletMode !== "none")) {
+          const tpl = window.TriplemTeamAccess.templates[tplId];
+          try {
+            await supabaseRpc("app_team_access_save", { p_member: newId, p_template: tplId || "custom", p_permissions: tpl?.perms || {},
+              p_wallet_mode: walletMode, p_wallets: [], p_expected_version: null });
+          } catch (accessErr) { alert(`The member was created, but their access could not be set: ${accessErr.message || accessErr}. Use Access on the member to set it.`); }
+        }
         addForm.reset();
         resetCompanyTeamAddPermDefaults(modal);
         await loadCompanyTeamMembers(modal);
@@ -2503,9 +2520,13 @@ async function loadCompanyTeamMembers(modal){
   const accessList = modal.querySelector("#companyTeamAccessList");
   if (list) list.innerHTML = `<div class="empty"><i class="fa-solid fa-spinner btn-loader"></i> Loading members...</div>`;
   try {
-    const [members, status] = await Promise.all([supabaseRpc("app_team_list_members", {}), loadCompanyTeamStatus(modal)]);
+    const [members, status, accessRows] = await Promise.all([supabaseRpc("app_team_list_members", {}), loadCompanyTeamStatus(modal),
+      window.TriplemTeamAccess ? window.TriplemTeamAccess.overview() : Promise.resolve(null)]);
     const rows = Array.isArray(members) ? members : [];
     modal._teamMembers = rows;
+    // Team Access v2 (2026-12-01): one access line per member; null when the server has no v2 yet.
+    modal._teamAccess = Array.isArray(accessRows) ? new Map(accessRows.map(row => [String(row.member_id), row])) : null;
+    rows.forEach(member => { member._teamAccess = modal._teamAccess ? (modal._teamAccess.get(String(member.id)) || null) : undefined; });
     updateCompanyTeamSeatsUi(modal, rows, status);
     if (list) {
       if (!rows.length) list.innerHTML = `<div class="empty">No team members yet. Use Create to add the first member after purchasing a seat.</div>`;
@@ -2515,13 +2536,15 @@ async function loadCompanyTeamMembers(modal){
       accessList.innerHTML = rows.length ? rows.map(member => {
         const p = member.team_permissions || {};
         const elevated = COMPANY_TEAM_PERMISSION_FIELDS.filter(([key]) => p[key]).map(([,label]) => label);
-        return `<article class="company-team-access-row"><div><strong>${escapeHtml(member.display_name || member.username)}</strong><span>${escapeHtml(member.team_title || "Team Member")} · @${escapeHtml(member.username)}</span></div><div class="company-team-access-flags">${elevated.length ? elevated.map(label => `<span>${escapeHtml(label)}</span>`).join("") : `<span>View-only operational access</span>`}</div><button type="button" class="company-team-icon-btn" data-access-edit="${escapeHtml(String(member.id))}" title="Edit access"><i class="fa-solid fa-sliders"></i></button></article>`;
+        const v2Line = member._teamAccess !== undefined && window.TriplemTeamAccess ? window.TriplemTeamAccess.describe(member._teamAccess) : "";
+        return `<article class="company-team-access-row"><div><strong>${escapeHtml(member.display_name || member.username)}</strong><span>${escapeHtml(member.team_title || "Team Member")} · @${escapeHtml(member.username)}</span></div><div class="company-team-access-flags">${v2Line ? `<span>${escapeHtml(v2Line)}</span>` : elevated.length ? elevated.map(label => `<span>${escapeHtml(label)}</span>`).join("") : `<span>View-only operational access</span>`}</div><button type="button" class="company-team-icon-btn" data-access-edit="${escapeHtml(String(member.id))}" title="Edit access"><i class="fa-solid fa-sliders"></i></button></article>`;
       }).join("") : `<div class="empty tiny">No members to review.</div>`;
       accessList.querySelectorAll("[data-access-edit]").forEach(btn => btn.onclick = async () => {
         await modal._switchTeamPanel?.("members");
         const wantedMemberId = String(btn.dataset.accessEdit || "");
         const card = Array.from(modal.querySelectorAll(".company-team-member")).find((node) => String(node.dataset.memberId || "") === wantedMemberId) || null;
         const member = rows.find(row => String(row.id) === btn.dataset.accessEdit);
+        if (member && member._teamAccess !== undefined && window.TriplemTeamAccess) { window.TriplemTeamAccess.open(member, { onSaved: () => loadCompanyTeamMembers(modal) }); return; }
         if (card && member) { openCompanyTeamMemberPermissionsEditor(card, member); card.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
       });
     }
@@ -2533,13 +2556,17 @@ async function loadCompanyTeamMembers(modal){
 
 function renderCompanyTeamMemberCard(member){
   const perms = member.team_permissions || {};
-  const chips = COMPANY_TEAM_PERMISSION_FIELDS.filter(([key]) => perms[key]).map(([, label]) => `<span class="company-team-chip is-on">${escapeHtml(label)}</span>`).join("") || `<span class="company-team-chip is-off">View-only operational access</span>`;
+  const v2 = member._teamAccess !== undefined && !!window.TriplemTeamAccess;
+  const chips = v2
+    ? `<span class="company-team-chip ${member._teamAccess && member._teamAccess.permission_count ? "is-on" : "is-off"}"><i class="fa-solid fa-user-shield"></i> ${escapeHtml(window.TriplemTeamAccess.describe(member._teamAccess) || "No access yet")}</span>`
+    : (COMPANY_TEAM_PERMISSION_FIELDS.filter(([key]) => perms[key]).map(([, label]) => `<span class="company-team-chip is-on">${escapeHtml(label)}</span>`).join("") || `<span class="company-team-chip is-off">View-only operational access</span>`);
   const statusBadge = member.is_active !== false ? `<span class="admin-badge ok">Active</span>` : `<span class="admin-badge warn">Disabled</span>`;
   return `<article class="company-team-member" data-member-id="${escapeHtml(String(member.id))}">
     <div class="company-team-member-head"><div class="company-team-member-name"><strong>${escapeHtml(member.display_name || member.username)}</strong><span class="company-team-title-badge">${escapeHtml(member.team_title || "Team Member")}</span><code>@${escapeHtml(member.username)}</code></div>${statusBadge}</div>
     <div class="company-team-chip-row">${chips}</div>
     <div class="company-team-member-actions">
-      <button type="button" class="company-team-icon-btn" data-team-action="edit-permissions" title="Edit member and access"><i class="fa-solid fa-pen-to-square"></i><span>Edit</span></button>
+      ${v2 ? `<button type="button" class="company-team-icon-btn" data-team-action="access" title="Permissions and wallets"><i class="fa-solid fa-user-shield"></i><span>Access</span></button>` : ""}
+      <button type="button" class="company-team-icon-btn" data-team-action="edit-permissions" title="${v2 ? "Edit member details" : "Edit member and access"}"><i class="fa-solid fa-pen-to-square"></i><span>Edit</span></button>
       <button type="button" class="company-team-icon-btn" data-team-action="toggle-active" title="${member.is_active !== false ? "Disable member" : "Enable member"}"><i class="fa-solid ${member.is_active !== false ? "fa-user-lock" : "fa-user-check"}"></i><span>${member.is_active !== false ? "Disable" : "Enable"}</span></button>
       <button type="button" class="company-team-icon-btn is-danger" data-team-action="remove" title="Remove member"><i class="fa-solid fa-user-minus"></i><span>Remove</span></button>
     </div>
@@ -2554,6 +2581,8 @@ function wireCompanyTeamMemberActions(modal, list, rows){
     const toggleBtn = card.querySelector('[data-team-action="toggle-active"]');
     const removeBtn = card.querySelector('[data-team-action="remove"]');
     if (editBtn) editBtn.onclick = () => openCompanyTeamMemberPermissionsEditor(card, member);
+    const accessBtn = card.querySelector('[data-team-action="access"]');
+    if (accessBtn) accessBtn.onclick = () => window.TriplemTeamAccess?.open(member, { onSaved: () => loadCompanyTeamMembers(modal) });
     if (toggleBtn) toggleBtn.onclick = async () => {
       toggleBtn.disabled = true;
       try { await supabaseRpc("app_team_set_member_active", { p_user_id: member.id, p_active: member.is_active === false }); await loadCompanyTeamMembers(modal); }
@@ -2708,11 +2737,12 @@ function openCompanyTeamMemberPermissionsEditor(card, member){
       ${typeof bitcoinAccessSelectHtml === "function"
         ? bitcoinAccessSelectHtml(`teamEdit${member.id}`, deriveBitcoinAccessMode(currencies, tabs), { style: "grid-column:1/-1;margin-top:0" })
         : ""}
-      <div class="form-group" style="grid-column:1/-1">
+      ${member._teamAccess && member._teamAccess.template !== "legacy" ? `<div class="company-team-security-note" style="grid-column:1/-1"><i class="fa-solid fa-user-shield"></i><span>Sections, permissions and wallets of this member are set in <b>Access</b>.</span></div>` : ""}
+      <div class="form-group${member._teamAccess && member._teamAccess.template !== "legacy" ? " hide" : ""}" style="grid-column:1/-1">
         <label class="form-label">Allowed tabs</label>
         ${typeof checkboxGridHtml === "function" ? checkboxGridHtml(`teamEditTabs${member.id}`, tabOptions, tabs) : ""}
       </div>
-      <div class="form-group" style="grid-column:1/-1">
+      <div class="form-group${member._teamAccess && member._teamAccess.template !== "legacy" ? " hide" : ""}" style="grid-column:1/-1">
         <label class="form-label">Access permissions</label>
         <div class="company-team-perm-grid">${companyTeamPermCheckboxesHtml("teamEdit" + member.id, perms)}</div>
       </div>
@@ -2789,9 +2819,10 @@ function openCompanyTeamMemberPermissionsEditor(card, member){
               : tabs
           };
       const nextCurrencies = accessBits.currencies;
-      const nextTabs = accessBits.tabs;
+      const onV2 = !!(member._teamAccess && member._teamAccess.template !== "legacy");
+      const nextTabs = onV2 ? null : accessBits.tabs;   // v2: sections come from Access, leave them as they are
       if (!nextCurrencies.length) throw new Error("Select at least one currency.");
-      if (!nextTabs.length) throw new Error("Select at least one tab.");
+      if (!onV2 && !nextTabs.length) throw new Error("Select at least one tab.");
 
       await supabaseRpc("app_team_update_member_v2", {
         p_user_id: member.id,
@@ -2801,7 +2832,7 @@ function openCompanyTeamMemberPermissionsEditor(card, member){
         p_title: title,
         p_currencies: nextCurrencies,
         p_tabs: nextTabs,
-        p_permissions: permissions,
+        p_permissions: onV2 ? null : permissions,
         p_is_active: null
       });
       const modal = card.closest(".modal");

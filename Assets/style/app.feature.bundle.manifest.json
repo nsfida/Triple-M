@@ -236,8 +236,13 @@
       "path": "Assets/style/78-admin-workspace.css",
       "bytes": 8519,
       "sha256": "de8ba17fc3eca65ba2a271efadacc12f312efdd0bb4d8e35c76a83787400ab18"
+    },
+    {
+      "path": "Assets/style/79-team-access.css",
+      "bytes": 7441,
+      "sha256": "6bcca35d379fc7e2346442d78b9e90166c2465f305adea085fac9e9faae0b31c"
     }
   ],
-  "bytes": 1114136,
-  "sha256": "22b753a8250c0c3a30cf0a5c4dfb473c0804c858242b3f4e0be67242d5964bda"
+  "bytes": 1121636,
+  "sha256": "de028dd757d11ef81385aac85bca8baaf3a1ff61d1b3775cb84271bcdd904e6e"
 }
