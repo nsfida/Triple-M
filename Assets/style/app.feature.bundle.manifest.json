@@ -231,8 +231,13 @@
       "path": "Assets/style/77-marketing.css",
       "bytes": 42168,
       "sha256": "d2f09a2a5e9e7895fd865e84fd734190aaca9cf341f426d33e9be87841d0035f"
+    },
+    {
+      "path": "Assets/style/78-admin-workspace.css",
+      "bytes": 8519,
+      "sha256": "de8ba17fc3eca65ba2a271efadacc12f312efdd0bb4d8e35c76a83787400ab18"
     }
   ],
-  "bytes": 1105554,
-  "sha256": "2ef2818fc6d60ca269754b7176b5bc07c02561b536da653e2c6e256e9dc53f4c"
+  "bytes": 1114136,
+  "sha256": "22b753a8250c0c3a30cf0a5c4dfb473c0804c858242b3f4e0be67242d5964bda"
 }

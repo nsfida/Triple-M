@@ -34,6 +34,7 @@ const PUBLIC_TEST_FILES = [
   "tests/security-2026-11-27.test.js",
   "tests/marketing-2026-11-28.test.js",
   "tests/ai-sales-2026-11-30.test.js",
+  "tests/admin-workspace-2026-12-01.test.js",
   "tests/seo-quality.test.js",
   "tests/user-backup-restore.test.js",
   "tests/public-repository.test.js"

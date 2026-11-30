@@ -242,14 +242,17 @@ function renderAdminUsersGrid(){
   const rows = Array.isArray(state.adminUsersCache) ? state.adminUsersCache : [];
   const { roots, membersByOwner } = groupAdminUsersForDisplay(rows);
   const q = String(adminUserSearchTerm || "").trim();
-  const visible = q ? rows.filter(user => adminUserMatchesSearch(user, q)) : roots;
+  // 2026-12-01: the Admin workspace (admin/08-admin-workspace.js) may narrow the list to one account group.
+  const groupFilter = typeof window.__tmAdminUserFilter === "function" ? window.__tmAdminUserFilter : null;
+  const base = groupFilter ? rows.filter(user => { try { return groupFilter(user); } catch (_) { return false; } }) : null;
+  const visible = q ? (base || rows).filter(user => adminUserMatchesSearch(user, q)) : (base || roots);
   const meta = document.getElementById("adminUsersSearchMeta");
   const clear = document.getElementById("adminUsersSearchClear");
   clear?.classList.toggle("hide", !q);
-  if (meta) meta.textContent = q ? `${visible.length} match${visible.length === 1 ? "" : "es"}` : `${roots.length} account${roots.length === 1 ? "" : "s"}`;
+  if (meta) meta.textContent = q ? `${visible.length} match${visible.length === 1 ? "" : "es"}` : `${(base || roots).length} account${(base || roots).length === 1 ? "" : "s"}`;
   list.classList.add("admin-users-grid");
   if (!visible.length) {
-    list.innerHTML = `<div class="empty admin-themed-loading admin-user-search-empty"><i class="fa-solid fa-magnifying-glass"></i> No user matches “${escapeHtml(q)}”.</div>`;
+    list.innerHTML = `<div class="empty admin-themed-loading admin-user-search-empty"><i class="fa-solid fa-magnifying-glass"></i> ${q ? `No user matches “${escapeHtml(q)}”.` : "No accounts in this group."}</div>`;
     return;
   }
   list.innerHTML = visible.map(user => {
