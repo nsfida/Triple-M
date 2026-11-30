@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style/styles.css?v=12">
+  <link rel="stylesheet" href="style/styles.css?v=14">
   <script>
     // apply saved theme before paint (no flash)
     try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
@@ -31,7 +31,7 @@
       <div class="art-content">
         <div class="brand brand-light">
           <span class="brand-mark"><svg viewBox="0 0 24 24"><use href="#i-shield"/></svg></span>
-          <span class="brand-text"><b>Deposit Waiver</b><small>Control Center · v12</small></span>
+          <span class="brand-text"><b>Deposit Waiver</b><small>Control Center · v14</small></span>
         </div>
         <h2 class="art-title">Five reports.<br><span>One source of truth.</span></h2>
         <p class="art-sub">Unify Caryaati waivers, contracts and payments with Cardoo bookings and claims — then collect, remind and claim from one screen.</p>
@@ -52,7 +52,7 @@
       <form id="loginForm" class="login-card" autocomplete="on" novalidate>
         <div class="brand only-mobile">
           <span class="brand-mark"><svg viewBox="0 0 24 24"><use href="#i-shield"/></svg></span>
-          <span class="brand-text"><b>Deposit Waiver</b><small>Control Center · v12</small></span>
+          <span class="brand-text"><b>Deposit Waiver</b><small>Control Center · v14</small></span>
         </div>
         <h1>Welcome back</h1>
         <p class="muted">Sign in with the user ID provided by your administrator.</p>
@@ -86,13 +86,16 @@
     </div>
   </section>
 
+  <!-- ============================ HOME ============================ -->
+  <section id="home" class="home" hidden></section>
+
   <!-- ============================ APP ============================ -->
   <div id="app" class="app" hidden>
     <aside class="sidebar" id="sidebar">
       <div class="side-head">
         <div class="brand">
           <span class="brand-mark"><svg viewBox="0 0 24 24"><use href="#i-shield"/></svg></span>
-          <span class="brand-text"><b>Deposit Waiver</b><small>Control Center · v12</small></span>
+          <span class="brand-text"><b>Deposit Waiver</b><small>Control Center · v14</small></span>
         </div>
         <button class="icon-btn ghost side-collapse" id="sideCollapse" title="Collapse sidebar"><svg viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
       </div>
@@ -112,6 +115,9 @@
         <a href="#/bookings" data-view="bookings"><svg viewBox="0 0 24 24"><use href="#i-shield"/></svg><span>Cardoo Bookings</span></a>
         <a href="#/payments" data-view="payments"><svg viewBox="0 0 24 24"><use href="#i-receipt"/></svg><span>Rent Payments</span></a>
         <a href="#/activity" data-view="activity"><svg viewBox="0 0 24 24"><use href="#i-clock"/></svg><span>Activity Log</span></a>
+        <div class="nav-group">Apps</div>
+        <a href="#/home" data-view="home"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg><span>Home</span></a>
+        <a href="collection.html" id="navCC"><svg viewBox="0 0 24 24"><use href="#i-cash"/></svg><span>Collection Center</span></a>
         <div class="nav-group">System</div>
         <a href="#/settings" data-view="settings"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg><span>Settings</span></a>
       </nav>
@@ -225,6 +231,8 @@
       <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
       <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 4h14v11l-5 5H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M14 20v-5h5M8 9h8M8 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-cash" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 9.5v5M18 9.5v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
       <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></symbol>
     </defs>
   </svg>
@@ -235,6 +243,6 @@
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
-  <script src="script/scripts.js?v=12"></script>
+  <script src="script/scripts.js?v=14"></script>
 </body>
 </html>

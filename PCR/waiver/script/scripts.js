@@ -693,8 +693,20 @@ const Engine = {
     const waiverSet = new Set((ds.waivers || []).map(w => +w.contract_no));
     const cidx = Engine.customerIndex ? Engine.customerIndex(ds.customers || []) : null;
 
-    const records = [];
-    for (const w of ds.waivers || []) {
+    const records = [], extra = [];
+    // Contracts booked in Cardoo but missing from the Deposit Waivers report: built the same way
+    // (from the Rental Contracts data) so the side panel can open them; they are NOT added to the workflow.
+    const synth = [];
+    const bookedNos = new Set((ds.bookings || []).map(b => +b.contract_no));
+    for (const no of bookedNos) {
+      if (waiverSet.has(no)) continue;
+      const c = contracts.get(no); if (!c) continue;
+      const closed = /close/i.test(c.status || '') || (!!c.dropoff_at && !/open/i.test(c.status || ''));
+      synth.push({ _no_waiver: true, contract_no: no, customer_name: c.customer_name, status: closed ? 'Closed' : 'Open',
+        open_date: c.pickup_at ? U.isoDate(c.pickup_at) : null, close_date: closed && c.dropoff_at ? U.isoDate(c.dropoff_at) : null,
+        waiver_amount: 0, ledger_balance: +c.balance || 0, vehicle: c.vehicle, plate: c.plate, source_tag: c.source_tag || '' });
+    }
+    for (const w of [...(ds.waivers || []), ...synth]) {
       const no = +w.contract_no;
       const c = contracts.get(no) || null;
       const k = cases.get(no) || {};
@@ -808,10 +820,12 @@ const Engine = {
       r.promise_due = !!(k.promise_date && U.dayNum(k.promise_date) <= today && r.status === 'Closed' && r.outstanding > minOut && !['paid_marked', 'settled'].includes(r.stage));
       r.flags = Engine.flags(r, today);
       r.search = [no, r.name, r.name_waiver, r.phone, c && c.mobile_raw, r.email, r.vehicle, r.plate].filter(Boolean).join(' ').toLowerCase();
-      records.push(r);
+      r.no_waiver = !!w._no_waiver;
+      (w._no_waiver ? extra : records).push(r);
     }
     records.sort((a, b) => b.contract_no - a.contract_no);
     const byNo = new Map(records.map(r => [r.contract_no, r]));
+    const extraByNo = new Map(extra.map(r => [r.contract_no, r]));
 
     // Cardoo rows that do not belong to a waiver contract
     const orphanBookings = (ds.bookings || []).filter(b => !waiverSet.has(+b.contract_no)).map(b => Object.assign({}, b, { _name: (contracts.get(+b.contract_no) || {}).customer_name || '' }));
@@ -839,7 +853,7 @@ const Engine = {
         cancelled: !act.length, booked_at: bs[0].booked_at,
         search: [no, c && c.customer_name, c && c.mobile].filter(Boolean).join(' ').toLowerCase() };
     }).sort((a, b) => b.contract_no - a.contract_no);
-    const model = { records, byNo, settings, orphanBookings, claimRows, bookingRows, paymentRows, contracts, cardooOnly,
+    const model = { records, byNo, extraByNo, settings, orphanBookings, claimRows, bookingRows, paymentRows, contracts, cardooOnly,
       missingInCaryaati: cardooOnly.filter(x => !x.in_caryaati), bookedNoWaiver: cardooOnly.filter(x => x.in_caryaati),
       lastBatch: ds.last_batch || null, user: ds.user || null };
     model.checks = Engine.reconcile(model, ds);
@@ -2326,7 +2340,7 @@ const App = {
       try {
         const r = await API.rpc('dw_session', { p_token: s.token });
         State.user = r.user;
-        await this.enterApp();
+        await this.start();
       } catch (e) { API.clearSession(); API.token = null; this.showLogin(); }
     } else this.showLogin();
     this.hideBoot();
@@ -2334,7 +2348,17 @@ const App = {
   hideBoot() { const b = $('#boot'); b.classList.add('out'); setTimeout(() => b.remove(), 350); },
 
   /* ---------- login ---------- */
+  /** After sign-in: the home page, or straight into a Deposit Waiver page when the link asks for one */
+  async start() {
+    const v = location.hash.replace(/^#\/?/, '').split('?')[0];
+    if (!v || v === 'home' || !VIEW_META[v] || !Home.canDW()) {
+      if (v && v !== 'home' && !Home.canDW()) Toast.warn('No access to the Deposit Waiver Control Center', 'Ask an administrator for access.');
+      if (location.hash !== '#/home') history.replaceState(null, '', '#/home');
+      Home.show();
+    } else await this.enterApp();
+  },
   showLogin(msg) {
+    Home.hide();
     $('#app').hidden = true; $('#login').hidden = false;
     if (msg) this.loginError(msg);
     setTimeout(() => $('#loginUser').focus(), 50);
@@ -2359,7 +2383,7 @@ const App = {
         API.token = r.token; State.user = r.user;
         API.saveSession({ token: r.token, user: r.user }, $('#loginRemember').checked);
         pass.value = '';
-        await this.enterApp();
+        await this.start();
         Toast.ok(`Welcome, ${r.user.full_name || r.user.username}`);
       } catch (err) { this.loginError(err.message); pass.select(); }
       finally { btn.classList.remove('loading'); btn.disabled = false; }
@@ -2369,7 +2393,7 @@ const App = {
     try { if (API.token) await API.rpc('dw_logout', { p_token: API.token }); } catch (e) { /* ignore */ }
     API.clearSession(); API.token = null; State.user = null; State.ds = null; this.model = null; State.model = null; State.cd = null; State.poImports = {}; State.stmtImport = null;
     Object.values(State.charts).forEach(c => c && c.destroy && c.destroy()); State.charts = {};
-    State.tables = {}; State.built = {};
+    State.tables = {}; State.built = {}; this.entered = false; Home.company = undefined;
     $$('.view').forEach(v => { v.innerHTML = ''; });
     Drawer.close();
     this.showLogin();
@@ -2385,7 +2409,9 @@ const App = {
   async enterApp() {
     try { const u = JSON.parse(localStorage.getItem('dw_ui') || 'null'); if (u) Object.keys(u).forEach(k => { if (u[k] && typeof u[k] === 'object' && typeof State.ui[k] === 'object') Object.assign(State.ui[k], u[k]); else State.ui[k] = u[k]; }); } catch (e) { /* */ }
     State.ui.collections.task = '';
-    $('#login').hidden = true; $('#app').hidden = false;
+    $('#login').hidden = true; Home.hide(); $('#app').hidden = false;
+    this.entered = true;
+    const nc = $('#navCC'); if (nc) nc.hidden = !Home.canCC();
     const u = State.user || {};
     $('#userName').textContent = u.full_name || u.username;
     $('#userRole').textContent = u.role || '';
@@ -2452,7 +2478,14 @@ const App = {
   /* ---------- routing ---------- */
   saveUI() { try { const u = Object.assign({}, State.ui); delete u.checksOpen; localStorage.setItem('dw_ui', JSON.stringify(u)); } catch (e) { /* */ } },
   route() {
-    if ($('#app').hidden) return;
+    if (!API.token || !State.user) return;
+    const want = location.hash.replace(/^#\/?/, '').split('?')[0];
+    if (want === 'home' || !want && $('#app').hidden) { Drawer.close(); $('#app').hidden = true; Home.show(); return; }
+    if ($('#app').hidden) {
+      if (!Home.canDW()) { history.replaceState(null, '', '#/home'); Home.show(); Toast.warn('No access to the Deposit Waiver Control Center'); return; }
+      if (!this.entered) { this.enterApp(); return; }
+      Home.hide(); $('#app').hidden = false;
+    }
     this.saveUI();
     let v = (location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard');
     if (!VIEW_META[v]) v = 'dashboard';
@@ -2461,6 +2494,7 @@ const App = {
     $$('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
     $('#pageTitle').textContent = VIEW_META[v][0];
     $('#pageSub').textContent = VIEW_META[v][1];
+    document.title = VIEW_META[v][0] + ' · Deposit Waiver';
     Views.render(v);
     $('.views').scrollTop = 0; window.scrollTo(0, 0);
   },
@@ -3174,13 +3208,125 @@ Views.activity = {
 };
 
 /* =====================================================================
+   3b. HOME — workspace launcher after sign-in
+       Deposit Waiver Control Center · Collection Center
+   ===================================================================== */
+const Home = {
+  APPS: [
+    { id: 'dw', name: 'Deposit Waiver', full: 'Deposit Waiver Control Center', desc: 'Waivers, collections, Cardoo claims, matching & account', href: '#/dashboard', art: 'dw', keys: 'deposit waiver cardoo claims collections contracts bookings matching dashboard' },
+    { id: 'cc', name: 'Collection Center', full: 'Collection Center', desc: 'Cash Vault, Expenses, Received, daily reconciliation & reports', href: 'collection.html', art: 'cc', keys: 'collection center cash vault expenses received reports refunds reconciliation staff balance' }
+  ],
+  canDW(u) { u = u || State.user || {}; return u.role === 'admin' || u.dw_access !== false; },
+  canCC(u) {
+    u = u || State.user || {};
+    if (u.role === 'admin') return true;
+    const c = u.cc;
+    if (!c) return true; // SQL_006 not run yet: show the tile, the page explains
+    return ['cash_vault', 'expenses', 'received'].some(k => c[k] === 'view' || c[k] === 'edit');
+  },
+  greeting() {
+    const h = new Date().getHours();
+    return h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  },
+  art(kind) {
+    if (kind === 'dw') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+      <defs><linearGradient id="hmA1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#14b8a6"/></linearGradient>
+      <linearGradient id="hmA2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#e0e7ff" stop-opacity=".9"/></linearGradient></defs>
+      <rect x="14" y="22" width="52" height="62" rx="10" fill="#c7d2fe"/><rect x="20" y="16" width="52" height="62" rx="10" fill="url(#hmA2)" stroke="#c7d2fe"/>
+      <path d="M30 32h26M30 41h20M30 50h24" stroke="#a5b4fc" stroke-width="4" stroke-linecap="round"/>
+      <path d="M62 44l18 7v12c0 11-7.6 19.6-18 23.5C51.6 82.6 44 74 44 63V51z" fill="url(#hmA1)"/>
+      <path d="M53.5 63.5l6 6 11-12" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+      <defs><linearGradient id="hmB1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10b981"/><stop offset="1" stop-color="#0d9488"/></linearGradient>
+      <linearGradient id="hmB2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fcd34d"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs>
+      <rect x="10" y="30" width="60" height="36" rx="7" fill="#a7f3d0" transform="rotate(-8 40 48)"/>
+      <rect x="14" y="34" width="60" height="36" rx="7" fill="url(#hmB1)"/>
+      <circle cx="44" cy="52" r="9" fill="none" stroke="#d1fae5" stroke-width="4"/><path d="M22 44v16M66 44v16" stroke="#d1fae5" stroke-width="4" stroke-linecap="round"/>
+      <ellipse cx="72" cy="74" rx="15" ry="5.5" fill="#d97706"/><rect x="57" y="66" width="30" height="8" fill="#d97706"/><ellipse cx="72" cy="66" rx="15" ry="5.5" fill="url(#hmB2)"/>
+      <ellipse cx="72" cy="60" rx="15" ry="5.5" fill="#d97706"/><rect x="57" y="52" width="30" height="8" fill="#d97706"/><ellipse cx="72" cy="52" rx="15" ry="5.5" fill="url(#hmB2)"/></svg>`;
+  },
+  show() {
+    const u = State.user || {};
+    $('#login').hidden = true; $('#app').hidden = true; Drawer.close();
+    const el = $('#home'); el.hidden = false;
+    const first = String(u.full_name || u.username || '').trim().split(/\s+/)[0] || 'there';
+    const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const apps = this.APPS.filter(a => a.id === 'dw' ? this.canDW(u) : this.canCC(u));
+    const g = (this.company || {});
+    const contact = [g.trn ? `TRN: ${g.trn}` : '', g.phone, g.email].filter(Boolean).join(' · ');
+    el.innerHTML = `
+      <div class="hm-orbs" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i><i class="o4"></i><i class="o5"></i><i class="o6"></i></div>
+      <header class="hm-top">
+        <div class="hm-org">
+          <span class="hm-logo">PCR</span>
+          <div><b>${U.esc(g.name || 'Premium Car Rentals')}</b>${contact ? `<small class="hm-contact">${U.esc(contact)}</small>` : ''}${g.address ? `<small>${U.esc(g.address)}</small>` : ''}</div>
+        </div>
+        <div class="hm-actions">
+          <button class="hm-round" id="hmTheme" title="Toggle dark mode">${icon(document.documentElement.getAttribute('data-theme') === 'dark' ? 'sun' : 'moon')}</button>
+          <button class="hm-round" id="hmLogout" title="Sign out">${icon('logout')}</button>
+          <div class="hm-user" title="${U.esc(u.username || '')}">
+            ${u.avatar ? `<img src="${U.esc(u.avatar)}" alt="">` : `<span>${U.esc(U.initials(u.full_name || u.username))}</span>`}
+            <div><b>${U.esc(u.full_name || u.username || '')}</b><small>${U.esc(u.role === 'admin' ? 'Administrator' : (u.role || ''))}</small></div>
+          </div>
+        </div>
+      </header>
+      <main class="hm-main">
+        <div class="hm-hello">
+          <div>
+            <div class="hm-chip"><span>${icon('grid')}WORKSPACE</span><b>${U.esc(today)}</b></div>
+            <h1>${this.greeting()}, ${U.esc(first)}</h1>
+            <p>Open any area of Premium Car Rentals from your personalised workspace.</p>
+          </div>
+          <label class="hm-search">${icon('search')}<input id="hmSearch" type="search" placeholder="Search apps… (cash, claims, expenses)" autocomplete="off"><kbd>Ctrl K</kbd></label>
+        </div>
+        <div class="hm-grid" id="hmGrid">
+          ${apps.map(a => `<a class="hm-app" href="${a.href}" data-app="${a.id}" data-keys="${U.esc(a.keys)}">
+              <span class="hm-icon hm-${a.art}">${this.art(a.art)}</span>
+              <b>${U.esc(a.full)}</b><small>${U.esc(a.desc)}</small>
+              <span class="hm-open">Open ${icon('arrow-right')}</span>
+            </a>`).join('') || `<div class="hm-empty">${icon('lock')}<b>No modules yet</b><small>Ask an administrator to give your user access.</small></div>`}
+        </div>
+      </main>
+      <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module</footer>`;
+    $('#hmLogout').addEventListener('click', async () => { if (await Modal.confirm('Sign out?', 'You will need your user ID and password to sign in again.', 'Sign out')) App.logout(); });
+    $('#hmTheme').addEventListener('click', () => { $('#themeBtn').click(); this.show(); });
+    const s = $('#hmSearch');
+    s.addEventListener('input', () => {
+      const q = s.value.trim().toLowerCase();
+      $$('#hmGrid .hm-app').forEach(a => { a.hidden = !!q && !a.dataset.keys.includes(q) && !a.textContent.toLowerCase().includes(q); });
+    });
+    s.addEventListener('keydown', e => { if (e.key === 'Enter') { const a = $$('#hmGrid .hm-app').find(x => !x.hidden); if (a) a.click(); } });
+    document.title = 'Home · Premium Car Rentals';
+    this.bindOnce();
+    this.loadCompany();
+  },
+  hide() { const el = $('#home'); if (el) el.hidden = true; },
+  bindOnce() {
+    if (this.bound) return; this.bound = true;
+    document.addEventListener('keydown', e => {
+      const home = $('#home');
+      if (home && !home.hidden && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); const s = $('#hmSearch'); if (s) s.focus(); }
+    });
+  },
+  async loadCompany() {
+    if (this.company !== undefined || !this.canCC()) return;
+    this.company = null;
+    try {
+      const r = await API.call('cc_query', { p_req: { table: 'app_settings', op: 'select', filters: [{ col: 'key', op: 'eq', val: 'company' }] } });
+      const row = r && r.data && r.data[0];
+      if (row && row.value) { this.company = row.value; if (!$('#home').hidden) this.show(); }
+    } catch (e) { /* not set up yet or no access: keep the default name */ }
+  }
+};
+
+/* =====================================================================
    Drawer — customer / contract 360° side panel
    ===================================================================== */
 const Drawer = {
   no: null, tab: 'overview', activity: null,
   open(no) {
-    const r = App.model && App.model.byNo.get(+no);
-    if (!r) return Toast.warn('Contract not found in waiver data');
+    const r = App.model && (App.model.byNo.get(+no) || (App.model.extraByNo && App.model.extraByNo.get(+no)));
+    if (!r) return Toast.warn('Contract not found in the Caryaati data');
     if (this.no !== +no) { this.tab = 'overview'; this.activity = null; }
     this.no = +no;
     this.render();
@@ -3201,7 +3347,7 @@ const Drawer = {
     } catch (e) { this.activity = []; this.changes = []; }
   },
   render() {
-    const r = App.model.byNo.get(this.no);
+    const r = App.model.byNo.get(this.no) || (App.model.extraByNo && App.model.extraByNo.get(this.no));
     if (!r) return this.close();
     const g = App.model.settings.general, cur = g.currency, k = r.case || {};
     const d = $('#drawer');
@@ -3224,7 +3370,7 @@ const Drawer = {
         </div>
       </div>
       <div class="dr-tabs">${tabs.map(([id, l, n]) => `<button class="${this.tab === id ? 'on' : ''}" data-tab="${id}">${l}${n !== undefined && n !== '' ? `<i>${n}</i>` : ''}</button>`).join('')}</div>
-      <div class="dr-body">${this['tab_' + this.tab](r, g, cur, k)}</div>`;
+      <div class="dr-body">${r.no_waiver ? `<div class="notice amber" style="margin-bottom:12px">${icon('alert')}<span><b>Not in the Deposit Waivers report.</b> This contract is booked in Cardoo but has no waiver record in Caryaati — check whether the waiver fee was charged. Details below come from the Rental Contracts report.</span></div>` : ''}${this['tab_' + this.tab](r, g, cur, k)}</div>`;
     $('#drClose').addEventListener('click', () => this.close());
     $$('.dr-tabs button', d).forEach(b => b.addEventListener('click', () => { this.tab = b.dataset.tab; this.render(); }));
     $('#drWa').addEventListener('click', () => Actions.compose(r));
@@ -3252,7 +3398,7 @@ const Drawer = {
       <div class="panel"><h4>${icon('doc')}Contract</h4>
         <dl class="kv">
           <dt>Customer</dt><dd>${U.esc(r.name)}${r.name_waiver && Engine.nameKey(r.name_waiver) !== Engine.nameKey(r.name) ? `<br><small class="muted">Waiver report: ${U.esc(r.name_waiver)}</small>` : ''}</dd>
-          <dt>Original (waiver)</dt><dd class="mono small">${U.esc(r.waiver.raw_customer || '')} · ${U.esc(r.waiver.raw_contract || '')}</dd>
+          ${r.no_waiver ? '' : `<dt>Original (waiver)</dt><dd class="mono small">${U.esc(r.waiver.raw_customer || '')} · ${U.esc(r.waiver.raw_contract || '')}</dd>`}
           <dt>Email</dt><dd>${r.email ? `<span class="copy-line"><a href="mailto:${U.esc(r.email)}">${U.esc(r.email)}</a><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(r.email)}" data-copy-what="Email" title="Copy email">${icon('copy')}</button></span>` : '—'}</dd>
           <dt>Mobile</dt><dd>${r.phone ? `<span class="copy-line"><span class="mono">${U.esc(r.phone_display)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="+${U.esc(r.phone)}" data-copy-what="Mobile" title="Copy mobile">${icon('copy')}</button>${r.phone_country ? `<small class="muted">${U.esc(r.phone_country)}</small>` : ''}</span>` : (r.phone_raw ? `<span class="copy-line"><span class="mono">${U.esc(r.phone_raw)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(r.phone_raw)}" data-copy-what="Mobile" title="Copy mobile">${icon('copy')}</button><small style="color:var(--amber)">no country code</small></span>` : '—')}</dd>
           <dt>Vehicle / plate</dt><dd>${U.esc(r.vehicle)} ${r.plate ? `<span class="tag">${U.esc(r.plate)}</span>` : ''}</dd>
@@ -4046,6 +4192,7 @@ Views.settings = {
     const ph = ['name', 'first_name', 'contract', 'amount', 'currency', 'vehicle', 'plate', 'open_date', 'close_date', 'payment_link', 'company', 'company_phone', 'waiver_amount', 'today'];
     el.innerHTML = `
       ${canEdit ? '' : `<div class="notice amber" style="margin-bottom:14px">${icon('lock')}<span>Settings are read-only for your role. Ask a manager or admin to make changes.</span></div>`}
+      ${State.user && State.user.role === 'admin' ? `<div class="notice" style="margin-bottom:14px">${icon('user')}<span><b>Users &amp; access</b> — one sign-in for the Deposit Waiver Control Center and the Collection Center. Create users, set their role here and their Cash Vault / Expenses / Received access.</span><a class="btn btn-sm btn-primary" style="margin-left:auto" href="collection.html#users">${icon('user')}Manage users</a></div>` : ''}
       <div class="grid g-2">
         <div class="card"><div class="card-head"><div><h3>Company &amp; rules</h3><p>Used in messages, PDFs and the workflow stages</p></div></div><div class="card-body grid" style="gap:14px">
           <div class="form-grid">
@@ -4380,7 +4527,7 @@ Views.matching = {
         columns: cardoo ? this.cardooCols() : this.recCols(id), selectable: !cardoo,
         bulk: cardoo ? '' : `<button class="btn btn-xs" data-bulk="remark">${icon('note')}Remark</button>`,
         sort: id === 'close_mismatch' ? { key: 'close_diff_days', dir: 'desc' } : id === 'close_cardoo' ? { key: 'close_date', dir: 'asc' } : { key: 'contract_no', dir: 'desc' },
-        onRowClick: r => App.model.byNo.get(+r.contract_no) && Drawer.open(+r.contract_no)
+        onRowClick: r => (App.model.byNo.get(+r.contract_no) || App.model.extraByNo.get(+r.contract_no)) ? Drawer.open(+r.contract_no) : Toast.warn('This contract is not in the Caryaati Rental Contracts data')
       });
       Views.bindRowActions(State.tables['mt_' + id].el);
     });
