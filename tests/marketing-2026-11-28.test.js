@@ -118,7 +118,7 @@ test("Marketing is wired for the Main Admin only and uses the shared side panel"
   for (const html of ["index.html", "ar/index.html", "ur/index.html"]) {
     const s = read(html);
     assert.match(s, /<button class="btn soft tiny admin-tool-btn hide" id="adminMarketingBtn"/, html);
-    assert.match(s, /admin\/05-marketing-templates\.js\?v=20261128-mk\d+"[\s\S]*admin\/06-marketing\.js\?v=20261128-mk\d+"/, html);
+    assert.match(s, /admin\/05-marketing-templates\.js\?v=2026\d{4}-mk\d+"[\s\S]*admin\/06-marketing\.js\?v=2026\d{4}-mk\d+"/, html);
     assert.match(s, /connect-src[^;"]*http:\/\/127\.0\.0\.1:8765/, html);
   }
   assert.match(read("Assets/app/admin/01-admin.js"), /document\.getElementById\("adminMarketingBtn"\)\?\.classList\.toggle\("hide", !allowed\);/);

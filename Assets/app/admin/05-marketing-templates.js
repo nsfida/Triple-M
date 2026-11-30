@@ -362,8 +362,16 @@
   // ---- Email ----------------------------------------------------------------------------------
   // bcc: one email for many people (no personal name, no personal unsubscribe link: the footer
   // offers "reply Unsubscribe" and the List-Unsubscribe header points to the reply address).
-  function buildEmail({ template, contact, settings, token, note = "", subject = "", logoSrc = `cid:${LOGO_CID}`, bcc = false, campaign = null }){
-    const t = byId(template);
+  // custom: an approved AI Sales message { subject, body (paragraphs separated by a blank line), cta, lang }
+  // rendered in the letter layout with the same greeting, signature, tracked link and unsubscribe link.
+  function customTemplate(c){
+    const paras = String(c?.body || "").replace(/\r/g, "").split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
+    return { group: "AI Sales", layout: "letter", id: "ai-outreach", name: "AI Sales message", icon: "fa-solid fa-robot", lang: c?.lang === "ar" ? "ar" : "en",
+      subject: oneLine(c?.subject) || "Triplem VIP", preheader: (paras[0] || "").slice(0, 120), headline: "", intro: paras[0] || "", body: paras.slice(1), closing: "",
+      cta: c?.cta === "" ? "" : oneLine(c?.cta) || (c?.lang === "ar" ? "ابدأ التجربة المجانية" : "Start your free trial") };
+  }
+  function buildEmail({ template, contact, settings, token, note = "", subject = "", logoSrc = `cid:${LOGO_CID}`, bcc = false, campaign = null, custom = null }){
+    const t = custom ? customTemplate(custom) : byId(template);
     const ar = t.lang === "ar";
     const w = wording(t, settings, contact, bcc);
     const s = settings || {};

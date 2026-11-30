@@ -61,6 +61,8 @@
   // Lead score 0-100 from what the contact did (opened, replied), how reachable they are and their status.
   function score(it){
     if (!it) return 0;
+    if (it.ai_score != null && !it.do_not_contact) return it.ai_score;   // AI Sales assessment (migration 251)
+    if (it.do_not_contact) return 0;
     if (it.status === "client" || it.status === "done") return 100;
     if (it.status === "not_interested") return 0;
     let s = 0;
@@ -254,6 +256,10 @@
       settings: null, settingsBusy: false, ttab: "email", tpl: "overview", tplEdit: null, waPreview: "wa_intro", my: null, myEdit: null, helper: null, importInfo: null, v3: true
     };
     const R = (o = { keepScroll: true }) => dp.custom.render(o);
+    // AI Sales department (07-marketing-sales.js): optional; Marketing works the same without it.
+    const sales = global.TriplemMarketingSales?.create?.({ k, R, esc, b, ib, sec, field, sel, inp, subtabs, tile, num, pct, day, when, dp, today, T, logoBase64,
+      deliver: (d, outlook) => deliver(d, outlook), fileName, settings: () => st.settings, contact: () => st.detail?.item,
+      refreshContact: async () => { await refreshDetail(); R(); }, goSales: () => dp.custom.tab("sales") }) || null;
 
     async function loadList(){
       st.loading = !st.items.length; st.err = ""; R();
@@ -680,6 +686,7 @@
         </div>`;
       const notes = it.notes ? `<p class="tm-mk-notes">${esc(it.notes)}</p>` : `<p class="tm-mk-muted">No notes. ${b("mk-edit", "Add", "fa-solid fa-plus")}</p>`;
       return `${tiles}${banner}
+        ${sales ? sales.contactCard(it) : ""}
         ${sec("Contact", contactCard, b("mk-edit", "Edit", "fa-solid fa-pen"), "fa-regular fa-address-card")}
         ${sec("Status", statusRow, "", "fa-solid fa-flag")}
         ${sec("Plan", plan, "", "fa-regular fa-calendar")}
@@ -1096,18 +1103,19 @@
 
     dp.custom.open({
       icon: "admin",
-      tabs: [["overview", "Overview", "fa-solid fa-chart-pie"], ["contacts", "Contacts", "fa-solid fa-address-book"], ["campaigns", "Campaigns", "fa-solid fa-paper-plane"],
+      tabs: [["overview", "Overview", "fa-solid fa-chart-pie"], ["sales", "AI Sales", "fa-solid fa-robot"], ["contacts", "Contacts", "fa-solid fa-address-book"], ["campaigns", "Campaigns", "fa-solid fa-paper-plane"],
         ["insights", "Insights", "fa-solid fa-chart-line"], ["find", "Find new", "fa-solid fa-wand-magic-sparkles"], ["templates", "Templates", "fa-regular fa-envelope"], ["settings", "Settings", "fa-solid fa-sliders"]],
       tab: opts.tab || "overview", state: st,
       head: () => {
         const c = st.counts || {};
         const onContact = st.view && st.detail && dp.custom.currentTab() === "contacts" && !st.formOpen;
         return { title: onContact ? st.detail.item.name : "Marketing", avatar: `<span class="tm-dp-txico tm-ap-ico" style="--t:#0e5a56"><i class="fa-solid fa-bullhorn"></i></span>`,
-          sub: onContact ? esc([st.detail.item.category, st.detail.item.city].filter(Boolean).join(" · ") || "Contact") : "Main Admin · outreach",
+          sub: onContact ? esc([st.detail.item.category, st.detail.item.city].filter(Boolean).join(" · ") || "Contact") : dp.custom.currentTab() === "sales" ? "AI Sales department · Main Admin" : "Main Admin · outreach",
           pills: onContact ? [] : [k.pill(`${c.all ?? 0} contacts`, ""), c.due ? k.pill(`${c.due} due`, "warn") : "", c.unsubscribed ? k.pill(`${c.unsubscribed} unsubscribed`, "bad") : ""].filter(Boolean) };
       },
       render(tab){
         if (tab === "overview") return overviewHtml();
+        if (tab === "sales") return sales ? sales.render() : `<div class="tm-mk">${k.note("The AI Sales module did not load. Refresh the page.", "warn")}</div>`;
         if (tab === "contacts") {
           if (st.formOpen) return formHtml();
           return st.view ? detailHtml() : listHtml();
@@ -1133,6 +1141,7 @@
       onInput(e){
         const f = e.target.closest?.("[data-mk]"); if (!f) return;
         const key = f.dataset.mk, val = f.type === "checkbox" ? f.checked : f.value;
+        if (key.startsWith("ai.") && sales?.onInput(key, val, f)) return;
         if (key === "search") {
           st.search = val; st.searchAt = Date.now(); clearTimeout(st.searchTimer);
           st.searchTimer = setTimeout(() => { st.searchAt = Date.now(); loadList(); }, 320);
@@ -1151,6 +1160,9 @@
         st[key] = val;
       },
       onChange(e){
+        if (sales && e.target?.dataset && sales.onPickChange(e.target)) return;
+        const aiField = e.target.closest?.("[data-mk]");
+        if (aiField && aiField.dataset.mk.startsWith("ai.") && sales) { sales.onChange(aiField.dataset.mk, aiField.type === "checkbox" ? aiField.checked : aiField.value, aiField); return; }
         const file = e.target.closest?.("[data-mk-file]");
         if (file) { const fl = file.files?.[0]; file.value = ""; importCsv(fl); return; }
         const pick = e.target.closest?.("[data-mk-pick]");
@@ -1181,9 +1193,11 @@
         if (key === "followDate") st.followDate = val;
       },
       onSubmit(form){
+        if (sales?.onSubmit(form)) return;
         if (form.dataset.mkForm === "finder") document.querySelector('[data-dp-act="mk-f-search"]')?.click();
       },
       actions: {
+        ...(sales ? sales.actions : {}),
         "mk-reload": () => loadList(),
         "mk-stats": () => { st.stats = null; loadStats(); },
         "mk-unlock": () => { dp.close(); setTimeout(() => document.getElementById("adminSecurityKeyBtn")?.click() || document.getElementById("adminSecurityUnlockBtn")?.click(), 0); },

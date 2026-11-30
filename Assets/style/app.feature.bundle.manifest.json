@@ -229,10 +229,10 @@
     },
     {
       "path": "Assets/style/77-marketing.css",
-      "bytes": 32643,
-      "sha256": "77cd71bd8bce3fa3471de96a16041c99e3e5eaa7df19b32fd39196ffb83eb435"
+      "bytes": 42168,
+      "sha256": "d2f09a2a5e9e7895fd865e84fd734190aaca9cf341f426d33e9be87841d0035f"
     }
   ],
-  "bytes": 1096029,
-  "sha256": "125ad8c4ae6ca0b3db55596b85633ee7772afd552e742b8060d6627e17ebc36d"
+  "bytes": 1105554,
+  "sha256": "2ef2818fc6d60ca269754b7176b5bc07c02561b536da653e2c6e256e9dc53f4c"
 }
