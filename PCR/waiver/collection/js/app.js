@@ -4,7 +4,7 @@ import { setupReceiptImport } from './receipt-import.js?v=recon-8';
 import { createRefundMessenger } from './refunds.js?v=recon-8';
 import { createReports } from './reports.js?v=recon-8';
 import { createAccountPanel } from './account-panel.js?v=recon-8';
-import { createRestore } from './restore.js?v=cc-2';
+import { createRestore } from './restore.js?v=cc-3';
 import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
 
 // Database access goes through the token-checked API of this project

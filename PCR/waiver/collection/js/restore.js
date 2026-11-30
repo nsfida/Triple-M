@@ -168,7 +168,8 @@ export function createRestore(app) {
       ...app.amountFields.expenses.map(f => cents(r[f]))].join('|'),
     received: r => [r.entry_date, text(r.name), text(r.merchant), r.transaction_type || 'Cash', ...app.amountFields.received.map(f => cents(r[f]))].join('|'),
     refunds: r => [text(r.arn), text(r.auth_code), cents(r.amount), text(r.card_last4)].join('|'),
-    collections: r => r.report_date
+    collections: r => r.report_date,
+    staff: r => [text(r.staff).toLowerCase().replace(/\s+/g, ' '), String(r.date).slice(0, 10), cents(r.amount), text(r.note)].join('|')
   };
 
   // Marks file rows already present (counting duplicates: two identical rows in the file and one in the database → one is added)
@@ -190,7 +191,13 @@ export function createRestore(app) {
     if (!found.length) throw new Error('This file has no Cash Vault, Expenses, Received, Refunds, Collections or Staff Balance sheet. Choose the workbook downloaded with ⬇ Excel → Full workbook.');
     const db = {};
     await Promise.all(found.map(async s => {
-      if (s.id === 'staff') return;
+      if (s.id === 'staff') {
+        // staff entries already here: same staff name, date, amount and note
+        const [tx, people] = await Promise.all([fetchAll('staff_balance_transactions', 'person_id, txn_date, amount, note', 'txn_date'), fetchAll('cash_people', 'id, name', 'name')]);
+        const names = new Map(people.map(p => [p.id, p.name]));
+        markExisting(data.staff, tx.map(t => ({ staff: names.get(t.person_id) || '', date: t.txn_date, amount: t.amount, note: t.note })), fp.staff);
+        return;
+      }
       const cols = { cash: 'count_date', expenses: '*', received: '*', refunds: 'arn, auth_code, amount, card_last4', collections: 'report_date' }[s.id];
       const order = { cash: 'count_date', expenses: 'entry_date', received: 'entry_date', refunds: 'refund_date', collections: 'report_date' }[s.id];
       db[s.id] = await fetchAll(s.table, cols, order);
@@ -265,7 +272,7 @@ export function createRestore(app) {
             const allowed = app.canEdit(s.section) && (s.id !== 'staff' || app.isOwner());
             return `<label class="rs-sheet ${allowed ? '' : 'rs-off'}">
               <input type="checkbox" data-sheet="${s.id}" ${state.pick[s.id] && allowed && st.add ? 'checked' : ''} ${allowed && st.add ? '' : 'disabled'}>
-              <span class="rs-main"><strong>${esc(s.label)}</strong><small>${st.period ? esc(st.period) + ' · ' : ''}${st.total} in file${s.id === 'staff' ? '' : ` · ${st.existing} already here`}</small></span>
+              <span class="rs-main"><strong>${esc(s.label)}</strong><small>${st.period ? esc(st.period) + ' · ' : ''}${st.total} in file · ${st.existing} already here</small></span>
               <span class="rs-add">${st.add ? `<b>+${st.add}</b>${st.amount ? `<small>${esc(st.amount)}</small>` : ''}` : '<small>nothing new</small>'}</span>
             </label>`;
           }).join('')}
