@@ -259,10 +259,9 @@ function localDateString(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-// Edit window: an existing entry can be changed or deleted only while it is recent, i.e. it
-// is dated within the last EDIT_WINDOW_DAYS days OR it was entered within them. New entries
-// may carry any date (back-dated manual entries and imported older reports are allowed).
-// The database enforces the same rule (migration 015).
+// Edit window: REMOVED (v19, migration SQL_009). Entries of any date can be added, changed
+// and deleted. editCutoffDate() is still used only as a hint by the RTA receipt import
+// (offer to enter old receipts on the working date).
 const EDIT_WINDOW_DAYS = 3;
 let lastLockToastAt = 0;
 
@@ -277,8 +276,8 @@ function formatDmy(value) {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value ?? '');
 }
 
-function isDateEditable(value) {
-  return !value || String(value).slice(0, 10) >= editCutoffDate();
+function isDateEditable() {
+  return true;
 }
 
 // Entered within the edit window (rows saved in this session have no created_at yet).
@@ -288,13 +287,12 @@ function isRecentlyEntered(row) {
   return Number.isNaN(created.getTime()) || localDateString(created) >= editCutoffDate();
 }
 
-function isRowLocked(row, dateField) {
-  // Imported entries (RTA receipts, daily reports) dated before the window are locked at once.
-  return Boolean(row?.id) && !isDateEditable(row[dateField]) && (Boolean(row.is_imported) || !isRecentlyEntered(row));
+function isRowLocked() {
+  return false;
 }
 
 function withEditWindow(text) {
-  return `${text} · Editable from ${formatDmy(editCutoffDate())} (last ${EDIT_WINDOW_DAYS} days)`;
+  return text;
 }
 
 function warnLockedEdit(action = 'edit') {
@@ -1745,7 +1743,7 @@ function openStaffForm(mode, person = null, returnView = 'list', entry = null) {
   el('staffSaveButton').textContent = isNew ? 'Add staff' : isEdit ? 'Save changes' : 'Save';
   const today = localDateString();
   const dateInput = el('staffDate');
-  dateInput.min = editCutoffDate();
+  dateInput.removeAttribute('min');
   dateInput.max = today;
   dateInput.value = isEdit ? entry.txn_date : workDate();
   if (isEdit) {
@@ -2073,7 +2071,7 @@ async function loadExpenses() {
   setSheetStatus('Loading records…');
   let data = null;
   let error = null;
-  try { data = await fetchAllRows('expense_records', ['sort_order', 'created_at', 'id']); } catch (loadError) { error = loadError; }
+  try { data = await fetchAllRows('expense_records', ['entry_date', 'sort_order', 'created_at', 'id']); } catch (loadError) { error = loadError; }
   if (error) {
     expensesLoading = false;
     addButton.disabled = !canEdit('expenses');
@@ -2127,7 +2125,7 @@ async function loadReceived() {
   receivedSheetStatus.textContent = 'Loading records…';
   let data = null;
   let error = null;
-  try { data = await fetchAllRows('received_records', ['sort_order', 'created_at', 'id']); } catch (loadError) { error = loadError; }
+  try { data = await fetchAllRows('received_records', ['entry_date', 'sort_order', 'created_at', 'id']); } catch (loadError) { error = loadError; }
   if (error) {
     receivedLoading = false;
     receivedAddButton.disabled = !canEdit('received');
@@ -3469,7 +3467,7 @@ function renderTypeChange() {
       <span><strong>Selected rows</strong><small>${range ? `${range.last - range.first + 1} row${range.last === range.first ? '' : 's'} · rows ${range.first + 1}–${range.last + 1}${firstDate ? ` · ${firstDate}${lastDate !== firstDate ? ` to ${lastDate}` : ''}` : ''}` : 'Select cells in the rows first (click the first row, Shift+click the last), then open Change type'}</small></span></label>
     <label class="ri-choice"><input type="radio" name="tcScope" value="date" ${typeChange.scope === 'date' ? 'checked' : ''}>
       <span><strong>All rows dated</strong><small>Every ${escapeHtml(context.label)} row with this date</small></span>
-      <input class="tc-date" type="date" value="${escapeHtml(typeChange.date)}" min="${escapeHtml(editCutoffDate())}" aria-label="Date"></label>
+      <input class="tc-date" type="date" value="${escapeHtml(typeChange.date)}" aria-label="Date"></label>
     <div class="sp-field tc-from"><label for="tcFrom">Only rows that are currently</label>
       <select id="tcFrom"><option value="">Any type</option>${fromOptions.map(name => `<option value="${escapeHtml(name)}" ${typeChange.from === name ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select></div>
 

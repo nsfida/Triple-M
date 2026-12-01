@@ -256,7 +256,6 @@ export function createRestore(app) {
           <li><b>Card refunds</b> and the <b>daily reconciliation totals</b> used by Reports.</li>
           <li><b>Staff Balance</b> — included in backups made from now on.</li>
           <li>Rows that are already here are <b>skipped</b>: nothing is changed or deleted, so restoring the same file twice is safe.</li>
-          <li>Restored rows dated before the 3-day edit window are <b>locked</b>, like imported entries.</li>
         </ul>`;
       return;
     }
@@ -280,7 +279,7 @@ export function createRestore(app) {
         ${state.typeWork.length ? `<div class="sp-toolbar ap-tight"><span class="sp-section-label">PAYMENT TYPES</span></div>
           <p class="sp-help">${state.typeWork.map(t => t.create ? `<b>${esc(t.name)}</b> will be added` : `<b>${esc(t.name)}</b> will be enabled for ${[t.enable.use_in_expenses ? 'Expenses' : '', t.enable.use_in_received ? 'Received' : ''].filter(Boolean).join(' and ')}`).join(' · ')} (used by the restored rows; not counted as cash — change in Settings → Payment types).</p>` : ''}
         ${staffMissing ? `<p class="ap-note ap-note-warn">This file has no <b>Staff Balance</b> sheet (older Expense Vault backups did not include it). After restoring, add each staff member's current balance in Cash Vault → Staff Balance → + Add New.</p>` : ''}
-        <p class="sp-help">Restored Expenses and Received rows are marked as imported; those dated before ${dmy(app.editStart())} are locked.</p>`;
+        <p class="sp-help">Restored Expenses and Received rows are marked as imported.</p>`;
       foot.innerHTML = `<span class="ri-summary">${state.found.filter(s => state.pick[s.id]).length} sheet(s) selected</span><span class="ri-message"></span>
         <div class="sp-actions"><button class="sp-btn" type="button" data-action="reset">Choose another file</button><button class="sp-btn sp-btn-primary" type="button" data-action="restore">Restore</button></div>`;
       return;
