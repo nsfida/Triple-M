@@ -17,7 +17,8 @@
  */
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const money = cents => (Number(cents || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// "-0.00" never shows: anything that rounds to zero is printed as 0.00
+const money = cents => { const c = Math.round(Number(cents || 0)); return ((c === 0 ? 0 : c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 const short = cents => {
   const value = Math.abs(cents / 100);
   const sign = cents < 0 ? '−' : '';
@@ -77,6 +78,9 @@ export function createReports(app) {
     const today = parseIso(app.today());
     const y = today.getFullYear();
     const m = today.getMonth();
+    if (preset === 'today') { const d = isoOf(today); return { from: d, to: d, label: `Today · ${dmy(d)}`, preset }; }
+    if (preset === 'yesterday') { const d = addDays(isoOf(today), -1); return { from: d, to: d, label: `Yesterday · ${dmy(d)}`, preset }; }
+    if (preset === 'this-week') { const from = addDays(isoOf(today), -((today.getDay() + 6) % 7)); return { from, to: addDays(from, 6), label: `Week ${dmy(from)} – ${dmy(addDays(from, 6))}`, preset }; }
     if (preset === 'this-month') return { from: isoOf(new Date(y, m, 1)), to: isoOf(new Date(y, m + 1, 0)), label: `${MONTHS_LONG[m]} ${y}`, preset };
     if (preset === 'last-month') return { from: isoOf(new Date(y, m - 1, 1)), to: isoOf(new Date(y, m, 0)), label: `${MONTHS_LONG[(m + 11) % 12]} ${m === 0 ? y - 1 : y}`, preset };
     if (preset === 'quarter') { const q = Math.floor(m / 3); return { from: isoOf(new Date(y, q * 3, 1)), to: isoOf(new Date(y, q * 3 + 3, 0)), label: `Q${q + 1} ${y}`, preset }; }
@@ -88,6 +92,7 @@ export function createReports(app) {
 
   function customPeriod(from, to) {
     if (from > to) [from, to] = [to, from];
+    if (from === to) return { from, to, label: `${WEEKDAYS_LONG[parseIso(from).getDay()]} ${dmy(from)}`, preset: 'custom' };
     return { from, to, label: `${dmy(from)} – ${dmy(to)}`, preset: 'custom' };
   }
 
@@ -587,11 +592,11 @@ export function createReports(app) {
       <div class="rp-period">
         <div class="rp-month">
           <button type="button" class="rp-step" data-rp="prev" aria-label="Previous period">‹</button>
-          <div class="rp-period-label"><strong>${escapeHtml(period.label)}</strong><small>${dmy(period.from)} – ${dmy(period.to)} · ${daysIn(period.from, period.to)} days</small></div>
+          <div class="rp-period-label"><strong>${escapeHtml(period.label)}</strong><small>${dmy(period.from)} – ${dmy(period.to)} · ${daysIn(period.from, period.to)} day${daysIn(period.from, period.to) === 1 ? '' : 's'}</small></div>
           <button type="button" class="rp-step" data-rp="next" aria-label="Next period">›</button>
         </div>
         <div class="rp-presets">
-          ${[['this-month', 'This month'], ['last-month', 'Last month'], ['last-30', 'Last 30 days'], ['quarter', 'This quarter'], ['year', 'This year']].map(([key, label]) => `<button type="button" data-preset="${key}" class="${period.preset === key ? 'on' : ''}">${label}</button>`).join('')}
+          ${[['today', 'Today'], ['yesterday', 'Yesterday'], ['this-week', 'This week'], ['this-month', 'This month'], ['last-month', 'Last month'], ['last-30', 'Last 30 days'], ['quarter', 'This quarter'], ['year', 'This year']].map(([key, label]) => `<button type="button" data-preset="${key}" class="${period.preset === key ? 'on' : ''}">${label}</button>`).join('')}
         </div>
         <div class="rp-custom">
           <label><span>Month</span><input type="month" data-rp="month" value="${period.from.slice(0, 7)}"></label>
@@ -762,10 +767,8 @@ export function createReports(app) {
       if (P?.Exporter) P.Exporter.meta = () => ({ company: company.name || 'Premium Car Rentals', user: app.userName ? app.userName() : '', brand: 'Collection Center' });
       let y;
       if (P?.Exporter) {
-        y = P.Exporter.pdfHeader(doc, 'Collections & Expenses Report', `${period.label} (${dmy(period.from)} - ${dmy(period.to)})`);
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(110, 120, 140);
         const line = [company.address, [company.phone, company.email].filter(Boolean).join('  |  '), company.trn ? `TRN ${company.trn}` : ''].filter(Boolean).join('  |  ');
-        if (line) { doc.text(P.Exporter.ascii(line), 36, y - 4); y += 10; }
+        y = P.Exporter.pdfHeader(doc, 'Collections & Expenses Report', period.from === period.to ? dmy(period.from) : `${period.label} (${dmy(period.from)} - ${dmy(period.to)})`, line);
         doc.setTextColor(30, 40, 55);
       } else {
         doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(30, 40, 55);

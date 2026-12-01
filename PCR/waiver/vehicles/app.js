@@ -1109,8 +1109,8 @@ const WO = {
       .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 10px; }
       .co b { font-size: 14px; display: block; } .co small { color: #4b5563; display: block; }
       .co-logo { display: flex; gap: 12px; align-items: center; }
-      .co-logo .logo { position: relative; display: block; width: 84px; aspect-ratio: 843 / 603; overflow: hidden; flex: none; }
-      .co-logo .logo img { position: absolute; width: 121.4709%; max-width: none; left: -9.4899%; top: -55.0573%; }
+      .co-logo .logo { position: relative; display: block; width: 84px; aspect-ratio: 841 / 356; overflow: hidden; flex: none; }
+      .co-logo .logo img { position: absolute; width: 121.7598%; max-width: none; left: -9.6314%; top: -93.2584%; }
       .wo { text-align: right; } .wo .no { font: 600 16px/1.2 ui-monospace, Menlo, monospace; } .wo small { display: block; color: #4b5563; }
       .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 14px; } .grid div small { display: block; color: #6b7280; font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; } .grid div b { font-weight: 600; }
       .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; } .desc { white-space: pre-wrap; min-height: 54px; }

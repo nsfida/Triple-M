@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '24';   // set by the build (cache-busting)
+const ASSET_V = '25';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -495,31 +495,36 @@ const Exporter = {
     if (typeof doc.autoTable !== 'function') { Toast.err('PDF table plugin not loaded'); return null; }
     return doc;
   },
-  /** Branded A4 header: company logo, title, company, who/when. Returns the y where content starts. */
-  pdfHeader(doc, title, sub) {
+  /** Branded A4 header: company logo (left, centred on the text block), title, company,
+   *  an optional extra line (address / contact) and who/when. Returns the y where content starts.
+   *  v25: only the company logo is printed (no PRS logo); the PRS name stays in the footer. */
+  pdfHeader(doc, title, sub, extra) {
     const W = doc.internal.pageSize.getWidth();
     const m = Exporter.meta();
-    let x = 32;
+    const lines = [
+      `${m.company || Brand.company}${m.brand ? '  |  ' + m.brand : ''}`,
+      extra || '',
+      `Generated ${U.fmtDT(new Date())}${m.user ? ' by ' + m.user : ''}${sub ? '  |  ' + sub : ''}`
+    ].filter(Boolean);
+    const top = 20, titleBase = top + 12, step = 11.5;
+    const bottom = titleBase + 4 + lines.length * step;       // lowest text descender
+    let x = 30;
     if (Brand.logoData) {
-      try { doc.addImage(Brand.logoData, Brand.logoType, 30, 14, 56, 56 * Brand.ratio, 'pcr_logo', 'SLOW'); x = 96; } catch (e) { /* logo is optional */ }
+      try {
+        const w = 78, h = w * Brand.ratio;                      // the artwork only, real proportions
+        doc.addImage(Brand.logoData, Brand.logoType, 30, top + (bottom - top - h) / 2 - 1, w, h, 'pcr_logo', 'SLOW');
+        x = 30 + w + 14;
+      } catch (e) { /* logo is optional */ }
     }
     doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
-    doc.text(Exporter.ascii(title), x, 32);
+    doc.text(Exporter.ascii(title), x, titleBase);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(100, 116, 139);
-    doc.text(Exporter.ascii(`${m.company || Brand.company}${m.brand ? '  |  ' + m.brand : ''}`), x, 46);
-    doc.text(Exporter.ascii(`Generated ${U.fmtDT(new Date())}${m.user ? ' by ' + m.user : ''}${sub ? '  |  ' + sub : ''}`), x, 58);
-    if (Brand.prsData) {
-      try { const w = 96, h = w * Brand.prsRatio; doc.addImage(Brand.prsData, 'PNG', W - 30 - w, 14, w, h, 'prs_logo', 'SLOW'); } catch (e) { /* optional */ }
-    } else {
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(204, 20, 20);
-      doc.text('PRS', W - 32, 30, { align: 'right' });
-      doc.setFont('helvetica', 'normal'); doc.setTextColor(120, 130, 150);
-      doc.text('Premium Rental Solution', W - 32, 41, { align: 'right' });
-    }
-    doc.setDrawColor(204, 20, 20); doc.setLineWidth(1.4); doc.line(30, 72, W - 30, 72);
-    doc.setDrawColor(228, 232, 240); doc.setLineWidth(.5); doc.line(30, 74.5, W - 30, 74.5);
+    lines.forEach((t, i) => doc.text(Exporter.ascii(t), x, titleBase + 4 + (i + 1) * step - 2, { maxWidth: W - 30 - x }));
+    const ruleY = bottom + 8;
+    doc.setDrawColor(204, 20, 20); doc.setLineWidth(1.4); doc.line(30, ruleY, W - 30, ruleY);
+    doc.setDrawColor(228, 232, 240); doc.setLineWidth(.5); doc.line(30, ruleY + 2.5, W - 30, ruleY + 2.5);
     doc.setTextColor(15, 23, 42);
-    return 90;
+    return ruleY + 20;
   },
   pdfFooter(doc) {
     const n = doc.internal.getNumberOfPages(), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
@@ -564,7 +569,7 @@ const Brand = {
   // The ORIGINAL logo files, used as they are (assets/brand/). Never edited or resized on disk.
   //   prs_logo.png  1774 × 887  transparent — PRS · Premium Rental Solution (the software)
   //   pcr_logo.png  1024 × 1024 transparent — Premium Car Rentals (the company); the artwork sits
-  //                 in the area x 80–923, y 332–935 (843 × 603), the rest is transparent space,
+  //                 in the area x 81–921, y 332–687 (841 × 356), the rest is transparent space,
   //                 so it is shown through a window on that area (see .pcr-crop in core.css).
   prs: ROOT + 'assets/brand/prs/prs_logo.png?v=' + ASSET_V,
   pcr: ROOT + 'assets/brand/pcr/pcr_logo.png?v=' + ASSET_V,
@@ -572,9 +577,9 @@ const Brand = {
   get logo() { return this.pcr; },
   PRS_SIZE: { w: 1774, h: 887 },
   PCR_SIZE: { w: 1024, h: 1024 },
-  PCR_ART: { x: 80, y: 332, w: 843, h: 603 },
+  PCR_ART: { x: 81, y: 332, w: 841, h: 356 },
   prsRatio: 887 / 1774,            // height / width of the PRS logo
-  ratio: 603 / 843,                // height / width of the PCR artwork
+  ratio: 356 / 841,                // height / width of the PCR artwork
   logoData: null, prsData: null, logoType: 'PNG',
   _p: null,
   /** PDFs: the original logos drawn at print size (transparent PNG) so each PDF stays small */
@@ -591,9 +596,8 @@ const Brand = {
       };
       img.onerror = () => res(null); img.src = src;
     });
-    const A = this.PCR_ART, P = this.PRS_SIZE;
-    this._p = Promise.all([draw(this.pcr, A.x, A.y, A.w, A.h, 360), draw(this.prs, 0, 0, P.w, P.h, 420)])
-      .then(([a, b]) => { Brand.logoData = a; Brand.prsData = b; return a; });
+    const A = this.PCR_ART;
+    this._p = draw(this.pcr, A.x, A.y, A.w, A.h, 480).then(a => { Brand.logoData = a; return a; });
     return this._p;
   },
   /** Company logo (original file) on a white tile, showing its artwork area */
@@ -788,7 +792,7 @@ const Shell = {
       <div class="asw-menu" role="menu" aria-label="Modules" hidden>
         <div class="asw-head">
           <img class="asw-prs" src="${Brand.prs}" alt="PRS · Premium Rental Solution">
-          <div class="asw-org">${Brand.tile('asw-pcr')}<span><small>Licensed to</small><b>${U.esc(Brand.company)}</b></span><em class="asw-ver">${VERSION_LABEL}</em></div>
+          <div class="asw-org">${Brand.tile('asw-pcr')}<span><small>Powered by</small><b>${U.esc(Brand.company)}</b></span><em class="asw-ver">${VERSION_LABEL}</em></div>
         </div>
         <div class="asw-body">
           ${item(home)}

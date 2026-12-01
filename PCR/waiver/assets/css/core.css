@@ -1044,13 +1044,14 @@ a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
 
 /* =====================================================================
    v22 · original logo files, shown at their real proportions
-   pcr_logo.png 1024×1024: artwork at x 80–923, y 332–935 (843×603) →
+   pcr_logo.png 1024×1024: artwork at x 81–921, y 332–687 (841×356; v25: a single stray
+   near-invisible pixel at y 934 had made the window too tall) →
    a window with that shape; the image is placed so only the artwork shows.
    prs_logo.png 1774×887 (2:1): always shown whole.
    ===================================================================== */
-.pcr-crop { position: relative; display: block; width: 100%; aspect-ratio: 843 / 603; overflow: hidden; }
+.pcr-crop { position: relative; display: block; width: 100%; aspect-ratio: 841 / 356; overflow: hidden; }
 .pcr-crop img, .logo-tile .pcr-crop img { position: absolute; display: block; max-width: none; height: auto;
-  width: 121.4709%; left: -9.4899%; top: -55.0573%; }
+  width: 121.7598%; left: -9.6314%; top: -93.2584%; }
 .logo-tile { padding: 0 12%; }
 .logo-tile > .pcr-crop { width: 100%; }
 .prs-tile { padding: 0; }
@@ -1069,7 +1070,7 @@ a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
 .hm-logo.logo-tile { width: 62px; height: 62px; padding: 0 7px; }
 /* company-logo tile: fixed shape, the artwork window always 78% wide inside it */
 .logo-tile { display: inline-flex !important; align-items: center; justify-content: center; padding: 0 !important; flex: none !important; }
-.logo-tile > .pcr-crop { display: block !important; flex: none !important; width: 78% !important; aspect-ratio: 843 / 603; }
+.logo-tile > .pcr-crop { display: block !important; flex: none !important; width: 78% !important; aspect-ratio: 841 / 356; }
 .login-for .logo-tile, .asw-org .logo-tile { width: 36px !important; height: 36px !important; border-radius: 10px; }
 .hm-logo.logo-tile > .pcr-crop { width: 82% !important; }
 
@@ -1097,10 +1098,10 @@ a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
 .boot-mark.logo-boot.prs-boot { width: 190px; height: 95px; padding: 0; display: flex; align-items: center; justify-content: center; }
 .boot-mark.logo-boot.prs-boot img { width: 100%; height: 100%; object-fit: contain; }
 
-/* "Licensed to" row: company logo in a fixed box, centred both ways */
+/* "Powered by" row: company logo in a fixed box, centred both ways */
 .asw-org { align-items: center; }
-.asw-org .logo-tile { width: 52px !important; height: 38px !important; display: flex !important; align-items: center !important; justify-content: center !important; }
-.asw-org .logo-tile > .pcr-crop { width: 50px !important; height: auto; margin: 0 auto; }
+.asw-org .logo-tile { width: 60px !important; height: 36px !important; display: flex !important; align-items: center !important; justify-content: center !important; }
+.asw-org .logo-tile > .pcr-crop { width: 58px !important; height: auto; margin: 0 auto; }
 
 /* sign-in + home */
 .login-prs { padding: 0 !important; }

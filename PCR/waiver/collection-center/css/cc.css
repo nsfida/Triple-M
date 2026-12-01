@@ -1498,3 +1498,47 @@ body.cc-page { overflow: hidden; }
 /* the spreadsheet's keyboard / clipboard helper lives on <body>, outside .cc-root: keep it invisible */
 .sheet-clipboard-proxy { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0;
   opacity: 0; overflow: hidden; resize: none; pointer-events: none; font-size: 16px; z-index: -1; }
+
+/* v25 · date filter above Expenses / Received ("All" ▾) */
+.cc-root .sheet-toolbar .sheet-status[hidden] { display: none !important; }
+.cc-root .df { position: relative; display: inline-flex; align-items: center; }
+.cc-root .df-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 11px; border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--surface); color: var(--text-2); font: 600 12px var(--font); cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.cc-root .df-btn:hover { background: var(--surface-2); border-color: var(--border-2); }
+.cc-root .df-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.cc-root .df-btn svg { flex: none; color: var(--muted); }
+.cc-root .df-chev { transition: transform .15s; }
+.cc-root .df.open .df-chev { transform: rotate(180deg); }
+.cc-root .df-label { white-space: nowrap; }
+.cc-root .df-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font: 700 10px/18px var(--font); text-align: center; }
+.cc-root .df.active .df-btn { border-color: color-mix(in srgb, var(--accent) 45%, var(--surface)); background: var(--accent-soft); color: var(--accent); padding-right: 30px; }
+.cc-root .df.active .df-btn svg { color: var(--accent); }
+.cc-root .df-x { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; display: grid; place-items: center; border: 0; border-radius: 6px;
+  background: transparent; color: var(--accent); cursor: pointer; }
+.cc-root .df-x:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.cc-root .df-x[hidden] { display: none; }
+.cc-root .df-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 70; width: 268px; padding: 6px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface); box-shadow: var(--shadow-lg); display: none; }
+.cc-root .df.open .df-menu { display: block; animation: dfIn .12s ease-out; }
+@keyframes dfIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.cc-root .df-head { padding: 6px 8px 4px; color: var(--muted); font: 700 9.5px var(--font); letter-spacing: .07em; text-transform: uppercase; }
+.cc-root .df-sep { height: 1px; margin: 5px 4px; background: var(--border); }
+.cc-root .df-opt { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text);
+  font: 500 12.5px var(--font); text-align: left; cursor: pointer; }
+.cc-root .df-opt:hover, .cc-root .df-opt:focus-visible { outline: none; background: var(--surface-2); }
+.cc-root .df-opt .df-tick { flex: none; color: var(--accent); visibility: hidden; }
+.cc-root .df-opt.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.cc-root .df-opt.on .df-tick { visibility: visible; }
+.cc-root .df-opt span { flex: 1; }
+.cc-root .df-hint { color: var(--muted); font: 500 10.5px var(--mono); font-style: normal; white-space: nowrap; }
+.cc-root .df-custom { border-radius: 9px; padding: 0 2px 4px; }
+.cc-root .df-custom.on { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+.cc-root .df-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 2px 6px 0; }
+.cc-root .df-dates label { display: grid; gap: 3px; color: var(--text-2); font: 600 10.5px var(--font); }
+.cc-root .df-dates input { width: 100%; height: 30px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--text); font: 500 11.5px var(--mono); }
+.cc-root .df-dates input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.cc-root .df-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 6px 2px; }
+.cc-root .df-row small { color: var(--muted); font-size: 10.5px; }
+.cc-root .df-apply { height: 28px; padding: 0 13px; border: 0; border-radius: 7px; background: var(--accent); color: #fff; font: 700 11.5px var(--font); cursor: pointer; }
+.cc-root .df-apply:hover { background: var(--accent-hover); }
+.cc-root .df-clear-inline { margin-left: 6px; padding: 3px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--accent); font: 600 11.5px var(--font); cursor: pointer; }

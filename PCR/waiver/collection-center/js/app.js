@@ -1,8 +1,8 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL } from './backend.js?v=cc-4';
-import { createVirtualSheet } from './virtual-sheet.js?v=recon-8';
+import { createVirtualSheet } from './virtual-sheet.js?v=25';
 import { setupReceiptImport } from './receipt-import.js?v=20';
 import { createRefundMessenger } from './refunds.js?v=recon-8';
-import { createReports } from './reports.js?v=20';
+import { createReports } from './reports.js?v=25';
 import { createAccountPanel } from './account-panel.js?v=20';
 import { createRestore } from './restore.js?v=cc-3';
 import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
@@ -260,6 +260,225 @@ let cashPeopleLoadPromise = null;
 let editingCashPersonId = null;
 const spreadsheetGrids = new Map();
 let toastTimer;
+
+// ---- Date filter (Expenses & Received) ---------------------------------------------
+// The "All" button above each sheet shows only the entries of a period: Today, Yesterday,
+// This week (Monday–Sunday), This month, Last month or a custom date / date range.
+// Only what is shown changes; the full list (rows / receivedRows) stays the source of truth.
+// expView / recView hold the visible rows (null = all dates). Default is always "All".
+let expView = null;
+let recView = null;
+const dateFilters = { expenses: { mode: 'all' }, received: { mode: 'all' } };
+const DF_PRESETS = [['all', 'All dates'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'This week'], ['month', 'This month'], ['last-month', 'Last month']];
+const DF_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DF_HOSTS = { expenses: 'expensesDateFilter', received: 'receivedDateFilter' };
+
+function dfPresetRange(mode) {
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const shift = days => { const date = new Date(today); date.setDate(date.getDate() + days); return localDateString(date); };
+  const y = today.getFullYear();
+  const m = today.getMonth();
+  if (mode === 'today') return { from: shift(0), to: shift(0) };
+  if (mode === 'yesterday') return { from: shift(-1), to: shift(-1) };
+  if (mode === 'week') { const back = (today.getDay() + 6) % 7; return { from: shift(-back), to: shift(6 - back) }; }
+  if (mode === 'month') return { from: localDateString(new Date(y, m, 1, 12)), to: localDateString(new Date(y, m + 1, 0, 12)) };
+  if (mode === 'last-month') return { from: localDateString(new Date(y, m - 1, 1, 12)), to: localDateString(new Date(y, m, 0, 12)) };
+  return null;
+}
+
+function dateFilterRange(kind) {
+  const filter = dateFilters[kind];
+  if (filter.mode === 'custom' && filter.from) {
+    const to = filter.to || filter.from;
+    return filter.from <= to ? { from: filter.from, to } : { from: to, to: filter.from };
+  }
+  return dfPresetRange(filter.mode);
+}
+
+function shortDmy(iso) { return formatDmy(iso).slice(0, 5); }
+
+function rangeText(range) {
+  if (!range) return '';
+  return range.from === range.to ? formatDmy(range.from) : `${shortDmy(range.from)} – ${formatDmy(range.to)}`;
+}
+
+// Button text (short) or the long form used in messages ("today (01/12/2026)").
+function dateFilterLabel(kind, long = false) {
+  const filter = dateFilters[kind];
+  const range = dateFilterRange(kind);
+  if (!range) return long ? 'all dates' : 'All';
+  if (filter.mode === 'month' || filter.mode === 'last-month') {
+    const month = `${DF_MONTHS[Number(range.from.slice(5, 7)) - 1]} ${range.from.slice(0, 4)}`;
+    return long ? month : (filter.mode === 'month' ? 'This month' : 'Last month');
+  }
+  if (filter.mode === 'custom') return rangeText(range);
+  const name = DF_PRESETS.find(([key]) => key === filter.mode)?.[1] || '';
+  return long ? `${name.toLowerCase()} (${rangeText(range)})` : name;
+}
+
+function buildDateView(kind) {
+  const range = dateFilterRange(kind);
+  if (!range) return null;
+  const list = kind === 'expenses' ? rows : receivedRows;
+  const blank = kind === 'expenses' ? isBlankExpenseRow : isBlankReceivedRow;
+  const last = list.length - 1;
+  return list.filter((row, index) => {
+    const date = String(row.entry_date || '').slice(0, 10);
+    return (date >= range.from && date <= range.to) || (index === last && blank(row));
+  });
+}
+
+function filteredCountText(kind) {
+  const list = kind === 'expenses' ? rows : receivedRows;
+  const view = kind === 'expenses' ? expView : recView;
+  const blank = kind === 'expenses' ? isBlankExpenseRow : isBlankReceivedRow;
+  if (!view) return recordCountText(list, blank);
+  let shown = 0;
+  let total = 0;
+  for (const row of view) if (!blank(row)) shown += 1;
+  for (const row of list) if (!blank(row)) total += 1;
+  return `${shown} of ${total} records`;
+}
+
+// Date for a new / empty row: the working date when it is inside the chosen period,
+// otherwise a date inside the period (so a row typed while filtered stays visible).
+function filterEntryDate(kind) {
+  const working = workDate();
+  const range = dateFilterRange(kind);
+  if (!range || (working >= range.from && working <= range.to)) return working;
+  const today = localDateString();
+  if (today >= range.from && today <= range.to) return today;
+  return range.to < today ? range.to : range.from;
+}
+
+// Rows added by a paste past the end of a filtered sheet also go into the full list.
+function viewRow(kind, row) {
+  const view = kind === 'expenses' ? expView : recView;
+  if (view) {
+    row.entry_date = filterEntryDate(kind);
+    (kind === 'expenses' ? rows : receivedRows).push(row);
+  }
+  return row;
+}
+
+function setDateFilter(kind, filter) {
+  dateFilters[kind] = filter;
+  const list = kind === 'expenses' ? rows : receivedRows;
+  const blank = kind === 'expenses' ? isBlankExpenseRow : isBlankReceivedRow;
+  const last = list[list.length - 1];
+  if (last && !last.id && blank(last)) last.entry_date = filterEntryDate(kind);
+  closeDateFilterMenus();
+  if (kind === 'expenses') { selectedClientId = null; renderTable(); scrollSheetToBottom(table); }
+  else { selectedReceivedClientId = null; renderReceivedTable(); scrollSheetToBottom(el('receivedTable')); }
+}
+
+const DF_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+const DF_CHEVRON = '<svg class="df-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const DF_CHECK = '<svg class="df-tick" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+
+function closeDateFilterMenus(except = null) {
+  document.querySelectorAll('.df.open').forEach(node => {
+    if (node === except) return;
+    node.classList.remove('open');
+    node.querySelector('.df-btn')?.setAttribute('aria-expanded', 'false');
+  });
+}
+
+function dateFilterHint(mode) {
+  if (mode === 'all') return 'every entry';
+  const range = dfPresetRange(mode);
+  if (mode === 'month' || mode === 'last-month') return `${DF_MONTHS[Number(range.from.slice(5, 7)) - 1].slice(0, 3)} ${range.from.slice(0, 4)}`;
+  return range.from === range.to ? formatDmy(range.from) : `${shortDmy(range.from)} – ${shortDmy(range.to)}`;
+}
+
+function paintDateFilter(kind) {
+  const host = el(DF_HOSTS[kind]);
+  if (!host) return;
+  if (!host.dataset.ready) mountDateFilter(kind, host);
+  const filter = dateFilters[kind];
+  const range = dateFilterRange(kind);
+  host.classList.toggle('active', Boolean(range));
+  setText(host.querySelector('.df-label'), dateFilterLabel(kind));
+  const view = kind === 'expenses' ? expView : recView;
+  const blank = kind === 'expenses' ? isBlankExpenseRow : isBlankReceivedRow;
+  const count = host.querySelector('.df-count');
+  if (view) { count.hidden = false; setText(count, String(view.filter(row => !blank(row)).length)); } else count.hidden = true;
+  host.querySelector('.df-x').hidden = !range;
+  host.querySelectorAll('.df-opt').forEach(button => {
+    const on = button.dataset.mode === filter.mode;
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-checked', String(on));
+    const hint = button.querySelector('.df-hint');
+    if (hint) setText(hint, dateFilterHint(button.dataset.mode));
+  });
+  host.querySelector('.df-custom').classList.toggle('on', filter.mode === 'custom');
+}
+
+function mountDateFilter(kind, host) {
+  host.dataset.ready = '1';
+  host.setAttribute('data-keeps-selection', '');
+  host.innerHTML = `
+    <button type="button" class="df-btn" aria-haspopup="true" aria-expanded="false" title="Show only the entries of a date or period">
+      ${DF_ICON}<span class="df-label">All</span><span class="df-count" hidden></span>${DF_CHEVRON}
+    </button>
+    <button type="button" class="df-x" hidden title="Show all dates" aria-label="Show all dates"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="df-menu" role="menu">
+      <div class="df-head">Show entries dated</div>
+      ${DF_PRESETS.map(([mode, label], index) => `${index === 1 ? '<div class="df-sep"></div>' : ''}<button type="button" class="df-opt" role="menuitemradio" data-mode="${mode}">${DF_CHECK}<span>${label}</span><em class="df-hint"></em></button>`).join('')}
+      <div class="df-sep"></div>
+      <div class="df-custom">
+        <div class="df-head">Custom date or range</div>
+        <div class="df-dates">
+          <label><span>From</span><input type="date" class="df-from"></label>
+          <label><span>To</span><input type="date" class="df-to"></label>
+        </div>
+        <div class="df-row"><small>Leave “To” empty for one day</small><button type="button" class="df-apply">Apply</button></div>
+      </div>
+    </div>`;
+  const button = host.querySelector('.df-btn');
+  const from = host.querySelector('.df-from');
+  const to = host.querySelector('.df-to');
+  button.addEventListener('click', () => {
+    const open = !host.classList.contains('open');
+    closeDateFilterMenus(host);
+    host.classList.toggle('open', open);
+    button.setAttribute('aria-expanded', String(open));
+    if (open) {
+      const range = dateFilterRange(kind);
+      from.value = range?.from || workDate();
+      to.value = range && range.to !== range.from ? range.to : '';
+      paintDateFilter(kind);
+      (host.querySelector('.df-opt.on') || host.querySelector('.df-opt'))?.focus();
+    }
+  });
+  host.querySelector('.df-x').addEventListener('click', () => setDateFilter(kind, { mode: 'all' }));
+  host.querySelectorAll('.df-opt').forEach(option => option.addEventListener('click', () => setDateFilter(kind, { mode: option.dataset.mode })));
+  const apply = () => {
+    if (!from.value && !to.value) return;
+    setDateFilter(kind, { mode: 'custom', from: from.value || to.value, to: to.value || from.value });
+  };
+  host.querySelector('.df-apply').addEventListener('click', apply);
+  [from, to].forEach(input => input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); apply(); } }));
+  host.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { closeDateFilterMenus(); button.focus(); event.stopPropagation(); }
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && event.target.closest('.df-menu, .df-btn')) {
+      const items = [...host.querySelectorAll('.df-opt, .df-from, .df-to, .df-apply')];
+      if (!host.classList.contains('open')) return;
+      event.preventDefault();
+      const index = items.indexOf(document.activeElement);
+      items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+    }
+  });
+}
+
+document.addEventListener('pointerdown', event => {
+  if (!event.target.closest?.('.df')) closeDateFilterMenus();
+}, true);
+document.addEventListener('click', event => {
+  const clear = event.target.closest?.('[data-df-clear]');
+  if (clear) setDateFilter(clear.dataset.dfClear, { mode: 'all' });
+});
 
 function localDateString(date = new Date()) {
   const year = date.getFullYear();
@@ -726,7 +945,9 @@ function addTrailingBlankExpenseRow() {
   if (last && isBlankExpenseRow(last)) return null;
   const row = makeEmptyRow();
   row._dirty = false;
+  row.entry_date = filterEntryDate('expenses');
   rows.push(row);
+  if (expView) expView.push(row);
   return row;
 }
 
@@ -736,7 +957,9 @@ function addTrailingBlankReceivedRow() {
   if (last && isBlankReceivedRow(last)) return null;
   const row = makeEmptyReceivedRow();
   row._dirty = false;
+  row.entry_date = filterEntryDate('received');
   receivedRows.push(row);
+  if (recView) recView.push(row);
   return row;
 }
 
@@ -744,7 +967,7 @@ function appendTrailingExpenseRow() {
   const row = addTrailingBlankExpenseRow();
   if (!row) return null;
   expenseSheet.sync();
-  setText(el('recordCount'), recordCountText(rows, isBlankExpenseRow));
+  setText(el('recordCount'), filteredCountText('expenses'));
   return row;
 }
 
@@ -752,22 +975,23 @@ function appendTrailingReceivedRow() {
   const row = addTrailingBlankReceivedRow();
   if (!row) return null;
   receivedSheet.sync();
-  setText(el('receivedRecordCount'), recordCountText(receivedRows, isBlankReceivedRow));
+  setText(el('receivedRecordCount'), filteredCountText('received'));
   return row;
 }
 
 // When the working date changes, the waiting empty rows take the new date.
 function syncTrailingBlankRows() {
   const pairs = [
-    { list: rows, sheet: expenseSheet, blank: isBlankExpenseRow, loaded: expensesLoaded, append: appendTrailingExpenseRow, count: 'recordCount' },
-    { list: receivedRows, sheet: receivedSheet, blank: isBlankReceivedRow, loaded: receivedLoaded, append: appendTrailingReceivedRow, count: 'receivedRecordCount' }
+    { kind: 'expenses', list: rows, view: expView, sheet: expenseSheet, blank: isBlankExpenseRow, loaded: expensesLoaded, append: appendTrailingExpenseRow, count: 'recordCount' },
+    { kind: 'received', list: receivedRows, view: recView, sheet: receivedSheet, blank: isBlankReceivedRow, loaded: receivedLoaded, append: appendTrailingReceivedRow, count: 'receivedRecordCount' }
   ];
-  pairs.forEach(({ list, sheet, blank, loaded, append }) => {
+  pairs.forEach(({ kind, list, view, sheet, blank, loaded, append }) => {
     if (!loaded) return;
     const last = list[list.length - 1];
     if (last && blank(last)) {
-      last.entry_date = workDate();
-      const input = sheet.rowElement(list.length - 1)?.querySelector('input[data-field="entry_date"]');
+      last.entry_date = filterEntryDate(kind);
+      const shown = view || list;
+      const input = shown[shown.length - 1] === last ? sheet.rowElement(shown.length - 1)?.querySelector('input[data-field="entry_date"]') : null;
       if (input) input.value = last.entry_date;
     } else {
       append();
@@ -1983,8 +2207,10 @@ function renderTable() {
   addTrailingBlankExpenseRow();
   resetSheetSelection(table);
   if (rows.length) el('recentDates').innerHTML = recentDateOptions().map(date => `<option value="${date}"></option>`).join('');
+  expView = buildDateView('expenses');
   expenseSheet.refresh();
-  setText(el('recordCount'), recordCountText(rows, isBlankExpenseRow));
+  setText(el('recordCount'), filteredCountText('expenses'));
+  paintDateFilter('expenses');
   updateToolbar();
 }
 
@@ -2172,8 +2398,10 @@ function renderReceivedTable() {
   addTrailingBlankReceivedRow();
   resetSheetSelection(el('receivedTable'));
   if (receivedRows.length) el('recentReceivedDates').innerHTML = recentDateOptions().map(date => `<option value="${date}"></option>`).join('');
+  recView = buildDateView('received');
   receivedSheet.refresh();
-  setText(el('receivedRecordCount'), recordCountText(receivedRows, isBlankReceivedRow));
+  setText(el('receivedRecordCount'), filteredCountText('received'));
+  paintDateFilter('received');
   updateReceivedToolbar();
 }
 
@@ -2411,14 +2639,14 @@ async function saveChanges() {
 // Every row touched by the current cell selection is deleted (or the clicked row when
 // nothing is selected). Locked (older) rows and the empty row at the bottom are skipped.
 const DELETE_TARGETS = {
-  expenses: { section: 'expenses', table: () => table, list: () => rows, set: list => { rows = list; }, selected: () => selectedClientId, clearSelected: () => { selectedClientId = null; }, dbTable: 'expense_records', dateField: 'entry_date', commit: 'expense', blank: row => isBlankExpenseRow(row), button: () => deleteButton, noun: 'expense' },
-  received: { section: 'received', table: () => el('receivedTable'), list: () => receivedRows, set: list => { receivedRows = list; }, selected: () => selectedReceivedClientId, clearSelected: () => { selectedReceivedClientId = null; }, dbTable: 'received_records', dateField: 'entry_date', commit: 'received', blank: row => isBlankReceivedRow(row), button: () => receivedDeleteButton, noun: 'received' },
+  expenses: { section: 'expenses', table: () => table, list: () => rows, view: () => expView || rows, set: list => { rows = list; }, selected: () => selectedClientId, clearSelected: () => { selectedClientId = null; }, dbTable: 'expense_records', dateField: 'entry_date', commit: 'expense', blank: row => isBlankExpenseRow(row), button: () => deleteButton, noun: 'expense' },
+  received: { section: 'received', table: () => el('receivedTable'), list: () => receivedRows, view: () => recView || receivedRows, set: list => { receivedRows = list; }, selected: () => selectedReceivedClientId, clearSelected: () => { selectedReceivedClientId = null; }, dbTable: 'received_records', dateField: 'entry_date', commit: 'received', blank: row => isBlankReceivedRow(row), button: () => receivedDeleteButton, noun: 'received' },
   cash: { section: 'cash_vault', table: () => el('cashCountTable'), list: () => cashCounts, set: list => { cashCounts = list; }, selected: () => selectedCashClientId, clearSelected: () => { selectedCashClientId = null; }, dbTable: 'cash_vault_counts', dateField: 'count_date', commit: null, blank: () => false, button: () => cashDeleteButton, noun: 'cash count' }
 };
 
 function rowsSelectedFor(kind) {
   const target = DELETE_TARGETS[kind];
-  const list = target.list();
+  const list = (target.view || target.list)();
   const range = sheetConfigs.get(target.table())?.lastRange;
   let picked = [];
   if (range) picked = list.slice(range.minRow, range.maxRow + 1);
@@ -3392,11 +3620,11 @@ const sheetConfigs = new Map();
 const expenseSheet = registerSpreadsheet(table, {
   columns: COLUMNS,
   amountFields: AMOUNT_FIELDS,
-  getRows: () => rows,
+  getRows: () => expView || rows,
   buildRow: createExpenseRowElement,
   rowHeight: 32,
-  emptyHtml: 'No expense entries yet. Select “Add row” to create your first entry.',
-  makeRow: makeEmptyRow,
+  emptyHtml: () => (expView ? `No expense entries for ${escapeHtml(dateFilterLabel('expenses', true))}. <button type="button" class="df-clear-inline" data-df-clear="expenses">Show all dates</button>` : 'No expense entries yet. Select “Add row” to create your first entry.'),
+  makeRow: () => viewRow('expenses', makeEmptyRow()),
   autosaveKey: 'expenses',
   sumElementId: 'expensesSelectionSum',
   sumKinds: ['amount', 'total'],
@@ -3407,11 +3635,11 @@ const expenseSheet = registerSpreadsheet(table, {
 const receivedSheet = registerSpreadsheet(el('receivedTable'), {
   columns: RECEIVING_COLUMNS,
   amountFields: RECEIVING_AMOUNT_FIELDS,
-  getRows: () => receivedRows,
+  getRows: () => recView || receivedRows,
   buildRow: createReceivedRowElement,
   rowHeight: 36,
-  emptyHtml: 'No received entries yet. Select “Add row” to create your first entry.',
-  makeRow: makeEmptyReceivedRow,
+  emptyHtml: () => (recView ? `No received entries for ${escapeHtml(dateFilterLabel('received', true))}. <button type="button" class="df-clear-inline" data-df-clear="received">Show all dates</button>` : 'No received entries yet. Select “Add row” to create your first entry.'),
+  makeRow: () => viewRow('received', makeEmptyReceivedRow()),
   autosaveKey: 'received',
   sumElementId: 'receivedSelectionSum',
   sumKinds: ['amount', 'total'],
@@ -3845,7 +4073,10 @@ function openSearchResult(item) {
   if (!item) return;
   closeSearch();
   setActiveTab(item.source.tab);
-  const list = item.source.list();
+  // A filtered sheet that hides this entry goes back to "All dates" first.
+  const shownList = item.source.key === 'expenses' ? expView : item.source.key === 'received' ? recView : null;
+  if (shownList && !shownList.some(row => row.clientId === item.clientId)) setDateFilter(item.source.key, { mode: 'all' });
+  const list = item.source.key === 'expenses' ? (expView || rows) : item.source.key === 'received' ? (recView || receivedRows) : item.source.list();
   let index = list.findIndex(row => row.clientId === item.clientId);
   if (index < 0) index = item.index;
   const tableElement = item.source.table();

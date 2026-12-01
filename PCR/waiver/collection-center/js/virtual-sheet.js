@@ -116,9 +116,10 @@ export function createVirtualSheet({
     start = 0;
     end = 0;
     if (!total) {
-      if (emptyHtml) {
+      const emptyText = typeof emptyHtml === 'function' ? emptyHtml() : emptyHtml;
+      if (emptyText) {
         emptyRow = document.createElement('tr');
-        emptyRow.innerHTML = `<td class="empty-state" colspan="${columnCount}">${emptyHtml}</td>`;
+        emptyRow.innerHTML = `<td class="empty-state" colspan="${columnCount}">${emptyText}</td>`;
         tbody.replaceChildren(emptyRow);
       } else {
         tbody.replaceChildren();
