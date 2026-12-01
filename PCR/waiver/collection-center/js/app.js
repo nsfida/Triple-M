@@ -1,9 +1,9 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL } from './backend.js?v=cc-4';
 import { createVirtualSheet } from './virtual-sheet.js?v=recon-8';
-import { setupReceiptImport } from './receipt-import.js?v=recon-8';
+import { setupReceiptImport } from './receipt-import.js?v=20';
 import { createRefundMessenger } from './refunds.js?v=recon-8';
-import { createReports } from './reports.js?v=recon-8';
-import { createAccountPanel } from './account-panel.js?v=recon-8';
+import { createReports } from './reports.js?v=20';
+import { createAccountPanel } from './account-panel.js?v=20';
 import { createRestore } from './restore.js?v=cc-3';
 import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
 
@@ -116,6 +116,15 @@ const SECTION_KEYS = ['cash_vault', 'expenses', 'received'];
 let permissions = { cash_vault: 'none', expenses: 'none', received: 'none', export: false, import: false };
 const canEdit = section => permissions[section] === 'edit';
 const canView = section => permissions[section] === 'view' || permissions[section] === 'edit';
+// Detailed permissions (PRS Users & access, SQL_010). Users without them keep their old access.
+let permUser = null;
+const perm = (area, action = 'view') => (window.PCR && PCR.Perms ? PCR.Perms.can(permUser, area, action) : true);
+const AREA_OF = { expenses: 'cc.expenses', received: 'cc.received', cash_vault: 'cc.cash_vault' };
+const canAdd = section => perm(AREA_OF[section], 'add');
+const canChange = section => perm(AREA_OF[section], 'edit');
+const canDelete = section => perm(AREA_OF[section], 'delete');
+const isAdminUser = () => currentUser?.role === 'owner';
+const canSettings = () => isAdminUser() || perm('cc.settings', 'edit');
 const SECTION_BY_SHEET = { expenses: 'expenses', received: 'received', cash: 'cash_vault', expense_records: 'expenses', received_records: 'received' };
 const sectionOf = key => SECTION_BY_SHEET[key] || key;
 
@@ -287,8 +296,11 @@ function isRecentlyEntered(row) {
   return Number.isNaN(created.getTime()) || localDateString(created) >= editCutoffDate();
 }
 
-function isRowLocked() {
-  return false;
+// A saved row is read-only for users without "Edit" on that section (new rows: "Add").
+function isRowLocked(row, dateField) {
+  if (!row || !row.id || !permUser) return false;
+  const section = dateField === 'count_date' ? 'cash_vault' : ('supplier' in row || 'spent_by' in row) ? 'expenses' : 'received';
+  return !canChange(section);
 }
 
 function withEditWindow(text) {
@@ -299,7 +311,7 @@ function warnLockedEdit(action = 'edit') {
   const now = Date.now();
   if (now - lastLockToastAt < 1200) return;
   lastLockToastAt = now;
-  showToast(`Editing is not allowed for older entries. Only entries from the last ${EDIT_WINDOW_DAYS} days (${formatDmy(editCutoffDate())} onward) can be ${action === 'delete' ? 'deleted' : 'changed'}. This entry is locked.`, true);
+  showToast(`Your access does not allow ${action === 'delete' ? 'deleting' : 'changing'} saved entries here. Ask an administrator (Users & access).`, true);
 }
 
 function escapeHtml(value) {
@@ -870,9 +882,53 @@ async function saveLinkPayout(weekStart, record) {
 }
 
 async function loadStaffTransactions() {
-  const { data, error } = await supabase.from('staff_balance_transactions').select('txn_date, amount').order('txn_date');
+  const { data, error } = await supabase.from('staff_balance_transactions').select('id, txn_date, amount, note, person_id').order('txn_date');
   if (error) return [];
-  return data || [];
+  const list = data || [];
+  // person names for the day report (best effort)
+  if (list.length && !staffNames.size) {
+    const people = await supabase.from('cash_people').select('id, name');
+    (people.data || []).forEach(person => staffNames.set(person.id, person.name));
+  }
+  list.forEach(txn => { txn.person = staffNames.get(txn.person_id) || ''; });
+  return list;
+}
+const staffNames = new Map();
+
+// ---- Cash differences (SQL_010): why a day's counted cash differs from the expected cash ----
+let cashDiffManaged = true;
+async function loadCashDifferences({ from = null, to = null } = {}) {
+  if (!perm('cc.differences', 'view') && !perm('cc.reports', 'view')) return { rows: [], managed: true };
+  let query = supabase.from('cash_differences').select('*').order('diff_date');
+  if (from) query = query.gte('diff_date', from);
+  if (to) query = query.lte('diff_date', to);
+  const { data, error } = await query;
+  if (error) { cashDiffManaged = !/Unknown table|does not exist|schema cache|could not find/i.test(error.message || ''); return { rows: [], managed: cashDiffManaged, error }; }
+  cashDiffManaged = true;
+  return { rows: data || [], managed: true };
+}
+async function saveCashDifference(record) {
+  const { data, error } = await supabase.from('cash_differences').upsert(record, { onConflict: 'diff_date' }).select('*');
+  if (error) throw new Error(/Unknown table|does not exist|schema cache/i.test(error.message || '') ? 'Run migrations/SQL_010.sql in Supabase first.' : explainLedgerError(error));
+  return Array.isArray(data) ? data[0] : data;
+}
+// Posts a cash adjustment for a day (cash short → Expenses · Misc Exp.; cash over → Received · Others).
+function postCashAdjustment({ date, cents, note }) {
+  const amount = Math.abs(cents);
+  const ref = `CD-${String(date).replace(/-/g, '')}`;
+  if (cents < 0) {
+    if (!canAdd('expenses')) throw new Error('Your access does not allow adding Expenses.');
+    addExpenseEntries([{ entry_date: date, supplier: 'CASH DIFFERENCE (short)', spent_by: currentUser?.name || '', invoice_number: ref, transaction_type: 'Cash', amounts: { misc_exp: amount } }]);
+    return { ledger: 'expenses', column: 'misc_exp', amount: amount / 100, ref, note: note || '' };
+  }
+  if (!canAdd('received')) throw new Error('Your access does not allow adding Received entries.');
+  addReceivedEntries([{ entry_date: date, name: 'CASH DIFFERENCE (excess)', merchant: `${ref} · cash count ${formatDmy(date)}`, transaction_type: 'Cash', amounts: { others: amount } }]);
+  return { ledger: 'received', column: 'others', amount: amount / 100, ref, note: note || '' };
+}
+// Opens a sheet on a given working date (Day report → "Open in Received / Expenses / Cash Vault").
+function openSheetOn(tab, date) {
+  if (date) { el('cashAsOfDate').value = date; el('cashAsOfDate').dispatchEvent(new Event('change')); }
+  setActiveTab(tab);
 }
 
 let refundTableMissingWarned = false;
@@ -1010,7 +1066,7 @@ function addReceivedEntries(entries) {
   return prepared.length;
 }
 
-const canManagePaymentTypes = () => currentUser?.role === 'owner' && paymentTypesManaged;
+const canManagePaymentTypes = () => canSettings() && paymentTypesManaged;
 
 function focusTrailingRow(tableElement, list, selectSetter) {
   const last = list[list.length - 1];
@@ -1083,7 +1139,7 @@ function makeEmptyReceivedRow() {
 
 const TAB_SECTION = { 'cash-vault': 'cash_vault', expenses: 'expenses', received: 'received', reports: 'reports' };
 // Reports needs view access to Expenses or Received (each part shows what the user may see).
-const canViewTab = tab => (tab === 'reports' ? canView('received') || canView('expenses') : canView(TAB_SECTION[tab]));
+const canViewTab = tab => (tab === 'reports' ? (canView('received') || canView('expenses') || canView('cash_vault')) && perm('cc.reports', 'view') : canView(TAB_SECTION[tab]));
 
 function firstVisibleTab() {
   return ['cash-vault', 'expenses', 'received', 'reports'].find(canViewTab) || 'cash-vault';
@@ -1094,8 +1150,8 @@ function applySectionVisibility() {
   document.querySelectorAll('.tab-button').forEach(button => {
     button.classList.toggle('hidden', !canViewTab(button.dataset.tab));
   });
-  el('exportExcelButton').classList.toggle('hidden', !permissions.export);
-  el('restoreButton')?.classList.toggle('hidden', currentUser?.role !== 'owner');
+  el('exportExcelButton').classList.toggle('hidden', !perm('cc.backup', 'export'));
+  el('restoreButton')?.classList.toggle('hidden', !perm('cc.backup', 'import'));
   el('cashStaffCard').classList.toggle('is-disabled', !canView('cash_vault'));
 }
 
@@ -1204,7 +1260,7 @@ function renderCashCountCell(row, column) {
 
 function updateCashCountToolbar() {
   updateSyncIndicatorSoon();
-  cashAddButton.disabled = !canEdit('cash_vault');
+  cashAddButton.disabled = !canAdd('cash_vault');
   updateDeleteButton('cash');
   setText(el('cashVaultPermissionNote'), accessNoteText('cash_vault'));
 }
@@ -1505,13 +1561,13 @@ async function loadCashVault() {
     cashVaultLoaded = true;
     announceRestoredChanges();
     cashVaultLoading = false;
-    cashAddButton.disabled = !canEdit('cash_vault');
+    cashAddButton.disabled = !canAdd('cash_vault');
     const hasDirty = cashCounts.some(row => row._dirty && !isBlankCashRow(row));
     setCashVaultStatus(hasDirty ? UNSYNCED_TEXT : 'All changes saved', hasDirty ? 'dirty' : 'normal');
     updateSyncIndicatorSoon();
   } catch (error) {
     cashVaultLoading = false;
-    cashAddButton.disabled = !canEdit('cash_vault');
+    cashAddButton.disabled = !canAdd('cash_vault');
     setCashVaultStatus('Could not load cash counts', 'error');
     showToast(`Unable to load Cash Vault counts: ${explainLedgerError(error)}.`, true);
   }
@@ -1933,27 +1989,29 @@ function renderTable() {
 }
 
 function accessNoteText(section = 'expenses') {
-  return withEditWindow(currentUser?.role === 'owner' ? 'Administrator · full access' : (canEdit(section) ? 'Edit access' : 'View-only access'));
+  if (isAdminUser()) return 'Administrator · full access';
+  const acts = ['add', 'edit', 'delete', 'import', 'export'].filter(a => perm(AREA_OF[section], a));
+  return acts.length ? `You can: view, ${acts.join(', ')}` : 'View-only access';
 }
 
-const canImportAnything = () => Boolean(permissions.import) && (canEdit('expenses') || canEdit('received'));
+const canImportAnything = () => perm('cc.expenses', 'import') || perm('cc.received', 'import');
 
 function updateToolbar() {
   updateSyncIndicatorSoon();
-  addButton.disabled = !canEdit('expenses');
-  el('importReceiptsButton').disabled = !canImportAnything();
-  el('importReceiptsButton').classList.toggle('hidden', !permissions.import);
-  el('changeTypeExpensesButton').disabled = !canEdit('expenses');
+  addButton.disabled = !canAdd('expenses');
+  el('importReceiptsButton').disabled = !perm('cc.expenses', 'import');
+  el('importReceiptsButton').classList.toggle('hidden', !perm('cc.expenses', 'import'));
+  el('changeTypeExpensesButton').disabled = !canChange('expenses');
   updateDeleteButton('expenses');
   setText(el('permissionNote'), accessNoteText('expenses'));
 }
 
 function updateReceivedToolbar() {
   updateSyncIndicatorSoon();
-  receivedAddButton.disabled = !canEdit('received');
-  el('changeTypeReceivedButton').disabled = !canEdit('received');
-  el('importReceivedButton').disabled = !canImportAnything();
-  el('importReceivedButton').classList.toggle('hidden', !permissions.import);
+  receivedAddButton.disabled = !canAdd('received');
+  el('changeTypeReceivedButton').disabled = !canChange('received');
+  el('importReceivedButton').disabled = !perm('cc.received', 'import');
+  el('importReceivedButton').classList.toggle('hidden', !perm('cc.received', 'import'));
   updateDeleteButton('received');
   setText(el('receivedPermissionNote'), accessNoteText('received'));
 }
@@ -2013,11 +2071,12 @@ async function callAccess(action, payload = {}) {
 async function loadWorkspace() {
   const [info] = await Promise.all([callAccess('me'), loadPaymentTypes(), loadCompany()]);
   currentUser = { ...info, name: info.name || info.label || (info.role === 'owner' ? 'Owner' : 'User') };
+  permUser = { role: info.role === 'owner' ? 'admin' : 'agent', perms: info.perms || null, cc: info.permissions || {}, vc_access: info.vc_access, dw_access: info.dw_role && info.dw_role !== 'none' };
   permissions = normalisePermissions(info);
   canWrite = SECTION_KEYS.some(canEdit);
   accountPanel.setUser(currentUser, permissions);
   applySectionVisibility();
-  addButton.disabled = !canEdit('expenses');
+  addButton.disabled = !canAdd('expenses');
   saveButton.disabled = true;
   deleteButton.disabled = true;
   el('permissionNote').textContent = accessNoteText('expenses');
@@ -2074,7 +2133,7 @@ async function loadExpenses() {
   try { data = await fetchAllRows('expense_records', ['entry_date', 'sort_order', 'created_at', 'id']); } catch (loadError) { error = loadError; }
   if (error) {
     expensesLoading = false;
-    addButton.disabled = !canEdit('expenses');
+    addButton.disabled = !canAdd('expenses');
     setSheetStatus('Could not load records', 'error');
     showToast(`Unable to load expenses: ${explainLedgerError(error)}`, true);
     return;
@@ -2090,7 +2149,7 @@ async function loadExpenses() {
   expensesLoaded = true;
   expensesLoading = false;
   announceRestoredChanges();
-  addButton.disabled = !canEdit('expenses');
+  addButton.disabled = !canAdd('expenses');
   const hasDirty = rows.some(row => row._dirty && !isBlankExpenseRow(row));
   setSheetStatus(hasDirty ? UNSYNCED_TEXT : 'All changes saved', hasDirty ? 'dirty' : 'normal');
   scheduleCashPositionRender();
@@ -2128,7 +2187,7 @@ async function loadReceived() {
   try { data = await fetchAllRows('received_records', ['entry_date', 'sort_order', 'created_at', 'id']); } catch (loadError) { error = loadError; }
   if (error) {
     receivedLoading = false;
-    receivedAddButton.disabled = !canEdit('received');
+    receivedAddButton.disabled = !canAdd('received');
     receivedSheetStatus.textContent = 'Could not load records';
     receivedSheetStatus.classList.add('error');
     showToast(`Unable to load received records: ${explainLedgerError(error)}`, true);
@@ -2145,7 +2204,7 @@ async function loadReceived() {
   receivedLoaded = true;
   receivedLoading = false;
   announceRestoredChanges();
-  receivedAddButton.disabled = !canEdit('received');
+  receivedAddButton.disabled = !canAdd('received');
   const hasDirty = receivedRows.some(row => row._dirty && !isBlankReceivedRow(row));
   receivedSheetStatus.textContent = hasDirty ? UNSYNCED_TEXT : 'All changes saved';
   receivedSheetStatus.classList.toggle('dirty', hasDirty);
@@ -2372,16 +2431,16 @@ function updateDeleteButton(kind) {
   const button = target.button();
   if (!button) return;
   const count = rowsSelectedFor(kind).length;
-  button.disabled = !canEdit(target.section) || count === 0;
+  button.disabled = !canDelete(target.section) || count === 0;
   button.textContent = count > 1 ? `Delete Selected Rows (${count})` : 'Delete Selected Row';
 }
 
 async function deleteSelectedRows(kind) {
   const target = DELETE_TARGETS[kind];
-  if (!canEdit(target.section)) return;
+  if (!canDelete(target.section)) { warnLockedEdit('delete'); return; }
   const picked = rowsSelectedFor(kind);
   if (!picked.length) { showToast('Select the row or rows to delete first.', true); return; }
-  const locked = picked.filter(row => isRowLocked(row, target.dateField));
+  const locked = [];
   const deletable = picked.filter(row => !locked.includes(row));
   if (!deletable.length) { warnLockedEdit('delete'); return; }
   const dates = [...new Set(deletable.map(row => row[target.dateField]).filter(Boolean))].sort();
@@ -2695,6 +2754,7 @@ async function requestSignOut() {
   signOutToLogin();
 }
 
+document.addEventListener('cc:signout', () => requestSignOut());
 el('cashStaffCard').addEventListener('click', () => { if (canView('cash_vault')) openCashPeoplePanel(); });
 el('cashStaffCard').addEventListener('keydown', event => {
   if ((event.key === 'Enter' || event.key === ' ') && canView('cash_vault')) { event.preventDefault(); openCashPeoplePanel(); }
@@ -3475,7 +3535,7 @@ function renderTypeChange() {
     <div class="tc-types">
       ${types.map(type => `<label class="tc-type ${typeChange.to === type.name ? 'on' : ''}"><input type="radio" name="tcTo" value="${escapeHtml(type.name)}" ${typeChange.to === type.name ? 'checked' : ''}><strong>${escapeHtml(type.name)}</strong><small>${type.counts_as_cash ? 'Counts as cash' : 'Not cash'}</small></label>`).join('')}
     </div>
-    ${currentUser?.role === 'owner' ? '<p class="sp-help">Need another type? Add it in Settings → Payment types.</p>' : ''}
+    ${canSettings() ? '<p class="sp-help">Need another type? Add it in Settings → Payment types.</p>' : ''}
 
     <div class="tc-summary ${count && typeChange.to ? 'ready' : ''}">
       <strong>${typeChange.to ? `${count} row${count === 1 ? '' : 's'} will change to ${escapeHtml(typeChange.to)}` : `${count} row${count === 1 ? '' : 's'} can change`}</strong>
@@ -3864,6 +3924,7 @@ el('closeTypeChangePanel').addEventListener('click', () => el('typeChangePanel')
 
 const accountPanel = createAccountPanel({
   callAccess,
+  canSettings: () => canSettings(),
   showToast,
   signOut: () => requestSignOut(),
   getPaymentTypes: () => paymentTypes,
@@ -3888,7 +3949,7 @@ const restorePanel = createRestore({
   reloadPaymentTypes,
   showToast,
   canEdit,
-  isOwner: () => currentUser?.role === 'owner',
+  isOwner: () => perm('cc.backup', 'import'),
   editStart: () => editCutoffDate(),
   flush: async () => { if (pendingChangeCount() > 0) await syncAll(); }
 });
@@ -3962,9 +4023,16 @@ reports = createReports({
   ensureCashCountsLoaded: async () => { if (canView('cash_vault') && !cashVaultLoaded) await loadCashVault(); },
   canViewCash: () => canView('cash_vault'),
   loadStaffTransactions,
+  loadCashDifferences,
+  saveCashDifference,
+  postCashAdjustment,
+  openSheetOn,
+  perm,
+  canAdd,
+  userName: () => currentUser?.name || currentUser?.label || '',
   getLinkPayouts: () => ({ ...linkPayouts }),
   saveLinkPayout,
-  canMarkPayouts: () => currentUser?.role === 'owner',
+  canMarkPayouts: () => canSettings(),
   ensureExpensesLoaded,
   ensureReceivedLoaded,
   loadCollectionReports,

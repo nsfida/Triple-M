@@ -106,7 +106,15 @@ const State = {
   ui: { fleet: { chip: 'active', make: '', reg: '', loc: '' }, wo: { chip: 'active' }, reg: { chip: 'attention' }, salik: { chip: 'all' }, rates: { mode: 'models' } }
 };
 const canEdit = () => State.level === 'edit';
-const isAdmin = () => State.user && State.user.role === 'admin';
+const isAdmin = () => State.user && PCR.Perms.isAdmin(State.user);
+/** Detailed permission (Users & access): can('vc.workorders', 'delete') */
+const can = (area, action) => PCR.Perms.can(State.user, area, action || 'view');
+/** Which permission area a vehicle field belongs to */
+const fieldArea = k => /^salik/.test(k) ? 'vc.salik' : (/^rate/.test(k) || ['deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate'].includes(k)) ? 'vc.rates' : /^reg/.test(k) ? 'vc.registrations' : 'vc.fleet';
+const canField = k => can(fieldArea(k), 'edit');
+const VIEW_AREA = { dashboard: 'vc.dashboard', fleet: 'vc.fleet', registrations: 'vc.registrations', salik: 'vc.salik', rates: 'vc.rates',
+  workorders: 'vc.workorders', import: 'vc.import', reports: 'vc.reports', activity: 'vc.activity', settings: 'vc.settings' };
+const viewAllowed = v => v === 'import' ? (can('vc.import', 'import') || can('vc.salik', 'import')) : can(VIEW_AREA[v]);
 const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1000, currency: 'AED', vat_rate: 5 }, State.settings.general || {});
 
 /* ------------------------------ helpers ------------------------------ */
@@ -240,7 +248,7 @@ const App = {
       $('#views').innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('database')}</div><h3>The Vehicles Center could not be opened</h3><p>${U.esc(e.message)}</p><button class="btn btn-primary" onclick="location.reload()">${icon('refresh')}Try again</button></div>`;
       return;
     }
-    this.enter();
+    await this.enter();
     this.hideBoot();
   },
   hideBoot() { const b = $('#boot'); if (!b) return; b.classList.add('out'); setTimeout(() => b.remove(), 350); },
@@ -276,14 +284,14 @@ const App = {
     if (Views[v] && Views[v].update && State.built[v]) Views[v].update($('#view-' + v));
     else this.route();
   },
-  enter() {
+  async enter() {
     $('#app').hidden = false;
-    const u = State.user || {};
-    $('#userName').textContent = u.full_name || u.username;
-    $('#userRole').textContent = u.role === 'admin' ? 'Administrator' : canEdit() ? 'Vehicles · can edit' : 'Vehicles · view only';
-    $('#userAvatar').textContent = U.initials(u.full_name || u.username);
-    $('#navApps').innerHTML = Apps.navHtml('vc', u);
-    $('#addVehicleBtn').hidden = !canEdit();
+    await PCR.Shell.mount('vc', State.user);
+    PCR.Shell.nav(VIEW_AREA);
+    const imp = $('#nav a[data-view="import"]'); if (imp) imp.hidden = !viewAllowed('import');
+    PCR.Shell.nav({});
+    PCR.DataTable.canExport = () => can(State.view === 'workorders' ? 'vc.workorders' : State.view === 'reports' ? 'vc.reports' : 'vc.fleet', 'export');
+    $('#addVehicleBtn').hidden = !can('vc.fleet', 'add');
     try { if (localStorage.getItem('dw_side') === 'collapsed') $('#app').classList.add('collapsed'); } catch (e) { /* */ }
     this.bindShell();
     this.badges();
@@ -291,7 +299,7 @@ const App = {
   },
   bindShell() {
     window.addEventListener('hashchange', () => this.route());
-    $('#logoutBtn').addEventListener('click', async () => { if (await Modal.confirm('Sign out?', 'You will need your user ID and password to sign in again.', 'Sign out')) this.logout(); });
+    if ($('#logoutBtn')) $('#logoutBtn').addEventListener('click', async () => { if (await Modal.confirm('Sign out?', 'You will need your user ID and password to sign in again.', 'Sign out')) this.logout(); });
     $('#refreshBtn').addEventListener('click', () => this.load(false, true).catch(e => Toast.err('Could not reload', e.message)));
     $('#addVehicleBtn').addEventListener('click', () => Forms.vehicle(null));
     Theme.bindButton($('#themeBtn'));
@@ -348,12 +356,13 @@ const App = {
   route() {
     let v = (location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard');
     if (!VIEW_META[v]) v = 'dashboard';
+    if (!viewAllowed(v)) { const first = Object.keys(VIEW_META).find(viewAllowed); if (first && first !== v) { location.replace('#/' + first); return; } }
     State.view = v;
     $$('#nav a[data-view]').forEach(a => a.classList.toggle('active', a.dataset.view === v));
     $$('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
     $('#pageTitle').textContent = VIEW_META[v][0];
     $('#pageSub').textContent = VIEW_META[v][1];
-    document.title = VIEW_META[v][0] + ' · Vehicles Center';
+    PCR.Shell.title(VIEW_META[v][0]);
     const el = $('#view-' + v);
     const always = ['dashboard', 'activity', 'settings', 'reports'];
     if (always.includes(v) || !State.built[v]) { Views[v].build(el); State.built[v] = true; }
@@ -380,7 +389,7 @@ Views.dashboard = {
     if (!all.length) {
       el.innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('car')}</div><h3>No vehicles yet</h3>
         <p>Import the RTA <b>Report Of Vehicles</b> file (my-vehicles.xls) to load the whole fleet in one go, or add vehicles one by one.</p>
-        <div class="btn-group">${canEdit() ? `<a class="btn btn-primary" href="#/import">${icon('upload')}Import vehicles</a><button class="btn" id="dbAdd">${icon('plus')}Add a vehicle</button>` : '<span class="muted">Ask an editor to import the fleet.</span>'}</div></div>`;
+        <div class="btn-group">${can('vc.import', 'import') || can('vc.fleet', 'add') ? `${can('vc.import', 'import') ? `<a class="btn btn-primary" href="#/import">${icon('upload')}Import vehicles</a>` : ''}${can('vc.fleet', 'add') ? `<button class="btn" id="dbAdd">${icon('plus')}Add a vehicle</button>` : ''}` : '<span class="muted">Ask an editor to import the fleet.</span>'}</div></div>`;
       const a = $('#dbAdd', el); if (a) a.addEventListener('click', () => Forms.vehicle(null));
       return;
     }
@@ -398,7 +407,7 @@ Views.dashboard = {
         <div class="grow"><h2>${greet}, ${U.esc((State.user.full_name || State.user.username).split(' ')[0])}</h2>
           <p>${U.int(act.length)} vehicles in the active fleet · ${U.int(by('available'))} available · ${U.int(by('rented'))} rented (${util}% utilisation) · ${U.int(expired.length + due.length)} registrations need attention.</p></div>
         <div class="btn-group">
-          ${canEdit() ? `<a class="btn" href="#/import">${icon('upload')}Import / renew</a><button class="btn" id="dbWo">${icon('wrench')}New work order</button>` : ''}
+          ${can('vc.import', 'import') ? `<a class="btn" href="#/import">${icon('upload')}Import / renew</a>` : ''}${can('vc.workorders', 'add') ? `<button class="btn" id="dbWo">${icon('wrench')}New work order</button>` : ''}
           <a class="btn" href="#/reports">${icon('chart')}Reports</a>
         </div>
       </div>
@@ -543,7 +552,7 @@ Views.fleet = {
       toolbar: `<div class="dd" data-dd><button class="btn btn-sm">${icon('csv')}Update CSV</button><div class="dd-menu">
           <button data-act="csv-filtered">${icon('download')}These vehicles → quick-update CSV</button><button data-act="csv-blank">${icon('doc')}Blank template (new cars)</button>
           ${canEdit() ? `<hr><button data-act="go-import">${icon('upload')}Upload a filled CSV…</button>` : ''}</div></div>`,
-      bulk: canEdit() ? `<button class="btn btn-xs btn-primary" data-bulk="status">${icon('flag')}Change status</button><button class="btn btn-xs" data-bulk="wo">${icon('wrench')}Work order</button>` : '',
+      bulk: canEdit() ? `${can('vc.fleet', 'edit') ? `<button class="btn btn-xs btn-primary" data-bulk="status">${icon('flag')}Change status</button>` : ''}${can('vc.workorders', 'add') ? `<button class="btn btn-xs" data-bulk="wo">${icon('wrench')}Work order</button>` : ''}` : '',
       onRowClick: v => Drawer.open(v.id)
     });
     el.addEventListener('click', e => {
@@ -715,7 +724,7 @@ const Drawer = {
           <div><h2>${U.esc(V.title(v))}</h2><p>${R.plate(v)}<span class="mono">${U.esc(v.chassis_no)}</span>${v.fleet_no ? `<span class="tag">Fleet ${U.esc(v.fleet_no)}</span>` : ''}</p></div></div>
         <div class="dr-chips">${R.status(v.status)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.service_due ? '<span class="chip t-violet">Service due</span>' : ''}</div>
         <div class="dr-actions">
-          ${canEdit() ? `<button class="btn btn-sm btn-primary" id="drStatus">${icon('flag')}Change status</button>
+          ${can('vc.fleet', 'edit') ? `<button class="btn btn-sm btn-primary" id="drStatus">${icon('flag')}Change status</button>
           <button class="btn btn-sm" id="drWo">${icon('wrench')}New work order</button>
           <button class="btn btn-sm" id="drEdit">${icon('edit')}Edit</button>
           <button class="btn btn-sm" id="drNote">${icon('note')}Note</button>` : ''}
@@ -784,7 +793,7 @@ const Drawer = {
           <dt>Source</dt><dd class="small muted">${U.esc(v.source || 'manual')} · added ${U.fmtTS(v.created_at)}${v.created_by ? ' by ' + U.esc(v.created_by) : ''} · updated ${U.fmtTS(v.updated_at)}${v.updated_by ? ' by ' + U.esc(v.updated_by) : ''}</dd>
         </dl></div>
       ${v.notes ? `<div class="rm-item"><div class="meta"><span class="tag">Notes</span></div>${U.esc(v.notes)}</div>` : ''}
-      <div class="panel"><h4>${icon('wrench')}Work orders<span class="spacer"></span>${canEdit() ? `<button class="btn btn-xs" data-newwo>${icon('plus')}New</button>` : ''}</h4>${WO.mini(wos.slice(0, 3))}</div>
+      <div class="panel"><h4>${icon('wrench')}Work orders<span class="spacer"></span>${can('vc.workorders', 'add') ? `<button class="btn btn-xs" data-newwo>${icon('plus')}New</button>` : ''}</h4>${WO.mini(wos.slice(0, 3))}</div>
       <div class="panel"><h4>${icon('history')}Latest changes<span class="spacer"></span><button class="btn btn-xs" data-tab-go="history">All</button></h4>${this.events === null ? '<div class="skeleton" style="height:50px"></div>' : this.timeline(last)}</div>`;
   },
   tab_registration(v) {
@@ -816,13 +825,13 @@ const Drawer = {
       ${this.form(v, ['purchase_date', 'purchase_price', 'supplier', 'sale_date', 'sale_price', 'buyer'], 'fOwn')}`;
   },
   tab_workorders(v, wos) {
-    return `${canEdit() ? `<div><button class="btn btn-sm btn-primary" data-newwo>${icon('plus')}New work order</button></div>` : ''}
+    return `${can('vc.workorders', 'add') ? `<div><button class="btn btn-sm btn-primary" data-newwo>${icon('plus')}New work order</button></div>` : ''}
       <div class="panel"><h4>${icon('wrench')}Work orders · total ${gen().currency} ${U.money(U.sum(wos.filter(w => w.status !== 'cancelled'), w => +w.total))}</h4>${WO.mini(wos)}</div>`;
   },
   tab_details(v) {
     const dis = !canEdit();
     return `${GROUPS.map(g => `<div class="panel"><h4>${U.esc(g)}</h4><div class="form-grid vc-form" data-group="${U.esc(g)}">${FIELDS.filter(f => f.g === g && f.k !== 'status').map(f => R.input(f, v[f.k], { disabled: dis, prefix: 'fAll_' })).join('')}</div></div>`).join('')}
-      ${dis ? '' : `<div class="vc-sticky-save"><button class="btn btn-primary" data-save="fAll">${icon('check')}Save all changes</button>${isAdmin() ? `<button class="btn btn-danger btn-sm" id="drDelete" style="margin-left:auto">${icon('trash')}Delete vehicle</button>` : ''}</div>`}`;
+      ${dis ? '' : `<div class="vc-sticky-save"><button class="btn btn-primary" data-save="fAll">${icon('check')}Save all changes</button>${can('vc.fleet', 'delete') ? `<button class="btn btn-danger btn-sm" id="drDelete" style="margin-left:auto">${icon('trash')}Delete vehicle</button>` : ''}</div>`}`;
   },
   tab_history() {
     return `${canEdit() ? `<div class="panel"><h4>${icon('note')}Add a note</h4><div class="grid" style="gap:8px"><textarea class="input" id="hnText" placeholder="E.g. scratch on rear bumper, customer complaint, police case number…" style="min-height:70px"></textarea><div><button class="btn btn-primary btn-sm" id="hnSave">${icon('check')}Save note</button></div></div></div>` : ''}
@@ -1018,7 +1027,7 @@ const WO = {
           <label class="switch"><input type="checkbox" id="woRelease" checked ${ro ? 'disabled' : ''}><i></i><span>When completed or cancelled, set the vehicle back to <b>Available</b></span></label>
         </div>
       </div>`,
-      foot: `${w && isAdmin() ? `<button class="btn btn-danger btn-sm" id="woDel" style="margin-right:auto">${icon('trash')}Delete</button>` : ''}
+      foot: `${w && can('vc.workorders', 'delete') ? `<button class="btn btn-danger btn-sm" id="woDel" style="margin-right:auto">${icon('trash')}Delete</button>` : ''}
         ${w ? `<button class="btn" id="woPrint">${icon('print')}Print</button>` : ''}<button class="btn" data-close>${ro ? 'Close' : 'Cancel'}</button>
         ${ro ? '' : `<button class="btn btn-primary" id="woSave">${icon('check')}${w ? 'Save' : 'Create'}</button><button class="btn btn-primary" id="woSavePrint">${icon('print')}${w ? 'Save & print' : 'Create & print'}</button>`}`,
       onOpen: m => {
@@ -1099,6 +1108,7 @@ const WO = {
       h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; } h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #6b7280; margin: 16px 0 6px; font-weight: 600; }
       .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 10px; }
       .co b { font-size: 14px; display: block; } .co small { color: #4b5563; display: block; }
+      .co-logo { display: flex; gap: 12px; align-items: center; } .co-logo .logo { width: 74px; height: auto; }
       .wo { text-align: right; } .wo .no { font: 600 16px/1.2 ui-monospace, Menlo, monospace; } .wo small { display: block; color: #4b5563; }
       .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 14px; } .grid div small { display: block; color: #6b7280; font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; } .grid div b { font-weight: 600; }
       .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; } .desc { white-space: pre-wrap; min-height: 54px; }
@@ -1109,7 +1119,7 @@ const WO = {
       .terms { margin-top: 18px; color: #4b5563; font-size: 10px; white-space: pre-wrap; } .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid #9ca3af; font-size: 10px; }
       .foot { position: fixed; bottom: 0; left: 0; right: 0; font-size: 9px; color: #9ca3af; display: flex; justify-content: space-between; }
     </style></head><body>
-      <div class="top"><div class="co"><b>${e(s.company_name || 'Premium Car Rentals')}</b>${s.company_address ? `<small>${e(s.company_address)}</small>` : ''}<small>${e([s.company_phone, s.company_trn ? 'TRN ' + s.company_trn : ''].filter(Boolean).join(' · '))}</small></div>
+      <div class="top"><div class="co co-logo"><img src="${PCR.Brand.logo}" alt="" class="logo"><div><b>${e(s.company_name || 'Premium Car Rentals')}</b>${s.company_address ? `<small>${e(s.company_address)}</small>` : ''}<small>${e([s.company_phone, s.company_trn ? 'TRN ' + s.company_trn : ''].filter(Boolean).join(' · '))}</small></div></div>
         <div class="wo"><h1>WORK ORDER</h1><div class="no">${e(w.wo_no)}</div><small>Opened ${e(U.fmtDate(w.opened_on))}${w.due_on ? ' · due ' + e(U.fmtDate(w.due_on)) : ''}</small><small><span class="chip">${e(WO_STATUS[w.status] ? WO_STATUS[w.status].label : w.status)}</span> <span class="chip">${e(PRIORITY[w.priority] ? PRIORITY[w.priority].label : w.priority)} priority</span></small></div></div>
       <h2>Vehicle</h2>
       <div class="box grid">
@@ -1143,7 +1153,7 @@ const WO = {
 Views.workorders = {
   build(el) {
     el.innerHTML = `<div class="section-head"><div><h2>Work orders</h2><p>Service, repairs and maintenance · click a row to open, edit or print</p></div><span class="spacer"></span>
-        ${canEdit() ? `<button class="btn btn-primary btn-sm" id="woNew">${icon('plus')}New work order</button>` : ''}</div>
+        ${can('vc.workorders', 'add') ? `<button class="btn btn-primary btn-sm" id="woNew">${icon('plus')}New work order</button>` : ''}</div>
       <div class="filter-chips" id="woChips"></div>
       <div class="filters"><label>${icon('filter')}Filter</label>
         <select class="select input-sm" id="woFType"><option value="">Any type</option>${Object.entries(WO_TYPES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
@@ -1212,7 +1222,7 @@ async function bulkUpdate(rows, label) {
 }
 /** inline input inside a table cell; saves on change */
 function inlineInput(v, k, type, w) {
-  if (!canEdit()) return v[k] == null || v[k] === '' ? '<span class="muted">—</span>' : (type === 'number' ? `<span class="amt">${U.money(v[k])}</span>` : `<span class="mono small">${U.esc(v[k])}</span>`);
+  if (!canField(k)) return v[k] == null || v[k] === '' ? '<span class="muted">—</span>' : (type === 'number' ? `<span class="amt">${U.money(v[k])}</span>` : `<span class="mono small">${U.esc(v[k])}</span>`);
   return `<input class="input input-sm vc-inline${type === 'number' ? ' right' : ' mono'}" type="${type}" ${type === 'number' ? 'step="0.01" min="0"' : ''} data-inline="${k}" data-id="${v.id}" value="${U.esc(v[k] == null ? '' : v[k])}" style="width:${w || 110}px">`;
 }
 function bindInline(el) {
@@ -1268,7 +1278,7 @@ Views.registrations = {
 Views.salik = {
   build(el) {
     el.innerHTML = `<div class="section-head"><div><h2>Salik tags</h2><p>Type a tag ID in the row and press Enter — it saves straight away. One tag per vehicle.</p></div><span class="spacer"></span>
-        ${canEdit() ? `<label class="btn btn-sm btn-primary" title="Salik “Vehicle and Tag List” Excel">${icon('upload')}Upload Salik list<input type="file" id="skFile" accept=".xls,.xlsx,.csv" hidden></label><button class="btn btn-sm" id="skPaste">${icon('list')}Paste a list</button>` : ''}</div>
+        ${can('vc.salik', 'import') ? `<label class="btn btn-sm btn-primary" title="Salik “Vehicle and Tag List” Excel">${icon('upload')}Upload Salik list<input type="file" id="skFile" accept=".xls,.xlsx,.csv" hidden></label><button class="btn btn-sm" id="skPaste">${icon('list')}Paste a list</button>` : ''}</div>
       <div class="filter-chips" id="skChips"></div><div id="skTable"></div>`;
     $('#skChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.salik.chip = c.dataset.chip; this.update(el); } });
     const p = $('#skPaste', el); if (p) p.addEventListener('click', () => this.paste());
@@ -1361,7 +1371,7 @@ Views.rates = {
     $$('#rtMode button', el).forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
     $('#rtModels', el).hidden = mode !== 'models'; $('#rtVehicles', el).hidden = mode !== 'vehicles';
     if (mode === 'vehicles') return State.tables.rates.setRows(V.active());
-    const groups = this.groups(); const ro = !canEdit();
+    const groups = this.groups(); const ro = !can('vc.rates', 'edit');
     this._groups = groups;
     $('#rtModels', el).innerHTML = `<div class="card dt"><div class="dt-scroll"><table class="tbl vc-rates"><thead><tr><th>Model</th><th class="right">Vehicles</th><th class="right">Rented</th>
         <th class="right">Daily</th><th class="right">Weekly</th><th class="right">Monthly</th>${ro ? '' : '<th style="width:96px"></th>'}</tr></thead><tbody>
@@ -1908,7 +1918,7 @@ Views.activity = {
 Views.settings = {
   build(el) {
     const g = gen(), w = Object.assign({ terms: '', show_prices: true, company_name: 'Premium Car Rentals', company_address: '', company_phone: '', company_trn: '' }, State.settings.work_order || {});
-    const ro = !canEdit() ? 'disabled' : '';
+    const ro = !can('vc.settings', 'edit') ? 'disabled' : '';
     el.innerHTML = `<div class="grid g-2">
       <div class="card"><div class="card-head"><div><h3>Alerts &amp; defaults</h3><p>Used by the dashboard, badges and work orders</p></div></div><div class="card-body grid" style="gap:14px">
         <div class="form-grid" style="grid-template-columns:1fr 1fr">
@@ -1937,7 +1947,7 @@ Views.settings = {
         <p class="small muted">One password for every module. At least 8 characters.</p></div></div>
       <div class="card"><div class="card-head"><div><h3>Users &amp; access</h3><p>One sign-in for every module</p></div></div><div class="card-body grid" style="gap:12px">
         <p class="muted">Each user gets <b>No access</b>, <b>View</b> or <b>Edit</b> for the Vehicles Center. View = see everything and download reports. Edit = add vehicles, import files, change status, rates, Salik tags and work orders. Deleting vehicles or work orders is for administrators only.</p>
-        ${isAdmin() ? `<div><a class="btn btn-primary btn-sm" href="${ROOT}collection-center/#users">${icon('user')}Manage users</a></div>` : '<p class="small muted">Ask an administrator to change access.</p>'}</div></div>
+        ${isAdmin() ? `<div><a class="btn btn-primary btn-sm" href="${ROOT}users/#/users">${icon('users')}Manage users</a></div>` : `<div><a class="btn btn-sm" href="${ROOT}users/#/me">${icon('user')}My account &amp; access</a></div>`}</div></div>
     </div>`;
     const s1 = $('#sgSave1', el);
     if (s1) s1.addEventListener('click', () => this.save('general', Object.assign({}, State.settings.general || {}, { reg_alert_days: +$('#sgReg', el).value || 30, service_alert_km: +$('#sgSvc', el).value || 0, vat_rate: +$('#sgVat', el).value || 0, currency: $('#sgCur', el).value.trim() || 'AED' })));

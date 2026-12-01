@@ -1,5 +1,5 @@
 /* =====================================================================
-   Premium Car Rentals workspace — home page (assets/js/home.js)
+   PRS · Premium Rental Solution — home page (assets/js/home.js)
    Sign-in for every module + the launcher with one tile per module.
    Links:  /                       home (sign in when needed)
            /?next=vehicles/#/fleet come back to a module after sign-in
@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
 'use strict';
-const { API, $, $$, icon, U, Toast, Modal, Apps, Theme, ROOT } = window.PCR;
+const { API, $, $$, icon, U, Toast, Modal, Apps, Theme, ROOT, Brand, Perms } = window.PCR;
 
 // Old deep links (index.html#/dashboard) belong to the Deposit Waiver module now
 const legacy = location.hash.replace(/^#\/?/, '');
@@ -25,7 +25,7 @@ function cleanUrl() { if (location.search || location.hash) history.replaceState
 /* ---------------------------- sign in ---------------------------- */
 function showLogin(msg) {
   $('#home').hidden = true; $('#login').hidden = false;
-  document.title = 'Sign in · Premium Car Rentals';
+  document.title = 'Sign in · PRS · Premium Rental Solution';
   if (msg) loginError(msg);
   setTimeout(() => { const u = $('#loginUser'); if (u) (u.value ? $('#loginPass') : u).focus(); }, 60);
 }
@@ -109,6 +109,11 @@ function art(kind, fallback) {
     <circle cx="66" cy="79" r="7.5" fill="#1e293b"/><circle cx="66" cy="79" r="3" fill="#e2e8f0"/>
     <rect x="42" y="69" width="12" height="5" rx="1.5" fill="#fff"/>
     <circle cx="74" cy="28" r="14" fill="url(#hmC3)"/><path d="M68 28.5l4.2 4.2 7.8-8.4" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  if (kind === 'users') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmD1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a855f7"/><stop offset="1" stop-color="#6366f1"/></linearGradient></defs>
+    <rect x="12" y="18" width="56" height="62" rx="11" fill="#e9d5ff"/><rect x="18" y="12" width="56" height="62" rx="11" fill="#fff" stroke="#e9d5ff"/>
+    <circle cx="38" cy="34" r="9" fill="url(#hmD1)"/><path d="M24 58c2-9 8-13 14-13s12 4 14 13" fill="url(#hmD1)"/>
+    <circle cx="70" cy="66" r="16" fill="url(#hmD1)"/><path d="M63.5 66.5l4.5 4.5 8.5-9" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   return `<span class="hm-generic">${icon(fallback || 'grid')}</span>`;
 }
 
@@ -125,24 +130,24 @@ function showHome() {
     <div class="hm-orbs" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i><i class="o4"></i><i class="o5"></i><i class="o6"></i></div>
     <header class="hm-top">
       <div class="hm-org">
-        <span class="hm-logo">PCR</span>
+        ${Brand.tile('hm-logo')}
         <div><b>${U.esc(g.name || 'Premium Car Rentals')}</b>${contact ? `<small class="hm-contact">${U.esc(contact)}</small>` : ''}${g.address ? `<small>${U.esc(g.address)}</small>` : ''}</div>
       </div>
       <div class="hm-actions">
         <button class="hm-round" id="hmTheme" title="Toggle dark mode">${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}</button>
         <button class="hm-round" id="hmLogout" title="Sign out">${icon('logout')}</button>
-        <div class="hm-user" title="${U.esc(u.username || '')}">
+        <a class="hm-user" href="${ROOT}users/#/me" title="My account · @${U.esc(u.username || '')}">
           ${u.avatar ? `<img src="${U.esc(u.avatar)}" alt="">` : `<span>${U.esc(U.initials(u.full_name || u.username))}</span>`}
-          <div><b>${U.esc(u.full_name || u.username || '')}</b><small>${U.esc(u.role === 'admin' ? 'Administrator' : (u.role || ''))}</small></div>
-        </div>
+          <div><b>${U.esc(u.full_name || u.username || '')}</b><small>${U.esc(Perms.isAdmin(u) ? 'Administrator' : (u.job_title || 'User'))}</small></div>
+        </a>
       </div>
     </header>
     <main class="hm-main">
       <div class="hm-hello">
         <div>
-          <div class="hm-chip"><span>${icon('grid')}WORKSPACE</span><b>${U.esc(today)}</b></div>
+          <div class="hm-chip"><span>${icon('grid')}PRS</span><b>${U.esc(today)}</b></div>
           <h1>${greeting()}, ${U.esc(first)}</h1>
-          <p>Open any area of Premium Car Rentals from your personalised workspace.</p>
+          <p>Open any area of <b>PRS</b> · Premium Rental Solution from your personalised workspace.</p>
         </div>
         <label class="hm-search">${icon('search')}<input id="hmSearch" type="search" placeholder="Search apps… (cash, claims, vehicles)" autocomplete="off"><kbd>Ctrl K</kbd></label>
       </div>
@@ -154,7 +159,7 @@ function showHome() {
           </a>`).join('') || `<div class="hm-empty">${icon('lock')}<b>No modules yet</b><small>Ask an administrator to give your user access.</small></div>`}
       </div>
     </main>
-    <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · ${PCR.VERSION}</footer>`;
+    <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · <span class="hm-prs"><b>PRS</b> Premium Rental Solution ${PCR.VERSION}</span> · <kbd>Ctrl</kbd>+click a module to open it in a new tab</footer>`;
   $('#hmLogout').addEventListener('click', async () => { if (await Modal.confirm('Sign out?', 'You will need your user ID and password to sign in again.', 'Sign out')) logout(); });
   $('#hmTheme').addEventListener('click', () => { Theme.toggle(); $('#hmTheme').innerHTML = icon(Theme.get() === 'dark' ? 'sun' : 'moon'); });
   const s = $('#hmSearch');
@@ -163,7 +168,7 @@ function showHome() {
     $$('#hmGrid .hm-app').forEach(a => { a.hidden = !!q && !a.dataset.keys.includes(q) && !a.textContent.toLowerCase().includes(q); });
   });
   s.addEventListener('keydown', e => { if (e.key === 'Enter') { const a = $$('#hmGrid .hm-app').find(x => !x.hidden); if (a) a.click(); } });
-  document.title = 'Home · Premium Car Rentals';
+  document.title = 'Home · PRS · Premium Rental Solution';
   prefetch(apps);
   loadCompany();
 }

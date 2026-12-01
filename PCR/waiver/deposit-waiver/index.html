@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Deposit Waiver Control Center</title>
+  <title>Deposit Waiver · PRS</title>
   <meta name="description" content="Unified deposit-waiver, collections and Cardoo claims workspace">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f46e5'/%3E%3Cstop offset='1' stop-color='%2314b8a6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 13l15 6v11c0 10-6.5 17.5-15 21-8.5-3.5-15-11-15-21V19z' fill='none' stroke='white' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M25 32l5 5 9-10' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" href="../assets/img/favicon.png?v=20">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=19">
+  <link rel="stylesheet" href="../assets/css/core.css?v=20">
   <script>
     // apply saved theme before paint (no flash)
     try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
@@ -17,7 +17,7 @@
 </head>
 <body>
   <div id="boot" class="boot">
-    <div class="boot-mark"><svg viewBox="0 0 24 24"><use href="#i-shield"/></svg></div>
+    <div class="boot-mark logo-boot"><img src="../assets/img/logo.png?v=20" alt=""></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -27,7 +27,7 @@
       <div class="side-head">
         <a class="brand" href="../" title="Home">
           <span class="brand-mark"><svg viewBox="0 0 24 24"><use href="#i-shield"/></svg></span>
-          <span class="brand-text"><b>Deposit Waiver</b><small>Control Center · v19</small></span>
+          <span class="brand-text"><b>Deposit Waiver</b><small>PRS · v20</small></span>
         </a>
         <button class="icon-btn ghost side-collapse" id="sideCollapse" title="Collapse sidebar"><svg viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
       </div>
@@ -109,7 +109,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
-  <script src="../assets/js/core.js?v=19"></script>
-  <script src="app.js?v=19"></script>
+  <script src="../assets/js/core.js?v=20"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>

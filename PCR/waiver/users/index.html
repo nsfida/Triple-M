@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Users &amp; Access · PRS</title>
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="PRS · Premium Rental Solution — one user list and detailed access for every module">
+  <link rel="icon" type="image/png" href="../assets/img/favicon.png?v=20">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://vvkyhhnoezbafqsjdejp.supabase.co" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/core.css?v=20">
+  <link rel="stylesheet" href="users.css?v=20">
+  <script>try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+</head>
+<body>
+  <div id="boot" class="boot">
+    <div class="boot-mark logo-boot"><img src="../assets/img/logo.png?v=20" alt=""></div>
+    <div class="boot-bar"><span></span></div>
+  </div>
+
+  <div id="app" class="app us-app" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head">
+        <a class="brand" href="../" title="Home">
+          <span class="brand-mark"><svg viewBox="0 0 24 24"><use href="#i-users"/></svg></span>
+          <span class="brand-text"><b>Users &amp; Access</b><small>PRS · v20</small></span>
+        </a>
+        <button class="icon-btn ghost side-collapse" id="sideCollapse" title="Collapse sidebar"><svg viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
+      </div>
+      <nav class="nav" id="nav">
+        <div class="nav-group" data-admin>Access</div>
+        <a href="#/users" data-view="users" data-admin><svg viewBox="0 0 24 24"><use href="#i-users"/></svg><span>Users</span><em class="badge" data-badge="users"></em></a>
+        <a href="#/user/new" data-view="new" data-admin><svg viewBox="0 0 24 24"><use href="#i-plus"/></svg><span>New user</span></a>
+        <a href="#/matrix" data-view="matrix" data-admin><svg viewBox="0 0 24 24"><use href="#i-grid"/></svg><span>Access overview</span></a>
+        <a href="#/activity" data-view="activity" data-admin><svg viewBox="0 0 24 24"><use href="#i-history"/></svg><span>Sign-in &amp; change log</span></a>
+        <div class="nav-group">My account</div>
+        <a href="#/me" data-view="me"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg><span>Profile &amp; access</span></a>
+        <a href="#/password" data-view="password"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg><span>Password &amp; devices</span></a>
+        <div class="nav-group">Help</div>
+        <a href="#/guide" data-view="guide"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg><span>How access works</span></a>
+        <div id="navApps" class="nav-apps"></div>
+      </nav>
+      <div class="side-foot">
+        <div class="user-card">
+          <span class="avatar" id="userAvatar">?</span>
+          <div class="user-meta"><b id="userName">—</b><small id="userRole">—</small></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn ghost only-mobile" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button>
+        <a class="icon-btn home-btn" id="homeBtn" href="../" title="Home — all modules"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg></a>
+        <div class="page-title">
+          <h1 id="pageTitle">Users</h1>
+          <p id="pageSub" class="muted">One user list for every module</p>
+        </div>
+        <div class="top-actions" style="margin-left:auto">
+          <a class="btn btn-sm btn-primary" id="newUserBtn" href="#/user/new" hidden><svg viewBox="0 0 24 24"><use href="#i-plus"/></svg>New user</a>
+          <button class="icon-btn" id="refreshBtn" title="Reload"><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" id="themeBtn" title="Toggle dark mode"><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg></button>
+        </div>
+      </header>
+
+      <div class="views" id="views">
+        <section class="view" id="view-users"></section>
+        <section class="view" id="view-user"></section>
+        <section class="view" id="view-matrix"></section>
+        <section class="view" id="view-activity"></section>
+        <section class="view" id="view-me"></section>
+        <section class="view" id="view-password"></section>
+        <section class="view" id="view-guide"></section>
+      </div>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="../assets/js/core.js?v=20" defer></script>
+  <script src="app.js?v=20" defer></script>
+</body>
+</html>

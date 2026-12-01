@@ -1818,7 +1818,7 @@ const R = {
     return `<span class="nowrap">${U.fmtDate(r.claim_deadline)}</span><span class="cell-sub" style="color:var(--${tone})">${d < 0 ? `expired ${-d}d ago` : `${d}d left`}</span>`;
   },
   remark(r) {
-    const add = `<button class="remark-add" data-act="remark" data-no="${r.contract_no}" title="Add remark">+ remark</button>`;
+    const add = App.canWork() ? `<button class="remark-add" data-act="remark" data-no="${r.contract_no}" title="Add remark">+ remark</button>` : '';
     if (!r.remark && !r.remark_cat) return add;
     return `<span class="remark" title="${U.esc((r.remark_cat ? r.remark_cat + ': ' : '') + (r.remark || ''))}">${r.remark_cat ? `<span class="tag">${U.esc(r.remark_cat)}</span> ` : ''}${U.esc(r.remark || '')}</span><span class="cell-sub">${r.remark_at ? U.esc(R.ago(U.todayNum() - U.dayNum(new Date(r.remark_at)))) : ''} · <a href="#" data-act="remark" data-no="${r.contract_no}">add</a></span>`;
   },
@@ -1829,6 +1829,10 @@ const R = {
 /* =====================================================================
    App shell — boot, auth, routing, data loading
    ===================================================================== */
+// Which permission area each view belongs to (Users & access)
+const VIEW_AREA = { dashboard: 'dw.dashboard', profit: 'dw.profit', import: 'dw.import', collections: 'dw.collections', cardoo: 'dw.cardoo',
+  claims: 'dw.claims', matching: 'dw.matching', checks: 'dw.checks', contracts: 'dw.records', bookings: 'dw.records', payments: 'dw.records',
+  activity: 'dw.activity', settings: 'dw.settings' };
 const VIEW_META = {
   dashboard:   ['Dashboard', 'Live overview of waivers, collections and Cardoo claims'],
   import:      ['Import & Sync', 'Attach the reports, review the clean-up, sync to the database'],
@@ -1883,11 +1887,10 @@ const App = {
     State.ui.collections.task = '';
     $('#app').hidden = false;
     this.entered = true;
-    const na = $('#navApps'); if (na) na.innerHTML = PCR.Apps.navHtml('dw', State.user);
-    const u = State.user || {};
-    $('#userName').textContent = u.full_name || u.username;
-    $('#userRole').textContent = u.role || '';
-    $('#userAvatar').textContent = U.initials(u.full_name || u.username);
+    await PCR.Shell.mount('dw', State.user);
+    PCR.Shell.nav(VIEW_AREA);
+    PCR.DataTable.canExport = () => App.can(VIEW_AREA[State.view] || 'dw.records', 'export');
+    document.body.classList.toggle('dw-ro', !App.canWork());
     if (localStorage.getItem('dw_side') === 'collapsed') $('#app').classList.add('collapsed');
     State.built = {};
     await this.load(true);
@@ -1950,12 +1953,16 @@ const App = {
     this.saveUI();
     let v = (location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard');
     if (!VIEW_META[v]) v = 'dashboard';
+    if (!App.can(VIEW_AREA[v])) {
+      const first = Object.keys(VIEW_META).find(k => App.can(VIEW_AREA[k]));
+      if (first && first !== v) { location.replace('#/' + first); return; }
+    }
     State.view = v;
     $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === v));
     $$('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
     $('#pageTitle').textContent = VIEW_META[v][0];
     $('#pageSub').textContent = VIEW_META[v][1];
-    document.title = VIEW_META[v][0] + ' · Deposit Waiver';
+    PCR.Shell.title(VIEW_META[v][0]);
     Views.render(v);
     $('.views').scrollTop = 0; window.scrollTo(0, 0);
   },
@@ -2049,7 +2056,11 @@ const App = {
       return k;
     } catch (e) { Toast.err('Could not log activity', e.message); return null; }
   },
-  canManage() { return State.user && (State.user.role === 'admin' || State.user.role === 'manager'); }
+  canManage() { return State.user && (State.user.role === 'admin' || State.user.role === 'manager'); },
+  /** Detailed permission of the signed-in user (Users & access) */
+  can(area, action) { return PCR.Perms.can(State.user, area, action || 'view'); },
+  /** Cases (remarks, contact, promises, claims) can be worked on */
+  canWork() { return App.can('dw.collections', 'edit') || App.can('dw.claims', 'edit'); }
 };
 
 /* =====================================================================
@@ -2711,7 +2722,7 @@ const Drawer = {
         <div class="dr-actions">
           <button class="btn btn-sm btn-wa" id="drWa" ${r.phone ? '' : 'disabled'}>${icon('whatsapp')}WhatsApp</button>
           <button class="btn btn-sm" id="drCopy">${icon('copy')}Copy message</button>
-          <button class="btn btn-sm" id="drRemark">${icon('note')}Remark</button>
+          <button class="btn btn-sm" id="drRemark" ${App.canWork() ? '' : 'hidden'}>${icon('note')}Remark</button>
           ${r.phone ? `<a class="btn btn-sm" href="tel:+${r.phone}" id="drCall">${icon('phone')}Call</a>` : ''}
           ${r.email ? `<a class="btn btn-sm" href="mailto:${U.esc(r.email)}?subject=${encodeURIComponent(`Outstanding balance - rental agreement #${r.contract_no}`)}&body=${encodeURIComponent(Engine.fillTemplate((App.model.settings.templates[0] || {}).body || '', r, App.model.settings).replace(/\*/g, ''))}">${icon('mail')}Email</a>` : ''}
           <div class="dd" data-dd><button class="btn btn-sm">${icon('pdf')}PDF</button><div class="dd-menu">
@@ -3407,7 +3418,7 @@ Views.import = {
     const allChanges = Object.values(d).flatMap(x => x.changes);
     const fieldCounts = {};
     allChanges.forEach(c => { const k = `${c.tbl}.${c.field}`; fieldCounts[k] = (fieldCounts[k] || 0) + 1; });
-    const canSync = App.canManage();
+    const canSync = App.can('dw.import', 'import');
     const totNew = U.sum(Object.values(d), x => x.inserted), totUpd = U.sum(Object.values(d), x => x.updated);
     $('#impQuality', el).innerHTML = `
       <div class="card mt"><div class="card-head"><div><h3>What will change</h3><p>Compared with the data already in the database</p></div></div>
@@ -3426,8 +3437,8 @@ Views.import = {
       <div class="sync-box mt"><div class="grow"><h3>${icon('database')} Ready to merge · ${U.int(totNew)} new · ${U.int(totUpd)} updated</h3><p class="muted small">Only the attached report(s) are merged in one transaction. Records not in these files are kept unchanged.</p>
           <div class="progress mt-sm" id="syncProg" hidden><span></span></div><small class="muted" id="syncMsg"></small></div>
         <div class="btn-group"><button class="btn" id="impLocal">${icon('eye')}Preview without saving</button>
-        <button class="btn btn-primary btn-lg" id="impSync" ${canSync ? '' : 'disabled title="Only managers/admins can sync"'}><span class="btn-label">${icon('upload')} Sync to database</span><span class="spinner"></span></button></div></div>
-      ${canSync ? '' : `<div class="notice amber mt-sm">${icon('alert')}<span>Your role (${U.esc(State.user.role)}) can preview but not sync.</span></div>`}`;
+        <button class="btn btn-primary btn-lg" id="impSync" ${canSync ? '' : 'disabled title="Your access does not include Import & Sync → Import"'}><span class="btn-label">${icon('upload')} Sync to database</span><span class="spinner"></span></button></div></div>
+      ${canSync ? '' : `<div class="notice amber mt-sm">${icon('alert')}<span>You can preview the files, but your access does not allow syncing them. Ask an administrator (Users &amp; access → Deposit Waiver → Import &amp; Sync → Import).</span></div>`}`;
     $('#impLocal', el).addEventListener('click', () => {
       if (State.source === 'db') State.dbDs = State.ds;
       const merged = Engine.mergeLocal(JSON.parse(JSON.stringify(existing)), JSON.parse(JSON.stringify(prep.tables)));
@@ -3534,14 +3545,14 @@ Views.import = {
    ===================================================================== */
 Views.settings = {
   build(el) {
-    const s = App.model.settings, g = s.general, canEdit = App.canManage();
+    const s = App.model.settings, g = s.general, canEdit = App.can('dw.settings', 'edit');
     this.tpls = JSON.parse(JSON.stringify(s.templates));
     this.tags = [...(g.tags || [])];
     this.cats = [...(g.remark_categories || DEFAULT_SETTINGS.general.remark_categories)];
     const ph = ['name', 'first_name', 'contract', 'amount', 'currency', 'vehicle', 'plate', 'open_date', 'close_date', 'payment_link', 'company', 'company_phone', 'waiver_amount', 'today'];
     el.innerHTML = `
-      ${canEdit ? '' : `<div class="notice amber" style="margin-bottom:14px">${icon('lock')}<span>Settings are read-only for your role. Ask a manager or admin to make changes.</span></div>`}
-      ${State.user && State.user.role === 'admin' ? `<div class="notice" style="margin-bottom:14px">${icon('user')}<span><b>Users &amp; access</b> — one sign-in for every module. Create users and set their Deposit Waiver role, Collection Center sections and Vehicles Center access.</span><a class="btn btn-sm btn-primary" style="margin-left:auto" href="${PCR.ROOT}collection-center/#users">${icon('user')}Manage users</a></div>` : ''}
+      ${canEdit ? '' : `<div class="notice amber" style="margin-bottom:14px">${icon('lock')}<span>Settings are read-only for you. Ask an administrator for “Settings → Edit” in Users &amp; access.</span></div>`}
+      ${PCR.Perms.isAdmin(State.user) ? `<div class="notice" style="margin-bottom:14px">${icon('users')}<span><b>Users &amp; access</b> — one user list for every module, with detailed access per area and action.</span><a class="btn btn-sm btn-primary" style="margin-left:auto" href="${PCR.ROOT}users/#/users">${icon('users')}Manage users</a></div>` : ''}
       <div class="grid g-2">
         <div class="card"><div class="card-head"><div><h3>Company &amp; rules</h3><p>Used in messages, PDFs and the workflow stages</p></div></div><div class="card-body grid" style="gap:14px">
           <div class="form-grid">
@@ -4155,7 +4166,7 @@ const PO = {
     const box = $('#poPanel', el); if (!box) return;
     const list = Object.values(State.poImports).sort((a, b) => a.po_no.localeCompare(b.po_no));
     if (!list.length) { box.innerHTML = ''; return; }
-    const canSync = App.canManage();
+    const canSync = App.can('dw.cardoo', 'import');
     box.innerHTML = `<div class="card mt"><div class="card-head"><div><h3>Cardoo 15-day invoices</h3><p>PDF invoice + booking_details Excel per PO. Old and new POs can be imported in any order; the same PO is updated, never duplicated.</p></div></div>
       <div class="card-body" style="padding:0"><table class="tbl"><thead><tr><th>PO</th><th>Issue date</th><th>Period</th><th>PDF</th><th>Lines (Excel)</th><th class="right">Total AED</th><th class="right">Total USD</th><th>Check</th><th>Database</th><th></th></tr></thead><tbody>
       ${list.map(x => { const s = PO.state(x); const h = s.h, lt = s.lt;
@@ -4172,7 +4183,7 @@ const PO = {
           ${s.issues.length ? `<tr><td colspan="10" class="small" style="color:var(--rose);padding-top:0">${s.issues.map(U.esc).join(' · ')}</td></tr>` : ''}`; }).join('')}
       </tbody></table>
       <div class="toolbar" style="padding:10px 14px"><span class="small muted">Payments and claim offsets are recorded on the Cardoo Account page after import.</span><span class="spacer"></span>
-        <button class="btn btn-primary" id="poSave" ${canSync ? '' : 'disabled title="Only managers/admins can import"'}><span class="btn-label">${icon('database')} Save ${list.length} invoice(s)</span><span class="spinner"></span></button></div></div></div>`;
+        <button class="btn btn-primary" id="poSave" ${canSync ? '' : 'disabled title="Your access does not include Cardoo Account → Import"'}><span class="btn-label">${icon('database')} Save ${list.length} invoice(s)</span><span class="spinner"></span></button></div></div></div>`;
     $$('[data-po-rm]', box).forEach(b => b.addEventListener('click', () => { delete State.poImports[b.dataset.poRm]; PO.panel(el); }));
     $$('[data-po-fix]', box).forEach(inp => inp.addEventListener('change', () => {
       const v = Engine.poFromName(inp.value) || (inp.value.replace(/\D/g, '') ? 'PO_' + inp.value.replace(/\D/g, '') : null);
@@ -4220,7 +4231,7 @@ const STMT = {
     const box = $('#stPanel', el); if (!box) return;
     const p = State.stmtImport;
     if (!p) { box.innerHTML = ''; return; }
-    const d = STMT.diff(p), canSync = App.canManage();
+    const d = STMT.diff(p), canSync = App.can('dw.cardoo', 'import');
     const types = Object.entries(p.totals).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
     const ok = Math.abs(p.sides.invoice) < 0.05 && Math.abs(p.sides.excess) < 0.05;
     const linkedPo = p.rows.filter(x => x.po_no).length, linkedClaims = p.rows.filter(x => x.claim_key && App.model.claimRows.some(c => c.row_key === x.claim_key)).length, claimRows = p.rows.filter(x => x.claim_key).length;
@@ -4240,7 +4251,7 @@ const STMT = {
           ${types.map(([t, v]) => `<tr><td>${U.esc(t)}</td><td class="small muted">${U.esc(Engine.STMT_LABEL[t] || '')} · ${Engine.stmtSide(t)} side</td><td class="right">${p.rows.filter(x => x.type === t).length}</td><td class="right amt">${U.money(v)}</td></tr>`).join('')}</tbody></table></div>
         ${p.issues.map(i => `<div class="notice amber">${icon('alert')}<span>${U.esc(i.text)}</span></div>`).join('')}
         <div class="toolbar"><span class="small muted">${d.inserted ? `${d.inserted} new transaction(s) since the last import.` : 'No new transactions compared with the database.'}</span><span class="spacer"></span>
-          <button class="btn btn-primary" id="stSave" ${canSync ? '' : 'disabled title="Only managers/admins can import"'}><span class="btn-label">${icon('database')} Save statement</span><span class="spinner"></span></button></div>
+          <button class="btn btn-primary" id="stSave" ${canSync ? '' : 'disabled title="Your access does not include Cardoo Account → Import"'}><span class="btn-label">${icon('database')} Save statement</span><span class="spinner"></span></button></div>
       </div></div>`;
     $('#stRm', box).addEventListener('click', () => { State.stmtImport = null; STMT.panel(el); });
     $('#stSave', box).addEventListener('click', async () => {
@@ -4275,7 +4286,7 @@ Views.cardoo = {
         <h3>${Math.abs(net) < 0.01 ? 'All settled with Cardoo' : net > 0 ? `Cardoo owes you ${cur} ${U.money(net)} (net)` : `You owe Cardoo ${cur} ${U.money(-net)} (net)`}</h3>
         <p>Open invoices ${cur} ${U.money(s.balanceAed)} (USD ${U.money(s.balanceUsd)}) · open claims receivable ${cur} ${U.money(s.claimsReceivable)}.
         ${st ? `Statement imported up to <b>${U.fmtDate(st.to)}</b>; anything after that comes from PO invoices and manual entries.` : 'No balance statement imported yet — balances come from PO invoices and manual entries.'}</p></div>
-        <div class="btn-group"><button class="btn btn-primary btn-sm" id="cdPay">${icon('plus')}Record payment / offset</button>
+        <div class="btn-group">${App.can('dw.cardoo', 'edit') ? `<button class="btn btn-primary btn-sm" id="cdPay">${icon('plus')}Record payment / offset</button>` : ''}
         <div class="dd" data-dd><button class="btn btn-sm">${icon('download')}Export</button><div class="dd-menu"><button id="cdXls">${icon('xls')}Excel statement</button><button id="cdPdf">${icon('pdf')}PDF statement</button></div></div></div></div>
       <div class="pf-grid">
         ${Views.dashboard.kpi(s.overdue.length ? 't-rose' : 't-amber', 'clock', 'Open invoices (we owe)', `<small>${cur}</small>${U.money(s.balanceAed)}`, `USD ${U.money(s.balanceUsd)} · ${s.unpaid.length} open${s.overdue.length ? ` · <span class="chip sm t-rose">${s.overdue.length} overdue</span>` : ''}`)}
@@ -4296,7 +4307,7 @@ Views.cardoo = {
       <div class="filter-chips mt" id="cdTabs"></div>
       ${this.tabs.map(t => `<div id="cd_${t[0]}" hidden></div>`).join('')}`;
     $('#cdTabs', el).addEventListener('click', e => { const c = e.target.closest('[data-tab]'); if (c) { State.ui.cardooTab = c.dataset.tab; this.update(el); App.saveUI(); } });
-    $('#cdPay', el).addEventListener('click', () => Actions.settle({}));
+    if ($('#cdPay', el)) $('#cdPay', el).addEventListener('click', () => Actions.settle({}));
     $('#cdXls', el).addEventListener('click', () => this.xlsx());
     $('#cdPdf', el).addEventListener('click', () => this.pdf());
     el.querySelector('.verdict [data-dd] > .btn').addEventListener('click', e => { e.stopPropagation(); e.currentTarget.parentElement.classList.toggle('open'); });
@@ -4393,7 +4404,7 @@ Views.cardoo = {
         { key: 'claims', label: 'Claims', get: r => (r.claim_allocs && r.claim_allocs.length ? r.claim_allocs : r.claim_keys || []).length, html: r => { const a = r.claim_allocs && r.claim_allocs.length ? r.claim_allocs : (r.claim_keys || []).map(k => ({ key: k })); return a.length ? `${a.length} claim(s)<span class="cell-sub">${a.slice(0, 3).map(x => '#' + String(x.key).split('|')[0] + (x.aed != null ? ' ' + U.money(x.aed) : '')).join(', ')}</span>` : '—'; } },
         { key: 'reference', label: 'Reference', get: r => r.reference || '' },
         { key: 'created_by', label: 'By', get: r => r.created_by || '' },
-        { key: 'act', label: '', sortable: false, export: false, html: r => `<div class="row-actions"><button class="btn btn-xs" data-edit="${r.id}">Edit</button><button class="icon-btn sm" data-del="${r.id}" title="Delete">${icon('trash')}</button></div>` }
+        { key: 'act', label: '', sortable: false, export: false, html: r => `<div class="row-actions">${App.can('dw.cardoo', 'edit') ? `<button class="btn btn-xs" data-edit="${r.id}">Edit</button>` : ''}${App.can('dw.cardoo', 'delete') ? `<button class="icon-btn sm" data-del="${r.id}" title="Delete">${icon('trash')}</button>` : ''}</div>` }
       ] });
     led.el.addEventListener('click', async e => {
       const ed = e.target.closest('[data-edit]'), dl = e.target.closest('[data-del]');

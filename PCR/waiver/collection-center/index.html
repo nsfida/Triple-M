@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Collection Center · Premium Car Rentals</title>
+  <title>Collection Center · PRS</title>
   <meta name="description" content="Cash Vault, Expenses, Received, daily collections reconciliation and reports">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230d9488'/%3E%3Cstop offset='1' stop-color='%234f46e5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='12' y='20' width='40' height='24' rx='5' fill='none' stroke='white' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='5' fill='none' stroke='white' stroke-width='4'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" href="../assets/img/favicon.png?v=20">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=19">
-  <link rel="stylesheet" href="css/cc.css?v=19">
+  <link rel="stylesheet" href="../assets/css/core.css?v=20">
+  <link rel="stylesheet" href="css/cc.css?v=20">
   <script>
     try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
@@ -18,7 +18,7 @@
 <body class="cc-page">
 
   <div id="boot" class="boot">
-    <div class="boot-mark cc-mark"><svg viewBox="0 0 24 24"><use href="#i-cash"/></svg></div>
+    <div class="boot-mark logo-boot"><img src="../assets/img/logo.png?v=20" alt=""></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -33,7 +33,7 @@
       <div class="side-head">
         <a class="brand" href="../" title="Home">
           <span class="brand-mark cc-mark"><svg viewBox="0 0 24 24"><use href="#i-cash"/></svg></span>
-          <span class="brand-text"><b>Collection Center</b><small>Cash · Ledgers · v16</small></span>
+          <span class="brand-text"><b>Collection Center</b><small>PRS · v20</small></span>
         </a>
         <button class="icon-btn ghost side-collapse" id="sideCollapse" title="Collapse sidebar"><svg viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
       </div>
@@ -43,16 +43,17 @@
         <a href="#expenses" class="tab-button" data-tab="expenses"><svg viewBox="0 0 24 24"><use href="#i-out"/></svg><span>Expenses</span></a>
         <a href="#received" class="tab-button" data-tab="received"><svg viewBox="0 0 24 24"><use href="#i-in"/></svg><span>Received</span></a>
         <a href="#reports" class="tab-button" data-tab="reports"><svg viewBox="0 0 24 24"><use href="#i-pie"/></svg><span>Reports</span></a>
-        <div id="navApps" class="nav-apps"><div class="nav-group">Apps</div><a href="../" class="nav-app"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg><span>Home</span></a></div>
+        <div id="navApps" class="nav-apps"></div>
         <div class="nav-group">System</div>
         <a href="#settings" id="navSettings" class="nav-app"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg><span>Settings</span></a>
       </nav>
-      <div class="side-foot cc-root cc-foot">
+      <div class="side-foot"></div>
+      <!-- Old account menu: kept hidden, the "Settings" link opens the Collection Center settings panel through it -->
+      <div class="cc-root cc-foot" hidden aria-hidden="true">
         <div class="user-menu-wrap">
-          <button id="userMenuButton" class="user-chip" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="userMenu" title="Account and settings">
+          <button id="userMenuButton" class="user-chip" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="userMenu" tabindex="-1">
             <span id="userChipAvatar"></span>
             <span class="user-chip-text"><strong id="userChipName">User</strong><small id="userChipRole"></small></span>
-            <span class="user-chip-caret" aria-hidden="true">▾</span>
           </button>
           <div id="userMenu" class="user-menu" role="menu" hidden></div>
         </div>
@@ -82,7 +83,7 @@
           </label>
           <span id="syncStatus" class="sync-status" data-state="saved" role="status" aria-live="polite" title="Every change is saved to the database automatically.">All changes saved</span>
           <div class="export-wrap">
-          <button id="exportExcelButton" class="button button-excel" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenu" title="Download an Excel file">⬇ Excel <span class="export-caret" aria-hidden="true">▾</span></button>
+          <button id="exportExcelButton" class="button button-excel" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenu" title="Download an Excel file"><svg viewBox="0 0 24 24" class="cc-ico"><use href="#i-download"/></svg>Excel <span class="export-caret" aria-hidden="true">▾</span></button>
           <div id="exportMenu" class="export-menu" role="menu" hidden>
             <button type="button" class="export-option" data-export="full" role="menuitem">
               <span class="export-icon">▦</span>
@@ -100,11 +101,11 @@
                 <label><span>From</span><input id="exportFrom" type="date"></label>
                 <label><span>To</span><input id="exportTo" type="date"></label>
               </div>
-              <button type="button" class="sp-btn sp-btn-primary export-go" data-export="range">⬇ Download range</button>
+              <button type="button" class="sp-btn sp-btn-primary export-go" data-export="range"><svg viewBox="0 0 24 24" class="cc-ico"><use href="#i-download"/></svg>Download range</button>
             </div>
           </div>
         </div>
-          <button id="restoreButton" class="button button-outline hidden" type="button" title="Restore an Excel backup (from this Collection Center or the old Expense Vault)">⬆ Restore</button>
+          <button id="restoreButton" class="button button-outline hidden" type="button" title="Restore an Excel backup (from this Collection Center or the old Expense Vault)"><svg viewBox="0 0 24 24" class="cc-ico"><use href="#i-upload"/></svg>Restore</button>
         </div>
         <div class="top-actions">
           <button class="icon-btn" id="themeBtn" title="Toggle dark mode"><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg></button>
@@ -475,6 +476,21 @@
       <div id="typeChangeBody" class="cash-side-panel-content sp-body"></div>
     </div>
   </dialog>
+  <dialog id="dayPanel" class="cash-side-panel staff-panel app-panel day-panel" aria-labelledby="dayPanelTitle">
+    <div class="cash-side-panel-shell">
+      <header class="sp-header">
+        <div class="sp-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div>
+        <div class="sp-title"><h2 id="dayPanelTitle">Day report</h2><p id="dayPanelSub" class="sp-sub"></p></div>
+        <div class="dp-nav">
+          <button id="dayPrev" class="sp-close" type="button" aria-label="Previous day" title="Previous day (←)">‹</button>
+          <button id="dayNext" class="sp-close" type="button" aria-label="Next day" title="Next day (→)">›</button>
+        </div>
+        <button id="closeDayPanel" class="sp-close" type="button" aria-label="Close">×</button>
+      </header>
+      <div id="dayPanelBody" class="cash-side-panel-content sp-body"></div>
+      <footer id="dayPanelFooter" class="ri-footer dp-footer"></footer>
+    </div>
+  </dialog>
   <dialog id="accountPanel" class="cash-side-panel staff-panel app-panel" aria-labelledby="accountPanelTitle">
     <div class="cash-side-panel-shell">
       <header class="sp-header">
@@ -504,8 +520,8 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../assets/js/core.js?v=19"></script>
-  <script src="js/shell.js?v=19"></script>
-  <script type="module" src="js/app.js?v=19"></script>
+  <script src="../assets/js/core.js?v=20"></script>
+  <script src="js/shell.js?v=20"></script>
+  <script type="module" src="js/app.js?v=20"></script>
 </body>
 </html>

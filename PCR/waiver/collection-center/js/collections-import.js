@@ -146,7 +146,11 @@ export function createCollectionsImport(app, { section, footer }) {
     const refs = (entry.refs || [entry.ref]).filter(Boolean).join(', ');
     const how = entry.channel === 'link' ? `Link ${cards}` : entry.channel === 'card' ? `POS ${cards}` : `Transfer ${refs}`.trim();
     const contracts = (entry.contracts || [entry.contract]).filter(Boolean).join('/');
-    return `CN ${contracts} · ${how} · ${entry.vouchers.join(', ')}`;
+    // Auth code(s) from the matched bank POS / payment-link transaction(s)
+    const auths = [...new Set((entry.matches?.length ? entry.matches : entry.match ? [entry.match] : [])
+      .map(match => String(match?.auth || '').trim()).filter(Boolean))];
+    const auth = auths.length ? ` · Auth-${auths.join(', Auth-')}` : '';
+    return `CN ${contracts} · ${how} · ${entry.vouchers.join(', ')}${auth}`;
   }
 
   // ---- Snapshot (what the reconciliation report shows / saves / exports) ---------

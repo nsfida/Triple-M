@@ -17,7 +17,7 @@
     var t = TITLES[active ? active.dataset.tab : 'cash-vault'] || TITLES['cash-vault'];
     $('#pageTitle').textContent = t[0];
     $('#pageSub').textContent = t[1];
-    document.title = t[0] + ' · Collection Center';
+    document.title = t[0] + ' · Collection Center · PRS';
   }
 
   function setThemeIcon() {
@@ -64,9 +64,10 @@
     var user = (e.detail && e.detail.user) || {};
     var p = (e.detail && e.detail.permissions) || {};
     var any = ['cash_vault', 'expenses', 'received'].some(function (k) { return p[k] === 'view' || p[k] === 'edit'; });
-    // "Apps" group from the shared registry (shared/apps.js)
-    var na = $('#navApps');
-    if (na && window.PCR) na.innerHTML = PCR.navHtml('cc', user);
+    // Shared PRS shell: app switcher (sidebar header) + user menu (sidebar footer)
+    if (window.PCR && PCR.Shell) {
+      PCR.Shell.mount('cc', null, { onSignOut: function () { document.dispatchEvent(new CustomEvent('cc:signout')); } });
+    }
     if (!any) {
       $('#appScreen').hidden = true;
       $('#ccNoAccess').hidden = false;
@@ -76,9 +77,11 @@
     }
     hideBoot();
     var wanted = (location.hash || '').replace('#', '');
-    if ((wanted === 'users' || wanted === 'settings') && user.role === 'owner' || wanted === 'settings') {
+    // Users moved to the shared PRS Users & Access page (old links keep working)
+    if (wanted === 'users') { location.replace('../users/#/users'); return; }
+    if (wanted === 'settings') {
       setTimeout(function () {
-        var item = document.querySelector('#userMenu [data-open="' + (wanted === 'users' && user.role === 'owner' ? 'users' : 'home') + '"]');
+        var item = document.querySelector('#userMenu [data-open="home"]');
         if (item) item.click();
       }, 50);
     }

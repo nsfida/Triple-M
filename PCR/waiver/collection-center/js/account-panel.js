@@ -95,10 +95,14 @@ export function createAccountPanel(app) {
   let busy = false;
 
   const isOwner = () => user?.role === 'owner';
+  // Payment types and company details: administrators or "Settings → Edit" (Users & access)
+  const canSet = () => (app.canSettings ? app.canSettings() : isOwner());
+  // Profile, password and users live on the shared PRS Users & Access page
+  const SHARED = { profile: '../users/#/me', password: '../users/#/password', users: '../users/#/users', user: '../users/#/users' };
 
   // ---- Top-bar chip + menu ------------------------------------------------------
   function renderChip() {
-    if (!user) return;
+    if (!user || !menuButton || !menuButton.isConnected) return;
     document.getElementById('userChipAvatar').outerHTML = `<span id="userChipAvatar">${avatarHtml(user.name, user.avatar, 'ua-sm')}</span>`;
     document.getElementById('userChipName').textContent = user.name;
     document.getElementById('userChipRole').textContent = isOwner() ? 'Administrator' : (Object.values(permissions || {}).includes('edit') ? 'Editor' : 'Viewer');
@@ -162,7 +166,8 @@ export function createAccountPanel(app) {
 
   function open(nextView = 'home') {
     if (!user) return;
-    if ((nextView === 'types' || nextView === 'users' || nextView === 'user' || nextView === 'company') && !isOwner()) nextView = 'home';
+    if (SHARED[nextView]) { window.location.href = SHARED[nextView]; return; }
+    if ((nextView === 'types' || nextView === 'company') && !canSet()) nextView = 'home';
     show(nextView);
     if (!panel.open) panel.showModal();
   }
@@ -209,6 +214,10 @@ export function createAccountPanel(app) {
     renderers[view]();
   }
 
+  function linkRow(href, icon, title, detail) {
+    return `<a class="ap-nav" href="${href}"><span class="ap-nav-icon">${icon}</span><span class="ap-nav-text"><strong>${title}</strong><small>${detail}</small></span><span class="sp-chevron">›</span></a>`;
+  }
+
   function navRow(target, icon, title, detail) {
     return `<button class="ap-nav" type="button" data-go="${target}"><span class="ap-nav-icon">${icon}</span><span class="ap-nav-text"><strong>${title}</strong><small>${detail}</small></span><span class="sp-chevron">›</span></button>`;
   }
@@ -219,19 +228,23 @@ export function createAccountPanel(app) {
       <div class="ap-profile-card">
         ${avatarHtml(user.name, user.avatar, 'ua-lg')}
         <div class="ap-profile-text"><strong>${escapeHtml(user.name)}</strong><small>${escapeHtml(accessSummary(permissions, user.role, user.dw_role, user.vc_access))}</small></div>
-        <button class="sp-btn sp-btn-small" type="button" data-go="profile">Edit</button>
+        <a class="sp-btn sp-btn-small" href="${SHARED.profile}">Edit</a>
       </div>
       <div class="sp-toolbar"><span class="sp-section-label">ACCOUNT</span></div>
       <div class="ap-nav-list">
-        ${navRow('profile', ICONS.user, 'Name &amp; photo', 'Change your display name and profile picture')}
-        ${navRow('password', ICONS.key, 'Password', 'Change the password you sign in with')}
+        ${linkRow(SHARED.profile, ICONS.user, 'My account', 'Name, photo and what you can do — same in every module')}
+        ${linkRow(SHARED.password, ICONS.key, 'Password &amp; devices', 'Change your password, sign out other devices')}
       </div>
-      ${isOwner() ? `
-      <div class="sp-toolbar"><span class="sp-section-label">WORKSPACE · ADMINISTRATOR</span></div>
+      ${canSet() ? `
+      <div class="sp-toolbar"><span class="sp-section-label">COLLECTION CENTER SETTINGS</span></div>
       <div class="ap-nav-list">
         ${navRow('types', ICONS.tag, 'Payment types', `${types.filter(type => type.use_in_expenses || type.use_in_received).length} in use · Cash, Bank, Card…`)}
-        ${navRow('users', ICONS.users, 'Users &amp; access', 'Create, edit, disable or delete users (both modules)')}
         ${navRow('company', ICONS.building, 'Company &amp; messages', 'Company details and signature for refund messages and reports')}
+      </div>` : ''}
+      ${isOwner() ? `
+      <div class="sp-toolbar"><span class="sp-section-label">ADMINISTRATOR</span></div>
+      <div class="ap-nav-list">
+        ${linkRow(SHARED.users, ICONS.users, 'Users &amp; access', 'One user list for every module · detailed permissions')}
       </div>` : ''}
       <div class="ap-signout"><button class="sp-btn" type="button" data-action="signout">${ICONS.out} Sign out</button></div>`;
   }

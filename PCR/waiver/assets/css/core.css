@@ -832,3 +832,142 @@ html { overflow-x: hidden; }
 .home-btn:hover { color: var(--brand); }
 a.brand { color: inherit; text-decoration: none; }
 .hm-generic { width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; font-size: 40px; color: #fff; background: linear-gradient(135deg, #6366f1, #14b8a6); box-shadow: 0 14px 28px -12px rgba(79, 70, 229, .6); }
+
+/* =====================================================================
+   PRS shared shell (v20): logo tile, app switcher, user menu,
+   permission grid, shared page bits. Same look on every module.
+   ===================================================================== */
+.logo-tile { display: inline-grid; place-items: center; background: #fff; border-radius: 10px; box-shadow: 0 1px 2px rgba(15, 23, 42, .18), inset 0 0 0 1px rgba(15, 23, 42, .05); flex: none; overflow: hidden; }
+.logo-tile img { width: 86%; height: auto; display: block; }
+.asw-logo { width: 34px; height: 34px; border-radius: 10px; }
+.asw-head-logo { width: 42px; height: 42px; border-radius: 12px; }
+
+/* app switcher (sidebar header) */
+.side-head { gap: 6px; }
+.asw { position: relative; min-width: 0; flex: 1; }
+.asw-btn { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 6px; margin-left: -6px; border: 1px solid transparent; border-radius: 12px;
+  background: transparent; color: inherit; cursor: pointer; text-align: left; font: inherit; transition: background .15s, border-color .15s; }
+.asw-btn:hover, .asw.open .asw-btn { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .08); }
+.asw-btn:focus-visible { outline: 2px solid #818cf8; outline-offset: 1px; }
+.asw-btn .brand-text { min-width: 0; flex: 1; }
+.asw-btn .brand-text b { color: #fff; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.asw-btn .brand-text small { color: #7f8bb0; font-size: 10.5px; }
+.asw-caret { color: #7f8bb0; font-size: 15px; transition: transform .2s var(--ease); }
+.asw.open .asw-caret { transform: rotate(180deg); }
+.asw-menu, .ucard-menu { position: absolute; z-index: 90; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: var(--shadow-lg); padding: 6px; animation: pop .15s var(--ease); }
+.asw-menu { left: -6px; top: calc(100% + 8px); width: 318px; }
+.asw-head { display: flex; align-items: center; gap: 11px; padding: 8px 8px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.asw-head b { display: block; font-size: 14px; letter-spacing: .02em; }
+.asw-head small { display: block; color: var(--muted); font-size: 11px; }
+.asw-label { font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted-2); padding: 8px 10px 4px; }
+.asw-item { display: flex; align-items: center; gap: 11px; padding: 7px 8px; border-radius: 10px; color: var(--text); text-decoration: none; outline: none; }
+.asw-item:hover, .asw-item:focus-visible { background: var(--surface-3); }
+.asw-item.on { background: var(--brand-soft); }
+.asw-txt { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+.asw-txt b { font-size: 12.5px; font-weight: 600; }
+.asw-txt small { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.asw-cur { color: var(--brand); font-size: 15px; }
+.asw-go { color: var(--muted-2); font-size: 13px; opacity: 0; transition: opacity .15s; }
+.asw-item:hover .asw-go, .asw-item:focus-visible .asw-go { opacity: 1; }
+.asw-foot { display: flex; align-items: center; gap: 7px; margin: 4px 2px 0; padding: 8px 8px 4px; border-top: 1px solid var(--border); color: var(--muted); font-size: 10.5px; }
+.asw-foot kbd, .ucard-menu kbd { font: 500 9.5px var(--mono); padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); }
+.app-ico { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: #fff; font-size: 16px; flex: none;
+  background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 6px 14px -8px var(--c1); }
+.app-ico.lg { width: 40px; height: 40px; border-radius: 12px; font-size: 19px; }
+.app-ico.sm { width: 24px; height: 24px; border-radius: 7px; font-size: 13px; }
+.app.collapsed .asw-btn { justify-content: center; margin: 0; padding: 4px; }
+.app.collapsed .asw-btn .brand-text, .app.collapsed .asw-caret { display: none; }
+.app.collapsed .asw-menu { position: fixed; left: 70px; top: 10px; }
+.app.collapsed .side-head .asw { flex: none; }
+
+/* user card + menu (sidebar footer) */
+.ucard { position: relative; }
+.ucard-btn { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 12px; border: 1px solid transparent; background: rgba(255, 255, 255, .04);
+  color: inherit; cursor: pointer; text-align: left; font: inherit; }
+.ucard-btn:hover, .ucard.open .ucard-btn { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .06); }
+.ucard-btn .user-meta { flex: 1; }
+.ucard-btn .user-meta small { text-transform: none; }
+.ucard-caret { color: #7f8bb0; font-size: 14px; }
+.avatar.has-img { padding: 0; overflow: hidden; background: #fff; }
+.avatar.has-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ucard-av { border-radius: 50%; }
+.ucard-av-lg { width: 40px; height: 40px; border-radius: 50%; font-size: 14px; }
+.ucard-menu { left: 0; bottom: calc(100% + 8px); width: 262px; }
+.ucard-head { display: flex; gap: 11px; align-items: center; padding: 8px 8px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.ucard-head b { display: block; font-size: 13px; }
+.ucard-head small { display: block; color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.ucard-menu a, .ucard-menu button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 9px; border: 0; border-radius: 9px; background: none;
+  color: var(--text-2); font: 500 12.5px var(--font); text-align: left; text-decoration: none; cursor: pointer; outline: none; }
+.ucard-menu a:hover, .ucard-menu button:hover, .ucard-menu a:focus-visible, .ucard-menu button:focus-visible { background: var(--surface-3); color: var(--text); }
+.ucard-menu svg { font-size: 15px; color: var(--muted); }
+.ucard-menu span { display: grid; line-height: 1.25; }
+.ucard-menu span small { color: var(--muted); font-size: 10.5px; font-weight: 500; }
+.ucard-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
+.ucard-menu .danger, .ucard-menu .danger svg { color: var(--rose); }
+.app.collapsed .ucard-btn { justify-content: center; padding: 6px; }
+.app.collapsed .ucard-caret { display: none; }
+.app.collapsed .ucard-menu { position: fixed; left: 70px; bottom: 12px; }
+.chip.violet { color: var(--violet); background: var(--violet-bg); }
+.chip.slate { color: var(--slate); background: var(--slate-bg); }
+
+/* boot screen + login brand with the company logo */
+.boot-mark.logo-boot { background: #fff; box-shadow: 0 10px 30px -10px rgba(15, 23, 42, .35); }
+.boot-mark.logo-boot img { width: 80%; }
+.brand-logo { display: flex; align-items: center; gap: 12px; }
+.brand-logo .logo-tile { width: 46px; height: 46px; border-radius: 13px; }
+.brand-logo b { display: block; font-size: 16px; font-weight: 700; letter-spacing: .01em; }
+.brand-logo small { display: block; font-size: 11.5px; color: var(--muted); }
+.brand-light.brand-logo b { color: #fff; }
+.brand-light.brand-logo small { color: #a5b4fc; }
+.hm-logo.logo-tile { width: 58px; height: 58px; border-radius: 16px; box-shadow: var(--shadow); }
+.hm-logo.logo-tile img { width: 88%; }
+.hm-prs { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .04em; }
+.hm-prs b { color: #cc1414; letter-spacing: .08em; }
+
+/* permission grid (Users & access) */
+.pg { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.pg + .pg { margin-top: 14px; }
+.pg-head { display: flex; align-items: center; gap: 11px; padding: 12px 14px; background: var(--surface-2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.pg-head h4 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.pg-head small { display: block; color: var(--muted); font-size: 11.5px; }
+.pg-presets { margin-left: auto; display: inline-flex; padding: 2px; border-radius: 9px; background: var(--surface-3); border: 1px solid var(--border); }
+.pg-presets button { border: 0; background: transparent; padding: 5px 10px; border-radius: 7px; font: 500 11.5px var(--font); color: var(--text-2); cursor: pointer; }
+.pg-presets button:hover { color: var(--text); }
+.pg-presets button.on { background: var(--surface); color: var(--brand); box-shadow: var(--shadow-xs); font-weight: 600; }
+.pg table { width: 100%; border-collapse: collapse; }
+.pg th { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 7px 6px; text-align: center; border-bottom: 1px solid var(--border); }
+.pg th:first-child { text-align: left; padding-left: 14px; }
+.pg th button { border: 0; background: none; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; padding: 2px 4px; border-radius: 5px; }
+.pg th button:hover { background: var(--surface-3); color: var(--brand); }
+.pg td { padding: 7px 6px; border-bottom: 1px solid var(--border); text-align: center; vertical-align: middle; }
+.pg tr:last-child td { border-bottom: 0; }
+.pg td:first-child { text-align: left; padding-left: 14px; }
+.pg td:first-child b { display: block; font-size: 12.5px; font-weight: 600; }
+.pg td:first-child small { color: var(--muted); font-size: 11px; }
+.pg tr:hover td { background: color-mix(in srgb, var(--brand) 3%, transparent); }
+.pg-na { color: var(--muted-2); font-size: 11px; }
+.pg-cb { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--border-2); background: var(--surface); cursor: pointer; color: transparent; font-size: 13px; transition: .12s; }
+.pg-cb:hover { border-color: var(--brand); }
+.pg-cb.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.pg-cb.on.danger { background: var(--rose); border-color: var(--rose); }
+.pg-cb[disabled] { opacity: .45; cursor: not-allowed; }
+.pg-rowall { border: 0; background: none; color: var(--muted); font: 500 11px var(--font); cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.pg-rowall:hover { background: var(--surface-3); color: var(--brand); }
+.pg-off { opacity: .55; }
+a.hm-user { color: inherit; text-decoration: none; }
+a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
+.hm-logo.logo-tile { background: #fff; color: inherit; }
+.hm-foot kbd { font: 500 9.5px var(--mono); padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); }
+/* switcher fits the module name ("Deposit Waiver", "Collection Center") */
+.side-head:has(.asw) { padding: 0 8px 0 14px; }
+.asw-btn { gap: 8px; padding: 5px 6px 5px 4px; margin-left: -4px; }
+.asw-logo { width: 30px; height: 30px; border-radius: 9px; }
+.asw-btn .brand-text b { font-size: 13px; letter-spacing: -.015em; }
+.asw-caret { font-size: 13px; }
+.app.collapsed .side-head:has(.asw) { padding: 14px 0 0; }
+.pg th:not(:first-child), .pg td:not(:first-child) { width: 78px; }
+.pg th:last-child, .pg td:last-child { width: 58px; }
+.pg td:first-child { padding-right: 16px; }
+.asw-btn .brand-text b { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; font-size: 12.5px; }
+.asw-btn .brand-text small { margin-top: 1px; }
