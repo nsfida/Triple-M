@@ -687,7 +687,7 @@ const Engine = {
         cancelled: !act.length, booked_at: bs[0].booked_at,
         search: [no, c && c.customer_name, c && c.mobile].filter(Boolean).join(' ').toLowerCase() };
     }).sort((a, b) => b.contract_no - a.contract_no);
-    const model = { records, byNo, extraByNo, settings, orphanBookings, claimRows, bookingRows, paymentRows, contracts, cardooOnly,
+    const model = { records, extra, closings: records.concat(extra), byNo, extraByNo, settings, orphanBookings, claimRows, bookingRows, paymentRows, contracts, cardooOnly,
       missingInCaryaati: cardooOnly.filter(x => !x.in_caryaati), bookedNoWaiver: cardooOnly.filter(x => x.in_caryaati),
       lastBatch: ds.last_batch || null, user: ds.user || null };
     model.checks = Engine.reconcile(model, ds);
@@ -754,6 +754,8 @@ const Engine = {
 
   reconcile(model) {
     const R = model.records;
+    // Closing checks cover every contract booked in Cardoo, also those without a waiver fee
+    const RC = model.closings || R;
     const today = U.todayNum();
     const list = [];
     const add = (id, title, severity, desc, rows, kind) => list.push({ id, title, severity, desc, rows, kind: kind || 'records' });
@@ -775,13 +777,13 @@ const Engine = {
       R.filter(r => r.stage === 'claim_expired'));
     add('close_booking', 'Closed in Caryaati but still open in Cardoo', 'medium',
       'Close the booking in Cardoo too (monthly bookings keep accruing fees).',
-      R.filter(r => r.close_sync === 'caryaati_only'));
+      RC.filter(r => r.close_sync === 'caryaati_only'));
     add('close_mismatch', 'Closing date differs between Caryaati and Cardoo', 'low',
       'Both are closed but on different dates.',
-      R.filter(r => r.close_diff_days));
+      RC.filter(r => r.close_diff_days));
     add('cardoo_only_closed', 'Closed in Cardoo but still open in Caryaati', 'high',
       'The deposit is no longer covered while the rental is still running.',
-      R.filter(r => r.close_sync === 'cardoo_only'));
+      RC.filter(r => r.close_sync === 'cardoo_only'));
     add('missing_caryaati', 'Cardoo bookings whose contract is missing in Caryaati', 'high',
       'Booked in Cardoo but the contract number is not in the Caryaati Rental Contracts data — check the contract number in Cardoo.',
       model.missingInCaryaati, 'cardoo');
@@ -837,7 +839,7 @@ const Engine = {
       noBookingOpen: open.filter(r => r.booking_state !== 'active').length,
       expiredCount: owing.filter(r => r.stage === 'claim_expired').length, expiredAmount: U.sum(owing.filter(r => r.stage === 'claim_expired'), r => r.outstanding),
       soonCount: owing.filter(r => r.claim_window === 'soon').length,
-      closeInCardoo: R.filter(r => r.close_sync === 'caryaati_only').length,
+      closeInCardoo: (model.closings || R).filter(r => r.close_sync === 'caryaati_only').length,
       missingInCaryaati: model.missingInCaryaati.length,
       openOutstanding: U.sum(open.filter(r => r.outstanding > 0), r => r.outstanding),
       stageCounts,
@@ -1701,6 +1703,8 @@ Engine.cardoo = function (model, cd) {
     if (!c && !rec) flags.push('Not in Caryaati'); else if (!rec) flags.push('No waiver fee');
     if (+l.price_aed > 0 && carClose && inv.period_from && U.dayNum(carClose) < U.dayNum(inv.period_from) && !l.close_at) { flags.push('Billed after Caryaati close'); avoidable = +l.price_aed; }
     if (+l.price_aed < 0) flags.push('Credit');
+    const anyRec = rec || (model.extraByNo && model.extraByNo.get(+l.contract_no));
+    if (anyRec && anyRec.close_sync === 'caryaati_only') flags.push('Not closed in Cardoo');
     return Object.assign({}, l, { _rec: rec, _name: rec ? rec.name : c ? c.customer_name : '', _car_close: carClose, _flags: flags, _avoidable: avoidable,
       search: [l.po_no, l.contract_no, rec ? rec.name : c ? c.customer_name : ''].join(' ').toLowerCase() });
   });
@@ -1827,6 +1831,194 @@ const R = {
 
 
 /* =====================================================================
+   Search — one index over everything in the Deposit Waiver data:
+   waiver contracts, contracts booked without a waiver fee, every Caryaati
+   contract, customers, Cardoo bookings (also not in Caryaati), claims,
+   PO invoices and rent receipts. Names in any spacing, phones in any
+   format (05…, 5…, +971…, 00971…), emails, plates, numbers, parts of words.
+   ===================================================================== */
+const Search = {
+  index: null,
+  KINDS: {
+    waiver: { label: 'Waiver contracts', icon: 'doc', rank: 100 },
+    nowaiver: { label: 'Booked in Cardoo · no waiver fee', icon: 'shield', rank: 92 },
+    contract: { label: 'Caryaati contracts', icon: 'file-check', rank: 84 },
+    customer: { label: 'Customers', icon: 'user', rank: 78 },
+    booking: { label: 'Cardoo bookings', icon: 'shield', rank: 70 },
+    missing: { label: 'Cardoo bookings not in Caryaati', icon: 'alert', rank: 68 },
+    claim: { label: 'Cardoo claims', icon: 'file-check', rank: 62 },
+    invoice: { label: 'Cardoo PO invoices', icon: 'receipt', rank: 56 },
+    payment: { label: 'Rent receipts', icon: 'receipt', rank: 50 }
+  },
+  norm(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9@.؀-ۿ]+/g, ' ').replace(/\s+/g, ' ').trim(); },
+  /** a phone / number in every common form: 0501234567 → 501234567, 971501234567 */
+  numForms(v) {
+    let d = String(v == null ? '' : v).replace(/\D/g, '');
+    if (!d) return [];
+    const out = new Set([d]);
+    if (d.startsWith('00')) d = d.slice(2), out.add(d);
+    if (d.startsWith('971')) { out.add(d.slice(3)); out.add('0' + d.slice(3)); }
+    else if (d.startsWith('0')) { out.add(d.slice(1)); out.add('971' + d.slice(1)); }
+    else if (/^5\d{8}$/.test(d)) { out.add('0' + d); out.add('971' + d); }
+    return [...out];
+  },
+  qDigits(t) { let d = t.replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); if (d.startsWith('971') && d.length > 9) d = d.slice(3); if (d.startsWith('0') && d.length > 6) d = d.slice(1); return d; },
+  entry(kind, key, title, sub, texts, nums, open, extra) {
+    const hay = ' ' + Search.norm(texts.filter(x => x != null && x !== '').join(' ')) + ' ';
+    const digits = ' ' + nums.flatMap(n => Search.numForms(n)).join(' ') + ' ';
+    return Object.assign({ kind, key, title: title || '—', sub: sub || '', hay, compact: hay.replace(/\s+/g, ''), digits, open }, extra || {});
+  },
+  build() {
+    const m = App.model, ds = State.ds || {}, cd = State.cd || {};
+    if (!m) return [];
+    const E = [], seen = new Set();
+    const recEntry = (r, kind) => {
+      seen.add(r.contract_no);
+      const c = r.contract || {};
+      E.push(Search.entry(kind, 'r' + r.contract_no, r.name || r.name_waiver,
+        `#${r.contract_no} · ${[r.vehicle, r.plate, r.phone_display || '', r.status].filter(Boolean).join(' · ')}`,
+        [r.contract_no, '#' + r.contract_no, r.name, r.name_waiver, r.email, c.email, r.vehicle, r.plate, c.company_name, c.source, r.source_tag, r.nationality,
+          r.status, r.remark, r.remark_cat, r.payment_link, r.phone_display, ...(r.bookings || []).map(b => [b.booking_no, b.contract_raw, b.comment].join(' ')),
+          ...(r.claims || []).map(x => [x.title, x.contract_raw, x.status].join(' '))],
+        [r.contract_no, r.phone, c.mobile_raw, c.mobile, r.phone_raw, r.plate, ...(r.bookings || []).map(b => b.booking_no)],
+        () => Drawer.open(r.contract_no),
+        { no: r.contract_no, chip: kind === 'nowaiver' ? '<span class="chip t-amber">No waiver fee</span>' : R.stage(r.stage), date: r.close_date || r.open_date }));
+    };
+    m.records.forEach(r => recEntry(r, 'waiver'));
+    (m.extra || []).forEach(r => recEntry(r, 'nowaiver'));
+    // every Caryaati contract (not a waiver contract and not booked in Cardoo)
+    m.contracts.forEach((c, no) => {
+      if (seen.has(no)) return;
+      E.push(Search.entry('contract', 'c' + no, c.customer_name, `#${no} · ${[c.vehicle, c.plate, c.status, c.pickup_at ? U.fmtDate(c.pickup_at) : ''].filter(Boolean).join(' · ')}`,
+        [no, '#' + no, c.customer_name, c.email, c.vehicle, c.plate, c.status, c.company_name, c.source, c.rental_type, c.contract_type],
+        [no, c.mobile_raw, c.mobile, c.plate], () => Search.contractModal(no),
+        { no, chip: `<span class="chip t-slate">${U.esc(c.status || 'Contract')}</span>`, date: c.pickup_at }));
+    });
+    // customers report, linked to their contracts (same mobile, email or name)
+    const byPhone = new Map(), byMail = new Map(), byName = new Map();
+    const put = (map, k, no) => { if (!k) return; if (!map.has(k)) map.set(k, new Set()); map.get(k).add(no); };
+    m.contracts.forEach((c, no) => {
+      Search.numForms(c.mobile_raw || c.mobile).filter(x => x.length >= 9).forEach(x => put(byPhone, x.slice(-9), no));
+      put(byMail, String(c.email || '').trim().toLowerCase(), no);
+      put(byName, Search.norm(c.customer_name).replace(/\s/g, ''), no);
+    });
+    (ds.customers || []).forEach(cu => {
+      const nos = new Set();
+      const p9 = String(cu.mobile_raw || cu.mobile || '').replace(/\D/g, '').slice(-9);
+      [byPhone.get(p9), byMail.get(String(cu.email || '').trim().toLowerCase()), byName.get(Search.norm(cu.name).replace(/\s/g, ''))].forEach(s => s && s.forEach(n => nos.add(n)));
+      const list = [...nos].sort((a, b) => b - a);
+      E.push(Search.entry('customer', 'u' + (cu.customer_id || cu.name), cu.name,
+        [U.phone(cu.mobile_raw || cu.mobile, App.model.settings.general.default_country_code).display, cu.nationality, cu.email, list.length ? U.plural(list.length, 'contract') : 'no contract found'].filter(Boolean).join(' · '),
+        [cu.name, cu.email, cu.nationality, cu.residence, cu.customer_id], [cu.mobile_raw, cu.mobile, cu.customer_id],
+        () => list.length === 1 ? App.openContract(list[0]) : Search.customerModal(cu, list),
+        { chip: list.length ? `<span class="chip t-sky">${U.plural(list.length, 'contract')}</span>` : '' }));
+    });
+    // Cardoo bookings (by booking number), and bookings whose contract is not in Caryaati
+    (m.bookingRows || []).forEach(b => {
+      E.push(Search.entry('booking', 'b' + (b.row_key || b.booking_no), `Booking ${b.booking_no || ''} · #${b.contract_raw || b.contract_no}`,
+        `${b._name || ''} · ${b.booking_type || ''} · ${U.fmtDate(b.start_at)} → ${U.fmtDate(b.end_at)}${b.cancelled ? ' · cancelled' : b.close_at ? ' · closed' : ' · open'}`,
+        [b.booking_no, b.contract_raw, b.comment, b.user_label, b.booking_type], [b.booking_no, b.contract_raw],
+        () => App.openContract(b.contract_no), { no: +b.contract_no, idOnly: true, date: b.start_at }));
+    });
+    (m.missingInCaryaati || []).forEach(x => {
+      E.push(Search.entry('missing', 'm' + x.contract_no, `#${x.contract_raw || x.contract_no} · not in Caryaati`, `${x.booking_type || ''} · ${U.fmtDate(x.start_at)} → ${U.fmtDate(x.end_at)}`,
+        [x.contract_raw, x.contract_no, ...x.bookings.map(b => [b.booking_no, b.comment].join(' '))], [x.contract_no, x.contract_raw, ...x.bookings.map(b => b.booking_no)],
+        () => { State.ui.matchTab = 'missing_caryaati'; Search.go('#/matching'); }, { no: x.contract_no, chip: '<span class="chip t-rose">Missing in Caryaati</span>' }));
+    });
+    (m.claimRows || []).forEach(x => {
+      E.push(Search.entry('claim', 'x' + x.row_key, x.title || `Claim #${x.contract_raw || x.contract_no}`, `#${x.contract_raw || x.contract_no} · ${x._name || ''} · ${x.status || ''}${x.excess_sum ? ' · excess ' + U.money(x.excess_sum) : ''}`,
+        [x.title, x.contract_raw, x.status, x.last_comment, x._name], [x.contract_no, x.contract_raw],
+        () => App.openContract(x.contract_no), { no: +x.contract_no, date: x.claim_date }));
+    });
+    (cd.invoices || []).forEach(i => {
+      E.push(Search.entry('invoice', 'i' + i.po_no, i.po_no, `${U.fmtDate(i.issue_date)} · ${U.fmtDate(i.period_from)} → ${U.fmtDate(i.period_to)} · AED ${U.money(i.total_aed)}`,
+        [i.po_no, i.agreement_no, i.notes, i.pdf_file, i.lines_file], [i.po_no, i.agreement_no],
+        () => { State.ui.cardooTab = 'lines'; State.ui.cardooPo = i.po_no; Search.go('#/cardoo'); }, { idOnly: true, date: i.issue_date }));
+    });
+    (m.paymentRows || []).forEach(p => {
+      E.push(Search.entry('payment', 'p' + p.row_key, `Receipt ${p.invoice_no || ''}`, `#${p.contract_no} · ${p.debtor_name || ''} · ${U.fmtDate(p.invoice_date)} · ${U.money(p.net_amount)}`,
+        [p.invoice_no, p.debtor_name], [p.invoice_no, p.contract_no], () => App.openContract(p.contract_no), { no: +p.contract_no, idOnly: true, date: p.invoice_date }));
+    });
+    return E;
+  },
+  go(hash) { if (location.hash === hash) { State.built.cardoo = false; State.built.matching = false; App.route(); } else location.hash = hash; },
+  /** results grouped by kind, best first */
+  find(q, limit = 60) {
+    if (!this.index) this.index = this.build();
+    const nq = this.norm(q); if (!nq) return [];
+    const terms = nq.split(' ').filter(Boolean), cq = nq.replace(/\s/g, '');
+    const numeric = /^[#\s\d+\-()]+$/.test(q.trim());
+    const out = [];
+    // a phone / number typed with spaces or dashes ("+971 50 123 4567") is also matched as one number
+    const allDigits = q.replace(/\D/g, '');
+    const qd = numeric && allDigits.length >= 6 ? this.qDigits(allDigits) : '';
+    for (const e of this.index) {
+      let score = 0, ok = true;
+      if (qd && e.digits.includes(qd)) { out.push({ e, score: (e.digits.includes(' ' + qd + ' ') ? 300 : 120) + this.KINDS[e.kind].rank / 10 + (e.no != null && String(e.no) === allDigits ? 500 : 0) }); continue; }
+      for (const t of terms) {
+        const d = /^\d{3,}$/.test(t) ? this.qDigits(t) : '';
+        let s = 0;
+        if (e.hay.includes(' ' + t + ' ')) s = 40;
+        else if (e.hay.includes(' ' + t)) s = 26;
+        else if (e.hay.includes(t)) s = 12;
+        else if (t.length >= 3 && e.compact.includes(t)) s = 9;
+        if (d && d.length >= 3 && e.digits.includes(d)) s = Math.max(s, e.digits.includes(' ' + d + ' ') ? 45 : 14);
+        if (!s) { ok = false; break; }
+        score += s;
+      }
+      if (!ok && cq.length >= 4 && e.compact.includes(cq)) { ok = true; score = 30; }
+      if (!ok) continue;
+      // name-only queries: skip entries found only by their ids (bookings, receipts, POs)
+      if (e.idOnly && !numeric && !/\d/.test(q)) continue;
+      if (e.no != null && String(e.no) === q.replace(/\D/g, '')) score += 500;
+      const tn = this.norm(e.title);
+      if (tn === nq) score += 150; else if (tn.startsWith(nq)) score += 80;
+      score += this.KINDS[e.kind].rank / 10;
+      out.push({ e, score });
+    }
+    out.sort((a, b) => b.score - a.score || (this.KINDS[b.e.kind].rank - this.KINDS[a.e.kind].rank) || ((b.e.no || 0) - (a.e.no || 0)));
+    return out.slice(0, limit).map(x => x.e);
+  },
+  mark(text, q) {
+    let s = U.esc(text);
+    this.norm(q).split(' ').filter(t => t.length >= 2).sort((a, b) => b.length - a.length).forEach(t => {
+      s = s.replace(new RegExp('(' + U.escapeRe(t) + ')(?![^<]*>)', 'ig'), '<mark>$1</mark>');
+    });
+    return s;
+  },
+  /** Caryaati / Cardoo details of a contract that has no side panel */
+  contractModal(no) {
+    const m = App.model, c = m.contracts.get(+no);
+    const bks = (m.bookingRows || []).filter(b => +b.contract_no === +no);
+    const cls = (m.claimRows || []).filter(x => +x.contract_no === +no);
+    const pays = (m.paymentRows || []).filter(p => +p.contract_no === +no);
+    const lines = ((m.cardoo && m.cardoo.lines) || []).filter(l => +l.contract_no === +no);
+    if (!c && !bks.length && !cls.length && !pays.length) return Toast.warn(`Contract #${no} was not found`, 'It is not in the imported Caryaati or Cardoo reports.');
+    const row = (k, v) => v == null || v === '' ? '' : `<tr><td>${k}</td><td>${v}</td></tr>`;
+    const cur = m.settings.general.currency;
+    Modal.open({ title: `Contract #${no}${c ? ' · ' + U.esc(c.customer_name || '') : ''}`, sub: c ? 'Caryaati contract · not a waiver contract' : 'Only in Cardoo · not in the Caryaati Rental Contracts data', size: 'wide',
+      body: `<div class="grid" style="gap:14px">
+        ${c ? `<table class="ledger">${row('Customer', U.esc(c.customer_name))}${row('Mobile', U.esc(U.phone(c.mobile_raw || c.mobile, m.settings.general.default_country_code).display))}${row('Email', U.esc(c.email))}
+          ${row('Vehicle', U.esc([c.vehicle, c.plate].filter(Boolean).join(' · ')))}${row('Status', U.esc(c.status))}${row('Type', U.esc([c.rental_type, c.contract_type].filter(Boolean).join(' · ')))}
+          ${row('Pick-up → drop-off', `${U.fmtDT(c.pickup_at)} → ${U.fmtDT(c.dropoff_at)}`)}${row('Total', `${cur} ${U.money(c.total_amount)}`)}${row('Paid', `${cur} ${U.money(c.paid_amount)}`)}${row('Balance', `<b>${cur} ${U.money(c.balance)}</b>`)}${row('Source', U.esc([c.source, c.company_name].filter(Boolean).join(' · ')))}</table>` : ''}
+        ${bks.length ? `<div><h4 class="mini-h">Cardoo bookings</h4><table class="ledger">${bks.map(b => `<tr><td>${U.esc(b.booking_no || '')} · ${U.esc(b.booking_type || '')}</td><td>${U.fmtDate(b.start_at)} → ${U.fmtDate(b.end_at)} · ${b.cancelled ? 'cancelled' : b.close_at ? 'closed ' + U.fmtDate(b.close_at) : '<b>open</b>'}</td></tr>`).join('')}</table></div>` : ''}
+        ${cls.length ? `<div><h4 class="mini-h">Cardoo claims</h4><table class="ledger">${cls.map(x => `<tr><td>${U.esc(x.title || '')}</td><td>${U.esc(x.status || '')} · excess ${U.money(x.excess_sum)}</td></tr>`).join('')}</table></div>` : ''}
+        ${lines.length ? `<div><h4 class="mini-h">Cardoo PO charges</h4><table class="ledger">${lines.map(l => `<tr><td>${U.esc(l.po_no)}</td><td>${cur} ${U.money(l.price_aed)}</td></tr>`).join('')}</table></div>` : ''}
+        ${pays.length ? `<div><h4 class="mini-h">Rent receipts</h4><table class="ledger">${pays.map(p => `<tr><td>${U.esc(p.invoice_no || '')} · ${U.fmtDate(p.invoice_date)}</td><td>${cur} ${U.money(p.net_amount)}</td></tr>`).join('')}</table></div>` : ''}
+      </div>`, foot: '<button class="btn" data-close>Close</button>' });
+  },
+  customerModal(cu, list) {
+    const m = App.model;
+    Modal.open({ title: U.esc(cu.name || 'Customer'), sub: [U.phone(cu.mobile_raw || cu.mobile, m.settings.general.default_country_code).display, cu.email, cu.nationality].filter(Boolean).map(U.esc).join(' · '),
+      body: list.length ? `<div class="gs-list">${list.map(no => { const r = App.rec(no), c = m.contracts.get(no) || {};
+        return `<button class="gs-item" data-open-no="${no}"><span class="avatar">${icon(r ? (r.no_waiver ? 'shield' : 'doc') : 'file-check')}</span><div style="min-width:0"><b>#${no} · ${U.esc(c.customer_name || (r && r.name) || '')}</b><small>${U.esc([c.vehicle, c.plate, c.status, c.pickup_at ? U.fmtDate(c.pickup_at) : ''].filter(Boolean).join(' · '))}</small></div><span class="stage">${r ? (r.no_waiver ? '<span class="chip t-amber">No waiver fee</span>' : R.stage(r.stage)) : '<span class="chip t-slate">Contract</span>'}</span></button>`; }).join('')}</div>`
+        : '<p class="muted">No contract with this mobile number, email or name was found in the Caryaati Rental Contracts data.</p>',
+      foot: '<button class="btn" data-close>Close</button>',
+      onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-open-no]'); if (b) { Modal.close(); App.openContract(+b.dataset.openNo); } }) });
+  }
+};
+
+/* =====================================================================
    App shell — boot, auth, routing, data loading
    ===================================================================== */
 // Which permission area each view belongs to (Users & access)
@@ -1919,28 +2111,42 @@ const App = {
   bindGlobalSearch() {
     const inp = $('#gsInput'), box = $('#gsResults');
     let idx = 0, results = [];
-    const draw = () => {
-      if (!results.length) { box.innerHTML = `<div class="gs-empty">No matching waiver contract</div>`; return; }
-      box.innerHTML = results.map((r, i) => `<div class="gs-item ${i === idx ? 'active' : ''}" data-no="${r.contract_no}">
-        <span class="avatar">${U.esc(U.initials(r.name))}</span><div style="min-width:0"><b>${U.esc(r.name)}</b><small>#${r.contract_no} · ${U.esc(r.vehicle)} · ${U.esc(r.phone_display || 'no phone')}</small></div>
-        <span class="stage">${R.stage(r.stage)}</span></div>`).join('');
+    const draw = q => {
+      if (!results.length) { box.innerHTML = `<div class="gs-empty">${icon('search')}<b>Nothing found for “${U.esc(q)}”</b><small>Searches contracts, customers, phones, emails, plates, Cardoo bookings, claims, PO invoices and receipts.</small></div>`; return; }
+      let html = '', last = '', n = 0;
+      results.forEach((r, i) => {
+        if (r.kind !== last) { last = r.kind; const k = Search.KINDS[r.kind]; html += `<div class="gs-group">${icon(k.icon)}${k.label}<span>${results.filter(x => x.kind === r.kind).length}</span></div>`; }
+        html += `<div class="gs-item ${i === idx ? 'active' : ''}" data-i="${i}"><span class="avatar gs-k-${r.kind}">${r.kind === 'waiver' || r.kind === 'nowaiver' || r.kind === 'contract' || r.kind === 'customer' ? U.esc(U.initials(r.title)) : icon(Search.KINDS[r.kind].icon)}</span>
+          <div style="min-width:0"><b>${Search.mark(r.title, q)}</b><small>${Search.mark(r.sub, q)}</small></div><span class="stage">${r.chip || ''}</span></div>`;
+        n++;
+      });
+      box.innerHTML = `<div class="gs-scroll">${html}</div><div class="gs-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span class="gs-n">${U.plural(n, 'result')}</span></div>`;
+      const a = box.querySelector('.gs-item.active'); if (a) a.scrollIntoView({ block: 'nearest' });
     };
-    inp.addEventListener('input', U.debounce(() => {
-      const q = inp.value.trim().toLowerCase();
+    const order = list => {
+      // keep results grouped by kind (kinds in order of their best result)
+      const kinds = []; list.forEach(r => { if (!kinds.includes(r.kind)) kinds.push(r.kind); });
+      return kinds.flatMap(k => list.filter(r => r.kind === k).slice(0, 8));
+    };
+    const run = () => {
+      const q = inp.value.trim();
       if (!q || !this.model) { box.hidden = true; return; }
-      const terms = q.split(/\s+/);
-      const qd = q.replace(/\D/g, '');
-      results = this.model.records.filter(r => terms.every(t => r.search.includes(t)) || (qd.length >= 5 && r.phone && r.phone.includes(qd))).slice(0, 8);
-      idx = 0; draw(); box.hidden = false;
-    }, 120));
+      results = order(Search.find(q, 120)); idx = 0; draw(q); box.hidden = false;
+    };
+    const go = r => { if (!r) return; box.hidden = true; inp.blur(); r.open(); };
+    inp.addEventListener('input', U.debounce(run, 110));
+    inp.addEventListener('focus', () => { if (inp.value.trim()) run(); });
     inp.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { box.hidden = true; inp.blur(); return; }
       if (box.hidden) return;
-      if (e.key === 'ArrowDown') { idx = Math.min(results.length - 1, idx + 1); draw(); e.preventDefault(); }
-      if (e.key === 'ArrowUp') { idx = Math.max(0, idx - 1); draw(); e.preventDefault(); }
-      if (e.key === 'Enter' && results[idx]) { Drawer.open(results[idx].contract_no); box.hidden = true; inp.blur(); }
+      if (e.key === 'ArrowDown') { idx = Math.min(results.length - 1, idx + 1); draw(inp.value.trim()); e.preventDefault(); }
+      if (e.key === 'ArrowUp') { idx = Math.max(0, idx - 1); draw(inp.value.trim()); e.preventDefault(); }
+      if (e.key === 'Enter') { e.preventDefault(); go(results[idx]); }
     });
-    box.addEventListener('click', e => { const it = e.target.closest('[data-no]'); if (it) { Drawer.open(+it.dataset.no); box.hidden = true; } });
+    box.addEventListener('mousedown', e => e.preventDefault());
+    box.addEventListener('click', e => { const it = e.target.closest('[data-i]'); if (it) go(results[+it.dataset.i]); });
     document.addEventListener('click', e => { if (!e.target.closest('#globalSearch')) box.hidden = true; });
+    document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !$('#app').hidden) { e.preventDefault(); inp.focus(); inp.select(); } });
   },
 
   /* ---------- routing ---------- */
@@ -1990,6 +2196,7 @@ const App = {
   rebuild(rerender = true) {
     const t0 = performance.now();
     this.model = State.model = Engine.buildModel(State.ds);
+    Search.index = null;   // rebuilt on the next search
     this.model.cardoo = Engine.cardoo(this.model, State.cd);
     // Cardoo statement checks (need the Cardoo model, so added after it is built)
     const cs = this.model.cardoo.summary;
@@ -2057,6 +2264,15 @@ const App = {
     } catch (e) { Toast.err('Could not log activity', e.message); return null; }
   },
   canManage() { return State.user && (State.user.role === 'admin' || State.user.role === 'manager'); },
+  /** Any contract: waiver contract or booked without a waiver fee (has the side panel) */
+  rec(no) { const m = this.model; no = +no; return m ? (m.byNo.get(no) || (m.extraByNo && m.extraByNo.get(no)) || null) : null; },
+  /** Open a contract from anywhere: side panel when possible, otherwise its Caryaati / Cardoo details */
+  openContract(no) {
+    no = +String(no || '').replace(/\D/g, '');
+    if (!no) return;
+    if (this.rec(no)) return Drawer.open(no);
+    Search.contractModal(no);
+  },
   /** Detailed permission of the signed-in user (Users & access) */
   can(area, action) { return PCR.Perms.can(State.user, area, action || 'view'); },
   /** Cases (remarks, contact, promises, claims) can be worked on */
@@ -2435,7 +2651,7 @@ Views.claims = {
         { key: '_outstanding', label: 'Outstanding now', plain: `Outstanding now (${cur})`, align: 'right', type: 'num', numeric: true, get: r => r._outstanding, html: r => r._outstanding == null ? '<span class="zero">—</span>' : R.owe(r._outstanding) },
         { key: 'last_comment', label: 'Cardoo comment', get: r => r.last_comment || '', html: r => r.last_comment ? `<span class="cell-sub" style="white-space:normal;max-width:340px;color:var(--text-2)">${U.esc(r.last_comment)}</span>` : '' }
       ],
-      onRowClick: r => r._rec && Drawer.open(r.contract_no)
+      onRowClick: r => App.openContract(r.contract_no)
     });
   },
   update(el) {
@@ -2515,7 +2731,7 @@ Views.checks = {
       { key: 'stage', label: 'Stage', get: r => STAGES[r.stage].label, html: r => R.stage(r.stage) }
     ];
     const t = new DataTable(div, { columns: cols, title: c.title, exportName: 'check_' + c.id, rowKey: r => r.row_key || r.contract_no, pageSize: 10,
-      onRowClick: r => { const no = r.contract_no; if (App.model.byNo.get(+no)) Drawer.open(+no); } });
+      onRowClick: r => App.openContract(r.contract_no) });
     t.el.classList.remove('card'); t.el.style.boxShadow = 'none'; t.el.style.border = '0';
     t.setRows(c.rows);
   }
@@ -2593,7 +2809,7 @@ Views.bookings = {
       <select class="select input-sm" id="bkOpen"><option value="">Open &amp; closed</option><option value="open">Not closed in Cardoo</option><option value="closed">Closed in Cardoo</option></select></div><div id="bkTable"></div>`;
     [['#bkStatus', 'status'], ['#bkType', 'type'], ['#bkWaiver', 'waiver'], ['#bkOpen', 'open']].forEach(([s, k]) => { const x = $(s, el); x.value = f[k] || ''; x.addEventListener('change', () => { f[k] = x.value; this.update(); }); });
     State.tables.bookings = new DataTable($('#bkTable', el), { title: 'Cardoo bookings', exportName: 'cardoo_bookings', rowKey: r => r.row_key, columns: this.cols(), sort: { key: 'booked_at', dir: 'desc' },
-      onRowClick: r => r._rec && Drawer.open(r.contract_no) });
+      onRowClick: r => App.openContract(r.contract_no) });
   },
   update() {
     if (!State.tables.bookings) return;
@@ -2625,7 +2841,7 @@ Views.payments = {
         { key: 'vat', label: 'VAT', plain: `VAT (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.vat, html: r => R.amt(r.vat) },
         { key: 'net_amount', label: 'Total paid', plain: `Total paid (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.net_amount, html: r => R.amt(r.net_amount, 'big') }
       ],
-      onRowClick: r => r._rec && Drawer.open(r.contract_no)
+      onRowClick: r => App.openContract(r.contract_no)
     });
   },
   update() {
@@ -2654,7 +2870,7 @@ Views.activity = {
         { key: 'customer', label: 'Customer', get: r => { const x = r.contract_no && App.model.byNo.get(+r.contract_no); return x ? x.name : ''; } },
         { key: 'details', label: 'Details', get: r => Views.activity.describe(r), html: r => `<span class="cell-sub" style="white-space:normal;max-width:420px;color:var(--text-2)">${U.esc(Views.activity.describe(r))}</span>` }
       ],
-      onRowClick: r => r.contract_no && App.model.byNo.get(+r.contract_no) && Drawer.open(+r.contract_no)
+      onRowClick: r => r.contract_no && App.openContract(r.contract_no)
     });
     this.fetch();
   },
@@ -3821,15 +4037,15 @@ Views.matching = {
     ['matched', 'Fully matched', 'green', 'Closed in both systems on the same date.']
   ],
   rows(tab) {
-    const m = App.model, R = m.records;
+    const m = App.model, R = m.records, RC = m.closings || R;
     return {
       missing_cardoo: () => R.filter(r => r.booking_state !== 'active' && (!State.ui.matchStatus || r.status === State.ui.matchStatus)),
       missing_caryaati: () => m.missingInCaryaati,
       no_waiver: () => m.bookedNoWaiver,
-      close_cardoo: () => R.filter(r => r.close_sync === 'caryaati_only'),
-      close_mismatch: () => R.filter(r => r.close_diff_days),
-      cardoo_only: () => R.filter(r => r.close_sync === 'cardoo_only'),
-      matched: () => R.filter(r => r.close_sync === 'both_closed' && !r.close_diff_days)
+      close_cardoo: () => RC.filter(r => r.close_sync === 'caryaati_only'),
+      close_mismatch: () => RC.filter(r => r.close_diff_days),
+      cardoo_only: () => RC.filter(r => r.close_sync === 'cardoo_only'),
+      matched: () => RC.filter(r => r.close_sync === 'both_closed' && !r.close_diff_days)
     }[tab]();
   },
   cardooCols() {
@@ -3863,12 +4079,14 @@ Views.matching = {
     const wf = { key: 'waiver_amount', label: 'Waiver fee', plain: `Waiver fee (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.waiver_amount, html: r => R.amt(r.waiver_amount) };
     const stage = { key: 'stage', label: 'Stage', get: r => STAGES[r.stage].label, html: r => R.stage(r.stage) };
     const bstate = { key: 'booking_state', label: 'Cardoo', get: r => r.booking_state, html: R.booking };
+    // contracts booked in Cardoo without a waiver fee are listed too, marked here
+    const wtag = { key: 'waiver_tag', label: 'Waiver', get: r => r.no_waiver ? 'No waiver fee' : 'Waiver', html: r => r.no_waiver ? '<span class="chip t-amber">No waiver fee</span>' : `<span class="cell-sub">${U.money(r.waiver_amount)}</span>` };
     return {
       missing_cardoo: [...base, status, opened, car, drop, wf, out, bstate, stage],
-      close_cardoo: [...base, type, car, per, notc, fee, out, stage],
-      close_mismatch: [...base, type, car, cdc, diff, out],
-      cardoo_only: [...base, opened, drop, per, cdc, wf],
-      matched: [...base, car, cdc, out, stage]
+      close_cardoo: [...base, type, car, per, notc, wtag, fee, out, stage],
+      close_mismatch: [...base, type, car, cdc, diff, wtag, out],
+      cardoo_only: [...base, opened, drop, per, cdc, wtag, wf],
+      matched: [...base, car, cdc, wtag, out, stage]
     }[tab];
   },
   build(el) {
@@ -3887,7 +4105,7 @@ Views.matching = {
         columns: cardoo ? this.cardooCols() : this.recCols(id), selectable: !cardoo,
         bulk: cardoo ? '' : `<button class="btn btn-xs" data-bulk="remark">${icon('note')}Remark</button>`,
         sort: id === 'close_mismatch' ? { key: 'close_diff_days', dir: 'desc' } : id === 'close_cardoo' ? { key: 'close_date', dir: 'asc' } : { key: 'contract_no', dir: 'desc' },
-        onRowClick: r => (App.model.byNo.get(+r.contract_no) || App.model.extraByNo.get(+r.contract_no)) ? Drawer.open(+r.contract_no) : Toast.warn('This contract is not in the Caryaati Rental Contracts data')
+        onRowClick: r => App.openContract(r.contract_no)
       });
       Views.bindRowActions(State.tables['mt_' + id].el);
     });
@@ -4372,7 +4590,7 @@ Views.cardoo = {
         { key: 'side', label: 'Side', get: r => r.side === 'invoice' ? 'We owe Cardoo' : r.side === 'excess' ? 'Cardoo owes us' : r.side },
         { key: 'amount_aed', label: 'Amount AED', align: 'right', type: 'num', numeric: true, get: r => +r.amount_aed, html: r => `<span class="amt" style="color:var(--${+r.amount_aed < 0 ? 'green' : 'text'})">${U.money(r.amount_aed)}</span>` }
       ],
-      onRowClick: r => r.contract_no && App.model.byNo.get(+r.contract_no) && Drawer.open(+r.contract_no) });
+      onRowClick: r => r.contract_no && App.openContract(r.contract_no) });
     $('#cdStT', el).value = State.ui.cdStType || '';
     $('#cdStT', el).addEventListener('change', e => { State.ui.cdStType = e.target.value; this.update(el); });
 
@@ -4424,16 +4642,16 @@ Views.cardoo = {
       { key: 'close_at', label: 'Cardoo closed', type: 'date', get: r => r.close_at, html: r => r.close_at ? R.date(r.close_at) : '<span class="zero">open</span>' },
       { key: '_car_close', label: 'Caryaati closed', type: 'date', get: r => r._car_close, html: r => r._car_close ? R.date(r._car_close) : '<span class="zero">—</span>' },
       { key: 'price_aed', label: 'Charged AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => +r.price_aed, html: r => `<span class="amt" style="color:var(--${+r.price_aed < 0 ? 'green' : 'text'})">${U.money(r.price_aed)}</span>` },
-      { key: '_flags', label: 'Checks', get: r => r._flags.join(', '), html: r => r._flags.map(f => `<span class="flag t-${/Credit/.test(f) ? 'green' : /after/.test(f) ? 'rose' : 'amber'}">${f}</span>`).join(' ') }
+      { key: '_flags', label: 'Checks', get: r => r._flags.join(', '), html: r => r._flags.map(f => `<span class="flag t-${/Credit/.test(f) ? 'green' : /after|Not closed/.test(f) ? 'rose' : 'amber'}">${f}</span>`).join(' ') }
     ];
     mk('lines', { title: 'Cardoo invoice lines', exportName: 'cardoo_invoice_lines', rowKey: r => r.row_key, columns: lineCols, sort: { key: 'contract_no', dir: 'desc' },
       toolbar: `<select class="select input-sm" id="cdPoSel" style="width:auto;min-width:150px"><option value="">All PO invoices</option>${[...new Set(C.lines.map(l => l.po_no))].sort().reverse().map(p => `<option>${U.esc(p)}</option>`).join('')}</select>`,
       emptyText: 'Import PO booking_details Excel files to see line-by-line charges.',
-      onRowClick: r => r._rec && Drawer.open(+r.contract_no) });
+      onRowClick: r => App.openContract(r.contract_no) });
     $('#cdPoSel', el).addEventListener('change', e => { State.ui.cardooPo = e.target.value; this.update(el); });
     mk('avoidable', { title: 'Avoidable Cardoo charges', exportName: 'cardoo_avoidable_charges', rowKey: r => r.row_key, columns: lineCols, sort: { key: 'price_aed', dir: 'desc' },
       toolbar: `<button class="btn btn-sm" id="cdDispute">${icon('copy')}Copy dispute text</button>`, emptyText: 'No charges after the Caryaati contract closed. 👍',
-      onRowClick: r => r._rec && Drawer.open(+r.contract_no) });
+      onRowClick: r => App.openContract(r.contract_no) });
     $('#cdDispute', el).addEventListener('click', async () => {
       const Ls = App.model.cardoo.lines.filter(l => l._avoidable);
       if (!Ls.length) return Toast.warn('Nothing to dispute');
