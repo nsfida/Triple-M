@@ -2,7 +2,7 @@ import { backend, hasSession, signOut as backendSignOut, LOGIN_URL } from './bac
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
 import { setupReceiptImport } from './receipt-import.js?v=20';
 import { createRefundMessenger } from './refunds.js?v=recon-8';
-import { createReports } from './reports.js?v=25';
+import { createReports } from './reports.js?v=26';
 import { createAccountPanel } from './account-panel.js?v=20';
 import { createRestore } from './restore.js?v=cc-3';
 import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
@@ -1390,7 +1390,7 @@ function setActiveTab(tabName) {
   el('receivedPane').classList.toggle('hidden', tabName !== 'received');
   el('reportsPane').classList.toggle('hidden', tabName !== 'reports');
   document.body.classList.toggle('reports-active', tabName === 'reports');
-  if (tabName === 'reports') reports.show();
+  if (tabName === 'reports') reports.show(); else reports.hide?.();
   if (tabName === 'cash-vault') {
     if (!cashVaultLoaded && !cashVaultLoading) loadCashVault();
     else if (cashVaultLoaded) { renderCashPosition(); refreshCashSummary(); }
@@ -4289,7 +4289,9 @@ async function restoreBrowserSession() {
   if (!hasSession()) { window.location.replace(`${LOGIN_URL}?next=${encodeURIComponent('collection-center/' + location.hash)}`); return; }
   try {
     await loadWorkspace();
-    const wanted = (window.location.hash || '').replace('#', '');
+    let wanted = (window.location.hash || '').replace('#', '');
+    // #summary = Reports → Summary (the day-by-day sheet)
+    if (wanted === 'summary') { reports.setMode('summary'); wanted = 'reports'; }
     if (wanted && document.querySelector(`.tab-button[data-tab="${CSS.escape(wanted)}"]`)) setActiveTab(wanted);
     document.dispatchEvent(new CustomEvent('cc:ready', { detail: { user: currentUser, permissions } }));
   } catch (error) {

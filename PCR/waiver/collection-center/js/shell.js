@@ -9,12 +9,15 @@
     'cash-vault': ['Cash Vault', 'Cash position, staff balances and the daily denomination count'],
     expenses: ['Expenses', 'Excel-style expenses register · every change saves automatically'],
     received: ['Received', 'Incoming collections register · every change saves automatically'],
-    reports: ['Reports', 'Collections, refunds, link payouts, cash book and expenses']
+    reports: ['Reports', 'Collections, refunds, link payouts, cash book and expenses'],
+    summary: ['Summary', 'Day by day, like the summary sheet: cash, collections, bank settlements and charges']
   };
 
   function setTitle() {
     var active = $('.nav .tab-button.active');
     var t = TITLES[active ? active.dataset.tab : 'cash-vault'] || TITLES['cash-vault'];
+    var mode = $('[data-rp-mode].on');
+    if (active && active.dataset.tab === 'reports' && mode && mode.dataset.rpMode === 'summary') t = TITLES.summary;
     $('#pageTitle').textContent = t[0];
     $('#pageSub').textContent = t[1];
     document.title = t[0] + ' · Collection Center · PRS';

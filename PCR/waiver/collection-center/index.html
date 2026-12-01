@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Collection Center · PRS</title>
   <meta name="description" content="Cash Vault, Expenses, Received, daily collections reconciliation and reports">
-  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=25">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=26">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=25">
-  <link rel="stylesheet" href="css/cc.css?v=25">
+  <link rel="stylesheet" href="../assets/css/core.css?v=26">
+  <link rel="stylesheet" href="css/cc.css?v=26">
   <script>
     try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
@@ -18,7 +18,7 @@
 <body class="cc-page">
 
   <div id="boot" class="boot">
-    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=25" alt="PRS"></div>
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=26" alt="PRS"></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -65,6 +65,10 @@
         <button class="icon-btn ghost only-mobile" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button>
         <a class="icon-btn home-btn" id="homeBtn" href="../" title="Home — all modules"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg></a>
         <div class="page-title">
+          <nav class="rp-modes" aria-label="Reports views">
+            <a href="#reports" data-rp-mode="reports" class="on"><svg viewBox="0 0 24 24"><use href="#i-pie"/></svg>Reports</a>
+            <a href="#summary" data-rp-mode="summary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M3.5 14h17M9 4v16M15 4v16"/></svg>Summary</a>
+          </nav>
           <h1 id="pageTitle">Cash Vault</h1>
           <p id="pageSub" class="muted">Cash position and daily denomination count</p>
         </div>
@@ -522,8 +526,8 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../assets/js/core.js?v=25"></script>
-  <script src="js/shell.js?v=25"></script>
-  <script type="module" src="js/app.js?v=25"></script>
+  <script src="../assets/js/core.js?v=26"></script>
+  <script src="js/shell.js?v=26"></script>
+  <script type="module" src="js/app.js?v=26"></script>
 </body>
 </html>

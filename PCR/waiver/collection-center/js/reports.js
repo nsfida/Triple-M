@@ -576,6 +576,8 @@ export function createReports(app) {
 
   function render() {
     if (!period) period = presetPeriod('this-month');
+    if (mode === 'summary') { renderSummary(); return; }
+    pane.classList.remove('rp-summary-mode');
     const controls = `
       <div class="pane-heading rp-heading">
         <div>
@@ -709,7 +711,7 @@ export function createReports(app) {
             ${showExpenses ? `<td class="num">${row.expenses ? money(row.expenses) : ''}</td>` : ''}
             ${showReceived ? `<td class="num">${row.charges ? `−${money(row.charges)}` : ''}</td>` : ''}
             <td class="num">${row.refunds ? `−${money(row.refunds)}` : ''}</td>
-            ${showReceived ? `<td>${monthly ? `${row.reconDays} day${row.reconDays === 1 ? '' : 's'}${row.diffDays ? ` <span class="rp-pill bad">${row.diffDays} diff</span>` : ''}` : row.recon ? (row.recon.ok ? (row.recon.soft ? `<span class="rp-pill warn" title="${row.recon.small} small (fils) · ${row.recon.resolved} resolved">≈ matched</span>` : '<span class="rp-pill ok">✓ matched</span>') : `<span class="rp-pill bad">diff ${money(row.recon.diff)}</span>`) : (row.card || row.link ? '<span class="rp-pill warn">not reconciled</span>' : '')}</td>` : ''}
+            ${showReceived ? `<td>${monthly ? `${row.reconDays} day${row.reconDays === 1 ? '' : 's'}${row.diffDays ? ` <span class="rp-pill bad">${row.diffDays} diff</span>` : ''}` : row.recon ? (row.recon.ok ? (row.recon.soft ? `<span class="rp-pill warn" title="${row.recon.small} small (fils) · ${row.recon.resolved} resolved">≈ matched</span>` : '<span class="rp-pill ok">✓ matched</span>') : `<span class="rp-pill bad">diff ${money(row.recon.diff)}</span>`) : (row.card || row.link ? '<span class="rp-pill warn">no report</span>' : '')}</td>` : ''}
           </tr>`).join('') || '<tr><td colspan="12" class="rp-empty">No entries in this period.</td></tr>'}</tbody>
           <tfoot><tr><td>Total</td>${showReceived ? `<td class="num">${money(d.channels.cash.cents)}</td><td class="num">${money(d.channels.card.cents)}</td><td class="num">${money(d.channels.link.cents)}</td><td class="num">${money(d.channels.bank.cents)}</td><td class="num">${money(d.channels.other.cents)}</td><td class="num">${money(d.receivedTotal)}</td>` : ''}${showExpenses ? `<td class="num">${money(d.expensesTotal)}</td>` : ''}${showReceived ? `<td class="num">${d.charges ? `−${money(d.charges)}` : ''}</td>` : ''}<td class="num">${d.refundsCents ? `−${money(d.refundsCents)}` : ''}</td>${showReceived ? '<td></td>' : ''}</tr></tfoot>
         </table></div>
@@ -1038,7 +1040,7 @@ export function createReports(app) {
         ${g.staff.length ? `<section class="dp-sec"><h4>Staff balance <span>${g.staff.length}</span></h4>
           <table class="rp-table dp-table"><tbody>${g.staff.map(txn => `<tr><td><b>${escapeHtml(txn.person || 'Staff')}</b><br><small>${escapeHtml(txn.note || '')}</small></td><td class="num strong">${signed(toCents(txn.amount))}</td></tr>`).join('')}</tbody></table></section>` : ''}
 
-        ${app.canViewReceived() ? `<section class="dp-sec"><h4>Reconciliation ${g.recon ? (((g.recon.totals?.version >= 2 ? (g.recon.totals?.exceptions || 0) > 0 : ((g.recon.totals?.linkDiff || 0) !== 0 || (g.recon.totals?.posDiff || 0) !== 0)) ? '<span class="rp-pill bad">differences</span>' : '<span class="rp-pill ok">✓ matched</span>')) : (g.ch.card.count || g.ch.link.count ? '<span class="rp-pill warn">not reconciled</span>' : '')}</h4>
+        ${app.canViewReceived() ? `<section class="dp-sec"><h4>Reconciliation ${g.recon ? (((g.recon.totals?.version >= 2 ? (g.recon.totals?.exceptions || 0) > 0 : ((g.recon.totals?.linkDiff || 0) !== 0 || (g.recon.totals?.posDiff || 0) !== 0)) ? '<span class="rp-pill bad">differences</span>' : '<span class="rp-pill ok">✓ matched</span>')) : (g.ch.card.count || g.ch.link.count ? '<span class="rp-pill warn">no report</span>' : '')}</h4>
           ${g.recon ? `<dl class="dp-book">
             <div><dt>Card machine sales (bank report)</dt><dd>${money(g.recon.totals?.posReport || 0)}</dd></div>
             <div><dt>Payment-link payments</dt><dd>${money(g.recon.totals?.linkReport || 0)}</dd></div>
@@ -1191,6 +1193,282 @@ export function createReports(app) {
     });
   }
 
+  // ---- Summary (one line per day, like the owner's Excel sheet) ----------------------
+  // Left: cash and collections (On hand → Cash/Card/Link/Bank/Others → Total collection →
+  // cash Expense → Banked (Staff Balance) → Balance → Difference with the cash count).
+  // Middle: what the bank / link provider actually pays (net), refunds added back.
+  // Right: what the bank POS and link reports say was sold (gross), the difference with
+  // Caryaati, the charges (expected − received) and their %. Last: link money not paid out yet.
+  let mode = 'reports';
+  const SM_GROUPS = [['', 1], ['Collections & cash', 11], ['Received in bank (net)', 4], ['As per bank / link reports', 6], ['', 1]];
+  const SM_COLS = [
+    { k: 'date', label: 'Date' },
+    { k: 'open', label: 'On Hand', cls: 'b', tip: 'Cash in hand at the start of the day (balance of the previous day)' },
+    { k: 'cash', label: 'Cash' }, { k: 'card', label: 'Card' }, { k: 'link', label: 'Link' }, { k: 'bank', label: 'Bank' }, { k: 'other', label: 'Others' },
+    { k: 'total', label: 'Total Collection', cls: 'b' },
+    { k: 'expense', label: 'Expense', tip: 'Expenses paid in cash (they come out of the cash in hand)' },
+    { k: 'banked', label: 'Banked', tip: 'Cash taken out of the vault: Staff Balance movements (banked / given to staff, minus returned)' },
+    { k: 'balance', label: 'Balance', cls: 'b', tip: 'On Hand + Cash − Expense − Banked = cash that should be in hand' },
+    { k: 'diff', label: 'Difference', cls: 'red', tip: 'Cash Vault count − Balance (only on days with a cash count)' },
+    { k: 'rFab', label: 'FAB', tip: 'Card machine: net paid by the bank (bank report, after charges and refunds)', grp: 1 },
+    { k: 'rRefund', label: 'Refund', tip: 'Card refunds taken out of the settlement (added back here)' },
+    { k: 'rLink', label: 'Link', tip: 'Payment link: net paid by the provider (link report)' },
+    { k: 'rTotal', label: 'Total', cls: 'b' },
+    { k: 'eFab', label: 'FAB', tip: 'Card machine sales in the bank POS report (gross)', grp: 1 },
+    { k: 'eLink', label: 'Link', tip: 'Payment-link payments in the link report (gross)' },
+    { k: 'eTotal', label: 'Total', cls: 'b' },
+    { k: 'rdiff', label: 'Diff.', cls: 'red', tip: 'Reports total − (Card + Link) in Received. 0.00 = everything matched' },
+    { k: 'charges', label: 'Charges', tip: '(Card + Link in Received) − received in bank total = bank and link charges' },
+    { k: 'pct', label: '%', tip: 'Charges ÷ (Card + Link in Received)' },
+    { k: 'due', label: 'Link due', cls: 'green', tip: 'Link payments of the day whose weekly payout is not marked as received yet', grp: 1 }
+  ];
+
+  function summaryRows() {
+    const d = data;
+    const end = period.to < app.today() ? period.to : app.today();
+    const byDay = new Map(d.days.map(row => [row.date, row]));
+    const recon = new Map(collectionRows.map(item => [item.report_date, item.totals || {}]));
+    const payouts = app.getLinkPayouts();
+    const rows = [];
+    for (let date = period.from; date <= end; date = addDays(date, 1)) {
+      const day = byDay.get(date) || { cash: 0, card: 0, link: 0, bank: 0, other: 0, received: 0 };
+      const book = cashDay(date) || { open: 0, in: 0, out: 0, staff: 0, close: 0, diff: null, counted: null };
+      const t = recon.get(date);
+      const pos = t && t.posReport != null;
+      const lnk = t && t.linkReport != null;
+      const has = Boolean(pos || lnk);
+      const rFab = pos ? (t.posNet || 0) : null;
+      const rRefund = pos ? (t.refundsNet || 0) : null;
+      const rLink = lnk ? (t.linkNet || 0) : null;
+      const eFab = pos ? t.posReport : null;
+      const eLink = lnk ? t.linkReport : null;
+      const rTotal = has ? (rFab || 0) + (rRefund || 0) + (rLink || 0) : null;
+      const eTotal = has ? (eFab || 0) + (eLink || 0) : null;
+      // compare like with like: only the channels whose report is in
+      const carCompare = (pos ? day.card : 0) + (lnk ? day.link : 0);
+      // like the sheet: charges = (Card + Link in Received) − what was actually paid
+      const charges = has ? carCompare - rTotal : null;
+      const linkGross = lnk ? t.linkReport : day.link;
+      const paid = Boolean(payouts[mondayOf(date)]);
+      rows.push({
+        date, sunday: parseIso(date).getDay() === 0,
+        open: book.open, cash: day.cash, card: day.card, link: day.link, bank: day.bank, other: day.other,
+        total: day.cash + day.card + day.link + day.bank + day.other,
+        expense: book.out, banked: book.staff, balance: book.close, diff: book.diff, counted: book.counted,
+        rFab, rRefund, rLink, rTotal, eFab, eLink, eTotal,
+        rdiff: has ? eTotal - carCompare : null, charges, pct: has && carCompare ? charges / carCompare : null, compare: has ? carCompare : 0,
+        due: linkGross && !paid ? linkGross : 0,
+        missing: !has && (day.card || day.link) ? true : false
+      });
+    }
+    const sum = key => rows.reduce((total, row) => total + (row[key] || 0), 0);
+    const totals = {};
+    ['cash', 'card', 'link', 'bank', 'other', 'total', 'expense', 'banked', 'rFab', 'rRefund', 'rLink', 'rTotal', 'eFab', 'eLink', 'eTotal', 'rdiff', 'charges', 'due'].forEach(key => { totals[key] = sum(key); });
+    const compared = rows.reduce((total, row) => total + (row.compare || 0), 0);
+    totals.pct = compared ? totals.charges / compared : null;
+    totals.open = rows.length ? rows[0].open : 0;
+    totals.balance = rows.length ? rows[rows.length - 1].balance : 0;
+    totals.diff = rows.reduce((total, row) => total + (row.diff || 0), 0);
+    return { rows, totals, counted: rows.some(row => row.diff != null) };
+  }
+
+  const SM_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  // plain numbers (no thousands separator), like the sheet; −0.00 never shows
+  const num = cents => { const c = Math.round(Number(cents || 0)); return ((c === 0 ? 0 : c) / 100).toFixed(2); };
+  const smDate = iso => `${iso.slice(8, 10)}-${MONTHS[Number(iso.slice(5, 7)) - 1]}-${iso.slice(2, 4)}`;
+  function smCell(row, col, total = false) {
+    const v = row[col.k];
+    if (col.k === 'date') return total ? 'Grand Total' : `<span class="sm-d">${smDate(row.date)}</span><span class="sm-wd">${SM_DAYS[parseIso(row.date).getDay()]}</span>`;
+    if (col.k === 'pct') return v == null ? (total ? '' : '<span class="sm-na">—</span>') : `${(v * 100).toFixed(2)}%`;
+    if (v == null) {
+      if (!total && col.k === 'rdiff' && row.missing) return '<span class="sm-miss" title="Card / link collections but no saved reconciliation for this day">no report</span>';
+      return '';
+    }
+    if (col.k === 'diff' && !total && row.counted != null) return `<span title="Counted ${num(row.counted)} · expected ${num(row.balance)}">${num(v)}</span>`;
+    return num(v);
+  }
+  function smClass(row, col) {
+    const v = row[col.k];
+    const c = [col.cls || ''];
+    if (col.grp) c.push('g');
+    if (typeof v === 'number' && Math.round(v) === 0 && !['date', 'pct'].includes(col.k)) c.push('z');
+    if (typeof v === 'number' && v < 0 && !['diff', 'rdiff'].includes(col.k)) c.push('neg');
+    if ((col.k === 'diff' || col.k === 'rdiff') && typeof v === 'number' && Math.round(v) !== 0) c.push('bad');
+    return c.join(' ');
+  }
+
+  function summaryControls(s) {
+    return `
+      <div class="sm-bar">
+        <div class="rp-month">
+          <button type="button" class="rp-step" data-rp="prev" aria-label="Previous period">‹</button>
+          <div class="rp-period-label"><strong>${escapeHtml(period.label)}</strong><small>${dmy(period.from)} – ${dmy(period.to)}${s ? ` · ${s.rows.length} day${s.rows.length === 1 ? '' : 's'} shown` : ''}</small></div>
+          <button type="button" class="rp-step" data-rp="next" aria-label="Next period">›</button>
+        </div>
+        <div class="rp-presets">
+          ${[['this-week', 'This week'], ['this-month', 'This month'], ['last-month', 'Last month'], ['last-30', 'Last 30 days']].map(([key, label]) => `<button type="button" data-preset="${key}" class="${period.preset === key ? 'on' : ''}">${label}</button>`).join('')}
+        </div>
+        <div class="rp-custom">
+          <label><span>Month</span><input type="month" data-rp="month" value="${period.from.slice(0, 7)}"></label>
+          <label><span>From</span><input type="date" data-rp="from" value="${period.from}"></label>
+          <label><span>To</span><input type="date" data-rp="to" value="${period.to}"></label>
+          <button type="button" class="sp-btn sp-btn-small" data-rp="apply">Apply</button>
+        </div>
+        <div class="sm-actions">
+          <button class="button button-outline" type="button" data-rp="print" title="Print">${ico('print')}</button>
+          ${canExport() ? `<button class="button button-outline" type="button" data-sm="excel">${ico('xls')}Excel</button>
+          <button class="button button-primary" type="button" data-sm="pdf">${ico('pdf')}PDF</button>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function renderSummary() {
+    pane.classList.add('rp-summary-mode');
+    if (loading || !data) {
+      pane.innerHTML = `${summaryControls(null)}<div class="rp-loading"><span class="rp-spinner"></span> Preparing the summary…</div>`;
+      return;
+    }
+    if (!app.canViewReceived()) {
+      pane.innerHTML = `${summaryControls(null)}<div class="rp-empty">The summary needs access to Received.</div>`;
+      return;
+    }
+    const s = summaryRows();
+    const head = `
+      <tr class="sm-groups">${SM_GROUPS.map(([label, span], index) => `<th colspan="${span}" class="${index > 1 ? 'g' : ''}">${label}</th>`).join('')}</tr>
+      <tr>${SM_COLS.map(col => `<th class="${col.grp ? 'g' : ''}" ${col.tip ? `title="${escapeHtml(col.tip)}"` : ''}>${col.label}</th>`).join('')}</tr>`;
+    const today = app.today();
+    const body = s.rows.length
+      ? s.rows.map(row => `<tr data-day="${row.date}" class="${row.sunday ? 'sun' : ''} ${row.date === today ? 'today' : ''}" title="${SM_DAYS[parseIso(row.date).getDay()]} ${dmy(row.date)} · click for the day report">${SM_COLS.map(col => `<td class="${smClass(row, col)}">${smCell(row, col)}</td>`).join('')}</tr>`).join('')
+      : `<tr><td colspan="${SM_COLS.length}" class="rp-empty">No days in this period yet.</td></tr>`;
+    const foot = `<tr>${SM_COLS.map(col => `<td class="${smClass(s.totals, col)}" ${col.k === 'open' ? 'title="On hand at the start of the period"' : col.k === 'balance' ? 'title="Balance at the end of the period"' : col.k === 'diff' ? 'title="Sum of the daily differences"' : ''}>${smCell(s.totals, col, true)}</td>`).join('')}</tr>`;
+    pane.innerHTML = `${summaryControls(s)}
+      <div class="sm-wrap">
+        <table class="sm-table">
+          <colgroup>${SM_COLS.map(col => `<col class="c-${col.k}">`).join('')}</colgroup>
+          <thead>${head}</thead>
+          <tbody>${body}</tbody>
+          <tfoot>${foot}</tfoot>
+        </table>
+      </div>
+      <p class="sm-note">Click a day for its full report. Charges = (Card + Link) − received in bank; % = charges ÷ (Card + Link); Diff. = reports − (Card + Link). Green rows are Sundays.${s.rows.some(row => row.missing) ? ' “no report”: import that day’s three reports in Received → Import.' : ''}</p>`;
+    fitSummary();
+  }
+
+  // Rows share the free height so the whole month fits without scrolling (min 17 px a row).
+  function fitSummary() {
+    const wrap = pane.querySelector('.sm-wrap');
+    const tableEl = wrap?.querySelector('.sm-table');
+    if (!wrap || !tableEl || pane.classList.contains('hidden')) return;
+    const width = wrap.clientWidth;
+    const bodyRows = tableEl.tBodies[0].rows.length + 1;
+    // first guess the row height with the width-based font, then shrink the font on short screens
+    wrap.classList.toggle('narrow', width < 1400);
+    let font = Math.max(width < 1400 ? 8.5 : 9, Math.min(12.5, width / 148));
+    wrap.style.setProperty('--sm-font', `${font.toFixed(2)}px`);
+    let free = wrap.clientHeight - tableEl.tHead.offsetHeight - 1;
+    let row = Math.max(14, Math.min(34, free / bodyRows));
+    if (row < font * 1.6) {
+      font = Math.max(9, row / 1.6);
+      wrap.style.setProperty('--sm-font', `${font.toFixed(2)}px`);
+      free = wrap.clientHeight - tableEl.tHead.offsetHeight - 1;
+      row = Math.max(14, Math.min(34, free / bodyRows));
+    }
+    wrap.style.setProperty('--sm-row', `${(Math.floor(row * 100) / 100).toFixed(2)}px`);
+  }
+  window.addEventListener('resize', () => { if (mode === 'summary') fitSummary(); });
+
+  async function downloadSummaryExcel() {
+    if (!data) return;
+    try {
+      const XLSX = await import(new URL('./vendor/sheetjs/xlsx.js', import.meta.url).href);
+      const s = summaryRows();
+      const a = (row, col) => {
+        const v = row[col.k];
+        if (col.k === 'date') return row === s.totals ? 'Grand Total' : smDate(row.date);
+        if (col.k === 'pct') return v == null ? null : Math.round(v * 10000) / 100;
+        return v == null ? null : Math.round(v) / 100;
+      };
+      const groups = [];
+      SM_GROUPS.forEach(([label, span]) => { groups.push(label); for (let i = 1; i < span; i += 1) groups.push(''); });
+      const aoa = [[app.getCompany().name], ['Summary', period.label, `${dmy(period.from)} – ${dmy(period.to)}`], [], groups,
+        SM_COLS.map(col => (col.k === 'pct' ? '%' : col.label)), ...s.rows.map(row => SM_COLS.map(col => a(row, col))), SM_COLS.map(col => a(s.totals, col))];
+      const sheet = XLSX.utils.aoa_to_sheet(aoa);
+      sheet['!cols'] = SM_COLS.map(col => ({ wch: col.k === 'date' ? 11 : col.k === 'pct' ? 7 : 11 }));
+      const book = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(book, sheet, 'Summary');
+      XLSX.writeFile(book, `Summary_${period.from}_to_${period.to}.xlsx`);
+    } catch (error) {
+      app.showToast(`The Excel file could not be created: ${error?.message || error}`, true);
+    }
+  }
+
+  async function downloadSummaryPdf() {
+    if (!data) return;
+    try {
+      const { jsPDF } = await loadPdfLibrary();
+      const P = window.PCR;
+      if (P?.Brand) await P.Brand.loadLogo();
+      const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' });
+      const company = app.getCompany();
+      const prevMeta = P?.Exporter?.meta;
+      if (P?.Exporter) P.Exporter.meta = () => ({ company: company.name || 'Premium Car Rentals', user: app.userName ? app.userName() : '', brand: 'Collection Center' });
+      const y = P?.Exporter ? P.Exporter.pdfHeader(doc, 'Daily Summary', `${period.label} (${dmy(period.from)} - ${dmy(period.to)})`) : 50;
+      const s = summaryRows();
+      const plainCell = html => String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(/−/g, '-').replace('—', '').trim();
+      const line = (row, total) => SM_COLS.map(col => (col.k === 'date' ? (total ? 'Grand Total' : smDate(row.date)) : plainCell(smCell(row, col, total))));
+      const groupRow = SM_GROUPS.map(([label, span]) => ({ content: label, colSpan: span, styles: { halign: 'center' } }));
+      const sundays = new Set(s.rows.map((row, index) => (row.sunday ? index : -1)).filter(index => index >= 0));
+      doc.autoTable({
+        startY: y - 6,
+        head: [groupRow, SM_COLS.map(col => col.label)],
+        body: s.rows.map(row => line(row, false)),
+        foot: [line(s.totals, true)],
+        margin: { left: 18, right: 18, bottom: 34 },
+        theme: 'grid',
+        styles: { fontSize: 6.4, cellPadding: { top: 2.2, bottom: 2.2, left: 2, right: 2 }, halign: 'right', lineColor: [205, 212, 222], lineWidth: 0.4, textColor: [25, 32, 45] },
+        headStyles: { fillColor: [236, 241, 247], textColor: [40, 50, 70], fontStyle: 'bold', halign: 'center', fontSize: 6.6 },
+        footStyles: { fillColor: [236, 241, 247], textColor: [20, 28, 40], fontStyle: 'bold' },
+        columnStyles: { 0: { halign: 'left', cellWidth: 40 } },
+        didParseCell: hook => {
+          const col = SM_COLS[hook.column.index];
+          if (hook.section === 'body') {
+            if (sundays.has(hook.row.index)) hook.cell.styles.fillColor = [214, 236, 205];
+            const raw = s.rows[hook.row.index]?.[col.k];
+            if ((col.k === 'diff' || col.k === 'rdiff') && typeof raw === 'number' && Math.round(raw) !== 0) { hook.cell.styles.textColor = [200, 30, 30]; hook.cell.styles.fontStyle = 'bold'; }
+            if (col.k === 'due' && raw) hook.cell.styles.textColor = [20, 140, 70];
+            if (col.cls === 'b') hook.cell.styles.fontStyle = 'bold';
+          }
+        }
+      });
+      if (P?.Exporter) { P.Exporter.pdfFooter(doc); P.Exporter.meta = prevMeta; }
+      doc.save(`Summary_${period.from}_to_${period.to}.pdf`);
+    } catch (error) {
+      app.showToast(`The PDF could not be created: ${error?.message || error}`, true);
+    }
+  }
+
+  function paintModes() {
+    document.querySelectorAll('[data-rp-mode]').forEach(link => link.classList.toggle('on', link.dataset.rpMode === mode));
+    const sub = document.getElementById('pageSub');
+    if (sub && !pane.classList.contains('hidden')) sub.textContent = mode === 'summary' ? 'Day by day, like the summary sheet: cash, collections, bank settlements and charges' : 'Collections, refunds, link payouts, cash book and expenses';
+    document.body.classList.toggle('summary-active', mode === 'summary' && !pane.classList.contains('hidden'));
+  }
+  function setMode(next, { reload = true } = {}) {
+    mode = next === 'summary' ? 'summary' : 'reports';
+    pane.classList.toggle('rp-summary-mode', mode === 'summary');
+    try { history.replaceState(null, '', `#${mode}`); } catch (e) { /* ignore */ }
+    paintModes();
+    if (!reload) return;
+    if (!data && !loading) load(); else render();
+  }
+  document.addEventListener('click', event => {
+    const link = event.target.closest('[data-rp-mode]');
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1) return;
+    event.preventDefault();
+    setMode(link.dataset.rpMode);
+    pane.scrollTop = 0;
+  });
+
   // ---- Events -----------------------------------------------------------------------
   pane.addEventListener('click', event => {
     const dayRow = event.target.closest('tr[data-day]');
@@ -1227,10 +1505,21 @@ export function createReports(app) {
       if (record) app.messenger.open(record, { onUpdated: () => render() });
       return;
     }
+    const smAction = event.target.closest('[data-sm]')?.dataset.sm;
+    if (smAction === 'excel') { downloadSummaryExcel(); return; }
+    if (smAction === 'pdf') { downloadSummaryPdf(); return; }
     const action = event.target.closest('[data-rp]')?.dataset.rp;
     if (action === 'pdf') downloadPdf();
     else if (action === 'excel') downloadExcel();
-    else if (action === 'print') window.print();
+    else if (action === 'print') {
+      if (mode === 'summary') {
+        const style = document.createElement('style');
+        style.textContent = '@page { size: A4 landscape; margin: 8mm; }';
+        document.head.appendChild(style);
+        window.print();
+        setTimeout(() => style.remove(), 500);
+      } else window.print();
+    }
     else if (action === 'prev' || action === 'next') {
       const step = action === 'prev' ? -1 : 1;
       if (['this-month', 'last-month', 'month'].includes(period.preset) || (period.from.endsWith('-01') && addDays(period.to, 1).endsWith('-01') && daysIn(period.from, period.to) <= 31)) {
@@ -1257,7 +1546,9 @@ export function createReports(app) {
   });
 
   return {
-    show() { load(); },
+    show() { try { history.replaceState(null, '', `#${mode}`); } catch (e) { /* ignore */ } paintModes(); load(); },
+    hide() { document.body.classList.remove('summary-active'); },
+    setMode(next) { setMode(next, { reload: false }); },
     openDay(date, focus) { if (data) Day.open(date, focus); },
     invalidate() { stale = true; },
     refreshIfVisible() { if (!pane.classList.contains('hidden')) load(); else stale = true; }
