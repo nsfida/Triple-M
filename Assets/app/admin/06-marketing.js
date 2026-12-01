@@ -181,19 +181,48 @@
     industry: "category", "contact person": "contact_person", contact: "contact_person", person: "contact_person", address: "address", notes: "notes", note: "notes",
     tags: "tags", tag: "tags", type: "kind", kind: "kind", priority: "priority" };
 
-  async function finderCall(body){
+  // opts.signal cancels the call; every call stops after 70 s (map cells answer in well under that).
+  async function finderCall(body, opts = {}){
     const cfg = getSupabaseConfig();
     const base = String(cfg.supabaseUrl || "").replace(/\/$/, "");
     const token = String(state?.sessionToken || "").trim();
-    const res = await fetch(`${base}/functions/v1/marketing-finder`, {
-      method: "POST", cache: "no-store",
-      headers: { apikey: cfg.supabaseKey, Authorization: `Bearer ${cfg.supabaseKey}`, "Content-Type": "application/json", "X-Session-Token": token },
-      body: JSON.stringify(body)
-    });
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort("timeout"), opts.timeout || 70000);
+    const relay = () => ctl.abort("cancelled");
+    opts.signal?.addEventListener("abort", relay, { once: true });
+    let res;
+    try {
+      res = await fetch(`${base}/functions/v1/marketing-finder`, {
+        method: "POST", cache: "no-store", signal: ctl.signal,
+        headers: { apikey: cfg.supabaseKey, Authorization: `Bearer ${cfg.supabaseKey}`, "Content-Type": "application/json", "X-Session-Token": token },
+        body: JSON.stringify(body)
+      });
+    } catch (e) {
+      const err = new Error(opts.signal?.aborted ? "Cancelled." : ctl.signal.aborted ? "The search server did not answer in time." : "The search server could not be reached.");
+      err.code = opts.signal?.aborted ? "cancelled" : ctl.signal.aborted ? "timeout" : "network"; throw err;
+    } finally { clearTimeout(timer); opts.signal?.removeEventListener("abort", relay); }
     const data = await res.json().catch(() => ({}));
     if (res.status === 404 && !data?.code) throw new Error("The marketing-finder function is not deployed yet (supabase functions deploy marketing-finder).");
-    if (!res.ok) { const err = new Error(String(data?.error || `Search failed (${res.status})`)); err.code = data?.code || ""; throw err; }
+    if (!res.ok) { const err = new Error(String(data?.error || `Search failed (${res.status})`)); err.code = data?.code || ""; err.status = res.status; throw err; }
     return data;
+  }
+  // Map cells fetched over this computer's own connection (when the servers refuse the cloud address).
+  async function browserCellFetch(plan, signal){
+    const tried = [];
+    for (const url of plan.endpoints || []) {
+      if (signal?.aborted) break;
+      const host = new URL(url).hostname;
+      try {
+        const r = await withTimeout(fetch(url, { method: "POST", body: new URLSearchParams({ data: plan.query }), headers: { Accept: "application/json" }, signal }), 30000);
+        if (!r.ok) { tried.push(`${host} ${r.status}`); continue; }
+        const d = await r.json();
+        if (Array.isArray(d?.elements) && !(d.elements.length === 0 && /timed out|runtime error/i.test(String(d.remark || "")))) {
+          return d.elements.slice(0, 401).map(x => ({ type: x.type, id: x.id, lat: x.lat, lon: x.lon, center: x.center, tags: x.tags }));
+        }
+        tried.push(`${host} ${/timed out/i.test(String(d?.remark || "")) ? "timeout" : "bad answer"}`);
+      } catch (err) { tried.push(`${host} ${err?.message === "timeout" ? "timeout" : "unreachable"}`); }
+    }
+    const err = new Error(`The map servers did not answer from this computer (${tried.join(", ")}).`); err.code = "osm_busy"; throw err;
   }
 
   // Fallback when the public map services refuse the server's shared cloud address: the same
@@ -252,7 +281,10 @@
       form: blankForm(), formBusy: false,
       stats: null, statsErr: "", tasks: null, ins: null, insErr: "", itab: "journey",
       camp: { list: null, name: "", channel: "email", template: "overview", waTemplate: "wa_intro", abTemplate: "", audience: "selected", onlyNew: true, mode: "outlook", followDays: "3", run: null },
-      finder: { category: "insurance", city: "Dubai", country: "United Arab Emirates", keyword: "", limit: "40", scan: true, skip: true, must: "", area: "", busy: false, err: "", results: null, place: "", selected: new Set(), attribution: "", template: "insurance", scanning: 0, partial: false, skipped: 0 },
+      finder: { category: "insurance", city: "Dubai", country: "United Arab Emirates", keyword: "", limit: "40", scan: true, skip: true, must: "", area: "", busy: false, err: "", results: null, place: "", selected: new Set(), attribution: "", template: "insurance", scanning: 0, partial: false, skipped: 0,
+        // 2026-12-01: map area search (mode "map") next to the city search (mode "city")
+        mode: (() => { try { return localStorage.getItem("tmMkFinderMode") === "city" ? "city" : "map"; } catch (_) { return "map"; } })(), mapLimit: "100", job: null, runner: null, saved: undefined, mapKey: undefined, autoSel: 0 },
+      mapKeyEdit: null, mapKeyBusy: false,
       settings: null, settingsBusy: false, ttab: "email", tpl: "overview", tplEdit: null, waPreview: "wa_intro", my: null, myEdit: null, helper: null, importInfo: null, v3: true
     };
     const R = (o = { keepScroll: true }) => dp.custom.render(o);
@@ -954,7 +986,62 @@
       return `<div class="tm-mk">${subtabs("mk-itab", st.itab, tabs)}${body}<div class="tm-mk-foot">${b("mk-ins-reload", "Refresh", "fa-solid fa-rotate")}</div></div>`;
     }
 
-    function finderHtml(){
+    // ---- Find new · map area (2026-12-01) ----
+    const MA = () => global.TriplemMarketingArea, MD = () => global.TriplemMarketingDiscovery;
+    const owner = () => { try { return String(state?.sessionUser?.id || "x"); } catch (_) { return "x"; } };
+    function mapWidget(){
+      const f = st.finder;
+      // a search that stopped earlier on this device: shown with its area so it can be resumed
+      if (f.saved === undefined) { f.saved = MD()?.load(owner()) || null; if (f.saved && !f.job) { f.job = f.saved; f.results = f.job.items; f.selected = new Set(); f.autoSel = f.results.length; } }
+      if (!f.map && MA()) f.map = MA().create({ getKey: () => f.mapKey || "", initial: f.job?.params?.area || null, onChange: () => { if (!f.runner) R(); } });
+      if (f.mapKey === undefined) { f.mapKey = null; supabaseRpc("app_marketing_map_settings", {}).then(d => { f.mapKey = d?.esri_key || ""; f.map?.refreshLayer(); }).catch(() => { f.mapKey = ""; }); }
+      return f.map;
+    }
+    function jobHtml(){
+      const f = st.finder, j = f.job; if (!j) return "";
+      const c = MD().counts(j); const pct = c.total ? Math.round(((c.done + c.failed) / c.total) * 100) : 0;
+      const fresh = j.items.filter(r => !r.in_list).length;
+      const running = !!f.runner;
+      const state = running ? (c.waiting ? `Waiting to retry ${c.waiting} area${c.waiting === 1 ? "" : "s"}…` : "Searching…")
+        : j.status === "done" ? "Finished" : j.status === "limit" ? "Stopped: the result limit was reached" : j.status === "partial" ? "Finished with areas that did not answer"
+        : j.status === "cancelled" ? "Stopped" : "Saved search";
+      const actions = running ? b("mk-f-cancel", "Cancel", "fa-solid fa-stop", { danger: true })
+        : [c.pending ? b("mk-f-resume", j.status === "limit" ? "Continue" : "Resume", "fa-solid fa-play", { primary: true }) : "",
+           c.failed ? b("mk-f-retry", `Retry ${c.failed} area${c.failed === 1 ? "" : "s"}`, "fa-solid fa-rotate-right") : "",
+           b("mk-f-discard", "Clear", "fa-regular fa-trash-can")].join("");
+      return `<div class="tm-mk-job${running ? " is-running" : ""}" role="status" aria-live="polite">
+          <div class="tm-mk-job-top"><b>${running ? '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ' : ""}${esc(state)}</b><span class="tm-mk-job-act">${actions}</span></div>
+          <div class="tm-mk-job-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
+          <div class="tm-mk-job-stats"><span>Areas <b>${num(c.done)}</b> of ${num(c.total)}</span><span>Found <b>${num(j.items.length)}</b></span><span>New <b>${num(fresh)}</b></span>
+            <span>Duplicates removed <b>${num(j.stats.duplicates)}</b></span>${j.stats.skipped ? `<span>Skipped <b>${num(j.stats.skipped)}</b></span>` : ""}${j.stats.retries ? `<span>Retries <b>${num(j.stats.retries)}</b></span>` : ""}${c.failed ? `<span class="is-bad">Failed areas <b>${num(c.failed)}</b></span>` : ""}</div>
+          ${j.note ? `<p class="tm-mk-hint">${esc(j.note)}</p>` : ""}
+          ${!running && f.saved && j === f.saved && c.pending ? `<p class="tm-mk-hint">A search from ${esc(day(new Date(j.startedAt).toISOString()))} stopped before it finished (${esc(MA().describe(j.params.area))}). Resume continues with the areas not searched yet.</p>` : ""}
+        </div>`;
+    }
+    function mapFinderHtml(){
+      const f = st.finder; mapWidget();
+      const area = f.map?.value || null;
+      const running = !!f.runner;
+      return `<div class="tm-mk-mapslot" data-mk-map-slot></div>
+        <form class="tm-mk-form" data-dp-form data-mk-form="finder-map">
+          <div class="tm-mk-grid is-3">
+            ${field("Business type", sel("f.category", f.category, CATEGORIES.map(c => [c[0], c[1]])))}
+            ${field("Name contains", inp("f.keyword", f.keyword, { max: 60, ph: "optional" }))}
+            ${field("Must have", sel("f.must", f.must, [["", "Anything"], ["any", "Any contact detail"], ["phone", "Phone or WhatsApp"], ["website", "A website"], ["email", "Email (or a website to read)"]]))}
+            ${field("Stop after", sel("f.mapLimit", f.mapLimit, [["50", "50 new businesses"], ["100", "100 new businesses"], ["250", "250 new businesses"], ["500", "500 new businesses"], ["0", "Search the whole area"]]))}
+            <div class="tm-mk-field is-end is-span2">${b("mk-f-area", running ? "Searching…" : "Search this area", "fa-solid fa-magnifying-glass-location", { primary: true, disabled: running || !area })}</div>
+          </div>
+          <div class="tm-mk-checks">
+            <label class="tm-mk-check"><input type="checkbox" data-mk="f.skip"${f.skip ? " checked" : ""}> Skip businesses already in my list or found in earlier searches</label>
+            <label class="tm-mk-check"><input type="checkbox" data-mk="f.scan"${f.scan ? " checked" : ""}> Find email and WhatsApp on their websites <em>(after the search)</em></label>
+          </div>
+        </form>
+        ${f.err ? k.note(esc(f.err), "warn", "fa-solid fa-triangle-exclamation") : ""}
+        ${jobHtml()}
+        ${f.runner && !(f.results || []).length ? "" : resultsHtml()}
+        <p class="tm-mk-hint">The area is searched in small parts, two at a time; parts that do not answer are tried again, and you can cancel at any time and keep what was found. Nothing is added until you press Add.</p>`;
+    }
+    function resultsHtml(){
       const f = st.finder;
       const res = f.results;
       const selectable = res ? res.filter(r => !r.in_list) : [];
@@ -971,7 +1058,16 @@
               <span class="tm-mk-meta">${r.in_list ? pill("In list", "muted") : ""}${r.unsubscribed ? pill("Unsubscribed", "bad", "fa-solid fa-ban") : ""}${!r.email && !r.whatsapp && !r.phone && !r.scanning ? pill("No contact", "muted") : ""}${r.osm_url ? `<a class="tm-mk-ib is-ghost" href="${esc(r.osm_url)}" target="_blank" rel="noopener noreferrer" title="Open on the map" aria-label="Open on the map"><i class="fa-solid fa-map-location-dot"></i></a>` : ""}</span>
             </label></li>`).join("")}</ul>
           <p class="tm-mk-hint">${esc(f.attribution || "")} Check each business before contacting it.</p>`;
-      return `<div class="tm-mk">
+      return results;
+    }
+    function finderHtml(){
+      const f = st.finder;
+      const modeBar = MA() && MD() ? `<div class="tm-mk-subtabs tm-mk-findmode" role="tablist" aria-label="Search by">
+          <button type="button" role="tab" class="${f.mode === "map" ? "is-on" : ""}" aria-selected="${f.mode === "map"}" data-dp-act="mk-f-mode" data-v="map"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> Map area</button>
+          <button type="button" role="tab" class="${f.mode === "city" ? "is-on" : ""}" aria-selected="${f.mode === "city"}" data-dp-act="mk-f-mode" data-v="city"><i class="fa-solid fa-city" aria-hidden="true"></i> City</button></div>` : "";
+      if (f.mode === "map" && MA() && MD()) return `<div class="tm-mk">${modeBar}${mapFinderHtml()}</div>`;
+      const results = f.job ? "" : resultsHtml();
+      return `<div class="tm-mk">${modeBar}
         <form class="tm-mk-form" data-dp-form data-mk-form="finder">
           <div class="tm-mk-grid is-3">
             ${field("Business type", sel("f.category", f.category, CATEGORIES.map(c => [c[0], c[1]])))}
@@ -1057,6 +1153,10 @@
             ${f("phone", "Phone", "optional", 40)}${f("whatsapp", "WhatsApp number", "with country code", 20)}${f("website", "Website", "", 300)}</div>
             ${f("address", "Business address", "shown in the email footer, recommended", 300)}
             <div class="tm-mk-foot">${b("mk-s-save", st.settingsBusy ? "Saving…" : "Save signature", "fa-solid fa-check", { primary: true, disabled: st.settingsBusy })}</div></form>`, "", "fa-solid fa-signature")}
+        ${sec("Map", `<form class="tm-mk-form" data-dp-form data-mk-form="mapkey">
+            <p class="tm-mk-hint">Find new shows the street map (OpenStreetMap) without any key. For <b>satellite images</b> (Esri World Imagery), create a free ArcGIS Location Platform account at <a href="https://location.arcgis.com" target="_blank" rel="noopener noreferrer">location.arcgis.com</a>, make an API key with only the <b>Static basemap tiles</b> privilege, limit it to your website address, and paste it here. The free tier includes 2 million map tiles a month.</p>
+            ${field("ArcGIS API key", `<input class="tm-mk-in" type="password" autocomplete="off" spellcheck="false" maxlength="600" data-mk="mapKeyEdit" value="${esc(st.mapKeyEdit ?? "")}" placeholder="${st.finder.mapKey ? "A key is saved - paste a new one to replace it, or leave empty and save to remove it" : "Paste the key"}">`)}
+            <div class="tm-mk-foot">${st.finder.mapKey ? pill("Satellite on", "ok", "fa-solid fa-satellite") : pill("Street map only", "muted")}${b("mk-mapkey-save", st.mapKeyBusy ? "Saving…" : "Save map key", "fa-solid fa-check", { primary: true, disabled: st.mapKeyBusy })}</div></form>`, "", "fa-solid fa-map")}
         ${sec("Outlook helper", `${st.helper === null ? `<p class="tm-mk-muted">Checking…</p>` : st.helper
             ? k.statusCard("Running on this PC", "“Open in Outlook” opens each email ready to send.", "ok")
             : k.statusCard("Not found on this PC", "Emails are downloaded as .eml files (or one ZIP for campaigns). Install the Outlook helper once to open them directly in Outlook.", "plain")}
@@ -1132,6 +1232,8 @@
           if (i && document.activeElement !== i) { i.focus({ preventScroll: true }); const n = i.value.length; try { i.setSelectionRange(n, n); } catch (_) {} }
         }
         body.querySelector(".tm-mk-subtabs .is-on")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        const slot = body.querySelector("[data-mk-map-slot]");
+        if (slot && st.finder.map) { st.finder.map.attach(slot); st.finder.map.showResults(st.finder.results || []); if (st.finder.job) st.finder.map.showCells(st.finder.job.cells); }
         body.querySelectorAll("[data-mk-mail]").forEach(host => mountPreview(host, host.dataset.mkMail === "tpl" ? st.tplHtml : host.dataset.mkMail === "camp" ? st.campPreviewHtml : st.previewHtml));
         if (!body.dataset.mkMenuBound) {
           body.dataset.mkMenuBound = "1";
@@ -1195,6 +1297,8 @@
       onSubmit(form){
         if (sales?.onSubmit(form)) return;
         if (form.dataset.mkForm === "finder") document.querySelector('[data-dp-act="mk-f-search"]')?.click();
+        if (form.dataset.mkForm === "finder-map") document.querySelector('[data-dp-act="mk-f-area"]')?.click();
+        if (form.dataset.mkForm === "mapkey") document.querySelector('[data-dp-act="mk-mapkey-save"]')?.click();
       },
       actions: {
         ...(sales ? sales.actions : {}),
@@ -1326,6 +1430,7 @@
         "mk-f-search": async () => {
           const f = st.finder; if (f.busy) return;
           if (!String(f.city || "").trim()) { dp.toast("Enter a city.", false); return; }
+          f.job = null; // a saved map search stays on this device; it shows again under Map area
           f.busy = "search"; f.err = ""; f.results = null; f.selected = new Set(); f.started = Date.now(); f.stage = ""; f.partial = false; f.scanning = 0; f.skipped = 0; f.searchId = (f.searchId || 0) + 1;
           const myId = f.searchId;
           R();
@@ -1345,6 +1450,26 @@
           clearInterval(tick);
           f.busy = false; f.stage = ""; R();
           if (d && f.scan) scanWebsites(myId);
+        },
+        "mk-f-mode": btn => { const f = st.finder; if (f.runner) { dp.toast("Cancel the running search first.", false); return; } f.mode = btn.dataset.v; try { localStorage.setItem("tmMkFinderMode", f.mode); } catch (_) {} f.err = ""; R({ keepScroll: false }); },
+        "mk-f-area": () => {
+          const f = st.finder; if (f.runner) return;
+          const area = f.map?.value; const bad = MD().validArea(area);
+          if (bad) { dp.toast(bad, false); return; }
+          f.err = ""; f.results = []; f.selected = new Set(); f.autoSel = 0; f.scanning = 0; f.partial = false; f.skipped = 0; f.searchId = (f.searchId || 0) + 1; f.place = area.label || "the map area";
+          f.job = MD().newJob({ category: f.category, keyword: f.keyword, must: f.must || "", skip: !!f.skip, limit: Number(f.mapLimit) || 0, area: { ...area } });
+          f.saved = null;
+          startJob();
+        },
+        "mk-f-cancel": () => { st.finder.runner?.cancel(); },
+        "mk-f-resume": () => { const f = st.finder; if (f.runner || !f.job) return; if (f.job.status === "limit") f.job.params.limit = 0; f.saved = null; f.results = f.job.items; startJob(); },
+        "mk-f-retry": () => { const f = st.finder; if (f.runner || !f.job) return; MD().retryFailed(f.job); f.saved = null; startJob(); },
+        "mk-f-discard": () => { const f = st.finder; if (f.runner) return; MD().forget(owner()); f.job = null; f.saved = null; f.results = null; f.selected = new Set(); f.map?.showCells([]); f.map?.showResults([]); R(); },
+        "mk-mapkey-save": async () => {
+          if (st.mapKeyBusy) return; st.mapKeyBusy = true; R();
+          try { const d = await supabaseRpc("app_marketing_map_settings_save", { p_esri_key: String(st.mapKeyEdit || "").trim() }); st.finder.mapKey = d?.esri_key || ""; st.mapKeyEdit = null; st.finder.map?.refreshLayer(); dp.toast(d?.configured ? "Map key saved. Satellite view is available." : "Map key removed. The street map is used."); }
+          catch (e) { dp.toast(/app_marketing_map_settings/.test(String(e?.message)) ? "Run database update 253 first." : String(e?.message || e), false); }
+          st.mapKeyBusy = false; R();
         },
         "mk-f-all": () => { const f = st.finder; const avail = (f.results || []).map((r, i) => r.in_list ? -1 : i).filter(i => i >= 0); f.selected = f.selected.size === avail.length ? new Set() : new Set(avail); R(); },
         "mk-f-add": async () => {
@@ -1418,6 +1543,30 @@
       });
     }
     function taskDone(id, done){ act("task", async () => { await supabaseRpc("app_marketing_task_done", { p_id: id, p_done: done }); await afterTask(); }); }
+    // Runs (or resumes) the map search; results and the progress arrive while it runs.
+    function startJob(){
+      const f = st.finder, job = f.job; if (!job) return;
+      const myId = f.searchId = (f.searchId || 0) + 1;
+      f.results = job.items; f.attribution = job.attribution || f.attribution || ""; f.template = job.template || f.template;
+      let last = 0;
+      const paint = () => {
+        // new results with a way to reach them are ticked, like the city search
+        for (let i = f.autoSel; i < job.items.length; i++) { const r = job.items[i]; if (!r.in_list && !r.unsubscribed && (r.email || r.whatsapp || /^\s*(\+|00)/.test(String(r.phone || "")))) f.selected.add(i); }
+        f.autoSel = job.items.length;
+        f.attribution = job.attribution || f.attribution; if (job.template) f.template = job.template;
+        const now = Date.now(); if (now - last < 350 && f.runner) return; last = now;
+        f.map?.showCells(job.cells); f.map?.showResults(job.items);
+        if (dp.custom.currentTab() === "find") R();
+      };
+      f.runner = MD().run(job, { call: finderCall, owner: owner(), onUpdate: paint, browserFetch: browserCellFetch });
+      R();
+      f.runner.done.then(() => {
+        f.runner = null; paint(); R();
+        const c = MD().counts(job);
+        if (job.status !== "cancelled") dp.toast(`${num(job.items.length)} businesses found${c.failed ? ` · ${c.failed} area${c.failed === 1 ? "" : "s"} did not answer` : ""}.`, !c.failed);
+        if (f.scan && f.searchId === myId && job.items.length) scanWebsites(myId);
+      });
+    }
     // Website contacts are read in the background, 12 sites per request, 2 requests at a time.
     async function scanWebsites(searchId){
       const f = st.finder;

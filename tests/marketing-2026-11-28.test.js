@@ -202,7 +202,7 @@ test("marketing-finder tries the built-in city list, Photon, Nominatim and sever
   assert.match(src, /overpass-api\.de\/api\/interpreter,https:\/\/overpass\.private\.coffee\/api\/interpreter,https:\/\/maps\.mail\.ru/);
   assert.match(src, /"geocode_unreachable"/);
   assert.match(src, /"osm_unreachable"/);
-  assert.match(src, /if \(!\["search", "plan", "enrich", "scan"\]\.includes\(action\)\)/);
+  assert.match(src, /if \(!\["search", "plan", "enrich", "scan", "cell"\]\.includes\(action\)\)/); // + "cell" (map areas, 2026-12-01)
   assert.match(src, /for \(const st of stepsFor\(radiusFor\(place\.radius \|\| 15_000, opts\.area\)\)\)/, "small central area first, then wider");
   assert.match(src, /if \(body\.skip_known === true\)/);
   assert.match(src, /callRpc\("app_marketing_finder_seen_add"/);

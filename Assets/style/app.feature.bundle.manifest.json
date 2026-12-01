@@ -229,8 +229,8 @@
     },
     {
       "path": "Assets/style/77-marketing.css",
-      "bytes": 42168,
-      "sha256": "d2f09a2a5e9e7895fd865e84fd734190aaca9cf341f426d33e9be87841d0035f"
+      "bytes": 46141,
+      "sha256": "b484f44b37d63d9e1aa09619f7fdba73e3b350e93b3147a228e9f8174546cbe5"
     },
     {
       "path": "Assets/style/78-admin-workspace.css",
@@ -243,6 +243,6 @@
       "sha256": "6bcca35d379fc7e2346442d78b9e90166c2465f305adea085fac9e9faae0b31c"
     }
   ],
-  "bytes": 1121636,
-  "sha256": "de028dd757d11ef81385aac85bca8baaf3a1ff61d1b3775cb84271bcdd904e6e"
+  "bytes": 1125609,
+  "sha256": "7f1a26150b7f2e00497179895e252105a852180850df0a08249be79453bda6a5"
 }

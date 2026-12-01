@@ -523,3 +523,42 @@ html[data-theme="dark"] .tm-mk-next.is-ok,.theme-dark .tm-mk-next.is-ok{color:#8
 .tm-ais-brief ul{margin:0;padding-inline-start:18px;display:grid;gap:2px}
 .tm-ais-inline{display:grid;gap:6px;padding:8px 10px;border-radius:10px;background:var(--mk-soft)}
 .tm-mk-plan select.tm-mk-in{width:auto;min-width:200px;max-width:100%}
+
+/* ---- Find new · map area (2026-12-01) ---- */
+.tm-mk-findmode{margin-bottom:10px}
+.tm-mk-mapslot{margin:0 0 12px}
+.tm-mkmap{display:grid;gap:8px}
+.tm-mkmap-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px}
+.tm-mkmap-search{flex:1 1 220px;display:flex;align-items:center;gap:7px;height:34px;padding:0 4px 0 10px;border:1px solid var(--mk-line,var(--line,#e2e8f0));border-radius:10px;background:var(--surface,#fff);color:var(--muted,#64748b)}
+.tm-mkmap-search:focus-within{border-color:var(--mk-p,#0e5a56);box-shadow:0 0 0 3px color-mix(in srgb,var(--mk-p,#0e5a56) 15%,transparent)}
+.tm-mkmap-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text,#0f172a);font:inherit;font-size:.78rem;box-shadow:none;padding:0}
+.tm-mkmap-seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:12px;background:color-mix(in srgb,var(--muted,#64748b) 11%,transparent)}
+.tm-mkmap-seg button{border:0;background:transparent;color:var(--muted,#64748b);font:inherit;font-size:.72rem;padding:5px 10px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.tm-mkmap-seg button[aria-pressed="true"]{background:var(--surface-elevated,#fff);color:var(--mk-p,#0e5a56);box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.tm-mkmap-seg button:focus-visible,.tm-mkmap-btn:focus-visible{outline:2px solid var(--mk-p,#0e5a56);outline-offset:1px}
+.tm-mkmap-tools{display:inline-flex;flex-wrap:wrap;gap:5px}
+.tm-mkmap-btn{border:1px solid var(--mk-line,var(--line,#e2e8f0));background:var(--surface,#fff);color:var(--text,#0f172a);font:inherit;font-size:.72rem;padding:5px 10px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.tm-mkmap-btn.is-primary{background:var(--mk-p,#0e5a56);border-color:var(--mk-p,#0e5a56);color:#fff}
+.tm-mkmap-btn.hide,.tm-mkmap-radius.hide{display:none}
+.tm-mkmap-radius{display:flex;align-items:center;gap:10px;font-size:.74rem;color:var(--muted,#64748b)}
+.tm-mkmap-radius input{flex:1;accent-color:var(--mk-p,#0e5a56)}
+.tm-mkmap-radius b{min-width:52px;text-align:right;color:var(--text,#0f172a);font-weight:500;font-variant-numeric:tabular-nums}
+.tm-mkmap-map{position:relative;height:clamp(260px,42vh,420px);border-radius:14px;overflow:hidden;border:1px solid var(--mk-line,var(--line,#e2e8f0));background:#e5e7eb;z-index:0}
+.tm-mkmap-map .leaflet-container{font:inherit}
+.tm-mkmap-loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted,#64748b);font-size:.78rem}
+.tm-mkmap-loading.is-bad{color:#b91c1c;padding:12px;text-align:center}
+.tm-mkmap-info{margin:0;font-size:.74rem;color:var(--muted,#64748b);line-height:1.45}
+.tm-mkmap-info b{color:var(--text,#0f172a);font-weight:500}
+.tm-mkmap-info .is-bad{color:#b91c1c}
+.tm-mkmap-pin{color:#0e5a56;font-size:26px;line-height:1;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.tm-mk-job{margin:10px 0;padding:11px 12px;border:1px solid var(--mk-line,var(--line,#e2e8f0));border-radius:14px;background:var(--surface-elevated,#fff)}
+.tm-mk-job.is-running{border-color:color-mix(in srgb,var(--mk-p,#0e5a56) 45%,transparent)}
+.tm-mk-job-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;font-size:.8rem}
+.tm-mk-job-top b{font-weight:500}
+.tm-mk-job-act{display:inline-flex;flex-wrap:wrap;gap:5px}
+.tm-mk-job-bar{height:6px;margin:9px 0 8px;border-radius:999px;background:color-mix(in srgb,var(--muted,#64748b) 15%,transparent);overflow:hidden}
+.tm-mk-job-bar span{display:block;height:100%;border-radius:inherit;background:var(--mk-p,#0e5a56);transition:width .3s ease}
+.tm-mk-job-stats{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.72rem;color:var(--muted,#64748b)}
+.tm-mk-job-stats b{color:var(--text,#0f172a);font-weight:500;font-variant-numeric:tabular-nums}
+.tm-mk-job-stats .is-bad,.tm-mk-job-stats .is-bad b{color:#b91c1c}
+@media (prefers-reduced-motion:reduce){ .tm-mk-job-bar span{transition:none} }
