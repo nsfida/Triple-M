@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '27';   // set by the build (cache-busting)
+const ASSET_V = '28';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -317,7 +317,7 @@ class DataTable {
     this.view = [];
     this.q = '';
     this.page = 1;
-    this.pageSize = +(localStorage.getItem('dw_ps') || this.o.pageSize);
+    this.pageSize = +(localStorage.getItem(this.o.psKey || 'dw_ps') || this.o.pageSize);   // psKey: a table can keep its own rows-per-page
     this.sort = this.o.sort || null;
     this.sel = new Set();
     this.build();
@@ -338,7 +338,7 @@ class DataTable {
         <div class="pager"></div></div>`;
     const s = this.el.querySelector('.dt-search input');
     if (s) s.addEventListener('input', U.debounce(() => { this.q = s.value.trim().toLowerCase(); this.page = 1; this.apply(); }, 160));
-    this.el.querySelector('.dt-ps').addEventListener('change', e => { this.pageSize = +e.target.value; try { localStorage.setItem('dw_ps', this.pageSize); } catch (x) { /* */ } this.page = 1; this.render(); });
+    this.el.querySelector('.dt-ps').addEventListener('change', e => { this.pageSize = +e.target.value; try { localStorage.setItem(this.o.psKey || 'dw_ps', this.pageSize); } catch (x) { /* */ } this.page = 1; this.render(); });
     this.el.addEventListener('click', e => this.onClick(e));
     this.el.addEventListener('change', e => {
       if (e.target.matches('.row-cb')) { const k = e.target.dataset.k; e.target.checked ? this.sel.add(k) : this.sel.delete(k); e.target.closest('tr').classList.toggle('selected', e.target.checked); this.updSel(); }

@@ -58,7 +58,7 @@ const FIELDS = [
   { k: 'status_note', l: 'Status note', g: 'Status' },
   { k: 'location', l: 'Location / branch', g: 'Status' },
   // registration & insurance
-  { k: 'reg_issue_date', l: 'Registration issue', g: 'Registration', t: 'date' },
+  { k: 'reg_issue_date', l: 'First registration', g: 'Registration', t: 'date' },
   { k: 'reg_expiry_date', l: 'Registration expiry', g: 'Registration', t: 'date' },
   { k: 'insurance_company', l: 'Insurance company', g: 'Registration' },
   { k: 'insurance_policy_no', l: 'Insurance policy No', g: 'Registration' },
@@ -115,7 +115,7 @@ const canField = k => can(fieldArea(k), 'edit');
 const VIEW_AREA = { dashboard: 'vc.dashboard', fleet: 'vc.fleet', registrations: 'vc.registrations', salik: 'vc.salik', rates: 'vc.rates',
   workorders: 'vc.workorders', import: 'vc.import', reports: 'vc.reports', activity: 'vc.activity', settings: 'vc.settings' };
 const viewAllowed = v => v === 'import' ? (can('vc.import', 'import') || can('vc.salik', 'import') || can('vc.registrations', 'import')) : can(VIEW_AREA[v]);
-const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1000, currency: 'AED', vat_rate: 5, passing_after_years: 2 }, State.settings.general || {});
+const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1000, currency: 'AED', vat_rate: 5, passing_free_renewals: 2, passing_every_year_brands: 'KAIYI' }, State.settings.general || {});
 
 /* ------------------------------ helpers ------------------------------ */
 const V = {
@@ -130,21 +130,32 @@ const V = {
     if (d == null) return 'none';
     return d < 0 ? 'expired' : d <= gen().reg_alert_days ? 'due' : 'ok';
   },
-  /** Age of the car when the current registration ends: first registration date
-   *  from the registration card, else 1 January of the model year. */
-  ageAtRenewal(v) {
-    const card = Cards.current(v.id), first = card && (card.reg_date || (card.fields || {}).reg_date);
-    const base = first ? U.dayNum(first) : v.model_year ? U.dayNum(`${v.model_year}-01-01`) : null;
-    if (base == null) return null;
-    // renewal happens at the expiry date, or today when it has already expired
-    const ref = Math.max(U.dayNum(v.reg_expiry_date) ?? U.todayNum(), U.todayNum());
-    return (ref - base) / 365.25;
-  },
-  /** "older than N years" (Settings, default 2) → passing (RTA inspection) required */
-  passingAuto(v) {
-    const age = V.ageAtRenewal(v);
-    if (age == null) return null;
-    return age > (+gen().passing_after_years || 2) ? 'required' : 'not_required';
+  /** Passing (RTA inspection) rule:
+   *  - the renewal number = year of the renewal − year of the first registration
+   *    (RTA file "IssueDate" = first registration; else the registration card; else the model year);
+   *  - the first N renewals are free (Settings, default 2): bought 2024 → renewals in 2025 and 2026
+   *    without passing, from the 2027 renewal on passing is required;
+   *  - brands in Settings (default KAIYI) need passing at every renewal.
+   *  The renewal happens at the expiry date, or now when the registration has already expired. */
+  passingInfo(v) {
+    const g = gen(), free = Number.isFinite(+g.passing_free_renewals) ? +g.passing_free_renewals : 2;
+    const brands = String(g.passing_every_year_brands ?? 'KAIYI').split(/[,;\n]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+    const make = `${v.make || ''} ${v.model || ''}`.toUpperCase().trim();
+    const renewISO = U.isoDate(v.reg_expiry_date) && U.isoDate(v.reg_expiry_date) > U.todayISO() ? U.isoDate(v.reg_expiry_date) : U.todayISO();
+    const renewYear = +renewISO.slice(0, 4);
+    const card = Cards.current(v.id);
+    const first = U.isoDate(v.reg_issue_date) || (card && U.isoDate(card.reg_date || (card.fields || {}).reg_date)) || null;
+    const firstYear = first ? +first.slice(0, 4) : v.model_year ? +v.model_year : null;
+    const n = firstYear ? renewYear - firstYear : null;
+    const brand = brands.find(b => make === b || make.startsWith(b + ' '));
+    if (brand) return { k: 'required', n, first, firstYear, renewYear, brand, why: `${brand} — passing at every renewal` };
+    if (firstYear == null) return { k: null, n: null, why: 'First registration date unknown' };
+    const est = !first;
+    const ord = x => x + (['th', 'st', 'nd', 'rd'][(x % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][x % 100] || 'th');
+    const k = n > free ? 'required' : 'not_required';
+    const why = n < 1 ? `First registered ${firstYear}`
+      : `${ord(n)} renewal (${renewYear}) · first registered ${first ? U.fmtDate(first) : firstYear + ' (model year)'} · ${k === 'required' ? `passing from the ${ord(free + 1)} renewal` : `the first ${free} renewals need no passing`}`;
+    return { k, n, first, firstYear, renewYear, est, why };
   },
   serviceDue(v) {
     if (!STATUS[v.status] || !STATUS[v.status].active) return false;
@@ -157,7 +168,8 @@ const V = {
     v.reg_state = V.regState(v);
     v.active = !!(STATUS[v.status] && STATUS[v.status].active);
     v.service_due = V.serviceDue(v);
-    v.passing_auto = V.passingAuto(v);
+    v.pass_info = V.passingInfo(v);
+    v.passing_auto = v.pass_info.k;
     v.passing = v.reg_passing || v.passing_auto || null;
     v.card = Cards.current(v.id);
     v.search = [v.reg_remark, REMARKS[v.reg_remark_tag] && REMARKS[v.reg_remark_tag].label, v.plate_no, v.plate_code, v.plate, v.chassis_no, v.make, v.model, v.model_year, v.fleet_no, v.salik_tag_id, v.color, v.location,
@@ -218,9 +230,13 @@ const Cards = {
     }
   },
   list(vid) { return this.byVehicle.get(vid) || []; },
+  kb(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; },
   current(vid) { const l = this.list(vid); return l.find(c => c.is_current) || l[0] || null; },
   b64ToBytes(b64) { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; },
   bytesToB64(bytes) { let s = ''; const step = 0x8000; for (let i = 0; i < bytes.length; i += step) s += String.fromCharCode.apply(null, bytes.subarray(i, i + step)); return btoa(s); },
+  /** gzip / gunzip in the browser (the stored card page is kept gzip-compressed) */
+  async gzip(bytes) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); },
+  async gunzip(bytes) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); },
   async sha256(bytes) { const h = await crypto.subtle.digest('SHA-256', bytes); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); },
   async pdfjs() {
     if (!this._pdfjs) {
@@ -243,7 +259,9 @@ const Cards = {
       if (!this.assetCache.has(sha)) { const a = await API.call('vc_card_asset', { p_sha: sha }); this.assetCache.set(sha, this.b64ToBytes(a.data)); }
     }
     const { PDFDocument, PDFName, PDFRawStream } = global.PDFLib;
-    const doc = await PDFDocument.load(this.b64ToBytes(f.pdf), { updateMetadata: false });
+    let stored = this.b64ToBytes(f.pdf);
+    if (stored[0] === 0x1f && stored[1] === 0x8b) stored = await this.gunzip(stored);   // v28+: gzip-compressed
+    const doc = await PDFDocument.load(stored, { updateMetadata: false });
     for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
       if (!(obj instanceof PDFRawStream)) continue;
       const mark = obj.dict.get(PDFName.of('PRSAsset'));
@@ -338,22 +356,29 @@ const Cards = {
     }
     return pages;
   },
-  /** Cut one page out (unchanged) and take its pictures out for shared storage */
+  /** Cut one page out (unchanged) and make it small for storage:
+   *  - every large part that is the same on all cards of the file (the two background
+   *    pictures, the embedded font and its character map) is taken out and stored once
+   *    (vc.card_assets), leaving a /PRSAsset reference — only the card's own text stays;
+   *  - what is left is gzip-compressed.
+   *  ≈ 2–3 KB per card instead of ≈ 380 KB. Cards.build() reverses both steps exactly. */
   async splitPage(src, index) {
-    const { PDFDocument, PDFName, PDFRawStream, PDFString } = global.PDFLib;
+    const { PDFDocument, PDFName, PDFRawStream, PDFString, PDFRef, PDFArray } = global.PDFLib;
     const out = await PDFDocument.create({ updateMetadata: false });
     const [pg] = await out.copyPages(src, [index]);
     out.addPage(pg);
+    const own = new Set(), c = pg.node.get(PDFName.of('Contents'));
+    if (c instanceof PDFRef) own.add(c.toString()); else if (c instanceof PDFArray) c.asArray().forEach(r => own.add(r.toString()));
     const assets = [];
     for (const [ref, obj] of out.context.enumerateIndirectObjects()) {
-      if (!(obj instanceof PDFRawStream)) continue;
-      if (obj.dict.get(PDFName.of('Subtype')) !== PDFName.of('Image') || obj.contents.length < 4096) continue;
+      if (!(obj instanceof PDFRawStream) || own.has(ref.toString()) || obj.contents.length < 1024) continue;
       const sha = await this.sha256(obj.contents);
-      assets.push({ sha, data: obj.contents });
+      if (!assets.some(a => a.sha === sha)) assets.push({ sha, data: obj.contents });
       obj.dict.set(PDFName.of('PRSAsset'), PDFString.of(sha));
       out.context.assign(ref, PDFRawStream.of(obj.dict, new Uint8Array(0)));
     }
-    return { pdf: await out.save({ useObjectStreams: false }), assets };
+    const plain = await out.save({ useObjectStreams: false });
+    return { pdf: await this.gzip(plain), assets, plainSize: plain.length };
   }
 };
 
@@ -1004,9 +1029,9 @@ const Drawer = {
     const pass = v.reg_passing || 'auto';
     const passBtns = [['auto', 'Automatic' + (v.passing_auto ? ` (${PASSING[v.passing_auto].short.toLowerCase()})` : '')], ['required', 'Required'], ['not_required', 'Not required'], ['done', 'Done']];
     const kv = (l, x) => x ? `<dt>${l}</dt><dd>${x}</dd>` : '';
-    const age = V.ageAtRenewal(v);
+    const pi = v.pass_info || {};
     return `<div class="stat-row vc-stats">
-        <div class="stat"><small>Issue date</small><b>${U.fmtDate(v.reg_issue_date) || '—'}</b></div>
+        <div class="stat"><small>First registration</small><b>${U.fmtDate(v.reg_issue_date) || '—'}</b><span>${v.pass_info && v.pass_info.n > 0 ? `next: ${v.pass_info.n}${['th', 'st', 'nd', 'rd'][(v.pass_info.n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][v.pass_info.n % 100] || 'th'} renewal` : ''}</span></div>
         <div class="stat"><small>Expiry date</small><b>${U.fmtDate(v.reg_expiry_date) || '—'}</b></div>
         <div class="stat"><small>Days left</small><b style="color:${d == null ? 'inherit' : d < 0 ? 'var(--rose)' : d <= gen().reg_alert_days ? 'var(--amber)' : 'var(--green)'}">${d == null ? '—' : d}</b></div>
       </div>
@@ -1014,7 +1039,7 @@ const Drawer = {
         <div class="rg-follow">
           <div><span class="lbl">Passing</span>
             <div class="seg">${passBtns.map(([k, l]) => `<button type="button" class="${pass === k ? 'on' : ''} ${k !== 'auto' ? 't-' + PASSING[k].tone : ''}" data-fpass="${k}" ${ed ? '' : 'disabled'}>${l}</button>`).join('')}</div>
-            <small class="muted">${age == null ? 'Model year unknown.' : `About ${age.toFixed(1)} years old at renewal`} — cars older than ${gen().passing_after_years} years need passing.</small></div>
+            <small class="muted">${U.esc(pi.why || '')}${pi.est ? ' — first registration date not known, model year used' : ''}.</small></div>
           <div><span class="lbl">Remark</span>
             <div class="rk-quick">${Object.entries(REMARKS).map(([k, r]) => `<button type="button" class="chip rk t-${r.tone} ${v.reg_remark_tag === k ? 'on' : ''}" data-ftag="${k}" ${ed ? '' : 'disabled'}>${v.reg_remark_tag === k ? icon('check') : ''}${r.label}</button>`).join('')}</div>
             <textarea class="input" id="frRemark" rows="2" maxlength="500" placeholder="${ed ? 'Write your own remark…' : 'No remark'}" ${ed ? '' : 'disabled'}>${U.esc(v.reg_remark || '')}</textarea>
@@ -1024,7 +1049,7 @@ const Drawer = {
       <div class="panel"><h4>${icon('file-check')}Registration card<span class="spacer"></span>${Reg.canImport() ? `<label class="btn btn-xs" title="Upload a registration card PDF">${icon('upload')}Upload<input type="file" accept="application/pdf,.pdf" id="drCardFile" hidden></label>` : ''}</h4>
         ${Cards.missingSql ? `<div class="notice amber">${icon('alert')}<span>Registration cards need <b>migrations/SQL_011.sql</b> to be run in Supabase.</span></div>`
         : cur ? `<div class="rc-card">
-            <div class="rc-top"><span class="rc-ico">${icon('pdf')}</span><div class="grow"><b>Vehicle License · ${U.esc(cur.traffic_plate || V.plate(v))}</b><small>Expires ${U.esc(U.fmtDate(cur.expiry_date) || '—')} · added ${U.esc(U.fmtTS(cur.uploaded_at))}${cur.uploaded_by ? ' by ' + U.esc(cur.uploaded_by) : ''}</small></div>
+            <div class="rc-top"><span class="rc-ico">${icon('pdf')}</span><div class="grow"><b>Vehicle License · ${U.esc(cur.traffic_plate || V.plate(v))}</b><small>Expires ${U.esc(U.fmtDate(cur.expiry_date) || '—')} · added ${U.esc(U.fmtTS(cur.uploaded_at))}${cur.uploaded_by ? ' by ' + U.esc(cur.uploaded_by) : ''}${cur.size ? ' · ' + Cards.kb(cur.size) + ' stored' : ''}</small></div>
               <button class="btn btn-sm" data-cardopen="${cur.id}">${icon('eye')}Open</button><button class="btn btn-sm btn-primary" data-carddl="${cur.id}">${icon('download')}Download</button></div>
             <dl class="kv rc-kv">
               ${kv('Plate', `${U.esc(cur.traffic_plate || '')}${F.emirate ? ' · ' + U.esc(F.emirate) : ''}${F.category ? ' · ' + U.esc(F.category) : ''}`)}
@@ -1536,12 +1561,14 @@ const Pop = {
 
 const Reg = {
   canEdit: () => can('vc.registrations', 'edit'),
+  ord: x => x + (['th', 'st', 'nd', 'rd'][(x % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][x % 100] || 'th'),
   canImport: () => can('vc.registrations', 'import') || can('vc.import', 'import'),
   passChip(v, btn) {
-    const k = v.passing, p = PASSING[k];
+    const k = v.passing, p = PASSING[k], pi = v.pass_info || {};
     const auto = !v.reg_passing && k;
-    const inner = p ? `<span class="chip sm t-${p.tone}${auto ? ' plain' : ''}">${p.short}${auto ? '<em>auto</em>' : ''}</span>` : '<span class="muted small">—</span>';
-    return btn && Reg.canEdit() ? `<button type="button" class="rg-cellbtn" data-pass="${v.id}" title="Change passing">${inner}${icon('chevron')}</button>` : inner;
+    const tip = U.esc((auto ? 'Automatic: ' : 'Set by hand · automatic would be: ' + (PASSING[v.passing_auto] ? PASSING[v.passing_auto].label : '—') + ' · ') + (pi.why || ''));
+    const inner = p ? `<span class="chip sm t-${p.tone}${auto ? ' plain' : ''}" title="${tip}">${p.short}${auto ? `<em>${pi.brand ? 'yearly' : 'auto'}</em>` : ''}</span>` : `<span class="muted small" title="${tip}">—</span>`;
+    return btn && Reg.canEdit() ? `<button type="button" class="rg-cellbtn" data-pass="${v.id}" title="${tip}">${inner}${icon('chevron')}</button>` : inner;
   },
   remarkChip(v, btn) {
     const t = REMARKS[v.reg_remark_tag];
@@ -1567,12 +1594,13 @@ const Reg = {
     }
   },
   passMenu(anchor, v) {
-    const auto = v.passing_auto ? PASSING[v.passing_auto].label : 'unknown (no model year)';
-    const opts = [['auto', `Automatic`, `${auto}${v.model_year ? ` · car from ${v.model_year}` : ''}`, 'slate'], ['required', PASSING.required.label, 'RTA inspection needed before renewal', 'rose'],
+    const pi = v.pass_info || {};
+    const auto = v.passing_auto ? PASSING[v.passing_auto].label : 'unknown';
+    const opts = [['auto', `Automatic`, `${auto} · ${pi.why || ''}`, 'slate'], ['required', PASSING.required.label, 'RTA inspection needed before renewal', 'rose'],
       ['not_required', PASSING.not_required.label, 'Renew without inspection', 'slate'], ['done', PASSING.done.label, 'Inspection passed for this renewal', 'green']];
     const cur = v.reg_passing || 'auto';
     Pop.open(anchor, `<div class="pop-h">Passing (RTA inspection)</div>${opts.map(([k, l, sub, t]) => `<button type="button" class="pop-opt ${cur === k ? 'on' : ''}" data-v="${k}"><i class="dot" style="background:var(--${t})"></i><span><b>${l}</b><small>${U.esc(sub)}</small></span>${cur === k ? icon('check') : ''}</button>`).join('')}
-      <p class="pop-foot">Cars older than ${gen().passing_after_years} years need passing (Settings). Clears itself when the registration is renewed.</p>`, el => {
+      <p class="pop-foot">The first ${U.esc(String(gen().passing_free_renewals))} renewals after the first registration need no passing; from then on it is required${gen().passing_every_year_brands ? ` (${U.esc(gen().passing_every_year_brands)}: every renewal)` : ''}. Clears itself when the registration is renewed.</p>`, el => {
       el.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', async () => { Pop.close(); if (b.dataset.v !== cur) await Reg.save(v, { passing: b.dataset.v }, true); }));
       (el.querySelector('.pop-opt.on') || el.querySelector('.pop-opt')).focus();
     });
@@ -1633,9 +1661,9 @@ Views.registrations = {
     });
     const tools = Reg.canImport() ? `<label class="btn btn-sm" title="Upload the registration cards PDF from RTA">${icon('upload')}Import cards<input type="file" accept="application/pdf,.pdf" id="rgCardFile" hidden></label>` : '';
     State.tables.reg = new DataTable($('#rgTable', el), {
-      title: 'Registrations', exportName: 'vehicle_registrations', rowKey: v => v.id, sort: { key: 'reg_expiry_date', dir: 'asc' }, toolbar: tools,
+      title: 'Registrations', exportName: 'vehicle_registrations', rowKey: v => v.id, sort: { key: 'reg_expiry_date', dir: 'asc' }, toolbar: tools, pageSize: 100000, psKey: 'vc_reg_ps',
       columns: [FleetCols.plate, FleetCols.vehicle, FleetCols.chassis, FleetCols.status,
-        { key: 'reg_issue_date', label: 'Issued', type: 'date', html: v => U.fmtDate(v.reg_issue_date) || '—', hidden: true },
+        { key: 'reg_issue_date', label: 'First registered', type: 'date', xlabel: 'First registration', html: v => v.reg_issue_date ? `${U.fmtDate(v.reg_issue_date)}${v.pass_info && v.pass_info.n > 0 ? `<span class="cell-sub">${Reg.ord(v.pass_info.n)} renewal</span>` : ''}` : '<span class="muted">—</span>', sortGet: v => U.isoDate(v.reg_issue_date) || '9999' },
         FleetCols.reg,
         { key: 'reg_days', label: 'Days left', align: 'right', numeric: true, html: v => v.reg_days == null ? '—' : `<b style="color:${v.reg_days < 0 ? 'var(--rose)' : v.reg_days <= gen().reg_alert_days ? 'var(--amber)' : 'inherit'}">${v.reg_days}</b>` },
         { key: 'passing', label: 'Passing', get: v => v.passing ? PASSING[v.passing].label + (v.reg_passing ? '' : ' (auto)') : '', html: v => Reg.passChip(v, true), sortGet: v => ({ required: 0, done: 2, not_required: 3 })[v.passing] ?? 4 },
@@ -2019,7 +2047,7 @@ Views.import = {
       <div class="filter-chips mt-sm" id="imTabs">${tabs.map(([k, l, c, t]) => `<button class="fchip ${p.tab === k ? 'active' : ''}" data-tab="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(c)}</i></button>`).join('')}</div>
       <div class="vc-plan-list">${p.tab === 'notfleet' ? '<p class="small muted" style="margin-bottom:8px">No vehicle with this chassis number is in the fleet. Import the RTA <b>Report Of Vehicles</b> first, then upload the cards again.</p>' : ''}
         <table class="tbl"><thead><tr><th>Page</th><th>Plate</th><th>Vehicle</th><th>Chassis No</th><th>Registration expiry</th><th>Insurance</th><th>Card details</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="7" class="muted">Nothing here</td></tr>'}</tbody></table></div>
-      <div class="vc-plan-foot"><span class="muted small">Each card is saved on its vehicle as its own PDF page, exactly as issued. ${p.regExpiry && L.renew.length ? `<b>${L.renew.length}</b> registration${L.renew.length === 1 ? '' : 's'} renewed (passing &amp; remarks cleared).` : ''}</span><span class="spacer"></span>
+      <div class="vc-plan-foot"><span class="muted small">Each card is saved on its vehicle as its own PDF page, exactly as issued, compressed to about 3 KB (the card background and font are stored once for all cards). ${p.regExpiry && L.renew.length ? `<b>${L.renew.length}</b> registration${L.renew.length === 1 ? '' : 's'} renewed (passing &amp; remarks cleared).` : ''}</span><span class="spacer"></span>
         <button class="btn btn-primary" id="imGo" ${n ? '' : 'disabled'}>${icon('check')}Save ${U.int(n)} card${n === 1 ? '' : 's'}</button></div>
     </div>`;
     $('#imClear').addEventListener('click', () => { this.plan = null; box.innerHTML = ''; });
@@ -2033,7 +2061,7 @@ Views.import = {
     if (!todo.length) return;
     if (!(await Modal.confirm('Save these registration cards?', `${todo.length} card${todo.length === 1 ? '' : 's'} will be saved on ${todo.length === 1 ? 'its vehicle' : 'their vehicles'}.${p.regExpiry && p.lists.renew.length ? ` ${p.lists.renew.length} registration expiry date${p.lists.renew.length === 1 ? '' : 's'} will be renewed from the cards — their passing and remarks are cleared and kept in the history.` : ''} Nothing is deleted.`, 'Save cards'))) return;
     const btn = $('#imGo'); btn.disabled = true;
-    const tot = { added: 0, already: 0, renewed: 0, insurance: 0, skipped: 0, errors: [] };
+    const tot = { added: 0, already: 0, renewed: 0, insurance: 0, skipped: 0, errors: [], stored: 0, original: 0, shared: 0 };
     try {
       await Libs.load('pdflib');
       const src = await global.PDFLib.PDFDocument.load(p.bytes, { updateMetadata: false });
@@ -2049,11 +2077,12 @@ Views.import = {
         const { p: pg, v } = todo[i];
         btn.innerHTML = `${icon('refresh')}Saving ${i + 1} / ${todo.length}…`;
         const part = await Cards.splitPage(src, pg.page_no - 1);
+        tot.stored += part.pdf.length; tot.original += part.plainSize + part.assets.reduce((n, a) => n + a.data.length, 0);
         const need = part.assets.filter(a => !sentAssets.has(a.sha));
         if (need.length) {
           const missing = await API.call('vc_card_assets_missing', { p_shas: need.map(a => a.sha) });
           for (const a of need) {
-            if ((missing || []).includes(a.sha)) await API.call('vc_save_card_asset', { p_sha: a.sha, p_data: Cards.bytesToB64(a.data) });
+            if ((missing || []).includes(a.sha)) { await API.call('vc_save_card_asset', { p_sha: a.sha, p_data: Cards.bytesToB64(a.data) }); tot.shared += a.data.length; }
             sentAssets.add(a.sha);
           }
         }
@@ -2064,7 +2093,7 @@ Views.import = {
       await App.load(false);
       this.plan = null;
       const box = $('#imPlan');
-      if (box) box.innerHTML = `<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} saved.</b> ${tot.added} card${tot.added === 1 ? '' : 's'} added${tot.already ? ` · ${tot.already} already stored` : ''} · ${tot.renewed} registration${tot.renewed === 1 ? '' : 's'} renewed${tot.insurance ? ` · ${tot.insurance} insurance updated` : ''}${tot.skipped ? ` · <b style="color:var(--rose)">${tot.skipped} skipped</b>: ${U.esc(tot.errors.slice(0, 3).map(e => 'page ' + e.page + ' — ' + e.error).join(' | '))}` : ''}</span></div>`;
+      if (box) box.innerHTML = `<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} saved.</b> ${tot.added} card${tot.added === 1 ? '' : 's'} added${tot.already ? ` · ${tot.already} already stored` : ''} · ${tot.renewed} registration${tot.renewed === 1 ? '' : 's'} renewed${tot.insurance ? ` · ${tot.insurance} insurance updated` : ''} · storage used ${Cards.kb(tot.stored + tot.shared)} instead of ${Cards.kb(tot.original)}${tot.skipped ? ` · <b style="color:var(--rose)">${tot.skipped} skipped</b>: ${U.esc(tot.errors.slice(0, 3).map(e => 'page ' + e.page + ' — ' + e.error).join(' | '))}` : ''}</span></div>`;
       Toast.ok('Registration cards saved', `${tot.added} added · ${tot.renewed} renewed`);
     } catch (e) {
       Toast.err('Saving stopped', /vc_save_reg_cards|vc_card_assets_missing|schema cache/i.test(e.message) ? 'Run migrations/SQL_011.sql in Supabase first.' : e.message);
@@ -2447,7 +2476,8 @@ Views.settings = {
           <label class="field"><span>Service alert (km before next service)</span><input class="input" type="number" min="0" id="sgSvc" value="${g.service_alert_km}" ${ro}></label>
           <label class="field"><span>Default VAT % on work orders</span><input class="input" type="number" min="0" step="0.01" id="sgVat" value="${g.vat_rate}" ${ro}></label>
           <label class="field"><span>Currency</span><input class="input" id="sgCur" value="${U.esc(g.currency)}" maxlength="5" ${ro}></label>
-          <label class="field"><span>Passing (RTA inspection) needed when the car is older than (years)</span><input class="input" type="number" min="0" max="20" step="0.5" id="sgPass" value="${g.passing_after_years}" ${ro}></label>
+          <label class="field"><span>Renewals without passing (after the first registration)</span><input class="input" type="number" min="0" max="10" step="1" id="sgPass" value="${U.esc(String(g.passing_free_renewals))}" ${ro}><small class="muted">2 = bought 2024 → 2025 and 2026 renewals free, passing from the 2027 renewal</small></label>
+          <label class="field"><span>Brands that need passing at every renewal</span><input class="input" id="sgPassBrands" value="${U.esc(g.passing_every_year_brands || '')}" placeholder="e.g. KAIYI, JETOUR" ${ro}><small class="muted">Comma separated, as the make is written in the RTA file</small></label>
         </div>
         ${ro ? '' : `<div><button class="btn btn-primary btn-sm" id="sgSave1">${icon('check')}Save</button></div>`}</div></div>
       <div class="card"><div class="card-head"><div><h3>Printed work order</h3><p>Header and terms on every printed work order</p></div></div><div class="card-body grid" style="gap:14px">
@@ -2472,7 +2502,7 @@ Views.settings = {
         ${isAdmin() ? `<div><a class="btn btn-primary btn-sm" href="${ROOT}users/#/users">${icon('users')}Manage users</a></div>` : `<div><a class="btn btn-sm" href="${ROOT}users/#/me">${icon('user')}My account &amp; access</a></div>`}</div></div>
     </div>`;
     const s1 = $('#sgSave1', el);
-    if (s1) s1.addEventListener('click', () => this.save('general', Object.assign({}, State.settings.general || {}, { reg_alert_days: +$('#sgReg', el).value || 30, service_alert_km: +$('#sgSvc', el).value || 0, vat_rate: +$('#sgVat', el).value || 0, currency: $('#sgCur', el).value.trim() || 'AED', passing_after_years: $('#sgPass', el).value === '' ? 2 : +$('#sgPass', el).value })));
+    if (s1) s1.addEventListener('click', () => this.save('general', Object.assign({}, State.settings.general || {}, { reg_alert_days: +$('#sgReg', el).value || 30, service_alert_km: +$('#sgSvc', el).value || 0, vat_rate: +$('#sgVat', el).value || 0, currency: $('#sgCur', el).value.trim() || 'AED', passing_free_renewals: $('#sgPass', el).value === '' ? 2 : Math.max(0, Math.round(+$('#sgPass', el).value)), passing_every_year_brands: $('#sgPassBrands', el).value.split(',').map(x => x.trim().toUpperCase()).filter(Boolean).join(', ') })));
     const s2 = $('#sgSave2', el);
     if (s2) s2.addEventListener('click', () => this.save('work_order', { company_name: $('#sgCo', el).value.trim(), company_phone: $('#sgPh', el).value.trim(), company_address: $('#sgAd', el).value.trim(), company_trn: $('#sgTrn', el).value.trim(), terms: $('#sgTerms', el).value.trim(), show_prices: $('#sgPrices', el).checked }));
     $('#pwSave', el).addEventListener('click', async () => {
@@ -2492,7 +2522,8 @@ Views.settings = {
 /* =====================================================================
    Boot
    ===================================================================== */
-global.VC = { App, State, V, Views, Drawer, WO, Forms, Reports, Rta, Csv };
+global.VC = { App, State, V, Views, Drawer, WO, Forms, Reports, Rta, Csv, Cards, Reg };
+global.VCCards = Cards;
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => App.boot());
 else App.boot();
 })(window);
