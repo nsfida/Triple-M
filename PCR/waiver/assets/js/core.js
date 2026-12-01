@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '26';   // set by the build (cache-busting)
+const ASSET_V = '27';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -282,9 +282,10 @@ const Libs = {
   src: {
     xlsx: ['https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'],
     pdf: ['https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js'],
-    chart: ['https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js']
+    chart: ['https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js'],
+    pdflib: [ROOT + 'assets/vendor/pdf-lib/pdf-lib.min.js?v=1.17.1']      // self-hosted: registration cards
   },
-  ready: { xlsx: () => !!global.XLSX, pdf: () => !!(global.jspdf && global.jspdf.jsPDF && global.jspdf.jsPDF.API.autoTable), chart: () => !!global.Chart },
+  ready: { xlsx: () => !!global.XLSX, pdf: () => !!(global.jspdf && global.jspdf.jsPDF && global.jspdf.jsPDF.API.autoTable), chart: () => !!global.Chart, pdflib: () => !!(global.PDFLib && global.PDFLib.PDFDocument) },
   pending: {},
   script(url) {
     return new Promise((res, rej) => {
@@ -638,7 +639,7 @@ const PERM_MODULES = [
   { id: 'vc', name: 'Vehicles Center', icon: 'car', color: '#0ea5e9', areas: [
     ['vc.dashboard', 'Dashboard', 'Fleet overview and alerts', ['view']],
     ['vc.fleet', 'Vehicles', 'Vehicle list, details, status and notes', ['view', 'add', 'edit', 'delete', 'export']],
-    ['vc.registrations', 'Registrations', 'Registration and insurance dates', ['view', 'edit']],
+    ['vc.registrations', 'Registrations', 'Registration dates, passing, remarks and registration cards', ['view', 'edit', 'delete', 'import']],
     ['vc.salik', 'Salik tags', 'Tags and accounts (import = Salik list)', ['view', 'edit', 'import']],
     ['vc.rates', 'Rental rates', 'Daily / weekly / monthly rates, deposits, km limits', ['view', 'edit']],
     ['vc.workorders', 'Work orders', 'Maintenance work orders (export = print)', ['view', 'add', 'edit', 'delete', 'export']],

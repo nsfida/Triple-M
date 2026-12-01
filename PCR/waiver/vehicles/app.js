@@ -103,7 +103,7 @@ const GROUPS = [...new Set(FIELDS.map(f => f.g))];
 const State = {
   user: null, level: 'view', vehicles: [], byId: new Map(), wos: null, settings: {}, view: null,
   built: {}, tables: {}, events: null, loadedAt: null,
-  ui: { fleet: { chip: 'active', make: '', reg: '', loc: '' }, wo: { chip: 'active' }, reg: { chip: 'attention' }, salik: { chip: 'all' }, rates: { mode: 'models' } }
+  ui: { fleet: { chip: 'active', make: '', reg: '', loc: '' }, wo: { chip: 'active' }, reg: { chip: 'attention', month: null }, salik: { chip: 'all' }, rates: { mode: 'models' } }
 };
 const canEdit = () => State.level === 'edit';
 const isAdmin = () => State.user && PCR.Perms.isAdmin(State.user);
@@ -114,8 +114,8 @@ const fieldArea = k => /^salik/.test(k) ? 'vc.salik' : (/^rate/.test(k) || ['dep
 const canField = k => can(fieldArea(k), 'edit');
 const VIEW_AREA = { dashboard: 'vc.dashboard', fleet: 'vc.fleet', registrations: 'vc.registrations', salik: 'vc.salik', rates: 'vc.rates',
   workorders: 'vc.workorders', import: 'vc.import', reports: 'vc.reports', activity: 'vc.activity', settings: 'vc.settings' };
-const viewAllowed = v => v === 'import' ? (can('vc.import', 'import') || can('vc.salik', 'import')) : can(VIEW_AREA[v]);
-const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1000, currency: 'AED', vat_rate: 5 }, State.settings.general || {});
+const viewAllowed = v => v === 'import' ? (can('vc.import', 'import') || can('vc.salik', 'import') || can('vc.registrations', 'import')) : can(VIEW_AREA[v]);
+const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1000, currency: 'AED', vat_rate: 5, passing_after_years: 2 }, State.settings.general || {});
 
 /* ------------------------------ helpers ------------------------------ */
 const V = {
@@ -130,6 +130,22 @@ const V = {
     if (d == null) return 'none';
     return d < 0 ? 'expired' : d <= gen().reg_alert_days ? 'due' : 'ok';
   },
+  /** Age of the car when the current registration ends: first registration date
+   *  from the registration card, else 1 January of the model year. */
+  ageAtRenewal(v) {
+    const card = Cards.current(v.id), first = card && (card.reg_date || (card.fields || {}).reg_date);
+    const base = first ? U.dayNum(first) : v.model_year ? U.dayNum(`${v.model_year}-01-01`) : null;
+    if (base == null) return null;
+    // renewal happens at the expiry date, or today when it has already expired
+    const ref = Math.max(U.dayNum(v.reg_expiry_date) ?? U.todayNum(), U.todayNum());
+    return (ref - base) / 365.25;
+  },
+  /** "older than N years" (Settings, default 2) → passing (RTA inspection) required */
+  passingAuto(v) {
+    const age = V.ageAtRenewal(v);
+    if (age == null) return null;
+    return age > (+gen().passing_after_years || 2) ? 'required' : 'not_required';
+  },
   serviceDue(v) {
     if (!STATUS[v.status] || !STATUS[v.status].active) return false;
     if (v.next_service_km && v.odometer && v.odometer >= v.next_service_km - (+gen().service_alert_km || 0)) return true;
@@ -141,7 +157,10 @@ const V = {
     v.reg_state = V.regState(v);
     v.active = !!(STATUS[v.status] && STATUS[v.status].active);
     v.service_due = V.serviceDue(v);
-    v.search = [v.plate_no, v.plate_code, v.plate, v.chassis_no, v.make, v.model, v.model_year, v.fleet_no, v.salik_tag_id, v.color, v.location,
+    v.passing_auto = V.passingAuto(v);
+    v.passing = v.reg_passing || v.passing_auto || null;
+    v.card = Cards.current(v.id);
+    v.search = [v.reg_remark, REMARKS[v.reg_remark_tag] && REMARKS[v.reg_remark_tag].label, v.plate_no, v.plate_code, v.plate, v.chassis_no, v.make, v.model, v.model_year, v.fleet_no, v.salik_tag_id, v.color, v.location,
       STATUS[v.status] && STATUS[v.status].label, v.mortgaged_by, v.notes].filter(x => x != null && x !== '').join(' ').toLowerCase();
     return v;
   },
@@ -157,6 +176,185 @@ const V = {
     State.byId.set(v.id, v);
   },
   active() { return State.vehicles.filter(v => v.active); }
+};
+
+/* ------------------------------ registration follow-up ------------------------------ */
+/** Quick remarks (colour coded) and passing states — keep in step with SQL_011 */
+const REMARKS = {
+  passing_required: { label: 'Passing Required', tone: 'orange' },
+  pickup_scheduled: { label: 'Pickup Schedule', tone: 'amber' },
+  collected: { label: 'Collected', tone: 'sky' },
+  passing_requested: { label: 'Passing Requested', tone: 'violet' },
+  passing_completed: { label: 'Passing Completed', tone: 'green' },
+  passing_failed: { label: 'Passing Failed', tone: 'rose' }
+};
+const PASSING = {
+  required: { label: 'Passing required', short: 'Required', tone: 'rose' },
+  not_required: { label: 'Not required', short: 'Not required', tone: 'slate' },
+  done: { label: 'Passing done', short: 'Done', tone: 'green' }
+};
+/** a quick remark also moves the passing state on (only when it says something new) */
+const REMARK_PASSING = { passing_required: 'required', passing_failed: 'required', passing_completed: 'done' };
+const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/* ------------------------------ registration cards ------------------------------
+   An RTA registration card PDF has one car per page (front "Vehicle License" +
+   back "Vehicle Information"). On import every page is cut out as its own PDF
+   with pdf-lib (the page itself is copied unchanged). The two background
+   pictures of the card are the same on every card, so they are stored once
+   (vc.card_assets) and replaced by a reference in the stored page; the download
+   puts the original picture bytes back → the file is the original card page.   */
+const Cards = {
+  byVehicle: new Map(), ready: false, missingSql: false, assetCache: new Map(),
+  async load() {
+    try {
+      const list = await API.call('vc_reg_cards');
+      this.byVehicle = new Map();
+      (list || []).forEach(c => { if (!this.byVehicle.has(c.vehicle_id)) this.byVehicle.set(c.vehicle_id, []); this.byVehicle.get(c.vehicle_id).push(c); });
+      this.ready = true; this.missingSql = false;
+    } catch (e) {
+      this.byVehicle = new Map(); this.ready = true;
+      this.missingSql = /vc_reg_cards|function|schema cache/i.test(e.message || '');
+    }
+  },
+  list(vid) { return this.byVehicle.get(vid) || []; },
+  current(vid) { const l = this.list(vid); return l.find(c => c.is_current) || l[0] || null; },
+  b64ToBytes(b64) { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; },
+  bytesToB64(bytes) { let s = ''; const step = 0x8000; for (let i = 0; i < bytes.length; i += step) s += String.fromCharCode.apply(null, bytes.subarray(i, i + step)); return btoa(s); },
+  async sha256(bytes) { const h = await crypto.subtle.digest('SHA-256', bytes); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); },
+  async pdfjs() {
+    if (!this._pdfjs) {
+      const base = new URL(ROOT + 'collection-center/js/vendor/pdfjs/', location.href).href;
+      this._pdfjs = import(base + 'pdf.min.js').then(m => { m.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; return m; })
+        .catch(e => { this._pdfjs = null; throw new Error('The PDF reader could not be loaded (' + e.message + ').'); });
+    }
+    return this._pdfjs;
+  },
+  fileName(c, v) {
+    const plate = (c.traffic_plate || (v ? V.plate(v) : '') || '').replace(/[\\/:*?"<>|]+/g, '-').trim();
+    const exp = c.expiry_date ? ' exp ' + U.fmtDate(c.expiry_date).replace(/ /g, '-') : '';
+    return `Registration card ${plate || ''} ${v ? V.name(v) : ''}${exp}`.replace(/\s+/g, ' ').trim() + '.pdf';
+  },
+  /** Build the original single-page PDF of a stored card */
+  async build(cardId) {
+    await Libs.load('pdflib');
+    const f = await API.call('vc_reg_card_file', { p_id: cardId });
+    for (const sha of f.assets || []) {
+      if (!this.assetCache.has(sha)) { const a = await API.call('vc_card_asset', { p_sha: sha }); this.assetCache.set(sha, this.b64ToBytes(a.data)); }
+    }
+    const { PDFDocument, PDFName, PDFRawStream } = global.PDFLib;
+    const doc = await PDFDocument.load(this.b64ToBytes(f.pdf), { updateMetadata: false });
+    for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+      if (!(obj instanceof PDFRawStream)) continue;
+      const mark = obj.dict.get(PDFName.of('PRSAsset'));
+      if (!mark) continue;
+      const sha = mark.decodeText ? mark.decodeText() : String(mark.asString ? mark.asString() : mark);
+      const data = this.assetCache.get(sha);
+      if (!data) throw new Error('A picture of this card is missing.');
+      obj.dict.delete(PDFName.of('PRSAsset'));
+      doc.context.assign(ref, PDFRawStream.of(obj.dict, data));
+    }
+    return { bytes: await doc.save({ useObjectStreams: false }), file: f };
+  },
+  async download(cardId, open) {
+    const c = [...this.byVehicle.values()].flat().find(x => x.id === cardId);
+    const v = c ? State.byId.get(c.vehicle_id) : null;
+    const win = open ? window.open('', '_blank') : null;
+    try {
+      Toast.show(open ? 'Opening the registration card…' : 'Preparing the registration card…');
+      const { bytes } = await this.build(cardId);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      if (win) win.location.href = url;
+      else { const a = document.createElement('a'); a.href = url; a.download = this.fileName(c || {}, v); document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) { if (win) win.close(); Toast.err('Could not get the registration card', e.message); }
+  },
+
+  /* ---------- reading a card PDF ---------- */
+  AR: {
+    emirate: { 'دبي': 'Dubai', 'ابوظبي': 'Abu Dhabi', 'أبوظبي': 'Abu Dhabi', 'ابو ظبي': 'Abu Dhabi', 'أبو ظبي': 'Abu Dhabi', 'الشارقة': 'Sharjah', 'عجمان': 'Ajman', 'ام القيوين': 'Umm Al Quwain', 'أم القيوين': 'Umm Al Quwain', 'راس الخيمة': 'Ras Al Khaimah', 'رأس الخيمة': 'Ras Al Khaimah', 'الفجيرة': 'Fujairah' },
+    category: { 'خصوصي': 'Private', 'اجرة': 'Taxi', 'أجرة': 'Taxi', 'تجاري': 'Commercial', 'نقل عام': 'Public transport', 'تأجير': 'Rental', 'تاجير': 'Rental', 'دراجة': 'Motorcycle' },
+    insType: { 'شامل': 'Comprehensive', 'ضد الغير': 'Third party', 'طرف ثالث': 'Third party' },
+    color: { 'فضي': 'Silver', 'ابيض': 'White', 'أبيض': 'White', 'اسود': 'Black', 'أسود': 'Black', 'رمادي': 'Grey', 'احمر': 'Red', 'أحمر': 'Red', 'ازرق': 'Blue', 'أزرق': 'Blue', 'بني': 'Brown', 'ذهبي': 'Gold', 'اخضر': 'Green', 'أخضر': 'Green', 'بيج': 'Beige', 'برتقالي': 'Orange', 'اصفر': 'Yellow', 'أصفر': 'Yellow', 'عنابي': 'Maroon', 'كحلي': 'Navy', 'بنفسجي': 'Purple', 'برونزي': 'Bronze', 'نبيتي': 'Burgundy', 'سماوي': 'Sky blue', 'رصاصي': 'Grey', 'فيروزي': 'Turquoise' },
+    klass: { 'استيشن': 'Station wagon', 'صالون': 'Saloon', 'بيك اب': 'Pick-up', 'بيكب': 'Pick-up', 'باص': 'Bus', 'فان': 'Van', 'كوبيه': 'Coupe', 'هاتشباك': 'Hatchback', 'دراجة نارية': 'Motorcycle', 'جيب': 'SUV' },
+    insurer: { 'شركة الامارات للتامين': 'Emirates Insurance Company', 'شركة الإمارات للتأمين': 'Emirates Insurance Company' }
+  },
+  ar(map, s) { const k = String(s || '').replace(/[.‏‎]/g, '').trim(); return map[k] || ''; },
+  date(s) { const m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(String(s || '').trim()); return m ? `${m[3]}-${U.pad(+m[2])}-${U.pad(+m[1])}` : null; },
+  /** Read the values of one card page from its text (positions of the RTA layout) */
+  parsePage(items, W, H) {
+    const it = items.map(t => ({ s: String(t.str || '').normalize('NFKC').replace(/\s+/g, ' ').trim(), x: t.transform[4], y: H - t.transform[5], w: t.width || 0 }))
+      .filter(o => o.s);
+    if (!it.length) return { ok: false, error: 'No text on this page (a scanned picture?)' };
+    const mid = W / 2;
+    const top = it.filter(o => o.y < H * 0.45).sort((a, b) => a.y - b.y)[0];
+    const vin = it.filter(o => /^[A-HJ-NPR-Z0-9]{11,17}$/i.test(o.s) && o.y > H * 0.4).sort((a, b) => b.s.length - a.s.length || b.y - a.y)[0];
+    const pick = (y0, dy, side) => {
+      const c = it.filter(o => Math.abs(o.y - (y0 + dy)) <= 6 && (side === 'L' ? o.x + o.w / 2 < mid : side === 'R' ? o.x + o.w / 2 >= mid : true));
+      return c.length ? c.map(o => o.s).join(' ') : '';
+    };
+    if (!top) return { ok: false, error: 'This page does not look like a registration card' };
+    const y0 = top.y, yc = vin ? vin.y : null;
+    const f = {};
+    f.traffic_plate = top.s;
+    const pm = /^([A-Z0-9]{1,3})\s*\/\s*(\d{1,7})$/i.exec(top.s) || /^()(\d{1,7})$/.exec(top.s);
+    if (pm) { f.plate_code = (pm[1] || '').toUpperCase() || null; f.plate_no = pm[2]; }
+    f.place_ar = pick(y0, 16, ''); f.emirate = this.ar(this.AR.emirate, f.place_ar);
+    f.tc_no = pick(y0, 30, 'L'); f.category_ar = pick(y0, 30, 'R'); f.category = this.ar(this.AR.category, f.category_ar);
+    f.owner_ar = pick(y0, 47, 'R'); f.owner = pick(y0, 61, 'L'); f.nationality = pick(y0, 76, '');
+    f.expiry_date = this.date(pick(y0, 91, 'L')); f.reg_date = this.date(pick(y0, 91, 'R'));
+    f.insurance_expiry = this.date(pick(y0, 106, 'L')); f.insurer_ar = pick(y0, 106, 'R'); f.insurer = this.ar(this.AR.insurer, f.insurer_ar);
+    f.policy_no = pick(y0, 121, 'L'); f.insurance_type_ar = pick(y0, 121, 'R'); f.insurance_type = this.ar(this.AR.insType, f.insurance_type_ar);
+    f.mortgage_by = pick(y0, 136, '');
+    if (yc != null) {
+      f.chassis_no = vin.s.toUpperCase();
+      f.engine_no = pick(yc, -18, '');
+      f.gvw = pick(yc, -33, 'L').replace(/^null\s*/i, '').trim(); f.empty_weight = pick(yc, -33, 'R').replace(/^null\s*/i, '').trim();
+      f.vehicle_type = pick(yc, -50, 'L'); f.make_ar = pick(yc, -50, 'R');
+      f.class_ar = pick(yc, -66, 'L'); f.vehicle_class = this.ar(this.AR.klass, f.class_ar);
+      f.color_ar = pick(yc, -66, 'R'); f.color = this.ar(this.AR.color, f.color_ar);
+      f.origin = pick(yc, -82, 'L'); f.origin_ar = pick(yc, -82, 'R');
+      const my = pick(yc, -100, 'L'); f.model_year = /^\d{4}$/.test(my) ? +my : null;
+      const ps = pick(yc, -100, 'R'); f.passengers = /^\d{1,3}$/.test(ps) ? +ps : null;
+    }
+    Object.keys(f).forEach(k => { if (f[k] === '' || f[k] == null) delete f[k]; });
+    const ok = !!(f.chassis_no || f.plate_no) && !!f.expiry_date;
+    return { ok, fields: f, error: ok ? '' : 'The plate / chassis number or the expiry date could not be read' };
+  },
+  /** Read every page of a card PDF; returns [{ page_no, fields, fingerprint, ok, error }] */
+  async readPdf(bytes) {
+    const pdfjs = await this.pdfjs();
+    const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+    const pages = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const vp = page.getViewport({ scale: 1 });
+      const tc = await page.getTextContent();
+      const r = this.parsePage(tc.items, vp.width, vp.height);
+      const text = tc.items.map(t => String(t.str || '').normalize('NFKC').trim()).filter(Boolean).join('|');
+      r.page_no = n;
+      r.fingerprint = await this.sha256(new TextEncoder().encode(text));
+      pages.push(r);
+    }
+    return pages;
+  },
+  /** Cut one page out (unchanged) and take its pictures out for shared storage */
+  async splitPage(src, index) {
+    const { PDFDocument, PDFName, PDFRawStream, PDFString } = global.PDFLib;
+    const out = await PDFDocument.create({ updateMetadata: false });
+    const [pg] = await out.copyPages(src, [index]);
+    out.addPage(pg);
+    const assets = [];
+    for (const [ref, obj] of out.context.enumerateIndirectObjects()) {
+      if (!(obj instanceof PDFRawStream)) continue;
+      if (obj.dict.get(PDFName.of('Subtype')) !== PDFName.of('Image') || obj.contents.length < 4096) continue;
+      const sha = await this.sha256(obj.contents);
+      assets.push({ sha, data: obj.contents });
+      obj.dict.set(PDFName.of('PRSAsset'), PDFString.of(sha));
+      out.context.assign(ref, PDFRawStream.of(obj.dict, new Uint8Array(0)));
+    }
+    return { pdf: await out.save({ useObjectStreams: false }), assets };
+  }
 };
 
 /* ------------------------------ renderers ------------------------------ */
@@ -262,7 +460,7 @@ const App = {
   async load(initial, manual) {
     const btn = $('#refreshBtn'); if (btn) btn.classList.add('spin');
     try {
-      const [b, w] = await Promise.all([API.call('vc_bootstrap'), API.call('vc_work_orders', { p_vehicle: null })]);
+      const [b, w] = await Promise.all([API.call('vc_bootstrap'), API.call('vc_work_orders', { p_vehicle: null }), Cards.load()]);
       State.user = b.user;
       State.level = b.user.role === 'admin' ? 'edit' : (b.user.vc_access || 'none');
       State.settings = b.settings || {};
@@ -680,15 +878,19 @@ const Hist = {
     const f = FIELD[k];
     if (v == null || v === '') return '—';
     if (k === 'status') return STATUS[v] ? STATUS[v].label : v;
+    if (k === 'reg_passing') return PASSING[v] ? PASSING[v].label : v;
+    if (k === 'reg_remark_tag') return REMARKS[v] ? REMARKS[v].label : v;
+    if (k === 'card') return 'card #' + v;
     if (f && f.t === 'date') return U.fmtDate(v);
     if (f && f.t === 'num') return U.money(v);
     if (/_at$|status_since/.test(k)) return U.fmtTS(v);
     return String(v);
   },
   changes(ch) {
+    const NAMES = { reg_passing: 'Passing', reg_remark_tag: 'Quick remark', reg_remark: 'Remark', card: 'Registration card' };
     const keys = Object.keys(ch || {}).filter(k => Array.isArray(ch[k]));
     if (!keys.length) return '';
-    return `<div class="vc-changes">${keys.map(k => `<div><span>${U.esc(FIELD[k] ? FIELD[k].l : k.replace(/_/g, ' '))}</span><s>${U.esc(Hist.fmt(k, ch[k][0]))}</s>${icon('arrow-right')}<b>${U.esc(Hist.fmt(k, ch[k][1]))}</b></div>`).join('')}</div>`;
+    return `<div class="vc-changes">${keys.map(k => `<div><span>${U.esc(FIELD[k] ? FIELD[k].l : NAMES[k] || k.replace(/_/g, ' '))}</span><s>${U.esc(Hist.fmt(k, ch[k][0]))}</s>${icon('arrow-right')}<b>${U.esc(Hist.fmt(k, ch[k][1]))}</b></div>`).join('')}</div>`;
   }
 };
 
@@ -729,7 +931,7 @@ const Drawer = {
           <button class="btn btn-sm" id="drEdit">${icon('edit')}Edit</button>
           <button class="btn btn-sm" id="drNote">${icon('note')}Note</button>` : ''}
           <div class="dd" data-dd><button class="btn btn-sm">${icon('download')}Report</button><div class="dd-menu">
-            <button id="drPdf">${icon('pdf')}Vehicle report (PDF)</button><button id="drXls">${icon('xls')}Vehicle report (Excel)</button><button id="drCsv">${icon('csv')}Quick-update CSV row</button></div></div>
+            ${v.card ? `<button data-carddl="${v.card.id}">${icon('file-check')}Registration card (PDF)</button>` : ''}<button id="drPdf">${icon('pdf')}Vehicle report (PDF)</button><button id="drXls">${icon('xls')}Vehicle report (Excel)</button><button id="drCsv">${icon('csv')}Quick-update CSV row</button></div></div>
           <button class="icon-btn" id="drCopy" title="Copy plate & chassis">${icon('copy')}</button>
         </div>
       </div>
@@ -797,11 +999,48 @@ const Drawer = {
       <div class="panel"><h4>${icon('history')}Latest changes<span class="spacer"></span><button class="btn btn-xs" data-tab-go="history">All</button></h4>${this.events === null ? '<div class="skeleton" style="height:50px"></div>' : this.timeline(last)}</div>`;
   },
   tab_registration(v) {
-    const d = v.reg_days;
+    const d = v.reg_days, ed = Reg.canEdit();
+    const cards = Cards.list(v.id), cur = v.card, F = (cur && cur.fields) || {};
+    const pass = v.reg_passing || 'auto';
+    const passBtns = [['auto', 'Automatic' + (v.passing_auto ? ` (${PASSING[v.passing_auto].short.toLowerCase()})` : '')], ['required', 'Required'], ['not_required', 'Not required'], ['done', 'Done']];
+    const kv = (l, x) => x ? `<dt>${l}</dt><dd>${x}</dd>` : '';
+    const age = V.ageAtRenewal(v);
     return `<div class="stat-row vc-stats">
         <div class="stat"><small>Issue date</small><b>${U.fmtDate(v.reg_issue_date) || '—'}</b></div>
         <div class="stat"><small>Expiry date</small><b>${U.fmtDate(v.reg_expiry_date) || '—'}</b></div>
         <div class="stat"><small>Days left</small><b style="color:${d == null ? 'inherit' : d < 0 ? 'var(--rose)' : d <= gen().reg_alert_days ? 'var(--amber)' : 'var(--green)'}">${d == null ? '—' : d}</b></div>
+      </div>
+      <div class="panel" id="drFollow"><h4>${icon('flag')}Passing &amp; remarks<span class="spacer"></span>${v.reg_remark_at ? `<small class="muted">${U.esc(U.fmtTS(v.reg_remark_at))}${v.reg_remark_by ? ' · ' + U.esc(v.reg_remark_by) : ''}</small>` : ''}</h4>
+        <div class="rg-follow">
+          <div><span class="lbl">Passing</span>
+            <div class="seg">${passBtns.map(([k, l]) => `<button type="button" class="${pass === k ? 'on' : ''} ${k !== 'auto' ? 't-' + PASSING[k].tone : ''}" data-fpass="${k}" ${ed ? '' : 'disabled'}>${l}</button>`).join('')}</div>
+            <small class="muted">${age == null ? 'Model year unknown.' : `About ${age.toFixed(1)} years old at renewal`} — cars older than ${gen().passing_after_years} years need passing.</small></div>
+          <div><span class="lbl">Remark</span>
+            <div class="rk-quick">${Object.entries(REMARKS).map(([k, r]) => `<button type="button" class="chip rk t-${r.tone} ${v.reg_remark_tag === k ? 'on' : ''}" data-ftag="${k}" ${ed ? '' : 'disabled'}>${v.reg_remark_tag === k ? icon('check') : ''}${r.label}</button>`).join('')}</div>
+            <textarea class="input" id="frRemark" rows="2" maxlength="500" placeholder="${ed ? 'Write your own remark…' : 'No remark'}" ${ed ? '' : 'disabled'}>${U.esc(v.reg_remark || '')}</textarea>
+            ${ed ? `<div class="btn-group mt-sm"><button class="btn btn-primary btn-sm" id="frSave">${icon('check')}Save remark</button>${(v.reg_remark_tag || v.reg_remark) ? `<button class="btn btn-sm" id="frClear">Clear</button>` : ''}</div>` : ''}</div>
+        </div>
+        <p class="small muted mt-sm">When the registration is renewed (RTA file or registration card), passing and remarks are cleared and kept in History.</p></div>
+      <div class="panel"><h4>${icon('file-check')}Registration card<span class="spacer"></span>${Reg.canImport() ? `<label class="btn btn-xs" title="Upload a registration card PDF">${icon('upload')}Upload<input type="file" accept="application/pdf,.pdf" id="drCardFile" hidden></label>` : ''}</h4>
+        ${Cards.missingSql ? `<div class="notice amber">${icon('alert')}<span>Registration cards need <b>migrations/SQL_011.sql</b> to be run in Supabase.</span></div>`
+        : cur ? `<div class="rc-card">
+            <div class="rc-top"><span class="rc-ico">${icon('pdf')}</span><div class="grow"><b>Vehicle License · ${U.esc(cur.traffic_plate || V.plate(v))}</b><small>Expires ${U.esc(U.fmtDate(cur.expiry_date) || '—')} · added ${U.esc(U.fmtTS(cur.uploaded_at))}${cur.uploaded_by ? ' by ' + U.esc(cur.uploaded_by) : ''}</small></div>
+              <button class="btn btn-sm" data-cardopen="${cur.id}">${icon('eye')}Open</button><button class="btn btn-sm btn-primary" data-carddl="${cur.id}">${icon('download')}Download</button></div>
+            <dl class="kv rc-kv">
+              ${kv('Plate', `${U.esc(cur.traffic_plate || '')}${F.emirate ? ' · ' + U.esc(F.emirate) : ''}${F.category ? ' · ' + U.esc(F.category) : ''}`)}
+              ${kv('Registration', `${U.esc(U.fmtDate(F.reg_date) || '—')} → <b>${U.esc(U.fmtDate(cur.expiry_date) || '—')}</b>`)}
+              ${kv('Insurance', `${U.esc(F.insurer || F.insurer_ar || '—')}${F.insurance_type ? ' · ' + U.esc(F.insurance_type) : ''}${cur.insurance_expiry ? ' · to ' + U.esc(U.fmtDate(cur.insurance_expiry)) : ''}`)}
+              ${kv('Policy No', cur.policy_no ? `<span class="mono">${U.esc(cur.policy_no)}</span>` : '')}
+              ${kv('Mortgage', F.mortgage_by ? U.esc(F.mortgage_by) : '')}
+              ${kv('Owner', U.esc(F.owner || ''))}${kv('T.C. No', F.tc_no ? `<span class="mono">${U.esc(F.tc_no)}</span>` : '')}
+              ${kv('Vehicle', U.esc([F.vehicle_type, F.model_year, F.color, F.vehicle_class, F.origin].filter(Boolean).join(' · ')))}
+              ${kv('Engine No', F.engine_no ? `<span class="mono">${U.esc(F.engine_no)}</span>` : '')}${kv('Chassis No', F.chassis_no ? `<span class="mono">${U.esc(F.chassis_no)}</span>` : '')}
+              ${kv('Weight', U.esc([F.empty_weight ? 'empty ' + F.empty_weight : '', F.gvw ? 'GVW ' + F.gvw : '', F.passengers ? F.passengers + ' passengers' : ''].filter(Boolean).join(' · ')))}
+            </dl>
+            ${cards.length > 1 ? `<div class="rc-old"><span class="lbl">Earlier cards</span>${cards.filter(c => c.id !== cur.id).map(c => `<div class="rc-row"><span>${icon('pdf')}Expires ${U.esc(U.fmtDate(c.expiry_date) || '—')}<small> · added ${U.esc(U.fmtDate(c.uploaded_at))}</small></span><button class="btn btn-xs" data-carddl="${c.id}">${icon('download')}</button>${can('vc.registrations', 'delete') ? `<button class="btn btn-xs" data-carddel="${c.id}" title="Delete this card">${icon('trash')}</button>` : ''}</div>`).join('')}</div>` : ''}
+            ${can('vc.registrations', 'delete') ? `<div class="mt-sm"><button class="btn btn-xs btn-ghost" data-carddel="${cur.id}">${icon('trash')}Delete this card</button></div>` : ''}
+          </div>`
+        : `<p class="muted small">No registration card yet. Upload the RTA registration cards PDF in <a href="#/import">Import &amp; update</a>${Reg.canImport() ? ' or use Upload here' : ''}.</p>`}
       </div>
       ${this.form(v, ['reg_issue_date', 'reg_expiry_date', 'insurance_company', 'insurance_policy_no', 'insurance_expiry', 'mortgaged_by', 'fines_amount', 'fines_count'], 'fReg',
         'Re-importing the RTA vehicles file renews these dates automatically (and the fines, when that option is on). Fines last refreshed: ' + (v.fines_updated_at ? U.fmtTS(v.fines_updated_at) : 'never') + '.')}`;
@@ -842,6 +1081,28 @@ const Drawer = {
     return `<div class="timeline">${ev.map(e => `<div class="tl t-${Hist.tone(e.kind)}" style="--t:var(--${Hist.tone(e.kind)})"><b>${U.esc(e.summary || Hist.label(e.kind))}</b><small>${Hist.label(e.kind)} · ${U.esc(e.username || '')} · ${U.fmtTS(e.at)}</small>${e.kind === 'note' ? '' : Hist.changes(e.changes)}</div>`).join('')}</div>`;
   },
   bind(v, d) {
+    $$('[data-carddl]', d).forEach(b => b.addEventListener('click', () => Cards.download(+b.dataset.carddl)));
+    $$('[data-cardopen]', d).forEach(b => b.addEventListener('click', () => Cards.download(+b.dataset.cardopen, true)));
+    $$('[data-carddel]', d).forEach(b => b.addEventListener('click', async () => {
+      if (!(await Modal.confirm('Delete this registration card?', 'Only the stored card file is removed. The vehicle and its dates do not change.', 'Delete card', true))) return;
+      try { await API.call('vc_delete_reg_card', { p_id: +b.dataset.carddel }); await Cards.load(); V.upsert(v); App.refreshView(); this.render(); this.loadEvents(); Toast.ok('Card deleted'); }
+      catch (e) { Toast.err('Could not delete', e.message); }
+    }));
+    const dcf = $('#drCardFile', d);
+    if (dcf) dcf.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; this.close(); location.hash = '#/import'; setTimeout(() => Views.import.read(f), 60); });
+    $$('[data-fpass]', d).forEach(b => b.addEventListener('click', () => { if ((v.reg_passing || 'auto') !== b.dataset.fpass) Reg.save(v, { passing: b.dataset.fpass }); }));
+    let ftag = v.reg_remark_tag || '';
+    $$('[data-ftag]', d).forEach(b => b.addEventListener('click', () => {
+      ftag = ftag === b.dataset.ftag ? '' : b.dataset.ftag;
+      $$('[data-ftag]', d).forEach(x => { const on = x.dataset.ftag === ftag; x.classList.toggle('on', on); x.innerHTML = (on ? icon('check') : '') + REMARKS[x.dataset.ftag].label; });
+    }));
+    const frs = $('#frSave', d);
+    if (frs) frs.addEventListener('click', () => {
+      const data = { tag: ftag, remark: $('#frRemark', d).value.trim() };
+      const p = REMARK_PASSING[ftag]; if (p && ftag !== v.reg_remark_tag && p !== v.passing) data.passing = p;
+      Reg.save(v, data);
+    });
+    const frc = $('#frClear', d); if (frc) frc.addEventListener('click', () => Reg.save(v, { tag: '', remark: '' }));
     $$('[data-tab-go]', d).forEach(b => b.addEventListener('click', () => { this.tab = b.dataset.tabGo; this.render(); }));
     $$('[data-newwo]', d).forEach(b => b.addEventListener('click', () => WO.edit(null, v.id)));
     $$('[data-wo]', d).forEach(b => b.addEventListener('click', () => WO.edit(+b.dataset.wo)));
@@ -1242,36 +1503,193 @@ function bindInline(el) {
 const chipsHtml = (chips, cur) => chips.map(([k, l, n, t]) => `<button class="fchip ${cur === k ? 'active' : ''}" data-chip="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('');
 
 /* ------------------------------ Registrations ------------------------------ */
+/** small popover next to a button (passing / remarks editors) */
+const Pop = {
+  el: null,
+  open(anchor, html, bind) {
+    this.close();
+    const el = document.createElement('div');
+    el.className = 'vc-pop';
+    el.innerHTML = html;
+    document.body.appendChild(el);
+    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    let left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    let top = r.bottom + 6; if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+    el.style.left = left + 'px'; el.style.top = top + 'px';
+    this.el = el; this.anchor = anchor;
+    setTimeout(() => {
+      this._out = e => { if (!el.contains(e.target) && !anchor.contains(e.target)) this.close(); };
+      this._key = e => { if (e.key === 'Escape') { e.stopPropagation(); this.close(); anchor.focus(); } };
+      document.addEventListener('pointerdown', this._out, true);
+      document.addEventListener('keydown', this._key, true);
+    });
+    if (bind) bind(el);
+    return el;
+  },
+  close() {
+    if (!this.el) return;
+    this.el.remove(); this.el = null;
+    document.removeEventListener('pointerdown', this._out, true);
+    document.removeEventListener('keydown', this._key, true);
+  }
+};
+
+const Reg = {
+  canEdit: () => can('vc.registrations', 'edit'),
+  canImport: () => can('vc.registrations', 'import') || can('vc.import', 'import'),
+  passChip(v, btn) {
+    const k = v.passing, p = PASSING[k];
+    const auto = !v.reg_passing && k;
+    const inner = p ? `<span class="chip sm t-${p.tone}${auto ? ' plain' : ''}">${p.short}${auto ? '<em>auto</em>' : ''}</span>` : '<span class="muted small">—</span>';
+    return btn && Reg.canEdit() ? `<button type="button" class="rg-cellbtn" data-pass="${v.id}" title="Change passing">${inner}${icon('chevron')}</button>` : inner;
+  },
+  remarkChip(v, btn) {
+    const t = REMARKS[v.reg_remark_tag];
+    const inner = (t || v.reg_remark)
+      ? `<span class="rg-remark">${t ? `<span class="chip sm rk t-${t.tone}">${t.label}</span>` : ''}${v.reg_remark ? `<span class="rg-rtext">${U.esc(v.reg_remark)}</span>` : ''}</span>`
+      : `<span class="muted small">${btn && Reg.canEdit() ? 'Add remark' : '—'}</span>`;
+    return btn && Reg.canEdit() ? `<button type="button" class="rg-cellbtn wide" data-remark="${v.id}" title="${v.reg_remark_at ? 'Last changed ' + U.esc(U.fmtTS(v.reg_remark_at)) + (v.reg_remark_by ? ' by ' + U.esc(v.reg_remark_by) : '') : 'Add a remark'}">${inner}</button>` : inner;
+  },
+  cardCell(v) {
+    if (!v.card) return '<span class="muted">—</span>';
+    return `<button type="button" class="rg-card" data-card="${v.card.id}" title="Download the registration card (expires ${U.esc(U.fmtDate(v.card.expiry_date) || '—')})">${icon('pdf')}<span>${v.card.expiry_date ? U.esc(U.fmtDate(v.card.expiry_date).slice(3)) : 'Card'}</span></button>`;
+  },
+  async save(v, data, quiet) {
+    try {
+      const x = await API.call('vc_save_reg_followup', { p_id: v.id, p_data: data });
+      App.vehicleChanged(x);
+      if (!quiet) Toast.ok('Saved', `${V.plate(x)} · ${V.name(x)}`);
+      if (Drawer.id === v.id) Drawer.loadEvents();
+      return x;
+    } catch (e) {
+      Toast.err('Not saved', /vc_save_reg_followup|schema cache/i.test(e.message) ? 'Run migrations/SQL_011.sql in Supabase first.' : e.message);
+      return null;
+    }
+  },
+  passMenu(anchor, v) {
+    const auto = v.passing_auto ? PASSING[v.passing_auto].label : 'unknown (no model year)';
+    const opts = [['auto', `Automatic`, `${auto}${v.model_year ? ` · car from ${v.model_year}` : ''}`, 'slate'], ['required', PASSING.required.label, 'RTA inspection needed before renewal', 'rose'],
+      ['not_required', PASSING.not_required.label, 'Renew without inspection', 'slate'], ['done', PASSING.done.label, 'Inspection passed for this renewal', 'green']];
+    const cur = v.reg_passing || 'auto';
+    Pop.open(anchor, `<div class="pop-h">Passing (RTA inspection)</div>${opts.map(([k, l, sub, t]) => `<button type="button" class="pop-opt ${cur === k ? 'on' : ''}" data-v="${k}"><i class="dot" style="background:var(--${t})"></i><span><b>${l}</b><small>${U.esc(sub)}</small></span>${cur === k ? icon('check') : ''}</button>`).join('')}
+      <p class="pop-foot">Cars older than ${gen().passing_after_years} years need passing (Settings). Clears itself when the registration is renewed.</p>`, el => {
+      el.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', async () => { Pop.close(); if (b.dataset.v !== cur) await Reg.save(v, { passing: b.dataset.v }, true); }));
+      (el.querySelector('.pop-opt.on') || el.querySelector('.pop-opt')).focus();
+    });
+  },
+  remarkEditor(anchor, v) {
+    let tag = v.reg_remark_tag || '';
+    Pop.open(anchor, `<div class="pop-h">Remark · ${U.esc(V.plate(v))} ${U.esc(V.name(v))}</div>
+      <div class="rk-quick">${Object.entries(REMARKS).map(([k, r]) => `<button type="button" class="chip rk t-${r.tone} ${tag === k ? 'on' : ''}" data-tag="${k}">${tag === k ? icon('check') : ''}${r.label}</button>`).join('')}</div>
+      <textarea class="input" rows="2" maxlength="500" placeholder="Write your own remark (optional)…">${U.esc(v.reg_remark || '')}</textarea>
+      <div class="pop-row"><small class="muted">Ctrl+Enter to save</small><span class="spacer"></span>
+        ${(v.reg_remark_tag || v.reg_remark) ? '<button type="button" class="btn btn-xs" data-clear>Clear</button>' : ''}<button type="button" class="btn btn-xs btn-primary" data-save>${icon('check')}Save</button></div>`, el => {
+      const ta = el.querySelector('textarea');
+      const paint = () => el.querySelectorAll('[data-tag]').forEach(b => { const on = b.dataset.tag === tag; b.classList.toggle('on', on); b.innerHTML = (on ? icon('check') : '') + REMARKS[b.dataset.tag].label; });
+      el.querySelectorAll('[data-tag]').forEach(b => b.addEventListener('click', () => { tag = tag === b.dataset.tag ? '' : b.dataset.tag; paint(); }));
+      const go = async () => {
+        const data = { tag, remark: ta.value.trim() };
+        const p = REMARK_PASSING[tag];
+        if (p && tag !== v.reg_remark_tag && p !== v.passing) data.passing = p;
+        Pop.close(); await Reg.save(v, data, true);
+      };
+      el.querySelector('[data-save]').addEventListener('click', go);
+      const cl = el.querySelector('[data-clear]'); if (cl) cl.addEventListener('click', async () => { Pop.close(); await Reg.save(v, { tag: '', remark: '' }, true); });
+      ta.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
+      ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  },
+  /** clicks inside any list that shows these cells */
+  bindCells(el) {
+    el.addEventListener('click', e => {
+      const pb = e.target.closest('[data-pass]'), rb = e.target.closest('[data-remark]'), cb = e.target.closest('[data-card]');
+      if (!pb && !rb && !cb) return;
+      e.stopPropagation();
+      if (cb) return Cards.download(+cb.dataset.card, e.ctrlKey || e.metaKey);
+      const v = State.byId.get(+(pb || rb).dataset[pb ? 'pass' : 'remark']); if (!v) return;
+      if (pb) Reg.passMenu(pb, v); else Reg.remarkEditor(rb, v);
+    }, true);
+  },
+  monthKey(d) { return `${d.getFullYear()}-${U.pad(d.getMonth() + 1)}`; },
+  shiftMonth(key, n) { const [y, m] = key.split('-').map(Number); return this.monthKey(new Date(y, m - 1 + n, 1)); },
+  monthLabel(key) { const [y, m] = key.split('-').map(Number); return `${MONTHS_LONG[m - 1]} ${y}`; },
+  relLabel(key) { const now = this.monthKey(new Date()); return key === now ? 'This month' : key === this.shiftMonth(now, -1) ? 'Previous month' : key === this.shiftMonth(now, 1) ? 'Next month' : ''; },
+  inMonth(v, key) { return !!v.reg_expiry_date && U.isoDate(v.reg_expiry_date).slice(0, 7) === key; }
+};
+
 Views.registrations = {
   build(el) {
-    el.innerHTML = `<div class="notice" style="margin-bottom:12px">${icon('info')}<span><b>Renewing registrations:</b> after renewing at RTA, download the <b>Report Of Vehicles</b> again and upload it in <a href="#/import">Import &amp; update</a> — only the registration dates (and fines) of existing vehicles change; new cars are added.</span></div>
-      <div class="filter-chips" id="rgChips"></div><div id="rgTable"></div>`;
-    $('#rgChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.reg.chip = c.dataset.chip; this.update(el); } });
+    el.innerHTML = `<div class="notice" style="margin-bottom:12px">${icon('info')}<span><b>Renewing registrations:</b> after renewing at RTA, upload the <b>Report Of Vehicles</b> and the <b>registration cards PDF</b> in <a href="#/import">Import &amp; update</a>. Renewed cars leave this list, and their passing &amp; remarks are cleared (kept in the vehicle history), so they start fresh for the next renewal.</span></div>
+      <div class="rg-bar"><div class="filter-chips" id="rgChips"></div><div class="rg-month" id="rgMonth"></div></div>
+      <div id="rgTable"></div>`;
+    $('#rgChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.reg.chip = c.dataset.chip; State.ui.reg.month = null; this.update(el); } });
+    $('#rgMonth', el).addEventListener('click', e => {
+      const b = e.target.closest('[data-mstep],[data-mset]'); if (!b) return;
+      const now = Reg.monthKey(new Date()), cur = State.ui.reg.month || now;
+      State.ui.reg.month = b.dataset.mstep ? Reg.shiftMonth(cur, +b.dataset.mstep)
+        : b.dataset.mset === 'this' ? now : b.dataset.mset === 'prev' ? Reg.shiftMonth(now, -1) : b.dataset.mset === 'next' ? Reg.shiftMonth(now, 1) : b.dataset.mset;
+      $$('.dd.open').forEach(d => d.classList.remove('open'));
+      this.update(el);
+    });
+    const tools = Reg.canImport() ? `<label class="btn btn-sm" title="Upload the registration cards PDF from RTA">${icon('upload')}Import cards<input type="file" accept="application/pdf,.pdf" id="rgCardFile" hidden></label>` : '';
     State.tables.reg = new DataTable($('#rgTable', el), {
-      title: 'Registrations', exportName: 'vehicle_registrations', rowKey: v => v.id, sort: { key: 'reg_expiry_date', dir: 'asc' },
+      title: 'Registrations', exportName: 'vehicle_registrations', rowKey: v => v.id, sort: { key: 'reg_expiry_date', dir: 'asc' }, toolbar: tools,
       columns: [FleetCols.plate, FleetCols.vehicle, FleetCols.chassis, FleetCols.status,
-        { key: 'reg_issue_date', label: 'Issued', type: 'date', html: v => U.fmtDate(v.reg_issue_date) || '—' },
+        { key: 'reg_issue_date', label: 'Issued', type: 'date', html: v => U.fmtDate(v.reg_issue_date) || '—', hidden: true },
         FleetCols.reg,
         { key: 'reg_days', label: 'Days left', align: 'right', numeric: true, html: v => v.reg_days == null ? '—' : `<b style="color:${v.reg_days < 0 ? 'var(--rose)' : v.reg_days <= gen().reg_alert_days ? 'var(--amber)' : 'inherit'}">${v.reg_days}</b>` },
-        { key: 'insurance_company', label: 'Insurance', html: v => U.esc(v.insurance_company || '—') },
+        { key: 'passing', label: 'Passing', get: v => v.passing ? PASSING[v.passing].label + (v.reg_passing ? '' : ' (auto)') : '', html: v => Reg.passChip(v, true), sortGet: v => ({ required: 0, done: 2, not_required: 3 })[v.passing] ?? 4 },
+        { key: 'reg_remark', label: 'Remarks', get: v => [REMARKS[v.reg_remark_tag] && REMARKS[v.reg_remark_tag].label, v.reg_remark].filter(Boolean).join(' — '), html: v => Reg.remarkChip(v, true), sortGet: v => (v.reg_remark_tag ? Object.keys(REMARKS).indexOf(v.reg_remark_tag) : 9) + (v.reg_remark || '') },
+        { key: 'card', label: 'Card', get: v => v.card ? 'Yes · exp ' + (U.fmtDate(v.card.expiry_date) || '') : 'No', html: v => Reg.cardCell(v), sortGet: v => v.card ? v.card.expiry_date || '1' : '' },
+        { key: 'insurance_company', label: 'Insurance', html: v => `<span class="rg-ins" title="${U.esc(v.insurance_company || '')}">${U.esc(v.insurance_company || '—')}</span>${v.insurance_expiry ? `<span class="cell-sub">to ${U.fmtDate(v.insurance_expiry)}</span>` : ''}` },
         { key: 'mortgaged_by', label: 'Mortgaged by', html: v => v.mortgaged_by ? U.esc(v.mortgaged_by) : '<span class="muted">—</span>' },
         FleetCols.fines, { key: 'fines_count', label: 'No. of fines', hidden: true }],
       onRowClick: v => { Drawer.tab = 'registration'; Drawer.open(v.id); Drawer.tab = 'registration'; Drawer.render(); }
     });
+    Reg.bindCells($('#rgTable', el));
+    const cf = $('#rgCardFile', el);
+    if (cf) cf.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; location.hash = '#/import'; setTimeout(() => Views.import.read(f), 60); });
   },
   update(el) {
-    const act = V.active(), c = State.ui.reg.chip || 'attention';
-    const chips = [['attention', 'Needs attention', act.filter(v => v.reg_state === 'expired' || v.reg_state === 'due').length, 'rose'], ['expired', 'Expired', act.filter(v => v.reg_state === 'expired').length, 'rose'],
+    const act = V.active(), c = State.ui.reg.chip || 'attention', month = State.ui.reg.month;
+    const attn = v => v.reg_state === 'expired' || v.reg_state === 'due';
+    const chips = [['attention', 'Needs attention', act.filter(attn).length, 'rose'], ['expired', 'Expired', act.filter(v => v.reg_state === 'expired').length, 'rose'],
       ['due', `Due ≤ ${gen().reg_alert_days} days`, act.filter(v => v.reg_state === 'due').length, 'amber'], ['ok', 'Valid', act.filter(v => v.reg_state === 'ok').length, 'green'],
-      ['none', 'No date', act.filter(v => v.reg_state === 'none').length, 'slate'], ['fines', 'With fines', act.filter(v => +v.fines_amount > 0).length, 'orange'],
+      ['none', 'No date', act.filter(v => v.reg_state === 'none').length, 'slate'],
+      ['passing', 'Passing required', act.filter(v => attn(v) && v.passing === 'required').length, 'orange'],
+      ['remarks', 'With remarks', act.filter(v => v.reg_remark_tag || v.reg_remark).length, 'violet'],
+      ['nocard', 'No card', act.filter(v => !v.card).length, 'slate'],
+      ['fines', 'With fines', act.filter(v => +v.fines_amount > 0).length, 'orange'],
       ['mortgaged', 'Mortgaged', act.filter(v => v.mortgaged_by).length, 'violet'], ['all', 'Active fleet', act.length, 'indigo']];
-    $('#rgChips', el).innerHTML = chipsHtml(chips, c);
-    let rows = act;
-    if (c === 'attention') rows = act.filter(v => v.reg_state === 'expired' || v.reg_state === 'due');
-    else if (['expired', 'due', 'ok', 'none'].includes(c)) rows = act.filter(v => v.reg_state === c);
-    else if (c === 'fines') rows = act.filter(v => +v.fines_amount > 0);
-    else if (c === 'mortgaged') rows = act.filter(v => v.mortgaged_by);
-    const t = State.tables.reg; t.o.title = 'Registrations - ' + chips.find(x => x[0] === c)[1];
+    $('#rgChips', el).innerHTML = chipsHtml(chips, month ? null : c);
+    // month picker: ‹ [This month ▾] ›
+    const now = Reg.monthKey(new Date()), mk = month || now;
+    const count = key => act.filter(v => Reg.inMonth(v, key)).length;
+    const list = [-2, -1, 0, 1, 2, 3, 4, 5].map(n => Reg.shiftMonth(now, n));
+    $('#rgMonth', el).classList.toggle('on', !!month);
+    $('#rgMonth', el).innerHTML = `<button type="button" class="icon-btn rg-step" data-mstep="-1" title="Previous month">${icon('chevron')}</button>
+      <div class="dd" data-dd><button type="button" class="btn btn-sm rg-mbtn" title="Registrations expiring in a month">${icon('calendar')}<span>${month ? (Reg.relLabel(mk) ? `${Reg.relLabel(mk)} · ` : '') + Reg.monthLabel(mk) : 'This month'}</span><i>${U.int(count(mk))}</i>${icon('chevron', 'chev')}</button>
+        <div class="dd-menu rg-mmenu">
+          <button type="button" data-mset="this">${icon('calendar')}This month<small>${U.int(count(now))}</small></button>
+          <button type="button" data-mset="prev">${icon('history')}Previous month<small>${U.int(count(Reg.shiftMonth(now, -1)))}</small></button>
+          <button type="button" data-mset="next">${icon('arrow-right')}Next month<small>${U.int(count(Reg.shiftMonth(now, 1)))}</small></button>
+          <div class="dd-sep"></div>
+          ${list.map(k => `<button type="button" data-mset="${k}" class="${month === k ? 'on' : ''}"><span class="mm">${Reg.monthLabel(k)}</span><small>${U.int(count(k))}</small></button>`).join('')}
+        </div></div>
+      <button type="button" class="icon-btn rg-step next" data-mstep="1" title="Next month">${icon('chevron')}</button>`;
+    let rows = act, title;
+    if (month) { rows = act.filter(v => Reg.inMonth(v, month)); title = 'Expiring in ' + Reg.monthLabel(month); }
+    else {
+      if (c === 'attention') rows = act.filter(attn);
+      else if (['expired', 'due', 'ok', 'none'].includes(c)) rows = act.filter(v => v.reg_state === c);
+      else if (c === 'passing') rows = act.filter(v => attn(v) && v.passing === 'required');
+      else if (c === 'remarks') rows = act.filter(v => v.reg_remark_tag || v.reg_remark);
+      else if (c === 'nocard') rows = act.filter(v => !v.card);
+      else if (c === 'fines') rows = act.filter(v => +v.fines_amount > 0);
+      else if (c === 'mortgaged') rows = act.filter(v => v.mortgaged_by);
+      title = chips.find(x => x[0] === c)[1];
+    }
+    const t = State.tables.reg; t.o.title = 'Registrations - ' + title; t.o.exportName = 'vehicle_registrations_' + (month || c);
     t.setRows(rows);
   }
 };
@@ -1507,14 +1925,15 @@ Views.import = {
       <div class="grid g-12">
         <div class="card"><div class="card-head"><div><h3>Upload a file</h3><p>The type is detected automatically</p></div></div>
           <div class="card-body">
-            ${canEdit() ? `<label class="dropzone" id="imDz"><input type="file" id="imFile" accept=".xls,.xlsx,.csv,.htm,.html,text/csv">
+            ${canEdit() ? `<label class="dropzone" id="imDz"><input type="file" id="imFile" accept=".xls,.xlsx,.csv,.htm,.html,text/csv,.pdf,application/pdf">
               <div class="dz-ico">${icon('upload')}</div><h3>Drop the file here or click to choose</h3>
-              <p>RTA <b>Report Of Vehicles</b> (my-vehicles.xls) · Salik <b>Vehicle and Tag List</b> · quick-update CSV / Excel</p></label>` : `<div class="notice">${icon('lock')}<span>Your access is view-only. Ask an administrator for edit access to import files.</span></div>`}
+              <p>RTA <b>Report Of Vehicles</b> (my-vehicles.xls) · RTA <b>registration cards</b> (PDF) · Salik <b>Vehicle and Tag List</b> · quick-update CSV / Excel</p></label>` : `<div class="notice">${icon('lock')}<span>Your access is view-only. Ask an administrator for edit access to import files.</span></div>`}
             <div id="imPlan" class="mt"></div>
           </div></div>
         <div class="card"><div class="card-head"><div><h3>How updates work</h3><p>Nothing is ever deleted by an upload</p></div></div>
           <div class="card-body vc-howto">
             <div class="mini-item"><span class="kpi-ico t-indigo">${icon('file-check')}</span><div class="grow"><b>RTA “Report Of Vehicles”</b><small>New chassis numbers are added as new vehicles. For vehicles already in the fleet only the <b>registration issue/expiry dates</b> change (and the traffic fines, if you tick that option). Plates, rates, status, Salik tags and everything else stay as they are.</small></div></div>
+            <div class="mini-item"><span class="kpi-ico t-teal">${icon('pdf')}</span><div class="grow"><b>RTA registration cards (PDF)</b><small>One card per page. Each card is matched by chassis number and saved on its vehicle as its own PDF, exactly as issued — download it any time from Registrations or the vehicle. If the card's expiry is later, the registration is renewed (passing &amp; remarks are cleared). Cars not in the fleet are skipped.</small></div></div>
             <div class="mini-item"><span class="kpi-ico t-sky">${icon('tag')}</span><div class="grow"><b>Salik “Vehicle and Tag List”</b><small>The Excel list from the Salik account. Each tag number is matched to the vehicle by chassis number (or plate) and saved with the Salik account number. Only vehicles already in the system are updated: cars in the list but not in the system are skipped, and cars in the system but not in the list are left untouched.</small></div></div>
             <div class="mini-item"><span class="kpi-ico t-teal">${icon('csv')}</span><div class="grid" style="gap:6px;flex:1"><b>Quick-update CSV</b><small>Download the vehicles (or a blank template), change any cells in Excel, save as CSV and upload. Filled cells update the vehicle with that chassis number; empty cells are ignored; unknown chassis numbers are added.</small>
               <div class="btn-group"><button class="btn btn-xs" id="imAll">${icon('download')}All vehicles (CSV)</button><button class="btn btn-xs" id="imActive">${icon('download')}Active fleet (CSV)</button><button class="btn btn-xs" id="imBlank">${icon('doc')}Blank template</button></div></div></div>
@@ -1535,8 +1954,12 @@ Views.import = {
     const box = $('#imPlan');
     box.innerHTML = `<div class="skeleton" style="height:90px"></div>`;
     try {
-      await Libs.load('xlsx');
       const buf = new Uint8Array(await file.arrayBuffer());
+      if (/\.pdf$/i.test(file.name) || new TextDecoder('latin1').decode(buf.slice(0, 5)) === '%PDF-') {
+        if (!(can('vc.registrations', 'import') || can('vc.import', 'import'))) throw new Error('You do not have permission to import registration cards.');
+        return await this.readCards(file, buf);
+      }
+      await Libs.load('xlsx');
       const head = new TextDecoder('latin1').decode(buf.slice(0, 400)).trim().toLowerCase();
       const isText = /\.csv$/i.test(file.name) || head.startsWith('<');
       const wb = XLSX.read(buf, isText ? { type: 'array', raw: true, codepage: 65001 } : { type: 'array', cellDates: true });
@@ -1552,6 +1975,101 @@ Views.import = {
       }
       this.show();
     } catch (e) { box.innerHTML = `<div class="notice rose">${icon('alert')}<span><b>${U.esc(file.name)}</b> could not be read: ${U.esc(e.message)}</span></div>`; this.plan = null; }
+  },
+  /* ---------- registration cards PDF ---------- */
+  async readCards(file, buf) {
+    const box = $('#imPlan');
+    box.innerHTML = `<div class="notice">${icon('refresh')}<span>Reading <b>${U.esc(file.name)}</b>…</span></div>`;
+    await Libs.load('pdflib');
+    const pages = await Cards.readPdf(buf);
+    const byCh = new Map(State.vehicles.map(v => [v.chassis_no, v]));
+    const plan = { mode: 'cards', file: file.name, bytes: buf, pages, regExpiry: true, insurance: true, lists: { renew: [], add: [], already: [], notfleet: [], unread: [] } };
+    for (const p of pages) {
+      if (!p.ok) { plan.lists.unread.push({ p }); continue; }
+      const f = p.fields;
+      let v = f.chassis_no ? byCh.get(f.chassis_no) : null;
+      if (!v && f.plate_no) v = State.vehicles.find(x => String(x.plate_no) === String(f.plate_no) && (!f.plate_code || (x.plate_code || '') === f.plate_code) && (!f.chassis_no || x.chassis_no === f.chassis_no));
+      if (!v) { plan.lists.notfleet.push({ p }); continue; }
+      p.v = v;
+      if (Cards.list(v.id).some(c => c.fingerprint === p.fingerprint)) { plan.lists.already.push({ p, v }); continue; }
+      const later = f.expiry_date && (!v.reg_expiry_date || f.expiry_date > U.isoDate(v.reg_expiry_date));
+      (later ? plan.lists.renew : plan.lists.add).push({ p, v });
+    }
+    plan.tab = plan.lists.renew.length ? 'renew' : plan.lists.add.length ? 'add' : plan.lists.notfleet.length ? 'notfleet' : 'already';
+    this.plan = plan;
+    this.show();
+  },
+  showCards() {
+    const p = this.plan, L = p.lists, box = $('#imPlan');
+    const tabs = [['renew', 'Renews the registration', L.renew.length, 'teal'], ['add', 'Card added', L.add.length, 'green'], ['already', 'Already stored', L.already.length, 'slate'],
+      ['notfleet', 'Not in the fleet (skipped)', L.notfleet.length, 'violet'], ['unread', 'Could not be read', L.unread.length, 'rose']];
+    const n = L.renew.length + L.add.length;
+    const pl = f => `<span class="plate"><i>${U.esc(f.plate_code || '')}</i>${U.esc(f.plate_no || f.traffic_plate || '—')}</span>`;
+    const rows = (L[p.tab] || []).slice(0, 400).map(({ p: pg, v }) => {
+      const f = pg.fields || {};
+      return `<tr ${v ? `class="click" data-open-vehicle="${v.id}"` : ''}><td class="muted">${pg.page_no}</td><td>${pl(f)}</td><td>${v ? U.esc(V.title(v)) : U.esc(f.vehicle_type || '—')}</td><td class="mono small">${U.esc(f.chassis_no || '—')}</td>
+        <td>${v && p.tab === 'renew' ? `<span class="chg-old">${U.fmtDate(v.reg_expiry_date) || '—'}</span> → ` : ''}<span class="${p.tab === 'renew' ? 'chg-new' : ''}">${U.fmtDate(f.expiry_date) || '—'}</span></td>
+        <td>${U.fmtDate(f.insurance_expiry) || '—'}${f.policy_no ? `<span class="cell-sub mono">${U.esc(f.policy_no)}</span>` : ''}</td>
+        <td class="small">${U.esc([f.color, f.model_year, f.vehicle_class].filter(Boolean).join(' · '))}${pg.error ? `<span class="cell-sub" style="color:var(--rose)">${U.esc(pg.error)}</span>` : ''}</td></tr>`;
+    });
+    box.innerHTML = `<div class="vc-plan">
+      <div class="vc-plan-head">${icon('file-check')}<div class="grow"><b>${U.esc(p.file)}</b><small>RTA registration cards · ${U.plural(p.pages.length, 'page')} (one card per page)</small></div><button class="icon-btn ghost" id="imClear" title="Close">${icon('x')}</button></div>
+      <label class="check mt-sm"><input type="checkbox" id="imRegExp" ${p.regExpiry ? 'checked' : ''}><span></span>Renew the registration expiry from the card when the card's date is later</label>
+      <label class="check"><input type="checkbox" id="imIns" ${p.insurance ? 'checked' : ''}><span></span>Update insurance expiry &amp; policy number from the card when the card's date is later</label>
+      <div class="filter-chips mt-sm" id="imTabs">${tabs.map(([k, l, c, t]) => `<button class="fchip ${p.tab === k ? 'active' : ''}" data-tab="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(c)}</i></button>`).join('')}</div>
+      <div class="vc-plan-list">${p.tab === 'notfleet' ? '<p class="small muted" style="margin-bottom:8px">No vehicle with this chassis number is in the fleet. Import the RTA <b>Report Of Vehicles</b> first, then upload the cards again.</p>' : ''}
+        <table class="tbl"><thead><tr><th>Page</th><th>Plate</th><th>Vehicle</th><th>Chassis No</th><th>Registration expiry</th><th>Insurance</th><th>Card details</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="7" class="muted">Nothing here</td></tr>'}</tbody></table></div>
+      <div class="vc-plan-foot"><span class="muted small">Each card is saved on its vehicle as its own PDF page, exactly as issued. ${p.regExpiry && L.renew.length ? `<b>${L.renew.length}</b> registration${L.renew.length === 1 ? '' : 's'} renewed (passing &amp; remarks cleared).` : ''}</span><span class="spacer"></span>
+        <button class="btn btn-primary" id="imGo" ${n ? '' : 'disabled'}>${icon('check')}Save ${U.int(n)} card${n === 1 ? '' : 's'}</button></div>
+    </div>`;
+    $('#imClear').addEventListener('click', () => { this.plan = null; box.innerHTML = ''; });
+    $('#imTabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { p.tab = b.dataset.tab; this.show(); } });
+    $('#imRegExp').addEventListener('change', e => { p.regExpiry = e.target.checked; this.show(); });
+    $('#imIns').addEventListener('change', e => { p.insurance = e.target.checked; });
+    $('#imGo').addEventListener('click', () => this.applyCards());
+  },
+  async applyCards() {
+    const p = this.plan, todo = p.lists.renew.concat(p.lists.add);
+    if (!todo.length) return;
+    if (!(await Modal.confirm('Save these registration cards?', `${todo.length} card${todo.length === 1 ? '' : 's'} will be saved on ${todo.length === 1 ? 'its vehicle' : 'their vehicles'}.${p.regExpiry && p.lists.renew.length ? ` ${p.lists.renew.length} registration expiry date${p.lists.renew.length === 1 ? '' : 's'} will be renewed from the cards — their passing and remarks are cleared and kept in the history.` : ''} Nothing is deleted.`, 'Save cards'))) return;
+    const btn = $('#imGo'); btn.disabled = true;
+    const tot = { added: 0, already: 0, renewed: 0, insurance: 0, skipped: 0, errors: [] };
+    try {
+      await Libs.load('pdflib');
+      const src = await global.PDFLib.PDFDocument.load(p.bytes, { updateMetadata: false });
+      const sentAssets = new Set();
+      let batch = [];
+      const flush = async () => {
+        if (!batch.length) return;
+        const r = await API.call('vc_save_reg_cards', { p_cards: batch, p_file: p.file, p_opts: { reg_expiry: !!p.regExpiry, insurance: !!p.insurance } });
+        ['added', 'already', 'renewed', 'insurance', 'skipped'].forEach(k => { tot[k] += r[k] || 0; }); tot.errors = tot.errors.concat(r.errors || []);
+        batch = [];
+      };
+      for (let i = 0; i < todo.length; i++) {
+        const { p: pg, v } = todo[i];
+        btn.innerHTML = `${icon('refresh')}Saving ${i + 1} / ${todo.length}…`;
+        const part = await Cards.splitPage(src, pg.page_no - 1);
+        const need = part.assets.filter(a => !sentAssets.has(a.sha));
+        if (need.length) {
+          const missing = await API.call('vc_card_assets_missing', { p_shas: need.map(a => a.sha) });
+          for (const a of need) {
+            if ((missing || []).includes(a.sha)) await API.call('vc_save_card_asset', { p_sha: a.sha, p_data: Cards.bytesToB64(a.data) });
+            sentAssets.add(a.sha);
+          }
+        }
+        batch.push({ vehicle_id: v.id, fingerprint: pg.fingerprint, page_no: pg.page_no, pdf: Cards.bytesToB64(part.pdf), assets: part.assets.map(a => a.sha), fields: pg.fields });
+        if (batch.length >= 8) await flush();
+      }
+      await flush();
+      await App.load(false);
+      this.plan = null;
+      const box = $('#imPlan');
+      if (box) box.innerHTML = `<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} saved.</b> ${tot.added} card${tot.added === 1 ? '' : 's'} added${tot.already ? ` · ${tot.already} already stored` : ''} · ${tot.renewed} registration${tot.renewed === 1 ? '' : 's'} renewed${tot.insurance ? ` · ${tot.insurance} insurance updated` : ''}${tot.skipped ? ` · <b style="color:var(--rose)">${tot.skipped} skipped</b>: ${U.esc(tot.errors.slice(0, 3).map(e => 'page ' + e.page + ' — ' + e.error).join(' | '))}` : ''}</span></div>`;
+      Toast.ok('Registration cards saved', `${tot.added} added · ${tot.renewed} renewed`);
+    } catch (e) {
+      Toast.err('Saving stopped', /vc_save_reg_cards|vc_card_assets_missing|schema cache/i.test(e.message) ? 'Run migrations/SQL_011.sql in Supabase first.' : e.message);
+      btn.disabled = false; btn.innerHTML = `${icon('check')}Try again`;
+    }
   },
   regDiff(v, r) { return (r.reg_expiry_date && (U.isoDate(v.reg_expiry_date) || null) !== r.reg_expiry_date) || (r.reg_issue_date && (U.isoDate(v.reg_issue_date) || null) !== r.reg_issue_date); },
   finesDiff(v, r) { return (r.fines_amount != null && +v.fines_amount !== +r.fines_amount) || (r.fines_count != null && +v.fines_count !== +r.fines_count); },
@@ -1621,6 +2139,7 @@ Views.import = {
   },
   show() {
     const p = this.plan, box = $('#imPlan'); if (!p || !box) return;
+    if (p.mode === 'cards') return this.showCards();
     const L = p.lists;
     const tabs = p.mode === 'salik'
       ? [['set', 'Tag added', L.set.length, 'green'], ['changed', 'Tag replaced', L.changed.length, 'teal'], ['account', 'Account No updated', L.account.length, 'sky'], ['same', 'Unchanged', L.same.length, 'slate'],
@@ -1928,6 +2447,7 @@ Views.settings = {
           <label class="field"><span>Service alert (km before next service)</span><input class="input" type="number" min="0" id="sgSvc" value="${g.service_alert_km}" ${ro}></label>
           <label class="field"><span>Default VAT % on work orders</span><input class="input" type="number" min="0" step="0.01" id="sgVat" value="${g.vat_rate}" ${ro}></label>
           <label class="field"><span>Currency</span><input class="input" id="sgCur" value="${U.esc(g.currency)}" maxlength="5" ${ro}></label>
+          <label class="field"><span>Passing (RTA inspection) needed when the car is older than (years)</span><input class="input" type="number" min="0" max="20" step="0.5" id="sgPass" value="${g.passing_after_years}" ${ro}></label>
         </div>
         ${ro ? '' : `<div><button class="btn btn-primary btn-sm" id="sgSave1">${icon('check')}Save</button></div>`}</div></div>
       <div class="card"><div class="card-head"><div><h3>Printed work order</h3><p>Header and terms on every printed work order</p></div></div><div class="card-body grid" style="gap:14px">
@@ -1952,7 +2472,7 @@ Views.settings = {
         ${isAdmin() ? `<div><a class="btn btn-primary btn-sm" href="${ROOT}users/#/users">${icon('users')}Manage users</a></div>` : `<div><a class="btn btn-sm" href="${ROOT}users/#/me">${icon('user')}My account &amp; access</a></div>`}</div></div>
     </div>`;
     const s1 = $('#sgSave1', el);
-    if (s1) s1.addEventListener('click', () => this.save('general', Object.assign({}, State.settings.general || {}, { reg_alert_days: +$('#sgReg', el).value || 30, service_alert_km: +$('#sgSvc', el).value || 0, vat_rate: +$('#sgVat', el).value || 0, currency: $('#sgCur', el).value.trim() || 'AED' })));
+    if (s1) s1.addEventListener('click', () => this.save('general', Object.assign({}, State.settings.general || {}, { reg_alert_days: +$('#sgReg', el).value || 30, service_alert_km: +$('#sgSvc', el).value || 0, vat_rate: +$('#sgVat', el).value || 0, currency: $('#sgCur', el).value.trim() || 'AED', passing_after_years: $('#sgPass', el).value === '' ? 2 : +$('#sgPass', el).value })));
     const s2 = $('#sgSave2', el);
     if (s2) s2.addEventListener('click', () => this.save('work_order', { company_name: $('#sgCo', el).value.trim(), company_phone: $('#sgPh', el).value.trim(), company_address: $('#sgAd', el).value.trim(), company_trn: $('#sgTrn', el).value.trim(), terms: $('#sgTerms', el).value.trim(), show_prices: $('#sgPrices', el).checked }));
     $('#pwSave', el).addEventListener('click', async () => {
