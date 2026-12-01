@@ -1072,3 +1072,41 @@ a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
 .logo-tile > .pcr-crop { display: block !important; flex: none !important; width: 78% !important; aspect-ratio: 843 / 603; }
 .login-for .logo-tile, .asw-org .logo-tile { width: 36px !important; height: 36px !important; border-radius: 10px; }
 .hm-logo.logo-tile > .pcr-crop { width: 82% !important; }
+
+/* =====================================================================
+   v23 · logos without any background (transparent, as the originals)
+   ===================================================================== */
+.prs-tile, .logo-tile, .hm-logo.logo-tile, .boot-mark.logo-boot, .boot-mark.logo-boot.prs-boot,
+.login-prs, .hm-chip .hm-chip-logo, .hm-foot .hm-foot-prs {
+  background: transparent !important; box-shadow: none !important; border: 0 !important; border-radius: 0 !important;
+}
+/* on dark backgrounds the black letters get a faint light edge so they stay readable */
+.sidebar .prs-tile img, .login-art .login-prs img, .login-art .logo-tile img, [data-theme="dark"] .boot-mark img,
+[data-theme="dark"] .hm-logo img, [data-theme="dark"] .hm-chip-logo img, [data-theme="dark"] .hm-foot-prs {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, .55)) drop-shadow(0 0 6px rgba(255, 255, 255, .12));
+}
+
+/* sidebar button: PRS logo, transparent, vertically centred with the module name */
+.asw-btn { align-items: center; }
+.asw-btn .asw-logo { width: 66px !important; height: 33px !important; padding: 0 !important; display: flex !important; align-items: center; justify-content: center; }
+.asw-btn .asw-logo img { width: 100%; height: 100%; object-fit: contain; }
+.asw-btn:hover .asw-logo { box-shadow: none !important; }
+.app.collapsed .asw-btn .asw-logo { width: 58px !important; height: 29px !important; }
+
+/* loading screen */
+.boot-mark.logo-boot.prs-boot { width: 190px; height: 95px; padding: 0; display: flex; align-items: center; justify-content: center; }
+.boot-mark.logo-boot.prs-boot img { width: 100%; height: 100%; object-fit: contain; }
+
+/* "Licensed to" row: company logo in a fixed box, centred both ways */
+.asw-org { align-items: center; }
+.asw-org .logo-tile { width: 52px !important; height: 38px !important; display: flex !important; align-items: center !important; justify-content: center !important; }
+.asw-org .logo-tile > .pcr-crop { width: 50px !important; height: auto; margin: 0 auto; }
+
+/* sign-in + home */
+.login-prs { padding: 0 !important; }
+.login-prs img { width: 270px; }
+.login-for .logo-tile { width: 48px !important; height: 34px !important; display: flex !important; align-items: center !important; justify-content: center !important; }
+.login-for .logo-tile > .pcr-crop { width: 46px !important; }
+.hm-logo.logo-tile { width: 70px !important; height: 50px !important; display: flex !important; align-items: center !important; justify-content: center !important; }
+.hm-logo.logo-tile > .pcr-crop { width: 70px !important; }
+.hm-chip .hm-chip-logo { padding: 0 8px !important; }
