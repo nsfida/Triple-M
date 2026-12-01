@@ -114,6 +114,16 @@ function art(kind, fallback) {
     <rect x="12" y="18" width="56" height="62" rx="11" fill="#e9d5ff"/><rect x="18" y="12" width="56" height="62" rx="11" fill="#fff" stroke="#e9d5ff"/>
     <circle cx="38" cy="34" r="9" fill="url(#hmD1)"/><path d="M24 58c2-9 8-13 14-13s12 4 14 13" fill="url(#hmD1)"/>
     <circle cx="70" cy="66" r="16" fill="url(#hmD1)"/><path d="M63.5 66.5l4.5 4.5 8.5-9" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  if (kind === 'cu') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmE1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f97316"/><stop offset="1" stop-color="#ec4899"/></linearGradient>
+    <linearGradient id="hmE2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fdba74"/><stop offset="1" stop-color="#f9a8d4"/></linearGradient>
+    <linearGradient id="hmE3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#ffedd5"/></linearGradient></defs>
+    <rect x="10" y="20" width="62" height="46" rx="10" fill="#fed7aa" transform="rotate(-7 41 43)"/>
+    <rect x="14" y="22" width="62" height="46" rx="10" fill="url(#hmE3)" stroke="#fed7aa"/>
+    <circle cx="30" cy="40" r="7" fill="url(#hmE2)"/><path d="M19 58c1.6-7 6-10.5 11-10.5S39.4 51 41 58z" fill="url(#hmE2)"/>
+    <path d="M48 38h20M48 46h14M48 54h17" stroke="#fdba74" stroke-width="3.5" stroke-linecap="round"/>
+    <circle cx="58" cy="66" r="9" fill="#fb923c"/><path d="M44 88c2-9 7.5-13 14-13s12 4 14 13z" fill="#fb923c"/>
+    <circle cx="74" cy="62" r="10" fill="url(#hmE1)"/><path d="M58 88c2.2-10.5 8.5-15 16-15s13.8 4.5 16 15z" fill="url(#hmE1)"/></svg>`;
   return `<span class="hm-generic">${icon(fallback || 'grid')}</span>`;
 }
 
@@ -149,7 +159,8 @@ function showHome() {
           <h1>${greeting()}, ${U.esc(first)}</h1>
           <p>Open any area of <b>PRS</b> · Premium Rental Solution from your personalised workspace.</p>
         </div>
-        <label class="hm-search">${icon('search')}<input id="hmSearch" type="search" placeholder="Search apps… (cash, claims, vehicles)" autocomplete="off"><kbd>Ctrl K</kbd></label>
+        <div class="hm-search-w"><label class="hm-search">${icon('search')}<input id="hmSearch" type="search" placeholder="${Apps.canOpen('cu', u) ? 'Search apps or customers… (name, mobile, Emirates ID)' : 'Search apps… (cash, claims, vehicles)'}" autocomplete="off"><kbd>Ctrl K</kbd></label>
+          <div class="hm-cu-res" id="hmCuRes" hidden></div></div>
       </div>
       <div class="hm-grid" id="hmGrid">
         ${apps.map(a => `<a class="hm-app" href="${Apps.href(a)}" data-app="${a.id}" data-keys="${U.esc(a.keys)}">
@@ -167,10 +178,42 @@ function showHome() {
     const q = s.value.trim().toLowerCase();
     $$('#hmGrid .hm-app').forEach(a => { a.hidden = !!q && !a.dataset.keys.includes(q) && !a.textContent.toLowerCase().includes(q); });
   });
-  s.addEventListener('keydown', e => { if (e.key === 'Enter') { const a = $$('#hmGrid .hm-app').find(x => !x.hidden); if (a) a.click(); } });
+  s.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { $('#hmCuRes').hidden = true; return; }
+    if (e.key === 'Enter') { const a = $$('#hmGrid .hm-app').find(x => !x.hidden) || $('#hmCuRes .hm-cu-i'); if (a) a.click(); }
+  });
+  if (Apps.canOpen('cu', u)) { bindCustomerSearch(s); loadCustomerStats(); }
   document.title = 'Home · PRS · Premium Rental Solution';
   prefetch(apps);
   loadCompany();
+}
+// Customers Base on the home page: search customers / companies and a short figure line on its card
+function bindCustomerSearch(s) {
+  const box = $('#hmCuRes'); let seq = 0;
+  const run = U.debounce(async () => {
+    const q = s.value.trim(), my = ++seq;
+    if (q.length < 2) { box.hidden = true; return; }
+    try {
+      const r = await API.call('cu_search', { p_q: q, p_limit: 8 });
+      if (my !== seq) return;
+      const href = id => ROOT + 'customers/#/' + id;
+      const rows = [...(r.customers || []).map(c => `<a class="hm-cu-i" href="${href('customer/' + c.id)}"><span class="hm-cu-av">${U.esc(U.initials(c.name))}</span><span><b>${U.esc(c.name)}</b>
+          <small>${[c.driver_of ? 'Driver of ' + U.esc(c.main_name || '') : c.category === 'resident' ? 'UAE resident' : c.category === 'tourist' ? 'Tourist' : 'Customer', c.mobile ? '+' + U.esc(c.mobile) : '', c.companies ? U.esc(c.companies) : ''].filter(Boolean).join(' · ')}</small></span>${c.complete ? '' : '<i>incomplete</i>'}</a>`),
+        ...(r.companies || []).map(co => `<a class="hm-cu-i" href="${href('company/' + co.id)}"><span class="hm-cu-av co">${icon('building')}</span><span><b>${U.esc(co.name)}</b><small>Company · ${co.members} customer${co.members === 1 ? '' : 's'}</small></span></a>`)];
+      box.innerHTML = `<div class="hm-cu-h">${icon('people')}Customers Base</div>${rows.join('') || `<div class="hm-cu-e">No customer matches “${U.esc(q)}”</div>`}
+        <a class="hm-cu-all" href="${ROOT}customers/#/customers/all">Open the Customers Base ${icon('arrow-right')}</a>`;
+      box.hidden = false;
+    } catch (e) { box.hidden = true; }
+  }, 220);
+  s.addEventListener('input', run);
+  document.addEventListener('click', e => { if (!e.target.closest('.hm-search-w')) box.hidden = true; });
+}
+async function loadCustomerStats() {
+  try {
+    const r = await API.call('cu_stats');
+    const card = $('#hmGrid .hm-app[data-app="cu"]'); if (!card || !r) return;
+    card.querySelector('small').insertAdjacentHTML('afterend', `<span class="hm-stat"><b>${U.int(r.total)}</b> customers${r.incomplete ? ` · <b>${U.int(r.incomplete)}</b> incomplete` : ''}${r.expiring ? ` · <b>${U.int(r.expiring)}</b> expiring` : ''}</span>`);
+  } catch (e) { /* SQL_012 not run yet: keep the card as it is */ }
 }
 // Warm the browser cache for the modules this person can open → instant module switch
 function prefetch(apps) {

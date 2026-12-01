@@ -65,6 +65,7 @@ const TEMPLATES = [
   { id: 'cashier', label: 'Accounts / cashier · Collection Center', build: () => { const p = applyPreset({}, 'cc', 'standard'); delete p['cc.backup']; return p; } },
   { id: 'agent', label: 'Collections agent · Deposit Waiver', build: () => ({ 'dw.dashboard': ['view'], 'dw.collections': ['view', 'edit', 'export'], 'dw.claims': ['view', 'edit'], 'dw.matching': ['view'], 'dw.records': ['view'], 'dw.activity': ['view'] }) },
   { id: 'fleet', label: 'Fleet coordinator · Vehicles Center', build: () => applyPreset({}, 'vc', 'standard') },
+  { id: 'frontdesk', label: 'Front desk · Customers Base', build: () => applyPreset({}, 'cu', 'standard') },
   { id: 'manager', label: 'Manager · standard in every module (no delete)', build: () => { const p = {}; MODS.forEach(m => applyPreset(p, m.id, 'standard')); return p; } },
   { id: 'everything', label: 'Everything (all actions, not administrator)', build: () => { const p = {}; MODS.forEach(m => applyPreset(p, m.id, 'full')); return p; } }
 ];
@@ -99,7 +100,7 @@ function ago(v) {
    App shell
    --------------------------------------------------------------------- */
 const VIEW_META = {
-  users: ['Users', 'One user list for Deposit Waiver, Collection Center and Vehicles Center'],
+  users: ['Users', 'One user list for every PRS module'],
   user: ['User', 'Access, profile and security'],
   matrix: ['Access overview', 'Every user and what they can do, area by area'],
   activity: ['Sign-in & change log', 'Sign-ins, user changes and important actions'],

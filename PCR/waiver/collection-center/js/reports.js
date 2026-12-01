@@ -1258,7 +1258,8 @@ export function createReports(app) {
         rFab, rRefund, rLink, rTotal, eFab, eLink, eTotal,
         rdiff: has ? eTotal - carCompare : null, charges, pct: has && carCompare ? charges / carCompare : null, compare: has ? carCompare : 0,
         due: linkGross && !paid ? linkGross : 0,
-        missing: !has && (day.card || day.link) ? true : false
+        missing: !has && (day.card || day.link) ? true : false,
+        _t: t || null, _day: day, _book: book
       });
     }
     const sum = key => rows.reduce((total, row) => total + (row[key] || 0), 0);
@@ -1284,8 +1285,14 @@ export function createReports(app) {
       if (!total && col.k === 'rdiff' && row.missing) return '<span class="sm-miss" title="Card / link collections but no saved reconciliation for this day">no report</span>';
       return '';
     }
-    if (col.k === 'diff' && !total && row.counted != null) return `<span title="Counted ${num(row.counted)} · expected ${num(row.balance)}">${num(v)}</span>`;
+    if (col.k === 'diff' && !total && row.counted != null) return num(v);
     return num(v);
+  }
+  // hover details: Diff. / charges / reports cells of reconciled days, cash difference of counted days
+  function smTipAttr(row, col) {
+    if (!TIP_COLS.has(col.k) || row[col.k] == null) return '';
+    if (col.k === 'diff' && row.counted == null) return '';
+    return ` data-tip="${col.k}"`;
   }
   function smClass(row, col) {
     const v = row[col.k];
@@ -1296,6 +1303,135 @@ export function createReports(app) {
     if ((col.k === 'diff' || col.k === 'rdiff') && typeof v === 'number' && Math.round(v) !== 0) c.push('bad');
     return c.join(' ');
   }
+
+  // ---- Summary: "where does this difference come from?" hover cards ----------------------
+  // Hover a Diff. / Difference / Charges / % cell (or their Grand Total) to see the figures
+  // behind it, the payments the reconciliation could not match that day, and what to check.
+  const TIP_COLS = new Set(['rdiff', 'diff', 'charges', 'pct', 'eFab', 'eLink', 'eTotal', 'rTotal']);
+  let lastSummary = null;
+  const snapCache = new Map();
+  let tipEl = null, tipTimer = null, tipCell = null;
+  const sgn = cents => `${cents > 0 ? '+' : cents < 0 ? '−' : ''}${num(Math.abs(cents))}`;
+  const tipRow = (label, value, cls = '') => `<div class="st-row ${cls}"><span>${label}</span><b>${value}</b></div>`;
+  function smDetails(date) {
+    if (snapCache.has(date)) return snapCache.get(date);
+    const job = (app.loadCollectionReportFor ? app.loadCollectionReportFor(date) : Promise.resolve(null))
+      .then(saved => ((saved && saved.snapshot && saved.snapshot.exceptions) || []).filter(item => item && item.cents))
+      .catch(() => []);
+    snapCache.set(date, job);
+    return job;
+  }
+  function neighbour(row, key) {
+    // the same amount the other way round on the day before / after → a timing difference
+    const rows = lastSummary ? lastSummary.rows : [];
+    const i = rows.indexOf(row);
+    return [rows[i - 1], rows[i + 1]].filter(Boolean).find(other => other[key] != null && Math.abs((other[key] || 0) + (row[key] || 0)) <= 2 && Math.abs(row[key]) > 100);
+  }
+  function tipRdiff(row) {
+    const t = row._t || {}, day = row._day || {};
+    const pos = t.posReport != null, lnk = t.linkReport != null;
+    const dCard = pos ? t.posReport - day.card : 0, dLink = lnk ? t.linkReport - day.link : 0;
+    const sheetCard = pos && t.pos != null && t.pos !== day.card ? day.card - t.pos : 0;
+    const sheetLink = lnk && t.link != null && t.link !== day.link ? day.link - t.link : 0;
+    let h = `<h5>Diff. ${sgn(row.rdiff)} · ${SM_DAYS[parseIso(row.date).getDay()]} ${dmy(row.date)}</h5><p class="st-sub">Bank / link reports − (Card + Link) in Received</p>`;
+    if (pos) h += `<div class="st-sec">Card machine (bank POS report)</div>${tipRow('Bank report sales', num(t.posReport))}${tipRow('Received → Card', num(day.card))}${tipRow('Difference', sgn(dCard), Math.round(dCard) ? 'bad' : 'ok')}`;
+    if (lnk) h += `<div class="st-sec">Payment link (provider report)</div>${tipRow('Link report', num(t.linkReport))}${tipRow('Received → Link', num(day.link))}${tipRow('Difference', sgn(dLink), Math.round(dLink) ? 'bad' : 'ok')}`;
+    if (!pos && !lnk) h += '<p>No bank / link report was saved for this day.</p>';
+    const hints = [];
+    if (sheetCard || sheetLink) hints.push(`<b>Received was changed after the day was reconciled</b>: Card ${sheetCard ? sgn(sheetCard) : '0.00'}, Link ${sheetLink ? sgn(sheetLink) : '0.00'} compared with the Caryaati report used then. Open Received for ${dmy(row.date)} and check rows added, edited or deleted later (or import that day's reports again).`);
+    const total = Math.round(row.rdiff || 0);
+    if (total && Math.abs(total) <= 100) hints.push(`A few fils only: rounding — one payment entered with slightly different decimals (often VAT). Compare the amounts in the bank / link report with Received line by line.`);
+    else if (total > 0) hints.push(`The reports have <b>more</b> than Received: a card / link payment is missing in Received — not entered, entered as another type (e.g. Cash or Bank), or entered on another day.`);
+    else if (total < 0) hints.push(`Received has <b>more</b> than the reports: a row entered as Card / Link is not in the bank / link report — wrong payment type, a duplicate row, a voided transaction, or the bank counts it on the next day.`);
+    const nb = total ? neighbour(row, 'rdiff') : null;
+    if (nb) hints.push(`The same amount is the other way round on ${dmy(nb.date)} → most likely one payment counted on different days (timing only; the two days cancel out).`);
+    if (hints.length) h += `<div class="st-sec">What to check</div><ul>${hints.map(x => `<li>${x}</li>`).join('')}</ul>`;
+    h += `<div class="st-ex" data-ex="${row.date}">${pos || lnk ? '<span class="st-load">Looking for the unmatched payments of that day…</span>' : ''}</div><p class="st-foot">Click the day for its full report.</p>`;
+    return h;
+  }
+  function tipCash(row) {
+    const book = row._book || {};
+    let h = `<h5>Cash difference ${sgn(row.diff)} · ${dmy(row.date)}</h5><p class="st-sub">Cash Vault count − Balance (cash that should be in hand)</p>`;
+    h += `${tipRow('On hand (start of day)', num(row.open))}${tipRow('+ Cash received', num(row.cash))}${tipRow('− Cash expenses', num(row.expense))}${tipRow('− Banked / staff', num(row.banked))}${tipRow('= Balance', num(row.balance), 'strong')}${tipRow('Counted in Cash Vault', num(row.counted))}${tipRow('Difference', sgn(row.diff), Math.round(row.diff) ? 'bad' : 'ok')}`;
+    if (book.prevDiff != null || book.newDiff != null) {
+      const carried = book.prevDiff || 0, fresh = book.newDiff != null ? book.newDiff : (row.diff || 0) - carried;
+      h += `<div class="st-sec">Where it started</div>${tipRow(`Carried from ${book.prevCountDate ? dmy(book.prevCountDate) : 'earlier'}`, sgn(carried))}${tipRow('New on this day', sgn(fresh), Math.round(fresh) ? 'bad' : 'ok')}`;
+      if (!Math.round(fresh) && Math.round(carried)) h += `<p class="st-note">Nothing new on this day — the difference was carried from ${book.prevCountDate ? dmy(book.prevCountDate) : 'an earlier day'}. Look at the first day where “New on this day” is not 0.</p>`;
+    }
+    const d = Math.round(row.diff || 0), hints = [];
+    if (d < 0) hints.push('Cash is <b>short</b>: an expense paid in cash but not entered, cash given to staff / banked without a Staff Balance entry, a cash receipt entered twice, or change given wrongly.');
+    if (d > 0) hints.push('Cash is <b>over</b>: a cash payment received but not entered in Received (or entered as Card), an expense entered twice, or cash returned by staff without an entry.');
+    if (hints.length) h += `<div class="st-sec">What to check</div><ul>${hints.map(x => `<li>${x}</li>`).join('')}</ul>`;
+    return h + '<p class="st-foot">Click the day to review and resolve it in the Day panel.</p>';
+  }
+  function tipCharges(row) {
+    const t = row._t || {}, day = row._day || {};
+    const pos = t.posReport != null, lnk = t.linkReport != null;
+    const cardCh = pos ? day.card - (t.posNet || 0) - (t.refundsNet || 0) : null;
+    const linkCh = lnk ? day.link - (t.linkNet || 0) : null;
+    let h = `<h5>Charges ${num(row.charges)} · ${row.pct == null ? '' : (row.pct * 100).toFixed(2) + '%'}</h5><p class="st-sub">(Card + Link in Received) − received in bank</p>`;
+    if (pos) h += `<div class="st-sec">Card machine</div>${tipRow('Received → Card', num(day.card))}${tipRow('− Paid by the bank (net)', num(t.posNet || 0))}${tipRow('− Refunds taken out', num(t.refundsNet || 0))}${tipRow('= Card charges', num(cardCh), 'strong')}${t.posFees != null ? tipRow('Bank fees in the report', num(t.posFees)) : ''}`;
+    if (lnk) h += `<div class="st-sec">Payment link</div>${tipRow('Received → Link', num(day.link))}${tipRow('− Paid by the provider (net)', num(t.linkNet || 0))}${tipRow('= Link charges', num(linkCh), 'strong')}${t.linkFees != null ? tipRow('Provider fees in the report', num(t.linkFees)) : ''}`;
+    const fees = (t.posFees || 0) + (t.linkFees || 0), gap = (row.charges || 0) - fees;
+    const hints = [];
+    if (Math.abs(gap) > 100) hints.push(`The charges are ${sgn(gap)} away from the fees in the reports — that part is not a fee: it is the Diff. of this day (a payment missing or extra in Received) or a refund.`);
+    if (row.pct != null && (row.pct > 0.05 || row.pct < 0)) hints.push('Usual charges are 2–3 %. A rate this far off nearly always means a payment is missing / extra in Received or the bank report is for another day.');
+    if (hints.length) h += `<div class="st-sec">What to check</div><ul>${hints.map(x => `<li>${x}</li>`).join('')}</ul>`;
+    return h;
+  }
+  function tipTotal(key) {
+    const s = lastSummary; if (!s) return '';
+    const label = { rdiff: 'Diff.', diff: 'Difference', charges: 'Charges', pct: 'Charges %' }[key] || 'Total';
+    const field = key === 'pct' ? 'charges' : key;
+    const days = s.rows.filter(row => row[field] != null && Math.round(row[field]) !== 0).sort((a, b) => Math.abs(b[field]) - Math.abs(a[field]));
+    let h = `<h5>${label} · whole period ${key === 'pct' ? (s.totals.pct == null ? '' : (s.totals.pct * 100).toFixed(2) + '%') : sgn(s.totals[field] || 0)}</h5><p class="st-sub">${key === 'diff' ? 'Sum of the daily cash differences (a difference carried over several days is counted every day)' : 'Made of these days'}</p>`;
+    h += days.slice(0, 10).map(row => tipRow(`${SM_DAYS[parseIso(row.date).getDay()]} ${dmy(row.date)}`, key === 'charges' || key === 'pct' ? num(row.charges) : sgn(row[field]), key === 'rdiff' || key === 'diff' ? 'bad' : '')).join('') || '<p>Nothing — every day is 0.00.</p>';
+    if (days.length > 10) h += `<p class="st-note">…and ${days.length - 10} more day${days.length - 10 === 1 ? '' : 's'}.</p>`;
+    if (key === 'rdiff') {
+      const pairs = days.filter(row => neighbour(row, 'rdiff'));
+      if (pairs.length) h += `<p class="st-note">${pairs.length} of these days cancel out with the day before / after (timing).</p>`;
+    }
+    return h + '<p class="st-foot">Hover a day for its details.</p>';
+  }
+  function exceptionsHtml(list) {
+    if (!list.length) return '<div class="st-sec">Unmatched payments</div><p class="st-note">None recorded in the reconciliation — the difference comes from Received being changed later, or from rounding.</p>';
+    const kinds = { 'pos-unmatched': 'In the bank report, not in Caryaati', 'link-unmatched': 'In the link report, not in Caryaati', 'caryaati-unmatched': 'In Caryaati, not in the bank / link report', small: 'Small amount difference', 'unknown-method': 'Payment method unknown' };
+    return `<div class="st-sec">Unmatched payments (from the reconciliation)</div>${list.slice(0, 8).map(item => `<div class="st-exi"><b>${escapeHtml(item.title || kinds[item.kind] || 'Difference')}</b><span>${escapeHtml(item.detail || '')}</span><em>${num(item.cents)}${item.ack ? ' · reviewed' : ''}</em></div>`).join('')}${list.length > 8 ? `<p class="st-note">…and ${list.length - 8} more.</p>` : ''}`;
+  }
+  function placeTip(cell) {
+    const r = cell.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    let left = Math.min(window.innerWidth - w - 10, Math.max(10, r.left + r.width / 2 - w / 2));
+    let top = r.top - h - 8;
+    if (top < 10) top = Math.min(window.innerHeight - h - 10, r.bottom + 8);
+    tipEl.style.left = `${left}px`; tipEl.style.top = `${top}px`;
+  }
+  function showTip(cell) {
+    const key = cell.dataset.tip, date = cell.closest('tr')?.dataset.day;
+    const row = date && lastSummary ? lastSummary.rows.find(item => item.date === date) : null;
+    let html = '';
+    if (!row) html = tipTotal(key);
+    else if (key === 'rdiff' || key === 'eFab' || key === 'eLink' || key === 'eTotal') html = tipRdiff(row);
+    else if (key === 'diff') html = tipCash(row);
+    else html = tipCharges(row);
+    if (!html) return;
+    if (!tipEl) { tipEl = document.createElement('div'); tipEl.className = 'sm-tip'; document.body.appendChild(tipEl); }
+    tipEl.innerHTML = html; tipEl.hidden = false; tipCell = cell;
+    placeTip(cell);
+    const ex = tipEl.querySelector('[data-ex]');
+    if (ex && row) smDetails(row.date).then(list => { if (tipCell === cell && tipEl.contains(ex)) { ex.innerHTML = exceptionsHtml(list); placeTip(cell); } });
+  }
+  function hideTip() { clearTimeout(tipTimer); tipCell = null; if (tipEl) tipEl.hidden = true; }
+  pane.addEventListener('mouseover', event => {
+    const cell = event.target.closest?.('.sm-table td[data-tip]');
+    if (!cell || cell === tipCell) return;
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => showTip(cell), 140);
+  });
+  pane.addEventListener('mouseout', event => {
+    const cell = event.target.closest?.('.sm-table td[data-tip]');
+    if (cell && !cell.contains(event.relatedTarget)) hideTip();
+  });
+  pane.addEventListener('scroll', hideTip, true);
 
   function summaryControls(s) {
     return `
@@ -1333,14 +1469,15 @@ export function createReports(app) {
       return;
     }
     const s = summaryRows();
+    lastSummary = s; snapCache.clear(); hideTip();
     const head = `
       <tr class="sm-groups">${SM_GROUPS.map(([label, span], index) => `<th colspan="${span}" class="${index > 1 ? 'g' : ''}">${label}</th>`).join('')}</tr>
       <tr>${SM_COLS.map(col => `<th class="${col.grp ? 'g' : ''}" ${col.tip ? `title="${escapeHtml(col.tip)}"` : ''}>${col.label}</th>`).join('')}</tr>`;
     const today = app.today();
     const body = s.rows.length
-      ? s.rows.map(row => `<tr data-day="${row.date}" class="${row.sunday ? 'sun' : ''} ${row.date === today ? 'today' : ''}" title="${SM_DAYS[parseIso(row.date).getDay()]} ${dmy(row.date)} · click for the day report">${SM_COLS.map(col => `<td class="${smClass(row, col)}">${smCell(row, col)}</td>`).join('')}</tr>`).join('')
+      ? s.rows.map(row => `<tr data-day="${row.date}" class="${row.sunday ? 'sun' : ''} ${row.date === today ? 'today' : ''}" title="${SM_DAYS[parseIso(row.date).getDay()]} ${dmy(row.date)} · click for the day report">${SM_COLS.map(col => `<td class="${smClass(row, col)}"${smTipAttr(row, col)}>${smCell(row, col)}</td>`).join('')}</tr>`).join('')
       : `<tr><td colspan="${SM_COLS.length}" class="rp-empty">No days in this period yet.</td></tr>`;
-    const foot = `<tr>${SM_COLS.map(col => `<td class="${smClass(s.totals, col)}" ${col.k === 'open' ? 'title="On hand at the start of the period"' : col.k === 'balance' ? 'title="Balance at the end of the period"' : col.k === 'diff' ? 'title="Sum of the daily differences"' : ''}>${smCell(s.totals, col, true)}</td>`).join('')}</tr>`;
+    const foot = `<tr>${SM_COLS.map(col => `<td class="${smClass(s.totals, col)}" ${['rdiff', 'diff', 'charges', 'pct'].includes(col.k) ? `data-tip="${col.k}"` : col.k === 'open' ? 'title="On hand at the start of the period"' : col.k === 'balance' ? 'title="Balance at the end of the period"' : ''}>${smCell(s.totals, col, true)}</td>`).join('')}</tr>`;
     pane.innerHTML = `${summaryControls(s)}
       <div class="sm-wrap">
         <table class="sm-table">

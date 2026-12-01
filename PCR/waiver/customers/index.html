@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customers Base · PRS</title>
+  <meta name="theme-color" content="#f97316">
+  <meta name="description" content="PRS · Premium Rental Solution — customers, documents, companies and additional drivers">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=29">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://vvkyhhnoezbafqsjdejp.supabase.co" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/core.css?v=29">
+  <link rel="stylesheet" href="customers.css?v=29">
+  <script>try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+</head>
+<body>
+  <div id="boot" class="boot">
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=29" alt="PRS"></div>
+    <div class="boot-bar"><span></span></div>
+  </div>
+
+  <div id="app" class="app cu-app" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head">
+        <a class="brand" href="../" title="Home">
+          <span class="brand-mark cu-mark"><svg viewBox="0 0 24 24"><use href="#i-people"/></svg></span>
+          <span class="brand-text"><b>Customers Base</b><small>PRS</small></span>
+        </a>
+        <button class="icon-btn ghost side-collapse" id="sideCollapse" title="Collapse sidebar"><svg viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
+      </div>
+      <nav class="nav" id="nav">
+        <div class="nav-group">Overview</div>
+        <a href="#/dashboard" data-view="dashboard"><svg viewBox="0 0 24 24"><use href="#i-grid"/></svg><span>Dashboard</span></a>
+        <div class="nav-group">Customers</div>
+        <a href="#/customers/all" data-view="all"><svg viewBox="0 0 24 24"><use href="#i-people"/></svg><span>All customers</span><em class="badge" data-badge="all"></em></a>
+        <a href="#/customers/residents" data-view="residents"><svg viewBox="0 0 24 24"><use href="#i-idcard"/></svg><span>UAE residents</span><em class="badge" data-badge="residents"></em></a>
+        <a href="#/customers/tourists" data-view="tourists"><svg viewBox="0 0 24 24"><use href="#i-globe"/></svg><span>Tourists</span><em class="badge" data-badge="tourists"></em></a>
+        <a href="#/customers/company" data-view="company"><svg viewBox="0 0 24 24"><use href="#i-building"/></svg><span>Company customers</span><em class="badge" data-badge="company"></em></a>
+        <a href="#/incomplete" data-view="incomplete"><svg viewBox="0 0 24 24"><use href="#i-alert"/></svg><span>Incomplete profiles</span><em class="badge amber" data-badge="incomplete"></em></a>
+        <a href="#/drivers" data-view="drivers"><svg viewBox="0 0 24 24"><use href="#i-steering"/></svg><span>Additional drivers</span><em class="badge" data-badge="drivers"></em></a>
+        <div class="nav-group">Companies</div>
+        <a href="#/companies" data-view="companies"><svg viewBox="0 0 24 24"><use href="#i-building"/></svg><span>Companies</span><em class="badge" data-badge="companies"></em></a>
+        <div class="nav-group">Data</div>
+        <a href="#/import" data-view="import" data-need="import"><svg viewBox="0 0 24 24"><use href="#i-upload"/></svg><span>Excel import</span></a>
+        <a href="#/archived" data-view="archived"><svg viewBox="0 0 24 24"><use href="#i-archive"/></svg><span>Archived</span><em class="badge" data-badge="archived"></em></a>
+        <a href="#/activity" data-view="activity" data-need="activity"><svg viewBox="0 0 24 24"><use href="#i-history"/></svg><span>Activity</span></a>
+        <div id="navApps" class="nav-apps"></div>
+      </nav>
+      <div class="side-foot">
+        <div class="user-card">
+          <span class="avatar" id="userAvatar">?</span>
+          <div class="user-meta"><b id="userName">—</b><small id="userRole">—</small></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn ghost only-mobile" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button>
+        <a class="icon-btn home-btn" id="homeBtn" href="../" title="Home — all modules"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg></a>
+        <div class="page-title">
+          <h1 id="pageTitle">Dashboard</h1>
+          <p id="pageSub" class="muted">Customers Base</p>
+        </div>
+        <div class="global-search" id="globalSearch">
+          <svg viewBox="0 0 24 24"><use href="#i-search"/></svg>
+          <input id="gsInput" type="search" placeholder="Search name, mobile, email, Emirates ID, passport, licence, company…" autocomplete="off">
+          <kbd>/</kbd>
+          <div class="gs-results cu-gs" id="gsResults" hidden></div>
+        </div>
+        <div class="top-actions">
+          <button class="btn btn-sm" id="addCompanyBtn" hidden><svg viewBox="0 0 24 24"><use href="#i-building"/></svg>Company</button>
+          <button class="btn btn-sm btn-primary" id="addCustomerBtn" hidden><svg viewBox="0 0 24 24"><use href="#i-user-plus"/></svg>Customer</button>
+          <button class="icon-btn" id="refreshBtn" title="Reload from database"><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" id="themeBtn" title="Toggle dark mode"><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg></button>
+        </div>
+      </header>
+
+      <div class="views" id="views">
+        <section class="view" id="view-dashboard"></section>
+        <section class="view" id="view-customers"></section>
+        <section class="view" id="view-incomplete"></section>
+        <section class="view" id="view-drivers"></section>
+        <section class="view" id="view-companies"></section>
+        <section class="view" id="view-company"></section>
+        <section class="view" id="view-customer"></section>
+        <section class="view" id="view-import"></section>
+        <section class="view" id="view-archived"></section>
+        <section class="view" id="view-activity"></section>
+      </div>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="../assets/js/core.js?v=29" defer></script>
+  <script src="countries.js?v=29" defer></script>
+  <script src="app.js?v=29" defer></script>
+</body>
+</html>

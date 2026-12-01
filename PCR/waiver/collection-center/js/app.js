@@ -2,7 +2,7 @@ import { backend, hasSession, signOut as backendSignOut, LOGIN_URL } from './bac
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
 import { setupReceiptImport } from './receipt-import.js?v=20';
 import { createRefundMessenger } from './refunds.js?v=recon-8';
-import { createReports } from './reports.js?v=26';
+import { createReports } from './reports.js?v=29';
 import { createAccountPanel } from './account-panel.js?v=20';
 import { createRestore } from './restore.js?v=cc-3';
 import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
@@ -4267,6 +4267,7 @@ reports = createReports({
   ensureExpensesLoaded,
   ensureReceivedLoaded,
   loadCollectionReports,
+  loadCollectionReportFor,
   loadRefunds,
   getCompany: () => ({ ...companySettings }),
   messenger: refundMessenger,
