@@ -1108,7 +1108,9 @@ const WO = {
       h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; } h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #6b7280; margin: 16px 0 6px; font-weight: 600; }
       .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 10px; }
       .co b { font-size: 14px; display: block; } .co small { color: #4b5563; display: block; }
-      .co-logo { display: flex; gap: 12px; align-items: center; } .co-logo .logo { width: 74px; height: auto; }
+      .co-logo { display: flex; gap: 12px; align-items: center; }
+      .co-logo .logo { position: relative; display: block; width: 84px; aspect-ratio: 843 / 603; overflow: hidden; flex: none; }
+      .co-logo .logo img { position: absolute; width: 121.4709%; max-width: none; left: -9.4899%; top: -55.0573%; }
       .wo { text-align: right; } .wo .no { font: 600 16px/1.2 ui-monospace, Menlo, monospace; } .wo small { display: block; color: #4b5563; }
       .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 14px; } .grid div small { display: block; color: #6b7280; font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; } .grid div b { font-weight: 600; }
       .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; } .desc { white-space: pre-wrap; min-height: 54px; }
@@ -1119,7 +1121,7 @@ const WO = {
       .terms { margin-top: 18px; color: #4b5563; font-size: 10px; white-space: pre-wrap; } .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid #9ca3af; font-size: 10px; }
       .foot { position: fixed; bottom: 0; left: 0; right: 0; font-size: 9px; color: #9ca3af; display: flex; justify-content: space-between; }
     </style></head><body>
-      <div class="top"><div class="co co-logo"><img src="${PCR.Brand.logo}" alt="" class="logo"><div><b>${e(s.company_name || 'Premium Car Rentals')}</b>${s.company_address ? `<small>${e(s.company_address)}</small>` : ''}<small>${e([s.company_phone, s.company_trn ? 'TRN ' + s.company_trn : ''].filter(Boolean).join(' · '))}</small></div></div>
+      <div class="top"><div class="co co-logo"><span class="logo"><img src="${PCR.Brand.pcr}" alt="Premium Car Rentals"></span><div><b>${e(s.company_name || 'Premium Car Rentals')}</b>${s.company_address ? `<small>${e(s.company_address)}</small>` : ''}<small>${e([s.company_phone, s.company_trn ? 'TRN ' + s.company_trn : ''].filter(Boolean).join(' · '))}</small></div></div>
         <div class="wo"><h1>WORK ORDER</h1><div class="no">${e(w.wo_no)}</div><small>Opened ${e(U.fmtDate(w.opened_on))}${w.due_on ? ' · due ' + e(U.fmtDate(w.due_on)) : ''}</small><small><span class="chip">${e(WO_STATUS[w.status] ? WO_STATUS[w.status].label : w.status)}</span> <span class="chip">${e(PRIORITY[w.priority] ? PRIORITY[w.priority].label : w.priority)} priority</span></small></div></div>
       <h2>Vehicle</h2>
       <div class="box grid">

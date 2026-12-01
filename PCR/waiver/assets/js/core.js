@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '21';   // set by the build (cache-busting)
+const ASSET_V = '22';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -501,7 +501,7 @@ const Exporter = {
     const m = Exporter.meta();
     let x = 32;
     if (Brand.logoData) {
-      try { doc.addImage(Brand.logoData, Brand.logoType, 30, 14, 56, 56 * Brand.ratio); x = 96; } catch (e) { /* logo is optional */ }
+      try { doc.addImage(Brand.logoData, Brand.logoType, 30, 14, 56, 56 * Brand.ratio, 'pcr_logo', 'SLOW'); x = 96; } catch (e) { /* logo is optional */ }
     }
     doc.setTextColor(15, 23, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
     doc.text(Exporter.ascii(title), x, 32);
@@ -509,7 +509,7 @@ const Exporter = {
     doc.text(Exporter.ascii(`${m.company || Brand.company}${m.brand ? '  |  ' + m.brand : ''}`), x, 46);
     doc.text(Exporter.ascii(`Generated ${U.fmtDT(new Date())}${m.user ? ' by ' + m.user : ''}${sub ? '  |  ' + sub : ''}`), x, 58);
     if (Brand.prsData) {
-      try { const w = 92, h = w * Brand.prsRatio; doc.addImage(Brand.prsData, 'JPEG', W - 30 - w, 16, w, h); } catch (e) { /* optional */ }
+      try { const w = 96, h = w * Brand.prsRatio; doc.addImage(Brand.prsData, 'PNG', W - 30 - w, 14, w, h, 'prs_logo', 'SLOW'); } catch (e) { /* optional */ }
     } else {
       doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(204, 20, 20);
       doc.text('PRS', W - 32, 30, { align: 'right' });
@@ -561,36 +561,46 @@ const Brand = {
   name: 'PRS',
   full: 'Premium Rental Solution',
   company: 'Premium Car Rentals',
-  // Software (PRS) and company (Premium Car Rentals) logos — assets/brand/
-  prs: ROOT + 'assets/brand/prs/prs-logo.png?v=' + ASSET_V,       // full logo with "Premium Rental Solution"
-  prsMark: ROOT + 'assets/brand/prs/prs-mark.png?v=' + ASSET_V,   // car + letters (small places)
-  pcr: ROOT + 'assets/brand/pcr/pcr-logo.png?v=' + ASSET_V,       // company logo
-  get logo() { return this.pcr; },                                 // older code: company logo
-  prsRatio: 314 / 640, markRatio: 150 / 420, ratio: 403 / 560,      // height / width
-  logoData: null, prsData: null, logoType: 'JPEG',
+  // The ORIGINAL logo files, used as they are (assets/brand/). Never edited or resized on disk.
+  //   prs_logo.png  1774 × 887  transparent — PRS · Premium Rental Solution (the software)
+  //   pcr_logo.png  1024 × 1024 transparent — Premium Car Rentals (the company); the artwork sits
+  //                 in the area x 80–923, y 332–935 (843 × 603), the rest is transparent space,
+  //                 so it is shown through a window on that area (see .pcr-crop in core.css).
+  prs: ROOT + 'assets/brand/prs/prs_logo.png?v=' + ASSET_V,
+  pcr: ROOT + 'assets/brand/pcr/pcr_logo.png?v=' + ASSET_V,
+  get prsMark() { return this.prs; },
+  get logo() { return this.pcr; },
+  PRS_SIZE: { w: 1774, h: 887 },
+  PCR_SIZE: { w: 1024, h: 1024 },
+  PCR_ART: { x: 80, y: 332, w: 843, h: 603 },
+  prsRatio: 887 / 1774,            // height / width of the PRS logo
+  ratio: 603 / 843,                // height / width of the PCR artwork
+  logoData: null, prsData: null, logoType: 'PNG',
   _p: null,
-  /** Small JPEGs on white for PDFs (keeps files light) */
+  /** PDFs: the original logos drawn at print size (transparent PNG) so each PDF stays small */
   loadLogo() {
     if (this._p) return this._p;
-    const jpeg = (src, w, ratio) => new Promise(res => {
+    const draw = (src, sx, sy, sw, sh, w) => new Promise(res => {
       const img = new Image();
       img.onload = () => {
         try {
-          const h = Math.round(w * ratio), c = document.createElement('canvas'); c.width = w; c.height = h;
-          const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, w, h);
-          res(c.toDataURL('image/jpeg', 0.9));
+          const h = Math.round(w * sh / sw), c = document.createElement('canvas'); c.width = w; c.height = h;
+          const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+          res(c.toDataURL('image/png'));
         } catch (e) { res(null); }
       };
       img.onerror = () => res(null); img.src = src;
     });
-    this._p = Promise.all([jpeg(this.pcr, 320, this.ratio), jpeg(this.prs, 360, this.prsRatio)])
+    const A = this.PCR_ART, P = this.PRS_SIZE;
+    this._p = Promise.all([draw(this.pcr, A.x, A.y, A.w, A.h, 360), draw(this.prs, 0, 0, P.w, P.h, 420)])
       .then(([a, b]) => { Brand.logoData = a; Brand.prsData = b; return a; });
     return this._p;
   },
-  /** Company (Premium Car Rentals) logo on a white tile */
-  tile(cls) { return `<span class="logo-tile ${cls || ''}"><img src="${this.pcr}" alt="Premium Car Rentals" draggable="false"></span>`; },
-  /** PRS logo on a white pill: kind 'mark' (car + letters) or 'full' */
-  prsTile(cls, kind) { return `<span class="prs-tile ${kind === 'full' ? 'full' : 'mark'} ${cls || ''}"><img src="${kind === 'full' ? this.prs : this.prsMark}" alt="PRS · Premium Rental Solution" draggable="false"></span>`; }
+  /** Company logo (original file) on a white tile, showing its artwork area */
+  pcrImg(cls) { return `<span class="pcr-crop ${cls || ''}"><img src="${this.pcr}" alt="Premium Car Rentals" draggable="false"></span>`; },
+  tile(cls) { return `<span class="logo-tile ${cls || ''}">${this.pcrImg()}</span>`; },
+  /** PRS logo (original file, whole image) on a white pill */
+  prsTile(cls) { return `<span class="prs-tile ${cls || ''}"><img src="${this.prs}" alt="PRS · Premium Rental Solution" draggable="false"></span>`; }
 };
 
 /* =====================================================================

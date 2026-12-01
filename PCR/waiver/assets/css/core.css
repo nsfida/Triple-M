@@ -1041,3 +1041,34 @@ a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
 .asw-btn { gap: 8px; }
 .asw-btn .asw-logo { width: 50px; height: 28px; padding: 3px 4px; }
 .asw-btn .brand-text b { font-size: 12px; word-break: normal; overflow-wrap: anywhere; }
+
+/* =====================================================================
+   v22 · original logo files, shown at their real proportions
+   pcr_logo.png 1024×1024: artwork at x 80–923, y 332–935 (843×603) →
+   a window with that shape; the image is placed so only the artwork shows.
+   prs_logo.png 1774×887 (2:1): always shown whole.
+   ===================================================================== */
+.pcr-crop { position: relative; display: block; width: 100%; aspect-ratio: 843 / 603; overflow: hidden; }
+.pcr-crop img, .logo-tile .pcr-crop img { position: absolute; display: block; max-width: none; height: auto;
+  width: 121.4709%; left: -9.4899%; top: -55.0573%; }
+.logo-tile { padding: 0 12%; }
+.logo-tile > .pcr-crop { width: 100%; }
+.prs-tile { padding: 0; }
+.prs-tile img { width: 100%; height: auto; aspect-ratio: 1774 / 887; object-fit: contain; }
+.asw-btn .asw-logo { width: 56px; height: 28px; padding: 1px 2px; border-radius: 8px; }
+.app.collapsed .asw-btn .asw-logo { width: 56px; height: 28px; }
+.asw-prs { width: 200px; aspect-ratio: 1774 / 887; object-fit: contain; margin: 0 auto 8px; }
+.boot-mark.logo-boot.prs-boot { width: 156px; height: 86px; padding: 4px 6px; }
+.boot-mark.logo-boot.prs-boot img { width: 100%; height: auto; aspect-ratio: 1774 / 887; }
+.login-prs { padding: 6px 10px; }
+.login-prs img, .login-card .login-prs-m img { aspect-ratio: 1774 / 887; object-fit: contain; }
+.login-prs img { width: 250px; }
+.hm-chip .hm-chip-logo { padding: 1px 6px; }
+.hm-chip .hm-chip-logo img { height: 24px; width: auto; aspect-ratio: 1774 / 887; }
+.hm-foot .hm-foot-prs { height: 24px; padding: 0 3px; aspect-ratio: 1774 / 887; }
+.hm-logo.logo-tile { width: 62px; height: 62px; padding: 0 7px; }
+/* company-logo tile: fixed shape, the artwork window always 78% wide inside it */
+.logo-tile { display: inline-flex !important; align-items: center; justify-content: center; padding: 0 !important; flex: none !important; }
+.logo-tile > .pcr-crop { display: block !important; flex: none !important; width: 78% !important; aspect-ratio: 843 / 603; }
+.login-for .logo-tile, .asw-org .logo-tile { width: 36px !important; height: 36px !important; border-radius: 10px; }
+.hm-logo.logo-tile > .pcr-crop { width: 82% !important; }
