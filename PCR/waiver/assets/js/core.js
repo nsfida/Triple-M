@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '20';   // set by the build (cache-busting)
+const ASSET_V = '21';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -508,10 +508,14 @@ const Exporter = {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(100, 116, 139);
     doc.text(Exporter.ascii(`${m.company || Brand.company}${m.brand ? '  |  ' + m.brand : ''}`), x, 46);
     doc.text(Exporter.ascii(`Generated ${U.fmtDT(new Date())}${m.user ? ' by ' + m.user : ''}${sub ? '  |  ' + sub : ''}`), x, 58);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(204, 20, 20);
-    doc.text('PRS', W - 32, 30, { align: 'right' });
-    doc.setFont('helvetica', 'normal'); doc.setTextColor(120, 130, 150);
-    doc.text('Premium Rental Solution', W - 32, 41, { align: 'right' });
+    if (Brand.prsData) {
+      try { const w = 92, h = w * Brand.prsRatio; doc.addImage(Brand.prsData, 'JPEG', W - 30 - w, 16, w, h); } catch (e) { /* optional */ }
+    } else {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(204, 20, 20);
+      doc.text('PRS', W - 32, 30, { align: 'right' });
+      doc.setFont('helvetica', 'normal'); doc.setTextColor(120, 130, 150);
+      doc.text('Premium Rental Solution', W - 32, 41, { align: 'right' });
+    }
     doc.setDrawColor(204, 20, 20); doc.setLineWidth(1.4); doc.line(30, 72, W - 30, 72);
     doc.setDrawColor(228, 232, 240); doc.setLineWidth(.5); doc.line(30, 74.5, W - 30, 74.5);
     doc.setTextColor(15, 23, 42);
@@ -557,33 +561,36 @@ const Brand = {
   name: 'PRS',
   full: 'Premium Rental Solution',
   company: 'Premium Car Rentals',
-  logo: ROOT + 'assets/img/logo.png',
-  logoWhite: ROOT + 'assets/img/logo-white.png',
-  ratio: 404 / 560,            // logo height / width
-  logoData: null,              // data: URL for PDFs (loaded on demand)
+  // Software (PRS) and company (Premium Car Rentals) logos — assets/brand/
+  prs: ROOT + 'assets/brand/prs/prs-logo.png?v=' + ASSET_V,       // full logo with "Premium Rental Solution"
+  prsMark: ROOT + 'assets/brand/prs/prs-mark.png?v=' + ASSET_V,   // car + letters (small places)
+  pcr: ROOT + 'assets/brand/pcr/pcr-logo.png?v=' + ASSET_V,       // company logo
+  get logo() { return this.pcr; },                                 // older code: company logo
+  prsRatio: 314 / 640, markRatio: 150 / 420, ratio: 403 / 560,      // height / width
+  logoData: null, prsData: null, logoType: 'JPEG',
   _p: null,
+  /** Small JPEGs on white for PDFs (keeps files light) */
   loadLogo() {
     if (this._p) return this._p;
-    // A small JPEG on white keeps every PDF light (~15 KB instead of ~900 KB)
-    this._p = new Promise(res => {
+    const jpeg = (src, w, ratio) => new Promise(res => {
       const img = new Image();
       img.onload = () => {
         try {
-          const w = 320, h = Math.round(w * Brand.ratio), c = document.createElement('canvas');
-          c.width = w; c.height = h;
+          const h = Math.round(w * ratio), c = document.createElement('canvas'); c.width = w; c.height = h;
           const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, w, h);
-          Brand.logoData = c.toDataURL('image/jpeg', 0.9); Brand.logoType = 'JPEG';
-        } catch (e) { Brand.logoData = null; }
-        res(Brand.logoData);
+          res(c.toDataURL('image/jpeg', 0.9));
+        } catch (e) { res(null); }
       };
-      img.onerror = () => res(null);
-      img.src = this.logo;
+      img.onerror = () => res(null); img.src = src;
     });
+    this._p = Promise.all([jpeg(this.pcr, 320, this.ratio), jpeg(this.prs, 360, this.prsRatio)])
+      .then(([a, b]) => { Brand.logoData = a; Brand.prsData = b; return a; });
     return this._p;
   },
-  logoType: 'JPEG',
-  /** <img> of the logo on a white tile (works on dark sidebars and in dark mode) */
-  tile(cls) { return `<span class="logo-tile ${cls || ''}"><img src="${this.logo}" alt="Premium Car Rentals" draggable="false"></span>`; }
+  /** Company (Premium Car Rentals) logo on a white tile */
+  tile(cls) { return `<span class="logo-tile ${cls || ''}"><img src="${this.pcr}" alt="Premium Car Rentals" draggable="false"></span>`; },
+  /** PRS logo on a white pill: kind 'mark' (car + letters) or 'full' */
+  prsTile(cls, kind) { return `<span class="prs-tile ${kind === 'full' ? 'full' : 'mark'} ${cls || ''}"><img src="${kind === 'full' ? this.prs : this.prsMark}" alt="PRS · Premium Rental Solution" draggable="false"></span>`; }
 };
 
 /* =====================================================================
@@ -742,33 +749,62 @@ const Shell = {
     return this.user;
   },
   setUser(u) { this.user = Object.assign({}, this.user, u); Perms.current = this.user; this.userCard(); },
+  /* Sidebar header: PRS logo + current module; opens the module menu.
+     Each entry is a real link (Ctrl/⌘+click, middle-click = new tab) and has its
+     own "open in a new tab" button. Keys in the menu: ↑ ↓, Enter, 1–9, Esc. */
   switcher() {
     const head = $('.side-head'); if (!head) return;
     const cur = APPS.find(a => a.id === this.appId) || { name: 'Home', icon: 'home', color: '#64748b' };
-    const apps = Apps.forUser(this.user).filter(a => !a.system);
-    const sys = Apps.forUser(this.user).filter(a => a.system);
-    const item = (a, sub) => `<a role="menuitem" class="asw-item ${a.id === this.appId ? 'on' : ''}" href="${ROOT + a.path}" data-app="${a.id}">
-        ${this.appIcon(a)}<span class="asw-txt"><b>${U.esc(a.name)}</b><small>${U.esc(sub || a.desc)}</small></span>${a.id === this.appId ? `<span class="asw-cur">${icon('check')}</span>` : `<span class="asw-go">${icon('external')}</span>`}</a>`;
+    const all = Apps.forUser(this.user);
+    const apps = all.filter(a => !a.system), sys = all.filter(a => a.system);
+    const home = { id: 'home', path: '', name: 'Home', desc: 'All modules at a glance', icon: 'home', color: '#64748b', color2: '#334155' };
+    let n = 0;
+    const item = a => {
+      const on = a.id === this.appId; n += 1;
+      return `<div class="asw-row ${on ? 'on' : ''}">
+        <a role="menuitem" class="asw-item" href="${ROOT + a.path}" data-app="${a.id}" data-key="${n}" ${on ? 'aria-current="page"' : ''}>
+          ${this.appIcon(a)}<span class="asw-txt"><b>${U.esc(a.name)}</b><small>${U.esc(a.desc)}</small></span>
+          ${on ? '<span class="asw-cur">Current</span>' : `<kbd class="asw-key">${n}</kbd>`}
+        </a>
+        <a class="asw-tab" href="${ROOT + a.path}" target="_blank" rel="noopener" tabindex="-1" title="Open ${U.esc(a.name)} in a new tab" aria-label="Open ${U.esc(a.name)} in a new tab">${icon('external')}</a>
+      </div>`;
+    };
     const html = `<div class="asw" id="appSwitch">
       <button type="button" class="asw-btn" aria-haspopup="menu" aria-expanded="false" title="Switch module (Alt+M)">
-        ${Brand.tile('asw-logo')}
-        <span class="brand-text"><b>${U.esc(cur.name)}</b><small>PRS · ${VERSION_LABEL}</small></span>
+        ${Brand.prsTile('asw-logo')}
+        <span class="brand-text"><b>${U.esc(cur.name)}</b></span>
         <svg viewBox="0 0 24 24" class="asw-caret"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
-      <div class="asw-menu" role="menu" hidden>
-        <div class="asw-head">${Brand.tile('asw-head-logo')}<div><b>PRS</b><small>Premium Rental Solution · ${U.esc(Brand.company)}</small></div></div>
-        <div class="asw-label">Modules</div>
-        <a role="menuitem" class="asw-item" href="${ROOT}" data-app="home">${this.appIcon({ icon: 'home', color: '#64748b', color2: '#334155' })}<span class="asw-txt"><b>Home</b><small>All modules</small></span><span class="asw-go">${icon('external')}</span></a>
-        ${apps.map(a => item(a)).join('')}
-        ${sys.length ? `<div class="asw-label">System</div>${sys.map(a => item(a)).join('')}` : ''}
-        <div class="asw-foot">${icon('info')}<span><kbd>Ctrl</kbd>+click opens in a new tab · <kbd>Alt</kbd>+<kbd>M</kbd> opens this menu</span></div>
+      <div class="asw-menu" role="menu" aria-label="Modules" hidden>
+        <div class="asw-head">
+          <img class="asw-prs" src="${Brand.prs}" alt="PRS · Premium Rental Solution">
+          <div class="asw-org">${Brand.tile('asw-pcr')}<span><small>Licensed to</small><b>${U.esc(Brand.company)}</b></span><em class="asw-ver">${VERSION_LABEL}</em></div>
+        </div>
+        <div class="asw-body">
+          ${item(home)}
+          <div class="asw-label">Modules</div>
+          ${apps.map(item).join('')}
+          ${sys.length ? `<div class="asw-label">Administration</div>${sys.map(item).join('')}` : ''}
+        </div>
+        <div class="asw-foot">
+          <span><kbd>Ctrl</kbd>+click · new tab</span><span><kbd>1</kbd>–<kbd>${n}</kbd> open</span><span><kbd>Alt</kbd>+<kbd>M</kbd> menu</span>
+        </div>
       </div></div>`;
     const old = head.querySelector('.brand, .asw');
     if (old) old.outerHTML = html; else head.insertAdjacentHTML('afterbegin', html);
     const box = $('#appSwitch'), btn = box.querySelector('.asw-btn'), menu = box.querySelector('.asw-menu');
     btn.addEventListener('click', e => { e.stopPropagation(); this.toggle(menu, btn); });
-    menu.addEventListener('keydown', e => this.menuKeys(e, menu, btn));
-    menu.addEventListener('click', e => { const a = e.target.closest('a.asw-item'); if (a && a.dataset.app === this.appId && !(e.ctrlKey || e.metaKey || e.shiftKey)) { e.preventDefault(); this.close(menu, btn); } });
+    menu.addEventListener('keydown', e => {
+      if (/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const a = menu.querySelector(`a.asw-item[data-key="${e.key}"]`); if (a) { e.preventDefault(); a.click(); } return;
+      }
+      this.menuKeys(e, menu, btn);
+    });
+    menu.addEventListener('click', e => {
+      const a = e.target.closest('a.asw-item');
+      if (a && a.dataset.app === this.appId && !(e.ctrlKey || e.metaKey || e.shiftKey)) { e.preventDefault(); this.close(menu, btn); }
+      if (e.target.closest('.asw-tab')) this.close(menu, btn);
+    });
   },
   userCard() {
     const foot = $('.side-foot'); if (!foot) return;

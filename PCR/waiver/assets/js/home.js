@@ -145,7 +145,7 @@ function showHome() {
     <main class="hm-main">
       <div class="hm-hello">
         <div>
-          <div class="hm-chip"><span>${icon('grid')}PRS</span><b>${U.esc(today)}</b></div>
+          <div class="hm-chip"><span class="hm-chip-logo"><img src="${Brand.prsMark}" alt="PRS"></span><b>${U.esc(today)}</b></div>
           <h1>${greeting()}, ${U.esc(first)}</h1>
           <p>Open any area of <b>PRS</b> · Premium Rental Solution from your personalised workspace.</p>
         </div>
@@ -159,7 +159,7 @@ function showHome() {
           </a>`).join('') || `<div class="hm-empty">${icon('lock')}<b>No modules yet</b><small>Ask an administrator to give your user access.</small></div>`}
       </div>
     </main>
-    <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · <span class="hm-prs"><b>PRS</b> Premium Rental Solution ${PCR.VERSION}</span> · <kbd>Ctrl</kbd>+click a module to open it in a new tab</footer>`;
+    <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · <span class="hm-prs"><img class="hm-foot-prs" src="${Brand.prsMark}" alt="PRS"> Premium Rental Solution ${PCR.VERSION}</span> · <kbd>Ctrl</kbd>+click a module to open it in a new tab</footer>`;
   $('#hmLogout').addEventListener('click', async () => { if (await Modal.confirm('Sign out?', 'You will need your user ID and password to sign in again.', 'Sign out')) logout(); });
   $('#hmTheme').addEventListener('click', () => { Theme.toggle(); $('#hmTheme').innerHTML = icon(Theme.get() === 'dark' ? 'sun' : 'moon'); });
   const s = $('#hmSearch');
