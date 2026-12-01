@@ -3532,7 +3532,7 @@ it('168 hardens SEO/GEO with authority content, localization, structured-data cl
   }
 
   const regionPages = fs.readdirSync(path.join(root,'regions')).filter(n => n.endsWith('.html'));
-  assert.equal(regionPages.length, 13);
+  assert.equal(regionPages.length, 20); // + 7 city guides (2026-12-01)
   for (const page of regionPages) {
     const html = read(path.join('regions',page));
     assert.match(html, /type="text\/markdown"/);

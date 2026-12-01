@@ -642,3 +642,12 @@ html[dir="rtl"] .hero-name,html[dir="rtl"] .section-title,html[dir="rtl"] h2,htm
 html[dir="rtl"] .nav-inner,html[dir="rtl"] .hero-inner,html[dir="rtl"] .footer,html[dir="rtl"] .seo-provenance{direction:rtl}
 html[dir="rtl"] .region-compliance-note{border-left:0;border-right:3px solid var(--brand-blue,#2457d6);border-radius:14px 0 0 14px}
 @media(max-width:680px){.seo-provenance{width:min(100% - 20px,1180px);margin:-.55rem auto .75rem;padding:.62rem .76rem;font-size:.7rem;justify-content:flex-start}}
+
+/* City guides (regions/<city>.html, 2026-12-01): visible questions and answers */
+.region-faq{max-width:860px;margin:.6rem 0;border:1px solid rgba(36,87,214,.14);border-radius:16px;background:rgba(255,255,255,.72);padding:0 1.1rem}
+.region-faq summary{cursor:pointer;list-style:none;padding:1rem 0;font-weight:600;color:#0f172a;display:flex;justify-content:space-between;gap:1rem}
+.region-faq summary::-webkit-details-marker{display:none}
+.region-faq summary::after{content:"+";color:#2457d6;font-weight:700}
+.region-faq[open] summary::after{content:"−"}
+.region-faq p{margin:0 0 1rem;color:#475569;line-height:1.65}
+.region-faq summary:focus-visible{outline:2px solid #2457d6;outline-offset:4px;border-radius:6px}

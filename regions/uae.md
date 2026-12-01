@@ -51,3 +51,13 @@ Email: info@triplem.vip
 Facebook: https://fb.com/triplem.vip
 
 TikTok: https://www.tiktok.com/@triplem.vip
+
+## City guides
+
+- [Dubai](https://triplem.vip/regions/dubai.md)
+- [Abu Dhabi](https://triplem.vip/regions/abu-dhabi.md)
+- [Sharjah](https://triplem.vip/regions/sharjah.md)
+
+## Windows app
+
+Install the official Triplem VIP app for Windows 10 and 11 from the Microsoft Store: https://apps.microsoft.com/detail/9MV028GH5NPX?hl=en-us&gl=AE&ocid=pdpshare

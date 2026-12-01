@@ -69,8 +69,8 @@
     },
     {
       "path": "Assets/style/42-public-accounting-seo.css",
-      "bytes": 24453,
-      "sha256": "5f0b6611c76829ff24d7a5cc9f909d06106012958a5c254557296ed3cad2c78b"
+      "bytes": 25172,
+      "sha256": "af0d17a2658cfe8dfb03a961de6ed2e6c0d5377076e8ebd7cbd2efe07ef50306"
     },
     {
       "path": "Assets/style/43-expenses-overlay-refinement.css",
@@ -234,8 +234,8 @@
     },
     {
       "path": "Assets/style/78-admin-workspace.css",
-      "bytes": 8519,
-      "sha256": "de8ba17fc3eca65ba2a271efadacc12f312efdd0bb4d8e35c76a83787400ab18"
+      "bytes": 10423,
+      "sha256": "8e39ce5fe06c88e49f7eb3fe7fad95608fbb07d4220233a93b012bb2ef486d80"
     },
     {
       "path": "Assets/style/79-team-access.css",
@@ -243,6 +243,6 @@
       "sha256": "6bcca35d379fc7e2346442d78b9e90166c2465f305adea085fac9e9faae0b31c"
     }
   ],
-  "bytes": 1125609,
-  "sha256": "7f1a26150b7f2e00497179895e252105a852180850df0a08249be79453bda6a5"
+  "bytes": 1128232,
+  "sha256": "22cca1fdc6d8906d3924dba5d932f454c3f0a0a61ee1969079f2d35919d36a73"
 }

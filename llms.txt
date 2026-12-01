@@ -76,6 +76,13 @@ Triplem VIP for Windows passed Microsoft Store certification and is published on
 - [Regional guide index](https://triplem.vip/regions/llms.txt): Localized product context.
 - [United Arab Emirates — English](https://triplem.vip/regions/uae.html) · [العربية](https://triplem.vip/regions/uae-ar.html)
 - [Saudi Arabia — English](https://triplem.vip/regions/saudi-arabia.html) · [العربية](https://triplem.vip/regions/saudi-arabia-ar.html)
+- [Dubai city guide](https://triplem.vip/regions/dubai.html)
+- [Abu Dhabi city guide](https://triplem.vip/regions/abu-dhabi.html)
+- [Sharjah city guide](https://triplem.vip/regions/sharjah.html)
+- [Islamabad city guide](https://triplem.vip/regions/islamabad.html)
+- [Karachi city guide](https://triplem.vip/regions/karachi.html)
+- [Lahore city guide](https://triplem.vip/regions/lahore.html)
+- [Peshawar city guide](https://triplem.vip/regions/peshawar.html)
 - [Pakistan — English](https://triplem.vip/regions/pakistan.html) · [اردو](https://triplem.vip/regions/pakistan-ur.html)
 - [India — English](https://triplem.vip/regions/india.html) · [हिन्दी](https://triplem.vip/regions/india-hi.html)
 - [Belgium — English](https://triplem.vip/regions/belgium.html) · [Français](https://triplem.vip/regions/belgium-fr.html) · [Nederlands](https://triplem.vip/regions/belgium-nl.html)

@@ -53,3 +53,13 @@ Email: info@triplem.vip
 Facebook: https://fb.com/triplem.vip
 
 TikTok: https://www.tiktok.com/@triplem.vip
+
+## City guides
+
+- [Dubai](https://triplem.vip/regions/dubai.md)
+- [Abu Dhabi](https://triplem.vip/regions/abu-dhabi.md)
+- [Sharjah](https://triplem.vip/regions/sharjah.md)
+- [Islamabad](https://triplem.vip/regions/islamabad.md)
+- [Karachi](https://triplem.vip/regions/karachi.md)
+- [Lahore](https://triplem.vip/regions/lahore.md)
+- [Peshawar](https://triplem.vip/regions/peshawar.md)

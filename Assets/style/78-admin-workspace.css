@@ -101,3 +101,25 @@
   .workspace-card-menu[aria-expanded="true"],
   .workspace-card-menu:focus-visible{opacity:1!important}
 }
+
+/* ---- Admin > SEO & growth (2026-12-01) ---- */
+.tm-seo-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 10px}
+.tm-seo-list{list-style:none;margin:8px 0 0;padding:0;display:grid}
+.tm-seo-list li{display:grid;gap:2px;padding:9px 0;border-top:1px solid color-mix(in srgb,var(--line,#e2e8f0) 70%,transparent);font-size:.76rem}
+.tm-seo-list li:first-child{border-top:0}
+.tm-seo-list a{font-weight:500;color:var(--primary,#2563eb);overflow-wrap:anywhere}
+.tm-seo-list small{color:var(--muted,#64748b);overflow-wrap:anywhere}
+.tm-seo-issues{display:flex;flex-wrap:wrap;gap:4px}
+.tm-seo-issues em{font-style:normal;font-size:.68rem;padding:2px 8px;border-radius:999px;color:#92400e;background:color-mix(in srgb,#f59e0b 16%,transparent)}
+.tm-seo-ok{font-size:.7rem;color:#15803d}
+.tm-seo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:6px 0 10px}
+.tm-seo-grid label{display:grid;gap:4px;font-size:.72rem;color:var(--muted,#64748b)}
+.tm-seo-link{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:color-mix(in srgb,var(--muted,#64748b) 6%,transparent)}
+.tm-seo-link code{flex:1 1 240px;font-size:.72rem;overflow-wrap:anywhere}
+.tm-seo-ad{padding:10px 0;border-top:1px solid color-mix(in srgb,var(--line,#e2e8f0) 70%,transparent)}
+.tm-seo-ad h4{margin:0 0 6px;font-size:.8rem;font-weight:600}
+.tm-seo-ad h4 small,.tm-seo-ad li small{color:var(--muted,#64748b);font-weight:400}
+.tm-seo-ad ol{margin:0 0 8px;padding-left:20px;font-size:.76rem;display:grid;gap:2px}
+.tm-seo-posts{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.tm-seo-posts li{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:10px;border:1px solid var(--line,#e2e8f0);border-radius:12px}
+.tm-seo-posts p{margin:0;font-size:.78rem;line-height:1.5}

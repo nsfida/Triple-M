@@ -5164,6 +5164,15 @@ html[dir="rtl"] .nav-inner,html[dir="rtl"] .hero-inner,html[dir="rtl"] .footer,h
 html[dir="rtl"] .region-compliance-note{border-left:0;border-right:3px solid var(--brand-blue,#2457d6);border-radius:14px 0 0 14px}
 @media(max-width:680px){.seo-provenance{width:min(100% - 20px,1180px);margin:-.55rem auto .75rem;padding:.62rem .76rem;font-size:.7rem;justify-content:flex-start}}
 
+/* City guides (regions/<city>.html, 2026-12-01): visible questions and answers */
+.region-faq{max-width:860px;margin:.6rem 0;border:1px solid rgba(36,87,214,.14);border-radius:16px;background:rgba(255,255,255,.72);padding:0 1.1rem}
+.region-faq summary{cursor:pointer;list-style:none;padding:1rem 0;font-weight:600;color:#0f172a;display:flex;justify-content:space-between;gap:1rem}
+.region-faq summary::-webkit-details-marker{display:none}
+.region-faq summary::after{content:"+";color:#2457d6;font-weight:700}
+.region-faq[open] summary::after{content:"−"}
+.region-faq p{margin:0 0 1rem;color:#475569;line-height:1.65}
+.region-faq summary:focus-visible{outline:2px solid #2457d6;outline-offset:4px;border-radius:6px}
+
 /* ===== SOURCE: Assets/style/43-expenses-overlay-refinement.css ===== */
 /* Triplem VIP Expenses overlay refinement — compact entry actions and transaction detail presentation. */
 /* Expenses overlay refinement: compact pill actions, slimmer optional banner and centered transaction details. */
@@ -15352,6 +15361,28 @@ html[data-theme="dark"] .tm-mk-next.is-ok,.theme-dark .tm-mk-next.is-ok{color:#8
   .workspace-card-menu[aria-expanded="true"],
   .workspace-card-menu:focus-visible{opacity:1!important}
 }
+
+/* ---- Admin > SEO & growth (2026-12-01) ---- */
+.tm-seo-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 10px}
+.tm-seo-list{list-style:none;margin:8px 0 0;padding:0;display:grid}
+.tm-seo-list li{display:grid;gap:2px;padding:9px 0;border-top:1px solid color-mix(in srgb,var(--line,#e2e8f0) 70%,transparent);font-size:.76rem}
+.tm-seo-list li:first-child{border-top:0}
+.tm-seo-list a{font-weight:500;color:var(--primary,#2563eb);overflow-wrap:anywhere}
+.tm-seo-list small{color:var(--muted,#64748b);overflow-wrap:anywhere}
+.tm-seo-issues{display:flex;flex-wrap:wrap;gap:4px}
+.tm-seo-issues em{font-style:normal;font-size:.68rem;padding:2px 8px;border-radius:999px;color:#92400e;background:color-mix(in srgb,#f59e0b 16%,transparent)}
+.tm-seo-ok{font-size:.7rem;color:#15803d}
+.tm-seo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:6px 0 10px}
+.tm-seo-grid label{display:grid;gap:4px;font-size:.72rem;color:var(--muted,#64748b)}
+.tm-seo-link{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:color-mix(in srgb,var(--muted,#64748b) 6%,transparent)}
+.tm-seo-link code{flex:1 1 240px;font-size:.72rem;overflow-wrap:anywhere}
+.tm-seo-ad{padding:10px 0;border-top:1px solid color-mix(in srgb,var(--line,#e2e8f0) 70%,transparent)}
+.tm-seo-ad h4{margin:0 0 6px;font-size:.8rem;font-weight:600}
+.tm-seo-ad h4 small,.tm-seo-ad li small{color:var(--muted,#64748b);font-weight:400}
+.tm-seo-ad ol{margin:0 0 8px;padding-left:20px;font-size:.76rem;display:grid;gap:2px}
+.tm-seo-posts{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.tm-seo-posts li{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:10px;border:1px solid var(--line,#e2e8f0);border-radius:12px}
+.tm-seo-posts p{margin:0;font-size:.78rem;line-height:1.5}
 
 /* ===== SOURCE: Assets/style/79-team-access.css ===== */
 /* Triplem VIP · Team Access v2 (2026-12-01)
