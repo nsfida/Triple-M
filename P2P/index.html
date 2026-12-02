@@ -121,7 +121,28 @@ const PREFIX = 'p2pshare-';
 const CHUNK = 64 * 1024;          // bytes per message
 const READ = 1024 * 1024;         // bytes read from disk at a time
 const HIGH = 8 * 1024 * 1024;     // pause sending above this buffered amount
-const PEER_OPTS = { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] } };
+// Optional relay (TURN) for networks that block direct connections, e.g. mobile data.
+// Only used when a direct link fails. Data stays end-to-end encrypted; the relay can't read it.
+// Example: { urls: 'turn:YOUR_HOST:3478', username: 'USER', credential: 'PASS' }
+const TURN = [];
+const PEER_OPTS = { config: { iceServers: [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  ...TURN
+] } };
+// Watch a connection's network state so failures are explained instead of hanging
+function watchIce(conn, onState) {
+  let tries = 0;
+  const t = setInterval(() => {
+    const pc = conn.peerConnection;
+    if (!pc) { if (++tries > 30) clearInterval(t); return; }
+    clearInterval(t);
+    const report = () => onState(pc.iceConnectionState);
+    pc.addEventListener('iceconnectionstatechange', report);
+    report();
+  }, 200);
+}
+const NAT_MSG = 'Direct connection blocked by the network (common on mobile data). Try the same Wi-Fi, or add a relay server.';
 
 if (!window.Peer) showErr('Could not load the connection library. Check your internet connection and reload.');
 
@@ -170,6 +191,11 @@ function handleReceiver(conn, file) {
   const s = li.querySelector('[data-s]'), bar = li.querySelector('.bar'), fill = bar.querySelector('i');
   let cancelled = false;
 
+  watchIce(conn, st => {
+    if (conn.open) return;
+    if (st === 'checking') s.textContent = 'connecting… (finding a network path)';
+    if (st === 'failed') s.textContent = 'failed — ' + NAT_MSG;
+  });
   conn.on('open', () => {
     s.textContent = 'connected — waiting for them to press Download';
     conn.send(JSON.stringify({ t: 'meta', name: file.name, size: file.size, type: file.type }));
@@ -235,6 +261,11 @@ function startReceiving(code) {
   recvPeer.on('open', () => {
     rConn = recvPeer.connect(PREFIX + code, { reliable: true, serialization: 'raw' });
     const timeout = setTimeout(() => { if (!rConn.open) fail('Couldn\'t reach the sender. Their tab may be closed, or a network is blocking direct connections.'); }, 20000);
+    watchIce(rConn, st => {
+      if (rConn.open) return;
+      if (st === 'checking') pill($('#rStatus'), 'Found the sender, finding a network path…');
+      if (st === 'failed') { clearTimeout(timeout); fail(NAT_MSG); }
+    });
     rConn.on('open', () => { clearTimeout(timeout); pill($('#rStatus'), 'Connected to the sender', 'ok'); });
     rConn.on('data', onData);
     rConn.on('close', () => { if (!finished) fail('The sender went offline.'); });
