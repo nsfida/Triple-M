@@ -224,10 +224,12 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
     <div id="lMenu" class="menu hide" role="menu">
       <button data-m="invite" role="menuitem">My link</button>
       <button data-m="add" role="menuitem">Add someone by link</button>
+      <button data-m="settings" role="menuitem">Settings &amp; network check</button>
       <button data-m="name" role="menuitem">Change my name</button>
       <button data-m="perm" role="menuitem">Check microphone &amp; camera</button>
       <button data-m="notif" role="menuitem">Turn on notifications</button>
       <button data-m="about" role="menuitem">How it works</button>
+      <button data-m="delall" role="menuitem" style="color:var(--red)">Delete all chats</button>
     </div>
     <div class="search"><input id="search" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></div>
     <div id="clist"></div>
@@ -279,6 +281,11 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
     <p id="nameSub">Chat, call and share files directly with people, browser to browser. You get your own private link to share. Everything is stored only on your device.</p>
     <label for="nameIn">Your name</label>
     <input id="nameIn" maxlength="40" autocomplete="nickname" required placeholder="e.g. Ahmed">
+    <details id="restoreBox" style="margin-top:14px"><summary style="cursor:pointer;color:var(--accent2);font-weight:600">I already have a recovery code</summary>
+      <label for="codeIn">Recovery code (gives you your same link in this browser)</label>
+      <input id="codeIn" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" style="font-family:ui-monospace,monospace">
+    </details>
+    <p class="err" id="nameErr" style="color:var(--red);margin:8px 0 0"></p>
     <div class="acts"><button class="btn ghost hide" type="button" id="nameCancel">Cancel</button><button class="btn" type="submit">Continue</button></div>
   </form>
 </div>
@@ -330,8 +337,30 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
     <p>Messages, calls and files travel straight from your device to theirs over one encrypted connection per contact. Free introduction services (several at once, for reliability) only pass the first "hello" so two devices can find each other, and a relay steps in only on networks that block direct connections. Neither can read anything, and the app checks every connection against your contact's identity key.</p>
     <p>There's no server holding messages. A message you send while your contact is offline waits on your device (clock icon) and is delivered automatically the moment you're both online. One tick: sent. Two ticks: delivered. Blue: read.</p>
     <p>Your chats, contacts and identity are stored only in this browser on this device. Clearing browser data deletes them.</p>
-    <p id="relayStat" style="font-weight:600"></p>
     <div class="acts"><button class="btn" id="aboutClose">Got it</button></div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="ov hide" id="setOv">
+  <div class="sheet">
+    <h2>Settings</h2>
+    <label>Your recovery code</label>
+    <div class="code" id="codeShow">•••• •••• •••• ••••</div>
+    <div class="linkrow" style="margin-top:8px"><button class="btn ghost" id="codeReveal">Show</button><button class="btn ghost" id="codeCopy">Copy</button></div>
+    <p style="margin-top:8px;font-size:13px">Your link is made from this code. Enter it in any other browser to get the same link and identity there (chats stay in the browser where they happened). Keep it private: anyone with it can use your link. Use one browser at a time.</p>
+    <label for="tHost">Relay for mobile data (TURN)</label>
+    <input id="tHost" placeholder="Server, e.g. standard.relay.metered.ca" autocomplete="off" spellcheck="false">
+    <input id="tUser" placeholder="Username" autocomplete="off" spellcheck="false" style="margin-top:8px">
+    <input id="tPass" placeholder="Password" type="password" autocomplete="off" style="margin-top:8px">
+    <div class="linkrow" style="margin-top:8px"><button class="btn" id="tSave">Save relay</button></div>
+    <p style="margin-top:8px;font-size:13px">Needed when a phone is on mobile data: carriers block direct connections. Both people should set it.</p>
+    <label>Connection</label>
+    <p id="svcStat" style="font-weight:600;color:var(--ink);margin:0 0 8px"></p>
+    <div class="linkrow"><button class="btn ghost" id="netBtn">Run network check</button></div>
+    <ul id="netOut" style="padding-left:18px;font-size:14px;line-height:1.5;margin:10px 0 0"></ul>
+    <p style="margin-top:16px;font-size:12px">P2P Chat <span id="verL"></span></p>
+    <div class="acts"><button class="btn" id="setClose">Done</button></div>
   </div>
 </div>
 
@@ -399,29 +428,47 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
 
 <div id="toast" class="hide" role="status"></div>
 
+<script>/* @noble/curves 1.6.0 + @noble/hashes 1.5.0 (MIT, Paul Miller) — Ed25519 and Schnorr signatures */
+var Noble=(()=>{var ce=Object.defineProperty;var On=Object.getOwnPropertyDescriptor;var Hn=Object.getOwnPropertyNames;var qn=Object.prototype.hasOwnProperty;var ze=(t,e)=>{for(var n in e)ce(t,n,{get:e[n],enumerable:!0})},Nn=(t,e,n,o)=>{if(e&&typeof e=="object"||typeof e=="function")for(let s of Hn(e))!qn.call(t,s)&&s!==n&&ce(t,s,{get:()=>e[s],enumerable:!(o=On(e,s))||o.enumerable});return t};var Un=t=>Nn(ce({},"__esModule",{value:!0}),t);var Qo={};ze(Qo,{bytesToHex:()=>Ge,ed25519:()=>un,hexToBytes:()=>je,schnorr:()=>Bn,sha256:()=>Dt});function Me(t){if(!Number.isSafeInteger(t)||t<0)throw new Error(`positive integer expected, not ${t}`)}function Cn(t){return t instanceof Uint8Array||t!=null&&typeof t=="object"&&t.constructor.name==="Uint8Array"}function At(t,...e){if(!Cn(t))throw new Error("Uint8Array expected");if(e.length>0&&!e.includes(t.length))throw new Error(`Uint8Array expected of length ${e}, not of length=${t.length}`)}function ke(t){if(typeof t!="function"||typeof t.create!="function")throw new Error("Hash should be wrapped by utils.wrapConstructor");Me(t.outputLen),Me(t.blockLen)}function Ht(t,e=!0){if(t.destroyed)throw new Error("Hash instance has been destroyed");if(e&&t.finished)throw new Error("Hash#digest() has already been called")}function Pe(t,e){At(t);let n=e.outputLen;if(t.length<n)throw new Error(`digestInto() expects output buffer of length at least ${n}`)}var It=typeof globalThis=="object"&&"crypto"in globalThis?globalThis.crypto:void 0;var Yt=t=>new DataView(t.buffer,t.byteOffset,t.byteLength),it=(t,e)=>t<<32-e|t>>>e;var or=new Uint8Array(new Uint32Array([287454020]).buffer)[0]===68;var Dn=Array.from({length:256},(t,e)=>e.toString(16).padStart(2,"0"));function Ge(t){At(t);let e="";for(let n=0;n<t.length;n++)e+=Dn[t[n]];return e}var lt={_0:48,_9:57,_A:65,_F:70,_a:97,_f:102};function $e(t){if(t>=lt._0&&t<=lt._9)return t-lt._0;if(t>=lt._A&&t<=lt._F)return t-(lt._A-10);if(t>=lt._a&&t<=lt._f)return t-(lt._a-10)}function je(t){if(typeof t!="string")throw new Error("hex string expected, got "+typeof t);let e=t.length,n=e/2;if(e%2)throw new Error("padded hex string expected, got unpadded hex of length "+e);let o=new Uint8Array(n);for(let s=0,r=0;s<n;s++,r+=2){let i=$e(t.charCodeAt(r)),f=$e(t.charCodeAt(r+1));if(i===void 0||f===void 0){let c=t[r]+t[r+1];throw new Error('hex string expected, got non-hex character "'+c+'" at index '+r)}o[s]=i*16+f}return o}function Ye(t){if(typeof t!="string")throw new Error(`utf8ToBytes expected string, got ${typeof t}`);return new Uint8Array(new TextEncoder().encode(t))}function Mt(t){return typeof t=="string"&&(t=Ye(t)),At(t),t}function fe(...t){let e=0;for(let o=0;o<t.length;o++){let s=t[o];At(s),e+=s.length}let n=new Uint8Array(e);for(let o=0,s=0;o<t.length;o++){let r=t[o];n.set(r,s),s+=r.length}return n}var qt=class{clone(){return this._cloneInto()}},rr={}.toString;function Wt(t){let e=o=>t().update(Mt(o)).digest(),n=t();return e.outputLen=n.outputLen,e.blockLen=n.blockLen,e.create=()=>t(),e}function Nt(t=32){if(It&&typeof It.getRandomValues=="function")return It.getRandomValues(new Uint8Array(t));if(It&&typeof It.randomBytes=="function")return It.randomBytes(t);throw new Error("crypto.getRandomValues must be defined")}function Zn(t,e,n,o){if(typeof t.setBigUint64=="function")return t.setBigUint64(e,n,o);let s=BigInt(32),r=BigInt(4294967295),i=Number(n>>s&r),f=Number(n&r),c=o?4:0,d=o?0:4;t.setUint32(e+c,i,o),t.setUint32(e+d,f,o)}var We=(t,e,n)=>t&e^~t&n,Ke=(t,e,n)=>t&e^t&n^e&n,Ut=class extends qt{constructor(e,n,o,s){super(),this.blockLen=e,this.outputLen=n,this.padOffset=o,this.isLE=s,this.finished=!1,this.length=0,this.pos=0,this.destroyed=!1,this.buffer=new Uint8Array(e),this.view=Yt(this.buffer)}update(e){Ht(this);let{view:n,buffer:o,blockLen:s}=this;e=Mt(e);let r=e.length;for(let i=0;i<r;){let f=Math.min(s-this.pos,r-i);if(f===s){let c=Yt(e);for(;s<=r-i;i+=s)this.process(c,i);continue}o.set(e.subarray(i,i+f),this.pos),this.pos+=f,i+=f,this.pos===s&&(this.process(n,0),this.pos=0)}return this.length+=e.length,this.roundClean(),this}digestInto(e){Ht(this),Pe(e,this),this.finished=!0;let{buffer:n,view:o,blockLen:s,isLE:r}=this,{pos:i}=this;n[i++]=128,this.buffer.subarray(i).fill(0),this.padOffset>s-i&&(this.process(o,0),i=0);for(let x=i;x<s;x++)n[x]=0;Zn(o,s-8,BigInt(this.length*8),r),this.process(o,0);let f=Yt(e),c=this.outputLen;if(c%4)throw new Error("_sha2: outputLen should be aligned to 32bit");let d=c/4,a=this.get();if(d>a.length)throw new Error("_sha2: outputLen bigger than state");for(let x=0;x<d;x++)f.setUint32(4*x,a[x],r)}digest(){let{buffer:e,outputLen:n}=this;this.digestInto(e);let o=e.slice(0,n);return this.destroy(),o}_cloneInto(e){e||(e=new this.constructor),e.set(...this.get());let{blockLen:n,buffer:o,length:s,finished:r,destroyed:i,pos:f}=this;return e.length=s,e.pos=f,e.finished=r,e.destroyed=i,s%n&&e.buffer.set(o),e}};var Kt=BigInt(4294967295),ae=BigInt(32);function Xe(t,e=!1){return e?{h:Number(t&Kt),l:Number(t>>ae&Kt)}:{h:Number(t>>ae&Kt)|0,l:Number(t&Kt)|0}}function Vn(t,e=!1){let n=new Uint32Array(t.length),o=new Uint32Array(t.length);for(let s=0;s<t.length;s++){let{h:r,l:i}=Xe(t[s],e);[n[s],o[s]]=[r,i]}return[n,o]}var zn=(t,e)=>BigInt(t>>>0)<<ae|BigInt(e>>>0),Mn=(t,e,n)=>t>>>n,kn=(t,e,n)=>t<<32-n|e>>>n,Pn=(t,e,n)=>t>>>n|e<<32-n,$n=(t,e,n)=>t<<32-n|e>>>n,Gn=(t,e,n)=>t<<64-n|e>>>n-32,jn=(t,e,n)=>t>>>n-32|e<<64-n,Yn=(t,e)=>e,Wn=(t,e)=>t,Kn=(t,e,n)=>t<<n|e>>>32-n,Xn=(t,e,n)=>e<<n|t>>>32-n,Qn=(t,e,n)=>e<<n-32|t>>>64-n,Jn=(t,e,n)=>t<<n-32|e>>>64-n;function Fn(t,e,n,o){let s=(e>>>0)+(o>>>0);return{h:t+n+(s/2**32|0)|0,l:s|0}}var to=(t,e,n)=>(t>>>0)+(e>>>0)+(n>>>0),eo=(t,e,n,o)=>e+n+o+(t/2**32|0)|0,no=(t,e,n,o)=>(t>>>0)+(e>>>0)+(n>>>0)+(o>>>0),oo=(t,e,n,o,s)=>e+n+o+s+(t/2**32|0)|0,ro=(t,e,n,o,s)=>(t>>>0)+(e>>>0)+(n>>>0)+(o>>>0)+(s>>>0),so=(t,e,n,o,s,r)=>e+n+o+s+r+(t/2**32|0)|0;var io={fromBig:Xe,split:Vn,toBig:zn,shrSH:Mn,shrSL:kn,rotrSH:Pn,rotrSL:$n,rotrBH:Gn,rotrBL:jn,rotr32H:Yn,rotr32L:Wn,rotlSH:Kn,rotlSL:Xn,rotlBH:Qn,rotlBL:Jn,add:Fn,add3L:to,add3H:eo,add4L:no,add4H:oo,add5H:so,add5L:ro},q=io;var[co,fo]=q.split(["0x428a2f98d728ae22","0x7137449123ef65cd","0xb5c0fbcfec4d3b2f","0xe9b5dba58189dbbc","0x3956c25bf348b538","0x59f111f1b605d019","0x923f82a4af194f9b","0xab1c5ed5da6d8118","0xd807aa98a3030242","0x12835b0145706fbe","0x243185be4ee4b28c","0x550c7dc3d5ffb4e2","0x72be5d74f27b896f","0x80deb1fe3b1696b1","0x9bdc06a725c71235","0xc19bf174cf692694","0xe49b69c19ef14ad2","0xefbe4786384f25e3","0x0fc19dc68b8cd5b5","0x240ca1cc77ac9c65","0x2de92c6f592b0275","0x4a7484aa6ea6e483","0x5cb0a9dcbd41fbd4","0x76f988da831153b5","0x983e5152ee66dfab","0xa831c66d2db43210","0xb00327c898fb213f","0xbf597fc7beef0ee4","0xc6e00bf33da88fc2","0xd5a79147930aa725","0x06ca6351e003826f","0x142929670a0e6e70","0x27b70a8546d22ffc","0x2e1b21385c26c926","0x4d2c6dfc5ac42aed","0x53380d139d95b3df","0x650a73548baf63de","0x766a0abb3c77b2a8","0x81c2c92e47edaee6","0x92722c851482353b","0xa2bfe8a14cf10364","0xa81a664bbc423001","0xc24b8b70d0f89791","0xc76c51a30654be30","0xd192e819d6ef5218","0xd69906245565a910","0xf40e35855771202a","0x106aa07032bbd1b8","0x19a4c116b8d2d0c8","0x1e376c085141ab53","0x2748774cdf8eeb99","0x34b0bcb5e19b48a8","0x391c0cb3c5c95a63","0x4ed8aa4ae3418acb","0x5b9cca4f7763e373","0x682e6ff3d6b2b8a3","0x748f82ee5defb2fc","0x78a5636f43172f60","0x84c87814a1f0ab72","0x8cc702081a6439ec","0x90befffa23631e28","0xa4506cebde82bde9","0xbef9a3f7b2c67915","0xc67178f2e372532b","0xca273eceea26619c","0xd186b8c721c0c207","0xeada7dd6cde0eb1e","0xf57d4f7fee6ed178","0x06f067aa72176fba","0x0a637dc5a2c898a6","0x113f9804bef90dae","0x1b710b35131c471b","0x28db77f523047d84","0x32caab7b40c72493","0x3c9ebe0a15c9bebc","0x431d67c49c100d4c","0x4cc5d4becb3e42b6","0x597f299cfc657e2a","0x5fcb6fab3ad6faec","0x6c44198c4a475817"].map(t=>BigInt(t))),mt=new Uint32Array(80),gt=new Uint32Array(80),ue=class extends Ut{constructor(){super(128,64,16,!1),this.Ah=1779033703,this.Al=-205731576,this.Bh=-1150833019,this.Bl=-2067093701,this.Ch=1013904242,this.Cl=-23791573,this.Dh=-1521486534,this.Dl=1595750129,this.Eh=1359893119,this.El=-1377402159,this.Fh=-1694144372,this.Fl=725511199,this.Gh=528734635,this.Gl=-79577749,this.Hh=1541459225,this.Hl=327033209}get(){let{Ah:e,Al:n,Bh:o,Bl:s,Ch:r,Cl:i,Dh:f,Dl:c,Eh:d,El:a,Fh:x,Fl:h,Gh:B,Gl:N,Hh:w,Hl:l}=this;return[e,n,o,s,r,i,f,c,d,a,x,h,B,N,w,l]}set(e,n,o,s,r,i,f,c,d,a,x,h,B,N,w,l){this.Ah=e|0,this.Al=n|0,this.Bh=o|0,this.Bl=s|0,this.Ch=r|0,this.Cl=i|0,this.Dh=f|0,this.Dl=c|0,this.Eh=d|0,this.El=a|0,this.Fh=x|0,this.Fl=h|0,this.Gh=B|0,this.Gl=N|0,this.Hh=w|0,this.Hl=l|0}process(e,n){for(let p=0;p<16;p++,n+=4)mt[p]=e.getUint32(n),gt[p]=e.getUint32(n+=4);for(let p=16;p<80;p++){let A=mt[p-15]|0,H=gt[p-15]|0,T=q.rotrSH(A,H,1)^q.rotrSH(A,H,8)^q.shrSH(A,H,7),_=q.rotrSL(A,H,1)^q.rotrSL(A,H,8)^q.shrSL(A,H,7),I=mt[p-2]|0,R=gt[p-2]|0,j=q.rotrSH(I,R,19)^q.rotrBH(I,R,61)^q.shrSH(I,R,6),V=q.rotrSL(I,R,19)^q.rotrBL(I,R,61)^q.shrSL(I,R,6),U=q.add4L(_,V,gt[p-7],gt[p-16]),Y=q.add4H(U,T,j,mt[p-7],mt[p-16]);mt[p]=Y|0,gt[p]=U|0}let{Ah:o,Al:s,Bh:r,Bl:i,Ch:f,Cl:c,Dh:d,Dl:a,Eh:x,El:h,Fh:B,Fl:N,Gh:w,Gl:l,Hh:g,Hl:S}=this;for(let p=0;p<80;p++){let A=q.rotrSH(x,h,14)^q.rotrSH(x,h,18)^q.rotrBH(x,h,41),H=q.rotrSL(x,h,14)^q.rotrSL(x,h,18)^q.rotrBL(x,h,41),T=x&B^~x&w,_=h&N^~h&l,I=q.add5L(S,H,_,fo[p],gt[p]),R=q.add5H(I,g,A,T,co[p],mt[p]),j=I|0,V=q.rotrSH(o,s,28)^q.rotrBH(o,s,34)^q.rotrBH(o,s,39),U=q.rotrSL(o,s,28)^q.rotrBL(o,s,34)^q.rotrBL(o,s,39),Y=o&r^o&f^r&f,y=s&i^s&c^i&c;g=w|0,S=l|0,w=B|0,l=N|0,B=x|0,N=h|0,{h:x,l:h}=q.add(d|0,a|0,R|0,j|0),d=f|0,a=c|0,f=r|0,c=i|0,r=o|0,i=s|0;let E=q.add3L(j,U,y);o=q.add3H(E,R,V,Y),s=E|0}({h:o,l:s}=q.add(this.Ah|0,this.Al|0,o|0,s|0)),{h:r,l:i}=q.add(this.Bh|0,this.Bl|0,r|0,i|0),{h:f,l:c}=q.add(this.Ch|0,this.Cl|0,f|0,c|0),{h:d,l:a}=q.add(this.Dh|0,this.Dl|0,d|0,a|0),{h:x,l:h}=q.add(this.Eh|0,this.El|0,x|0,h|0),{h:B,l:N}=q.add(this.Fh|0,this.Fl|0,B|0,N|0),{h:w,l}=q.add(this.Gh|0,this.Gl|0,w|0,l|0),{h:g,l:S}=q.add(this.Hh|0,this.Hl|0,g|0,S|0),this.set(o,s,r,i,f,c,d,a,x,h,B,N,w,l,g,S)}roundClean(){mt.fill(0),gt.fill(0)}destroy(){this.buffer.fill(0),this.set(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)}};var Qe=Wt(()=>new ue);var Qt={};ze(Qt,{aInRange:()=>tt,abool:()=>ct,abytes:()=>Ct,bitGet:()=>bo,bitLen:()=>be,bitMask:()=>kt,bitSet:()=>po,bytesToHex:()=>xt,bytesToNumberBE:()=>rt,bytesToNumberLE:()=>yt,concatBytes:()=>st,createHmacDrbg:()=>pe,ensureBytes:()=>k,equalBytes:()=>ho,hexToBytes:()=>Rt,hexToNumber:()=>xe,inRange:()=>Et,isBytes:()=>wt,memoized:()=>Tt,notImplemented:()=>go,numberToBytesBE:()=>ft,numberToBytesLE:()=>Lt,numberToHexUnpadded:()=>_t,numberToVarBytesBE:()=>lo,utf8ToBytes:()=>xo,validateObject:()=>ut});var he=BigInt(0),Xt=BigInt(1),ao=BigInt(2);function wt(t){return t instanceof Uint8Array||t!=null&&typeof t=="object"&&t.constructor.name==="Uint8Array"}function Ct(t){if(!wt(t))throw new Error("Uint8Array expected")}function ct(t,e){if(typeof e!="boolean")throw new Error(`${t} must be valid boolean, got "${e}".`)}var uo=Array.from({length:256},(t,e)=>e.toString(16).padStart(2,"0"));function xt(t){Ct(t);let e="";for(let n=0;n<t.length;n++)e+=uo[t[n]];return e}function _t(t){let e=t.toString(16);return e.length&1?`0${e}`:e}function xe(t){if(typeof t!="string")throw new Error("hex string expected, got "+typeof t);return BigInt(t===""?"0":`0x${t}`)}var ht={_0:48,_9:57,_A:65,_F:70,_a:97,_f:102};function Je(t){if(t>=ht._0&&t<=ht._9)return t-ht._0;if(t>=ht._A&&t<=ht._F)return t-(ht._A-10);if(t>=ht._a&&t<=ht._f)return t-(ht._a-10)}function Rt(t){if(typeof t!="string")throw new Error("hex string expected, got "+typeof t);let e=t.length,n=e/2;if(e%2)throw new Error("padded hex string expected, got unpadded hex of length "+e);let o=new Uint8Array(n);for(let s=0,r=0;s<n;s++,r+=2){let i=Je(t.charCodeAt(r)),f=Je(t.charCodeAt(r+1));if(i===void 0||f===void 0){let c=t[r]+t[r+1];throw new Error('hex string expected, got non-hex character "'+c+'" at index '+r)}o[s]=i*16+f}return o}function rt(t){return xe(xt(t))}function yt(t){return Ct(t),xe(xt(Uint8Array.from(t).reverse()))}function ft(t,e){return Rt(t.toString(16).padStart(e*2,"0"))}function Lt(t,e){return ft(t,e).reverse()}function lo(t){return Rt(_t(t))}function k(t,e,n){let o;if(typeof e=="string")try{o=Rt(e)}catch(r){throw new Error(`${t} must be valid hex string, got "${e}". Cause: ${r}`)}else if(wt(e))o=Uint8Array.from(e);else throw new Error(`${t} must be hex string or Uint8Array`);let s=o.length;if(typeof n=="number"&&s!==n)throw new Error(`${t} expected ${n} bytes, got ${s}`);return o}function st(...t){let e=0;for(let o=0;o<t.length;o++){let s=t[o];Ct(s),e+=s.length}let n=new Uint8Array(e);for(let o=0,s=0;o<t.length;o++){let r=t[o];n.set(r,s),s+=r.length}return n}function ho(t,e){if(t.length!==e.length)return!1;let n=0;for(let o=0;o<t.length;o++)n|=t[o]^e[o];return n===0}function xo(t){if(typeof t!="string")throw new Error(`utf8ToBytes expected string, got ${typeof t}`);return new Uint8Array(new TextEncoder().encode(t))}var de=t=>typeof t=="bigint"&&he<=t;function Et(t,e,n){return de(t)&&de(e)&&de(n)&&e<=t&&t<n}function tt(t,e,n,o){if(!Et(e,n,o))throw new Error(`expected valid ${t}: ${n} <= n < ${o}, got ${typeof e} ${e}`)}function be(t){let e;for(e=0;t>he;t>>=Xt,e+=1);return e}function bo(t,e){return t>>BigInt(e)&Xt}function po(t,e,n){return t|(n?Xt:he)<<BigInt(e)}var kt=t=>(ao<<BigInt(t-1))-Xt,le=t=>new Uint8Array(t),Fe=t=>Uint8Array.from(t);function pe(t,e,n){if(typeof t!="number"||t<2)throw new Error("hashLen must be a number");if(typeof e!="number"||e<2)throw new Error("qByteLen must be a number");if(typeof n!="function")throw new Error("hmacFn must be a function");let o=le(t),s=le(t),r=0,i=()=>{o.fill(1),s.fill(0),r=0},f=(...x)=>n(s,o,...x),c=(x=le())=>{s=f(Fe([0]),x),o=f(),x.length!==0&&(s=f(Fe([1]),x),o=f())},d=()=>{if(r++>=1e3)throw new Error("drbg: tried 1000 values");let x=0,h=[];for(;x<e;){o=f();let B=o.slice();h.push(B),x+=o.length}return st(...h)};return(x,h)=>{i(),c(x);let B;for(;!(B=h(d()));)c();return i(),B}}var mo={bigint:t=>typeof t=="bigint",function:t=>typeof t=="function",boolean:t=>typeof t=="boolean",string:t=>typeof t=="string",stringOrUint8Array:t=>typeof t=="string"||wt(t),isSafeInteger:t=>Number.isSafeInteger(t),array:t=>Array.isArray(t),field:(t,e)=>e.Fp.isValid(t),hash:t=>typeof t=="function"&&Number.isSafeInteger(t.outputLen)};function ut(t,e,n={}){let o=(s,r,i)=>{let f=mo[r];if(typeof f!="function")throw new Error(`Invalid validator "${r}", expected function`);let c=t[s];if(!(i&&c===void 0)&&!f(c,t))throw new Error(`Invalid param ${String(s)}=${c} (${typeof c}), expected ${r}`)};for(let[s,r]of Object.entries(e))o(s,r,!1);for(let[s,r]of Object.entries(n))o(s,r,!0);return t}var go=()=>{throw new Error("not implemented")};function Tt(t){let e=new WeakMap;return(n,...o)=>{let s=e.get(n);if(s!==void 0)return s;let r=t(n,...o);return e.set(n,r),r}}var K=BigInt(0),$=BigInt(1),Ot=BigInt(2),wo=BigInt(3),me=BigInt(4),tn=BigInt(5),en=BigInt(8),yo=BigInt(9),Eo=BigInt(16);function z(t,e){let n=t%e;return n>=K?n:e+n}function Bo(t,e,n){if(n<=K||e<K)throw new Error("Expected power/modulo > 0");if(n===$)return K;let o=$;for(;e>K;)e&$&&(o=o*t%n),t=t*t%n,e>>=$;return o}function G(t,e,n){let o=t;for(;e-- >K;)o*=o,o%=n;return o}function Jt(t,e){if(t===K||e<=K)throw new Error(`invert: expected positive integers, got n=${t} mod=${e}`);let n=z(t,e),o=e,s=K,r=$,i=$,f=K;for(;n!==K;){let d=o/n,a=o%n,x=s-i*d,h=r-f*d;o=n,n=a,s=i,r=f,i=x,f=h}if(o!==$)throw new Error("invert: does not exist");return z(s,e)}function vo(t){let e=(t-$)/Ot,n,o,s;for(n=t-$,o=0;n%Ot===K;n/=Ot,o++);for(s=Ot;s<t&&Bo(s,e,t)!==t-$;s++);if(o===1){let i=(t+$)/me;return function(c,d){let a=c.pow(d,i);if(!c.eql(c.sqr(a),d))throw new Error("Cannot find square root");return a}}let r=(n+$)/Ot;return function(f,c){if(f.pow(c,e)===f.neg(f.ONE))throw new Error("Cannot find square root");let d=o,a=f.pow(f.mul(f.ONE,s),n),x=f.pow(c,r),h=f.pow(c,n);for(;!f.eql(h,f.ONE);){if(f.eql(h,f.ZERO))return f.ZERO;let B=1;for(let w=f.sqr(h);B<d&&!f.eql(w,f.ONE);B++)w=f.sqr(w);let N=f.pow(a,$<<BigInt(d-B-1));a=f.sqr(N),x=f.mul(x,N),h=f.mul(h,a),d=B}return x}}function So(t){if(t%me===wo){let e=(t+$)/me;return function(o,s){let r=o.pow(s,e);if(!o.eql(o.sqr(r),s))throw new Error("Cannot find square root");return r}}if(t%en===tn){let e=(t-tn)/en;return function(o,s){let r=o.mul(s,Ot),i=o.pow(r,e),f=o.mul(s,i),c=o.mul(o.mul(f,Ot),i),d=o.mul(f,o.sub(c,o.ONE));if(!o.eql(o.sqr(d),s))throw new Error("Cannot find square root");return d}}return t%Eo,vo(t)}var nn=(t,e)=>(z(t,e)&$)===$,Ao=["create","isValid","is0","neg","inv","sqrt","sqr","eql","add","sub","mul","pow","div","addN","subN","mulN","sqrN"];function ge(t){let e={ORDER:"bigint",MASK:"bigint",BYTES:"isSafeInteger",BITS:"isSafeInteger"},n=Ao.reduce((o,s)=>(o[s]="function",o),e);return ut(t,n)}function Io(t,e,n){if(n<K)throw new Error("Expected power > 0");if(n===K)return t.ONE;if(n===$)return e;let o=t.ONE,s=e;for(;n>K;)n&$&&(o=t.mul(o,s)),s=t.sqr(s),n>>=$;return o}function _o(t,e){let n=new Array(e.length),o=e.reduce((r,i,f)=>t.is0(i)?r:(n[f]=r,t.mul(r,i)),t.ONE),s=t.inv(o);return e.reduceRight((r,i,f)=>t.is0(i)?r:(n[f]=t.mul(r,n[f]),t.mul(r,i)),s),n}function we(t,e){let n=e!==void 0?e:t.toString(2).length,o=Math.ceil(n/8);return{nBitLength:n,nByteLength:o}}function Bt(t,e,n=!1,o={}){if(t<=K)throw new Error(`Expected Field ORDER > 0, got ${t}`);let{nBitLength:s,nByteLength:r}=we(t,e);if(r>2048)throw new Error("Field lengths over 2048 bytes are not supported");let i=So(t),f=Object.freeze({ORDER:t,BITS:s,BYTES:r,MASK:kt(s),ZERO:K,ONE:$,create:c=>z(c,t),isValid:c=>{if(typeof c!="bigint")throw new Error(`Invalid field element: expected bigint, got ${typeof c}`);return K<=c&&c<t},is0:c=>c===K,isOdd:c=>(c&$)===$,neg:c=>z(-c,t),eql:(c,d)=>c===d,sqr:c=>z(c*c,t),add:(c,d)=>z(c+d,t),sub:(c,d)=>z(c-d,t),mul:(c,d)=>z(c*d,t),pow:(c,d)=>Io(f,c,d),div:(c,d)=>z(c*Jt(d,t),t),sqrN:c=>c*c,addN:(c,d)=>c+d,subN:(c,d)=>c-d,mulN:(c,d)=>c*d,inv:c=>Jt(c,t),sqrt:o.sqrt||(c=>i(f,c)),invertBatch:c=>_o(f,c),cmov:(c,d,a)=>a?d:c,toBytes:c=>n?Lt(c,r):ft(c,r),fromBytes:c=>{if(c.length!==r)throw new Error(`Fp.fromBytes: expected ${r}, got ${c.length}`);return n?yt(c):rt(c)}});return Object.freeze(f)}function on(t){if(typeof t!="bigint")throw new Error("field order must be bigint");let e=t.toString(2).length;return Math.ceil(e/8)}function ye(t){let e=on(t);return e+Math.ceil(e/2)}function rn(t,e,n=!1){let o=t.length,s=on(e),r=ye(e);if(o<16||o<r||o>1024)throw new Error(`expected ${r}-1024 bytes of input, got ${o}`);let i=n?rt(t):yt(t),f=z(i,e-$)+$;return n?Lt(f,s):ft(f,s)}var Lo=BigInt(0),Ee=BigInt(1),Be=new WeakMap,sn=new WeakMap;function Ft(t,e){let n=(r,i)=>{let f=i.negate();return r?f:i},o=r=>{if(!Number.isSafeInteger(r)||r<=0||r>e)throw new Error(`Wrong window size=${r}, should be [1..${e}]`)},s=r=>{o(r);let i=Math.ceil(e/r)+1,f=2**(r-1);return{windows:i,windowSize:f}};return{constTimeNegate:n,unsafeLadder(r,i){let f=t.ZERO,c=r;for(;i>Lo;)i&Ee&&(f=f.add(c)),c=c.double(),i>>=Ee;return f},precomputeWindow(r,i){let{windows:f,windowSize:c}=s(i),d=[],a=r,x=a;for(let h=0;h<f;h++){x=a,d.push(x);for(let B=1;B<c;B++)x=x.add(a),d.push(x);a=x.double()}return d},wNAF(r,i,f){let{windows:c,windowSize:d}=s(r),a=t.ZERO,x=t.BASE,h=BigInt(2**r-1),B=2**r,N=BigInt(r);for(let w=0;w<c;w++){let l=w*d,g=Number(f&h);f>>=N,g>d&&(g-=B,f+=Ee);let S=l,p=l+Math.abs(g)-1,A=w%2!==0,H=g<0;g===0?x=x.add(n(A,i[S])):a=a.add(n(H,i[p]))}return{p:a,f:x}},wNAFCached(r,i,f){let c=sn.get(r)||1,d=Be.get(r);return d||(d=this.precomputeWindow(r,c),c!==1&&Be.set(r,f(d))),this.wNAF(c,d,i)},setWindowSize(r,i){o(i),sn.set(r,i),Be.delete(r)}}}function te(t,e,n,o){if(!Array.isArray(n)||!Array.isArray(o)||o.length!==n.length)throw new Error("arrays of points and scalars must have equal length");o.forEach((a,x)=>{if(!e.isValid(a))throw new Error(`wrong scalar at index ${x}`)}),n.forEach((a,x)=>{if(!(a instanceof t))throw new Error(`wrong point at index ${x}`)});let s=be(BigInt(n.length)),r=s>12?s-3:s>4?s-2:s?2:1,i=(1<<r)-1,f=new Array(i+1).fill(t.ZERO),c=Math.floor((e.BITS-1)/r)*r,d=t.ZERO;for(let a=c;a>=0;a-=r){f.fill(t.ZERO);for(let h=0;h<o.length;h++){let B=o[h],N=Number(B>>BigInt(a)&BigInt(i));f[N]=f[N].add(n[h])}let x=t.ZERO;for(let h=f.length-1,B=t.ZERO;h>0;h--)B=B.add(f[h]),x=x.add(B);if(d=d.add(x),a!==0)for(let h=0;h<r;h++)d=d.double()}return d}function Pt(t){return ge(t.Fp),ut(t,{n:"bigint",h:"bigint",Gx:"field",Gy:"field"},{nBitLength:"isSafeInteger",nByteLength:"isSafeInteger"}),Object.freeze({...we(t.n,t.nBitLength),...t,p:t.Fp.ORDER})}var at=BigInt(0),ot=BigInt(1),ee=BigInt(2),To=BigInt(8),Oo={zip215:!0};function Ho(t){let e=Pt(t);return ut(t,{hash:"function",a:"bigint",d:"bigint",randomBytes:"function"},{adjustScalarBytes:"function",domain:"function",uvRatio:"function",mapToCurve:"function"}),Object.freeze({...e})}function cn(t){let e=Ho(t),{Fp:n,n:o,prehash:s,hash:r,randomBytes:i,nByteLength:f,h:c}=e,d=ee<<BigInt(f*8)-ot,a=n.create,x=Bt(e.n,e.nBitLength),h=e.uvRatio||((b,u)=>{try{return{isValid:!0,value:n.sqrt(b*n.inv(u))}}catch{return{isValid:!1,value:at}}}),B=e.adjustScalarBytes||(b=>b),N=e.domain||((b,u,m)=>{if(ct("phflag",m),u.length||m)throw new Error("Contexts/pre-hash are not supported");return b});function w(b,u){tt("coordinate "+b,u,at,d)}function l(b){if(!(b instanceof p))throw new Error("ExtendedPoint expected")}let g=Tt((b,u)=>{let{ex:m,ey:v,ez:L}=b,O=b.is0();u==null&&(u=O?To:n.inv(L));let C=a(m*u),Z=a(v*u),D=a(L*u);if(O)return{x:at,y:ot};if(D!==ot)throw new Error("invZ was invalid");return{x:C,y:Z}}),S=Tt(b=>{let{a:u,d:m}=e;if(b.is0())throw new Error("bad point: ZERO");let{ex:v,ey:L,ez:O,et:C}=b,Z=a(v*v),D=a(L*L),M=a(O*O),P=a(M*M),X=a(Z*u),Q=a(M*a(X+D)),F=a(P+a(m*a(Z*D)));if(Q!==F)throw new Error("bad point: equation left != right (1)");let et=a(v*L),W=a(O*C);if(et!==W)throw new Error("bad point: equation left != right (2)");return!0});class p{constructor(u,m,v,L){this.ex=u,this.ey=m,this.ez=v,this.et=L,w("x",u),w("y",m),w("z",v),w("t",L),Object.freeze(this)}get x(){return this.toAffine().x}get y(){return this.toAffine().y}static fromAffine(u){if(u instanceof p)throw new Error("extended point not allowed");let{x:m,y:v}=u||{};return w("x",m),w("y",v),new p(m,v,ot,a(m*v))}static normalizeZ(u){let m=n.invertBatch(u.map(v=>v.ez));return u.map((v,L)=>v.toAffine(m[L])).map(p.fromAffine)}static msm(u,m){return te(p,x,u,m)}_setWindowSize(u){T.setWindowSize(this,u)}assertValidity(){S(this)}equals(u){l(u);let{ex:m,ey:v,ez:L}=this,{ex:O,ey:C,ez:Z}=u,D=a(m*Z),M=a(O*L),P=a(v*Z),X=a(C*L);return D===M&&P===X}is0(){return this.equals(p.ZERO)}negate(){return new p(a(-this.ex),this.ey,this.ez,a(-this.et))}double(){let{a:u}=e,{ex:m,ey:v,ez:L}=this,O=a(m*m),C=a(v*v),Z=a(ee*a(L*L)),D=a(u*O),M=m+v,P=a(a(M*M)-O-C),X=D+C,Q=X-Z,F=D-C,et=a(P*Q),W=a(X*F),nt=a(P*F),dt=a(Q*X);return new p(et,W,dt,nt)}add(u){l(u);let{a:m,d:v}=e,{ex:L,ey:O,ez:C,et:Z}=this,{ex:D,ey:M,ez:P,et:X}=u;if(m===BigInt(-1)){let qe=a((O-L)*(M+D)),Ne=a((O+L)*(M-D)),ie=a(Ne-qe);if(ie===at)return this.double();let Ue=a(C*ee*X),Ce=a(Z*ee*P),De=Ce+Ue,Ze=Ne+qe,Ve=Ce-Ue,_n=a(De*ie),Rn=a(Ze*Ve),Ln=a(De*Ve),Tn=a(ie*Ze);return new p(_n,Rn,Tn,Ln)}let Q=a(L*D),F=a(O*M),et=a(Z*v*X),W=a(C*P),nt=a((L+O)*(D+M)-Q-F),dt=W-et,Vt=W+et,zt=a(F-m*Q),vn=a(nt*dt),Sn=a(Vt*zt),An=a(nt*zt),In=a(dt*Vt);return new p(vn,Sn,In,An)}subtract(u){return this.add(u.negate())}wNAF(u){return T.wNAFCached(this,u,p.normalizeZ)}multiply(u){let m=u;tt("scalar",m,ot,o);let{p:v,f:L}=this.wNAF(m);return p.normalizeZ([v,L])[0]}multiplyUnsafe(u){let m=u;return tt("scalar",m,at,o),m===at?H:this.equals(H)||m===ot?this:this.equals(A)?this.wNAF(m).p:T.unsafeLadder(this,m)}isSmallOrder(){return this.multiplyUnsafe(c).is0()}isTorsionFree(){return T.unsafeLadder(this,o).is0()}toAffine(u){return g(this,u)}clearCofactor(){let{h:u}=e;return u===ot?this:this.multiplyUnsafe(u)}static fromHex(u,m=!1){let{d:v,a:L}=e,O=n.BYTES;u=k("pointHex",u,O),ct("zip215",m);let C=u.slice(),Z=u[O-1];C[O-1]=Z&-129;let D=yt(C),M=m?d:n.ORDER;tt("pointHex.y",D,at,M);let P=a(D*D),X=a(P-ot),Q=a(v*P-L),{isValid:F,value:et}=h(X,Q);if(!F)throw new Error("Point.fromHex: invalid y coordinate");let W=(et&ot)===ot,nt=(Z&128)!==0;if(!m&&et===at&&nt)throw new Error("Point.fromHex: x=0 and x_0=1");return nt!==W&&(et=a(-et)),p.fromAffine({x:et,y:D})}static fromPrivateKey(u){return R(u).point}toRawBytes(){let{x:u,y:m}=this.toAffine(),v=Lt(m,n.BYTES);return v[v.length-1]|=u&ot?128:0,v}toHex(){return xt(this.toRawBytes())}}p.BASE=new p(e.Gx,e.Gy,ot,a(e.Gx*e.Gy)),p.ZERO=new p(at,ot,ot,at);let{BASE:A,ZERO:H}=p,T=Ft(p,f*8);function _(b){return z(b,o)}function I(b){return _(yt(b))}function R(b){let u=f;b=k("private key",b,u);let m=k("hashed private key",r(b),2*u),v=B(m.slice(0,u)),L=m.slice(u,2*u),O=I(v),C=A.multiply(O),Z=C.toRawBytes();return{head:v,prefix:L,scalar:O,point:C,pointBytes:Z}}function j(b){return R(b).pointBytes}function V(b=new Uint8Array,...u){let m=st(...u);return I(r(N(m,k("context",b),!!s)))}function U(b,u,m={}){b=k("message",b),s&&(b=s(b));let{prefix:v,scalar:L,pointBytes:O}=R(u),C=V(m.context,v,b),Z=A.multiply(C).toRawBytes(),D=V(m.context,Z,O,b),M=_(C+D*L);tt("signature.s",M,at,o);let P=st(Z,Lt(M,n.BYTES));return k("result",P,f*2)}let Y=Oo;function y(b,u,m,v=Y){let{context:L,zip215:O}=v,C=n.BYTES;b=k("signature",b,2*C),u=k("message",u),O!==void 0&&ct("zip215",O),s&&(u=s(u));let Z=yt(b.slice(C,2*C)),D,M,P;try{D=p.fromHex(m,O),M=p.fromHex(b.slice(0,C),O),P=A.multiplyUnsafe(Z)}catch{return!1}if(!O&&D.isSmallOrder())return!1;let X=V(L,M.toRawBytes(),D.toRawBytes(),u);return M.add(D.multiplyUnsafe(X)).subtract(P).clearCofactor().equals(p.ZERO)}return A._setWindowSize(8),{CURVE:e,getPublicKey:j,sign:U,verify:y,ExtendedPoint:p,utils:{getExtendedPublicKey:R,randomPrivateKey:()=>i(n.BYTES),precompute(b=8,u=p.BASE){return u._setWindowSize(b),u.multiply(BigInt(3)),u}}}}var ve=BigInt("57896044618658097711785492504343953926634992332820282019728792003956564819949"),fn=BigInt("19681161376707505956807079304988542015446066515923890162744021073123829784752"),_r=BigInt(0),qo=BigInt(1),an=BigInt(2),Rr=BigInt(3),No=BigInt(5),Uo=BigInt(8);function Co(t){let e=BigInt(10),n=BigInt(20),o=BigInt(40),s=BigInt(80),r=ve,f=t*t%r*t%r,c=G(f,an,r)*f%r,d=G(c,qo,r)*t%r,a=G(d,No,r)*d%r,x=G(a,e,r)*a%r,h=G(x,n,r)*x%r,B=G(h,o,r)*h%r,N=G(B,s,r)*B%r,w=G(N,s,r)*B%r,l=G(w,e,r)*a%r;return{pow_p_5_8:G(l,an,r)*t%r,b2:f}}function Do(t){return t[0]&=248,t[31]&=127,t[31]|=64,t}function Zo(t,e){let n=ve,o=z(e*e*e,n),s=z(o*o*e,n),r=Co(t*s).pow_p_5_8,i=z(t*o*r,n),f=z(e*i*i,n),c=i,d=z(i*fn,n),a=f===t,x=f===z(-t,n),h=f===z(-t*fn,n);return a&&(i=c),(x||h)&&(i=d),nn(i,n)&&(i=z(-i,n)),{isValid:a||x,value:i}}var Vo=Bt(ve,void 0,!0),zo={a:BigInt(-1),d:BigInt("37095705934669439343138083508754565189542113879843219016388785533085940283555"),Fp:Vo,n:BigInt("7237005577332262213973186563042994240857116359379907606001950938285454250989"),h:Uo,Gx:BigInt("15112221349535400772501151409588531511454012693041857206046113283949847762202"),Gy:BigInt("46316835694926478169428394003475163141307993866256225615783033603165251855960"),hash:Qe,randomBytes:Nt,adjustScalarBytes:Do,uvRatio:Zo},un=cn(zo);var Mo=new Uint32Array([1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298]),vt=new Uint32Array([1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225]),St=new Uint32Array(64),Se=class extends Ut{constructor(){super(64,32,8,!1),this.A=vt[0]|0,this.B=vt[1]|0,this.C=vt[2]|0,this.D=vt[3]|0,this.E=vt[4]|0,this.F=vt[5]|0,this.G=vt[6]|0,this.H=vt[7]|0}get(){let{A:e,B:n,C:o,D:s,E:r,F:i,G:f,H:c}=this;return[e,n,o,s,r,i,f,c]}set(e,n,o,s,r,i,f,c){this.A=e|0,this.B=n|0,this.C=o|0,this.D=s|0,this.E=r|0,this.F=i|0,this.G=f|0,this.H=c|0}process(e,n){for(let x=0;x<16;x++,n+=4)St[x]=e.getUint32(n,!1);for(let x=16;x<64;x++){let h=St[x-15],B=St[x-2],N=it(h,7)^it(h,18)^h>>>3,w=it(B,17)^it(B,19)^B>>>10;St[x]=w+St[x-7]+N+St[x-16]|0}let{A:o,B:s,C:r,D:i,E:f,F:c,G:d,H:a}=this;for(let x=0;x<64;x++){let h=it(f,6)^it(f,11)^it(f,25),B=a+h+We(f,c,d)+Mo[x]+St[x]|0,w=(it(o,2)^it(o,13)^it(o,22))+Ke(o,s,r)|0;a=d,d=c,c=f,f=i+B|0,i=r,r=s,s=o,o=B+w|0}o=o+this.A|0,s=s+this.B|0,r=r+this.C|0,i=i+this.D|0,f=f+this.E|0,c=c+this.F|0,d=d+this.G|0,a=a+this.H|0,this.set(o,s,r,i,f,c,d,a)}roundClean(){St.fill(0)}destroy(){this.set(0,0,0,0,0,0,0,0),this.buffer.fill(0)}};var Dt=Wt(()=>new Se);var ne=class extends qt{constructor(e,n){super(),this.finished=!1,this.destroyed=!1,ke(e);let o=Mt(n);if(this.iHash=e.create(),typeof this.iHash.update!="function")throw new Error("Expected instance of class which extends utils.Hash");this.blockLen=this.iHash.blockLen,this.outputLen=this.iHash.outputLen;let s=this.blockLen,r=new Uint8Array(s);r.set(o.length>s?e.create().update(o).digest():o);for(let i=0;i<r.length;i++)r[i]^=54;this.iHash.update(r),this.oHash=e.create();for(let i=0;i<r.length;i++)r[i]^=106;this.oHash.update(r),r.fill(0)}update(e){return Ht(this),this.iHash.update(e),this}digestInto(e){Ht(this),At(e,this.outputLen),this.finished=!0,this.iHash.digestInto(e),this.oHash.update(e),this.oHash.digestInto(e),this.destroy()}digest(){let e=new Uint8Array(this.oHash.outputLen);return this.digestInto(e),e}_cloneInto(e){e||(e=Object.create(Object.getPrototypeOf(this),{}));let{oHash:n,iHash:o,finished:s,destroyed:r,blockLen:i,outputLen:f}=this;return e=e,e.finished=s,e.destroyed=r,e.blockLen=i,e.outputLen=f,e.oHash=n._cloneInto(e.oHash),e.iHash=o._cloneInto(e.iHash),e}destroy(){this.destroyed=!0,this.oHash.destroy(),this.iHash.destroy()}},Ae=(t,e,n)=>new ne(t,e).update(n).digest();Ae.create=(t,e)=>new ne(t,e);function dn(t){t.lowS!==void 0&&ct("lowS",t.lowS),t.prehash!==void 0&&ct("prehash",t.prehash)}function ko(t){let e=Pt(t);ut(e,{a:"field",b:"field"},{allowedPrivateKeyLengths:"array",wrapPrivateKey:"boolean",isTorsionFree:"function",clearCofactor:"function",allowInfinityPoint:"boolean",fromBytes:"function",toBytes:"function"});let{endo:n,Fp:o,a:s}=e;if(n){if(!o.eql(s,o.ZERO))throw new Error("Endomorphism can only be defined for Koblitz curves that have a=0");if(typeof n!="object"||typeof n.beta!="bigint"||typeof n.splitScalar!="function")throw new Error("Expected endomorphism with beta: bigint and splitScalar: function")}return Object.freeze({...e})}var{bytesToNumberBE:Po,hexToBytes:$o}=Qt,bt={Err:class extends Error{constructor(e=""){super(e)}},_tlv:{encode:(t,e)=>{let{Err:n}=bt;if(t<0||t>256)throw new n("tlv.encode: wrong tag");if(e.length&1)throw new n("tlv.encode: unpadded data");let o=e.length/2,s=_t(o);if(s.length/2&128)throw new n("tlv.encode: long form length too big");let r=o>127?_t(s.length/2|128):"";return`${_t(t)}${r}${s}${e}`},decode(t,e){let{Err:n}=bt,o=0;if(t<0||t>256)throw new n("tlv.encode: wrong tag");if(e.length<2||e[o++]!==t)throw new n("tlv.decode: wrong tlv");let s=e[o++],r=!!(s&128),i=0;if(!r)i=s;else{let c=s&127;if(!c)throw new n("tlv.decode(long): indefinite length not supported");if(c>4)throw new n("tlv.decode(long): byte length is too big");let d=e.subarray(o,o+c);if(d.length!==c)throw new n("tlv.decode: length bytes not complete");if(d[0]===0)throw new n("tlv.decode(long): zero leftmost byte");for(let a of d)i=i<<8|a;if(o+=c,i<128)throw new n("tlv.decode(long): not minimal encoding")}let f=e.subarray(o,o+i);if(f.length!==i)throw new n("tlv.decode: wrong value length");return{v:f,l:e.subarray(o+i)}}},_int:{encode(t){let{Err:e}=bt;if(t<pt)throw new e("integer: negative integers are not allowed");let n=_t(t);if(Number.parseInt(n[0],16)&8&&(n="00"+n),n.length&1)throw new e("unexpected assertion");return n},decode(t){let{Err:e}=bt;if(t[0]&128)throw new e("Invalid signature integer: negative");if(t[0]===0&&!(t[1]&128))throw new e("Invalid signature integer: unnecessary leading zero");return Po(t)}},toSig(t){let{Err:e,_int:n,_tlv:o}=bt,s=typeof t=="string"?$o(t):t;Ct(s);let{v:r,l:i}=o.decode(48,s);if(i.length)throw new e("Invalid signature: left bytes after parsing");let{v:f,l:c}=o.decode(2,r),{v:d,l:a}=o.decode(2,c);if(a.length)throw new e("Invalid signature: left bytes after parsing");return{r:n.decode(f),s:n.decode(d)}},hexFromSig(t){let{_tlv:e,_int:n}=bt,o=`${e.encode(2,n.encode(t.r))}${e.encode(2,n.encode(t.s))}`;return e.encode(48,o)}},pt=BigInt(0),J=BigInt(1),Vr=BigInt(2),ln=BigInt(3),zr=BigInt(4);function Go(t){let e=ko(t),{Fp:n}=e,o=Bt(e.n,e.nBitLength),s=e.toBytes||((w,l,g)=>{let S=l.toAffine();return st(Uint8Array.from([4]),n.toBytes(S.x),n.toBytes(S.y))}),r=e.fromBytes||(w=>{let l=w.subarray(1),g=n.fromBytes(l.subarray(0,n.BYTES)),S=n.fromBytes(l.subarray(n.BYTES,2*n.BYTES));return{x:g,y:S}});function i(w){let{a:l,b:g}=e,S=n.sqr(w),p=n.mul(S,w);return n.add(n.add(p,n.mul(w,l)),g)}if(!n.eql(n.sqr(e.Gy),i(e.Gx)))throw new Error("bad generator point: equation left != right");function f(w){return Et(w,J,e.n)}function c(w){let{allowedPrivateKeyLengths:l,nByteLength:g,wrapPrivateKey:S,n:p}=e;if(l&&typeof w!="bigint"){if(wt(w)&&(w=xt(w)),typeof w!="string"||!l.includes(w.length))throw new Error("Invalid key");w=w.padStart(g*2,"0")}let A;try{A=typeof w=="bigint"?w:rt(k("private key",w,g))}catch{throw new Error(`private key must be ${g} bytes, hex or bigint, not ${typeof w}`)}return S&&(A=z(A,p)),tt("private key",A,J,p),A}function d(w){if(!(w instanceof h))throw new Error("ProjectivePoint expected")}let a=Tt((w,l)=>{let{px:g,py:S,pz:p}=w;if(n.eql(p,n.ONE))return{x:g,y:S};let A=w.is0();l==null&&(l=A?n.ONE:n.inv(p));let H=n.mul(g,l),T=n.mul(S,l),_=n.mul(p,l);if(A)return{x:n.ZERO,y:n.ZERO};if(!n.eql(_,n.ONE))throw new Error("invZ was invalid");return{x:H,y:T}}),x=Tt(w=>{if(w.is0()){if(e.allowInfinityPoint&&!n.is0(w.py))return;throw new Error("bad point: ZERO")}let{x:l,y:g}=w.toAffine();if(!n.isValid(l)||!n.isValid(g))throw new Error("bad point: x or y not FE");let S=n.sqr(g),p=i(l);if(!n.eql(S,p))throw new Error("bad point: equation left != right");if(!w.isTorsionFree())throw new Error("bad point: not in prime-order subgroup");return!0});class h{constructor(l,g,S){if(this.px=l,this.py=g,this.pz=S,l==null||!n.isValid(l))throw new Error("x required");if(g==null||!n.isValid(g))throw new Error("y required");if(S==null||!n.isValid(S))throw new Error("z required");Object.freeze(this)}static fromAffine(l){let{x:g,y:S}=l||{};if(!l||!n.isValid(g)||!n.isValid(S))throw new Error("invalid affine point");if(l instanceof h)throw new Error("projective point not allowed");let p=A=>n.eql(A,n.ZERO);return p(g)&&p(S)?h.ZERO:new h(g,S,n.ONE)}get x(){return this.toAffine().x}get y(){return this.toAffine().y}static normalizeZ(l){let g=n.invertBatch(l.map(S=>S.pz));return l.map((S,p)=>S.toAffine(g[p])).map(h.fromAffine)}static fromHex(l){let g=h.fromAffine(r(k("pointHex",l)));return g.assertValidity(),g}static fromPrivateKey(l){return h.BASE.multiply(c(l))}static msm(l,g){return te(h,o,l,g)}_setWindowSize(l){N.setWindowSize(this,l)}assertValidity(){x(this)}hasEvenY(){let{y:l}=this.toAffine();if(n.isOdd)return!n.isOdd(l);throw new Error("Field doesn't support isOdd")}equals(l){d(l);let{px:g,py:S,pz:p}=this,{px:A,py:H,pz:T}=l,_=n.eql(n.mul(g,T),n.mul(A,p)),I=n.eql(n.mul(S,T),n.mul(H,p));return _&&I}negate(){return new h(this.px,n.neg(this.py),this.pz)}double(){let{a:l,b:g}=e,S=n.mul(g,ln),{px:p,py:A,pz:H}=this,T=n.ZERO,_=n.ZERO,I=n.ZERO,R=n.mul(p,p),j=n.mul(A,A),V=n.mul(H,H),U=n.mul(p,A);return U=n.add(U,U),I=n.mul(p,H),I=n.add(I,I),T=n.mul(l,I),_=n.mul(S,V),_=n.add(T,_),T=n.sub(j,_),_=n.add(j,_),_=n.mul(T,_),T=n.mul(U,T),I=n.mul(S,I),V=n.mul(l,V),U=n.sub(R,V),U=n.mul(l,U),U=n.add(U,I),I=n.add(R,R),R=n.add(I,R),R=n.add(R,V),R=n.mul(R,U),_=n.add(_,R),V=n.mul(A,H),V=n.add(V,V),R=n.mul(V,U),T=n.sub(T,R),I=n.mul(V,j),I=n.add(I,I),I=n.add(I,I),new h(T,_,I)}add(l){d(l);let{px:g,py:S,pz:p}=this,{px:A,py:H,pz:T}=l,_=n.ZERO,I=n.ZERO,R=n.ZERO,j=e.a,V=n.mul(e.b,ln),U=n.mul(g,A),Y=n.mul(S,H),y=n.mul(p,T),E=n.add(g,S),b=n.add(A,H);E=n.mul(E,b),b=n.add(U,Y),E=n.sub(E,b),b=n.add(g,p);let u=n.add(A,T);return b=n.mul(b,u),u=n.add(U,y),b=n.sub(b,u),u=n.add(S,p),_=n.add(H,T),u=n.mul(u,_),_=n.add(Y,y),u=n.sub(u,_),R=n.mul(j,b),_=n.mul(V,y),R=n.add(_,R),_=n.sub(Y,R),R=n.add(Y,R),I=n.mul(_,R),Y=n.add(U,U),Y=n.add(Y,U),y=n.mul(j,y),b=n.mul(V,b),Y=n.add(Y,y),y=n.sub(U,y),y=n.mul(j,y),b=n.add(b,y),U=n.mul(Y,b),I=n.add(I,U),U=n.mul(u,b),_=n.mul(E,_),_=n.sub(_,U),U=n.mul(E,Y),R=n.mul(u,R),R=n.add(R,U),new h(_,I,R)}subtract(l){return this.add(l.negate())}is0(){return this.equals(h.ZERO)}wNAF(l){return N.wNAFCached(this,l,h.normalizeZ)}multiplyUnsafe(l){tt("scalar",l,pt,e.n);let g=h.ZERO;if(l===pt)return g;if(l===J)return this;let{endo:S}=e;if(!S)return N.unsafeLadder(this,l);let{k1neg:p,k1:A,k2neg:H,k2:T}=S.splitScalar(l),_=g,I=g,R=this;for(;A>pt||T>pt;)A&J&&(_=_.add(R)),T&J&&(I=I.add(R)),R=R.double(),A>>=J,T>>=J;return p&&(_=_.negate()),H&&(I=I.negate()),I=new h(n.mul(I.px,S.beta),I.py,I.pz),_.add(I)}multiply(l){let{endo:g,n:S}=e;tt("scalar",l,J,S);let p,A;if(g){let{k1neg:H,k1:T,k2neg:_,k2:I}=g.splitScalar(l),{p:R,f:j}=this.wNAF(T),{p:V,f:U}=this.wNAF(I);R=N.constTimeNegate(H,R),V=N.constTimeNegate(_,V),V=new h(n.mul(V.px,g.beta),V.py,V.pz),p=R.add(V),A=j.add(U)}else{let{p:H,f:T}=this.wNAF(l);p=H,A=T}return h.normalizeZ([p,A])[0]}multiplyAndAddUnsafe(l,g,S){let p=h.BASE,A=(T,_)=>_===pt||_===J||!T.equals(p)?T.multiplyUnsafe(_):T.multiply(_),H=A(this,g).add(A(l,S));return H.is0()?void 0:H}toAffine(l){return a(this,l)}isTorsionFree(){let{h:l,isTorsionFree:g}=e;if(l===J)return!0;if(g)return g(h,this);throw new Error("isTorsionFree() has not been declared for the elliptic curve")}clearCofactor(){let{h:l,clearCofactor:g}=e;return l===J?this:g?g(h,this):this.multiplyUnsafe(e.h)}toRawBytes(l=!0){return ct("isCompressed",l),this.assertValidity(),s(h,this,l)}toHex(l=!0){return ct("isCompressed",l),xt(this.toRawBytes(l))}}h.BASE=new h(e.Gx,e.Gy,n.ONE),h.ZERO=new h(n.ZERO,n.ONE,n.ZERO);let B=e.nBitLength,N=Ft(h,e.endo?Math.ceil(B/2):B);return{CURVE:e,ProjectivePoint:h,normPrivateKeyToScalar:c,weierstrassEquation:i,isWithinCurveOrder:f}}function jo(t){let e=Pt(t);return ut(e,{hash:"hash",hmac:"function",randomBytes:"function"},{bits2int:"function",bits2int_modN:"function",lowS:"boolean"}),Object.freeze({lowS:!0,...e})}function hn(t){let e=jo(t),{Fp:n,n:o}=e,s=n.BYTES+1,r=2*n.BYTES+1;function i(y){return z(y,o)}function f(y){return Jt(y,o)}let{ProjectivePoint:c,normPrivateKeyToScalar:d,weierstrassEquation:a,isWithinCurveOrder:x}=Go({...e,toBytes(y,E,b){let u=E.toAffine(),m=n.toBytes(u.x),v=st;return ct("isCompressed",b),b?v(Uint8Array.from([E.hasEvenY()?2:3]),m):v(Uint8Array.from([4]),m,n.toBytes(u.y))},fromBytes(y){let E=y.length,b=y[0],u=y.subarray(1);if(E===s&&(b===2||b===3)){let m=rt(u);if(!Et(m,J,n.ORDER))throw new Error("Point is not on curve");let v=a(m),L;try{L=n.sqrt(v)}catch(Z){let D=Z instanceof Error?": "+Z.message:"";throw new Error("Point is not on curve"+D)}let O=(L&J)===J;return(b&1)===1!==O&&(L=n.neg(L)),{x:m,y:L}}else if(E===r&&b===4){let m=n.fromBytes(u.subarray(0,n.BYTES)),v=n.fromBytes(u.subarray(n.BYTES,2*n.BYTES));return{x:m,y:v}}else throw new Error(`Point of length ${E} was invalid. Expected ${s} compressed bytes or ${r} uncompressed bytes`)}}),h=y=>xt(ft(y,e.nByteLength));function B(y){let E=o>>J;return y>E}function N(y){return B(y)?i(-y):y}let w=(y,E,b)=>rt(y.slice(E,b));class l{constructor(E,b,u){this.r=E,this.s=b,this.recovery=u,this.assertValidity()}static fromCompact(E){let b=e.nByteLength;return E=k("compactSignature",E,b*2),new l(w(E,0,b),w(E,b,2*b))}static fromDER(E){let{r:b,s:u}=bt.toSig(k("DER",E));return new l(b,u)}assertValidity(){tt("r",this.r,J,o),tt("s",this.s,J,o)}addRecoveryBit(E){return new l(this.r,this.s,E)}recoverPublicKey(E){let{r:b,s:u,recovery:m}=this,v=T(k("msgHash",E));if(m==null||![0,1,2,3].includes(m))throw new Error("recovery id invalid");let L=m===2||m===3?b+e.n:b;if(L>=n.ORDER)throw new Error("recovery id 2 or 3 invalid");let O=(m&1)===0?"02":"03",C=c.fromHex(O+h(L)),Z=f(L),D=i(-v*Z),M=i(u*Z),P=c.BASE.multiplyAndAddUnsafe(C,D,M);if(!P)throw new Error("point at infinify");return P.assertValidity(),P}hasHighS(){return B(this.s)}normalizeS(){return this.hasHighS()?new l(this.r,i(-this.s),this.recovery):this}toDERRawBytes(){return Rt(this.toDERHex())}toDERHex(){return bt.hexFromSig({r:this.r,s:this.s})}toCompactRawBytes(){return Rt(this.toCompactHex())}toCompactHex(){return h(this.r)+h(this.s)}}let g={isValidPrivateKey(y){try{return d(y),!0}catch{return!1}},normPrivateKeyToScalar:d,randomPrivateKey:()=>{let y=ye(e.n);return rn(e.randomBytes(y),e.n)},precompute(y=8,E=c.BASE){return E._setWindowSize(y),E.multiply(BigInt(3)),E}};function S(y,E=!0){return c.fromPrivateKey(y).toRawBytes(E)}function p(y){let E=wt(y),b=typeof y=="string",u=(E||b)&&y.length;return E?u===s||u===r:b?u===2*s||u===2*r:y instanceof c}function A(y,E,b=!0){if(p(y))throw new Error("first arg must be private key");if(!p(E))throw new Error("second arg must be public key");return c.fromHex(E).multiply(d(y)).toRawBytes(b)}let H=e.bits2int||function(y){let E=rt(y),b=y.length*8-e.nBitLength;return b>0?E>>BigInt(b):E},T=e.bits2int_modN||function(y){return i(H(y))},_=kt(e.nBitLength);function I(y){return tt(`num < 2^${e.nBitLength}`,y,pt,_),ft(y,e.nByteLength)}function R(y,E,b=j){if(["recovered","canonical"].some(Q=>Q in b))throw new Error("sign() legacy options not supported");let{hash:u,randomBytes:m}=e,{lowS:v,prehash:L,extraEntropy:O}=b;v==null&&(v=!0),y=k("msgHash",y),dn(b),L&&(y=k("prehashed msgHash",u(y)));let C=T(y),Z=d(E),D=[I(Z),I(C)];if(O!=null&&O!==!1){let Q=O===!0?m(n.BYTES):O;D.push(k("extraEntropy",Q))}let M=st(...D),P=C;function X(Q){let F=H(Q);if(!x(F))return;let et=f(F),W=c.BASE.multiply(F).toAffine(),nt=i(W.x);if(nt===pt)return;let dt=i(et*i(P+nt*Z));if(dt===pt)return;let Vt=(W.x===nt?0:2)|Number(W.y&J),zt=dt;return v&&B(dt)&&(zt=N(dt),Vt^=1),new l(nt,zt,Vt)}return{seed:M,k2sig:X}}let j={lowS:e.lowS,prehash:!1},V={lowS:e.lowS,prehash:!1};function U(y,E,b=j){let{seed:u,k2sig:m}=R(y,E,b),v=e;return pe(v.hash.outputLen,v.nByteLength,v.hmac)(u,m)}c.BASE._setWindowSize(8);function Y(y,E,b,u=V){let m=y;if(E=k("msgHash",E),b=k("publicKey",b),"strict"in u)throw new Error("options.strict was renamed to lowS");dn(u);let{lowS:v,prehash:L}=u,O,C;try{if(typeof m=="string"||wt(m))try{O=l.fromDER(m)}catch(W){if(!(W instanceof bt.Err))throw W;O=l.fromCompact(m)}else if(typeof m=="object"&&typeof m.r=="bigint"&&typeof m.s=="bigint"){let{r:W,s:nt}=m;O=new l(W,nt)}else throw new Error("PARSE");C=c.fromHex(b)}catch(W){if(W.message==="PARSE")throw new Error("signature must be Signature instance, Uint8Array or hex string");return!1}if(v&&O.hasHighS())return!1;L&&(E=e.hash(E));let{r:Z,s:D}=O,M=T(E),P=f(D),X=i(M*P),Q=i(Z*P),F=c.BASE.multiplyAndAddUnsafe(C,X,Q)?.toAffine();return F?i(F.x)===Z:!1}return{CURVE:e,getPublicKey:S,getSharedSecret:A,sign:U,verify:Y,ProjectivePoint:c,Signature:l,utils:g}}function Yo(t){return{hash:t,hmac:(e,...n)=>Ae(t,e,fe(...n)),randomBytes:Nt}}function xn(t,e){let n=o=>hn({...t,...Yo(o)});return Object.freeze({...n(e),create:n})}var jt=BigInt("0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"),oe=BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"),$t=BigInt(1),re=BigInt(2),bn=(t,e)=>(t+e/re)/e;function mn(t){let e=jt,n=BigInt(3),o=BigInt(6),s=BigInt(11),r=BigInt(22),i=BigInt(23),f=BigInt(44),c=BigInt(88),d=t*t*t%e,a=d*d*t%e,x=G(a,n,e)*a%e,h=G(x,n,e)*a%e,B=G(h,re,e)*d%e,N=G(B,s,e)*B%e,w=G(N,r,e)*N%e,l=G(w,f,e)*w%e,g=G(l,c,e)*l%e,S=G(g,f,e)*w%e,p=G(S,n,e)*a%e,A=G(p,i,e)*N%e,H=G(A,o,e)*d%e,T=G(H,re,e);if(!_e.eql(_e.sqr(T),t))throw new Error("Cannot find square root");return T}var _e=Bt(jt,void 0,void 0,{sqrt:mn}),Te=xn({a:BigInt(0),b:BigInt(7),Fp:_e,n:oe,Gx:BigInt("55066263022277343669578718895168534326250603453777594175500187360389116729240"),Gy:BigInt("32670510020758816978083085130507043184471273380659243275938904335757337482424"),h:BigInt(1),lowS:!0,endo:{beta:BigInt("0x7ae96a2b657c07106e64479eac3434e99cf0497512f58995c1396c28719501ee"),splitScalar:t=>{let e=oe,n=BigInt("0x3086d221a7d46bcde86c90e49284eb15"),o=-$t*BigInt("0xe4437ed6010e88286f547fa90abfe4c3"),s=BigInt("0x114ca50f7a8e2f3f657c1108d9d44cfd8"),r=n,i=BigInt("0x100000000000000000000000000000000"),f=bn(r*t,e),c=bn(-o*t,e),d=z(t-f*n-c*s,e),a=z(-f*o-c*r,e),x=d>i,h=a>i;if(x&&(d=e-d),h&&(a=e-a),d>i||a>i)throw new Error("splitScalar: Endomorphism failed, k="+t);return{k1neg:x,k1:d,k2neg:h,k2:a}}}},Dt),gn=BigInt(0),pn={};function se(t,...e){let n=pn[t];if(n===void 0){let o=Dt(Uint8Array.from(t,s=>s.charCodeAt(0)));n=st(o,o),pn[t]=n}return Dt(st(n,...e))}var Oe=t=>t.toRawBytes(!0).slice(1),Re=t=>ft(t,32),Ie=t=>z(t,jt),Gt=t=>z(t,oe),He=Te.ProjectivePoint,Wo=(t,e,n)=>He.BASE.multiplyAndAddUnsafe(t,e,n);function Le(t){let e=Te.utils.normPrivateKeyToScalar(t),n=He.fromPrivateKey(e);return{scalar:n.hasEvenY()?e:Gt(-e),bytes:Oe(n)}}function wn(t){tt("x",t,$t,jt);let e=Ie(t*t),n=Ie(e*t+BigInt(7)),o=mn(n);o%re!==gn&&(o=Ie(-o));let s=new He(t,o,$t);return s.assertValidity(),s}var Zt=rt;function yn(...t){return Gt(Zt(se("BIP0340/challenge",...t)))}function Ko(t){return Le(t).bytes}function Xo(t,e,n=Nt(32)){let o=k("message",t),{bytes:s,scalar:r}=Le(e),i=k("auxRand",n,32),f=Re(r^Zt(se("BIP0340/aux",i))),c=se("BIP0340/nonce",f,s,o),d=Gt(Zt(c));if(d===gn)throw new Error("sign failed: k is zero");let{bytes:a,scalar:x}=Le(d),h=yn(a,s,o),B=new Uint8Array(64);if(B.set(a,0),B.set(Re(Gt(x+h*r)),32),!En(B,o,s))throw new Error("sign: Invalid signature produced");return B}function En(t,e,n){let o=k("signature",t,64),s=k("message",e),r=k("publicKey",n,32);try{let i=wn(Zt(r)),f=Zt(o.subarray(0,32));if(!Et(f,$t,jt))return!1;let c=Zt(o.subarray(32,64));if(!Et(c,$t,oe))return!1;let d=yn(Re(f),Oe(i),s),a=Wo(i,c,Gt(-d));return!(!a||!a.hasEvenY()||a.toAffine().x!==f)}catch{return!1}}var Bn={getPublicKey:Ko,sign:Xo,verify:En,utils:{randomPrivateKey:Te.utils.randomPrivateKey,lift_x:wn,pointToBytes:Oe,numberToBytesBE:ft,bytesToNumberBE:rt,taggedHash:se,mod:z}};return Un(Qo);})();
+/*! Bundled license information:
+
+@noble/hashes/esm/utils.js:
+  (*! noble-hashes - MIT License (c) 2022 Paul Miller (paulmillr.com) *)
+
+@noble/curves/esm/abstract/utils.js:
+@noble/curves/esm/abstract/modular.js:
+@noble/curves/esm/abstract/curve.js:
+@noble/curves/esm/abstract/edwards.js:
+@noble/curves/esm/ed25519.js:
+@noble/curves/esm/abstract/weierstrass.js:
+@noble/curves/esm/_shortw_utils.js:
+@noble/curves/esm/secp256k1.js:
+  (*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) *)
+*/
+</script>
 <script>
 {
 /* ======================= SETTINGS ======================= */
-// Relay for networks that block direct connections (mobile data etc). Paste your entries here.
+const VERSION = 'v5';
+// Relay for networks that block direct connections (mobile data etc). You can also set it in the app: Menu → Settings.
 const TURN = [];
-// Free public introduction service (the PeerJS cloud). It only relays the first "hello"; nothing else passes through it.
+// Free public introduction services. They only pass the first "hello" between two devices; nothing else goes through them.
+// All of them are used at the same time and the fastest wins, so one being slow, down or blocked doesn't matter.
 const SIG = { host: '0.peerjs.com', port: 443, path: '/', key: 'peerjs', secure: true };
-// Backup introduction services, used at the same time as the one above: whichever answers first wins,
-// so one service being slow or down never stops you connecting. Messages on them are signed.
+const NOSTR_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.nostr.band'];   // port 443: works wherever web browsing works
+const NKIND = 25050;                                                                                                  // short-lived messages, not stored by relays
 const MQTT_BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
-const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js';
-const TOPIC = k => 'p2pc3/in/' + k;
-const RTC_CFG = { iceServers: [
+const MQTT_LIBS = ['https://cdn.jsdelivr.net/npm/mqtt@5.10.4/dist/mqtt.min.js', 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js'];
+const BASE_ICE = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  ...TURN
-], iceCandidatePoolSize: 2, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' };
-const PREFIX = 'p2pc3-';
-const KEY_LEN = 22;                  // personal key: ~131 bits, A–Z a–z 0–9
+  { urls: 'stun:stun.cloudflare.com:3478' }
+];
+const PREFIX = 'p2pc5-';
+const KEY_LEN = 22;                  // link key: first 22 base62 characters of the hash of your public identity key
 const AUTO_DL = 16 * 1024 * 1024;    // auto-download media up to this size
 const KEEP = 50 * 1024 * 1024;       // files up to this size stay on the device
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: true, channelCount: 1, sampleRate: 48000 };
-const PROTO = 'p2pc-v3';
+const PROTO = 'p2pc-v5';
 
 /* ======================= HELPERS ======================= */
 const $ = s => document.querySelector(s);
@@ -435,10 +482,10 @@ function genKey(n) {
   return out;
 }
 const uid = () => genKey(14);
-const LINK_RE = new RegExp('^([A-Za-z0-9]{' + KEY_LEN + '})(?:\\.([A-Za-z0-9_-]{22}))?$');
+const LINK_RE = new RegExp('^([A-Za-z0-9]{' + KEY_LEN + '})(?:\\.[A-Za-z0-9_-]*)?$');
 function parseLink(v) {
   const s = String(v || '').trim(); const h = decodeURIComponent(s.includes('#') ? s.split('#').pop() : s);
-  const m = h.match(LINK_RE); return m ? { key: m[1], ph: m[2] || null } : null;
+  const m = h.match(LINK_RE); return m ? { key: m[1] } : null;
 }
 const isKey = k => typeof k === 'string' && new RegExp('^[A-Za-z0-9]{' + KEY_LEN + '}$').test(k);
 const keyFrom = pid => typeof pid === 'string' && pid.startsWith(PREFIX) && isKey(pid.slice(PREFIX.length)) ? pid.slice(PREFIX.length) : null;
@@ -482,7 +529,7 @@ const iceOk = pc => pc && (pc.iceConnectionState === 'connected' || pc.iceConnec
 let DB;
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('p2pchat', 1);
+    const r = indexedDB.open('p2pchat5', 1);
     r.onupgradeneeded = () => {
       const d = r.result;
       d.createObjectStore('kv');
@@ -502,41 +549,41 @@ const db = {
   del: (s, k) => rq(os(s, 1).delete(k)),
   all: s => rq(os(s).getAll()),
   byC: k => rq(os('msgs').index('c').getAll(k)),
-  keysByC: k => rq(os('msgs').index('c').getAllKeys(k))
+  keysByC: k => rq(os('msgs').index('c').getAllKeys(k)),
+  clear: s => rq(os(s, 1).clear())
 };
 
 /* ======================= IDENTITY & SIGNING ======================= */
-const me = { key: '', name: '', pub: null, priv: null, ph: '' };
-async function pubHash(pub) { return b64url(await crypto.subtle.digest('SHA-256', enc(pub.x + '.' + pub.y))).slice(0, 22); }
-async function loadIdentity() {
-  let kp = await db.get('kv', 'keypair');
-  if (!kp) {
-    kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
-    await db.put('kv', kp, 'keypair');
-  }
-  me.priv = kp.privateKey;
-  const j = await crypto.subtle.exportKey('jwk', kp.publicKey);
-  me.pub = { x: j.x, y: j.y };
-  me.ph = await pubHash(me.pub);
+// Your identity comes from a recovery code. The code makes an Ed25519 signing key; your link is a hash of
+// its public half. So the same code gives the same link in any browser, and nobody can fake your link.
+const me = { key: '', name: '', pub: '', seed: null, token: '', code: '' };
+const N = window.Noble;
+const C32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const sha = async (t) => new Uint8Array(await crypto.subtle.digest('SHA-256', enc(t)));
+const hexOf = u => [...u].map(b => b.toString(16).padStart(2, '0')).join('');
+function b62Of(bytes, n) { let x = BigInt('0x' + hexOf(bytes)), out = ''; while (out.length < n) { out += B62[Number(x % 62n)]; x /= 62n; } return out; }
+const unb64url = s => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+function newRecoveryCode() { const b = crypto.getRandomValues(new Uint8Array(20)); let bits = '', out = ''; b.forEach(x => bits += x.toString(2).padStart(8, '0')); for (let i = 0; i < 160; i += 5) out += C32[parseInt(bits.slice(i, i + 5), 2)]; return out.match(/.{4}/g).join('-'); }
+const normCode = c => String(c || '').toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/U/g, 'V').replace(/[^0-9A-Z]/g, '');
+const keyOf = async pub => b62Of(await sha('p2pc5-key|' + pub), KEY_LEN);
+async function identityFrom(code) {
+  const n = normCode(code);
+  if (n.length !== 32 || [...n].some(ch => !C32.includes(ch))) throw new Error('bad code');
+  const seed = await sha('p2pc5-seed|' + n);
+  const pub = b64url(N.ed25519.getPublicKey(seed));
+  return { seed, pub, key: await keyOf(pub), token: b62Of(await sha('p2pc5-token|' + n), 24), code: n.match(/.{4}/g).join('-') };
 }
-const sign = async data => b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, me.priv, enc(data)));
-async function verify(pub, sig, data) {
-  try {
-    const k = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: pub.x, y: pub.y, ext: true }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-    return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, unb64(sig), enc(data));
-  } catch { return false; }
-}
-const validPub = p => p && typeof p.x === 'string' && typeof p.y === 'string' && p.x.length < 100 && p.y.length < 100;
-const samePub = (a, b) => a && b && a.x === b.x && a.y === b.y;
+const sign = data => b64(N.ed25519.sign(enc(data), me.seed));
+async function verify(pub, sig, data) { try { return N.ed25519.verify(unb64(sig), enc(data), unb64url(pub)); } catch { return false; } }
+const validPub = p => typeof p === 'string' && /^[A-Za-z0-9_-]{43}$/.test(p);
 async function safetyCode(pub) {
-  const parts = [me.pub.x + me.pub.y, pub.x + pub.y].sort().join('|');
-  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc(parts)));
+  const h = await sha([me.pub, pub].sort().join('|'));
   let out = '';
   for (let i = 0; i < 12; i++) out += String(((h[i * 2] << 8) | h[i * 2 + 1]) % 100000).padStart(5, '0') + (i % 4 === 3 ? '\n' : ' ');
   return out.trim();
 }
 // DTLS certificate fingerprint of a description: binding it into the signed handshake means nobody
-// (not even the introduction service) can sit in the middle of the encrypted connection.
+// (not even an introduction service) can sit in the middle of the encrypted connection.
 const fpOf = sdp => ((sdp || '').match(/a=fingerprint:\S+ (\S+)/i) || [])[1] || '';
 
 /* ======================= STATE ======================= */
@@ -550,6 +597,15 @@ let sigc = null, active = false, activeKey = null, cs = null, pendingCall = null
 const CF = ['key', 'name', 'alias', 'pub', 'ph', 'status', 'added', 'seen', 'last', 'unread', 'warn'];
 function saveContact(c) { const o = {}; CF.forEach(f => { if (c[f] !== undefined) o[f] = c[f]; }); return db.put('contacts', o); }
 const dname = c => (c && (c.alias || c.name)) || 'New contact';
+let turnCfg = null;   // { host, user, pass } from Settings
+function rtcCfg() {
+  const ice = [...BASE_ICE, ...TURN];
+  if (turnCfg && turnCfg.host && turnCfg.user && turnCfg.pass) {
+    const h = turnCfg.host.replace(/^turns?:/, '').replace(/:\d+$/, '');
+    ice.push({ urls: [`turn:${h}:80`, `turn:${h}:80?transport=tcp`, `turn:${h}:443`, `turns:${h}:443?transport=tcp`], username: turnCfg.user, credential: turnCfg.pass });
+  }
+  return { iceServers: ice, iceCandidatePoolSize: 2, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' };
+}
 const dialable = c => c && (c.status === 'accepted' || c.status === 'outgoing') && !c.warn;
 
 /* ======================= INTRODUCTION SERVICE CLIENT ======================= */
@@ -597,16 +653,16 @@ function startSignal(token) {
   sigc.on('close', taken => { sigTaken = !!taken; setMeStat(); });
   sigc.on('expire', src => { const k = keyFrom(src); if (k) onAway(k); });
   sigc.on('leave', src => { const k = keyFrom(src); if (k) onAway(k); });
-  // the PeerJS service vouches for the sender, so these count as trusted
-  sigc.on('msg', (src, p) => { const k = keyFrom(src); if (k && k !== me.key && p && !seenSig(p.i)) onSignal(k, p, true).catch(e => console.warn(e)); });
+  sigc.on('msg', (src, p) => { if (p && typeof p.e === 'string') onEnvelope(p.e, 'peerjs').catch(e => console.warn(e)); });
   sigc.connect();
 }
-let sigTaken = false, mqttClients = [];
-const relayOnline = () => !!(sigc && sigc.open) || mqttClients.some(m => m.connected);
+let sigTaken = false, mqttClients = [], nostr = [];
+const relayCount = () => (sigc && sigc.open ? 1 : 0) + mqttClients.filter(m => m.connected).length + nostr.filter(r => r.open).length;
+const relayOnline = () => relayCount() > 0;
 function setMeStat() {
-  const up = (sigc && sigc.open ? 1 : 0) + mqttClients.filter(m => m.connected).length;
-  $('#meStat').textContent = !navigator.onLine ? 'no internet' : up ? me.name + ' · online' : sigTaken ? 'your link is open on another device' : 'connecting…';
-  $('#relayStat').textContent = `Introduction services connected: ${up} of ${1 + MQTT_BROKERS.length}` + (window.mqtt || !MQTT_BROKERS.length ? '' : ' (backups still loading)');
+  const up = relayCount(), total = 1 + MQTT_BROKERS.length + NOSTR_RELAYS.length;
+  $('#meStat').textContent = !navigator.onLine ? 'no internet' : up ? me.name + ' · online' : sigTaken ? 'your link is open in another browser' : 'connecting…';
+  const st = $('#svcStat'); if (st) st.textContent = `${up} of ${total} introduction services connected`;
 }
 const recentSig = new Map();
 function seenSig(i) {
@@ -616,37 +672,39 @@ function seenSig(i) {
   if (recentSig.size > 4000) { const cut = Date.now() - 300000; recentSig.forEach((t, k) => { if (t < cut) recentSig.delete(k); }); }
   return false;
 }
-// Every signalling message goes out on all connected services at once; the receiver drops duplicates.
-async function sigSend(dstKey, payload) {
-  const msg = { ...payload, i: genKey(12) };
-  if (sigc) sigc.send(dstKey, msg);
-  const live = mqttClients.filter(m => m.connected);
-  if (!live.length) return;
-  const t = Date.now(), body = JSON.stringify(msg);
-  const g = await sign(`${PROTO}|sig|${me.key}|${dstKey}|${t}|${body}`);
-  const out = JSON.stringify({ s: me.key, d: dstKey, t, b: body, g, k: me.pub });
-  live.forEach(m => { try { m.publish(TOPIC(dstKey), out, { qos: 0 }); } catch {} });
+// Every setup message is signed with your identity key and sent on every connected service at once.
+// The receiver checks the signature and that the sender's key matches their link, then drops duplicates.
+function sigSend(dstKey, payload) {
+  const msg = { ...payload, i: genKey(12) }, t = Date.now(), b = JSON.stringify(msg);
+  const env = JSON.stringify({ s: me.key, d: dstKey, t, b, k: me.pub, g: sign(`${PROTO}|env|${me.key}|${dstKey}|${t}|${b}`) });
+  let n = 0;
+  if (sigc && sigc.send(dstKey, { e: env })) n++;
+  mqttClients.forEach(m => { if (m.connected) { try { m.publish(TOPIC(dstKey), env, { qos: 0 }); n++; } catch {} } });
+  if (nostr.some(r => r.open)) nostrEvent(dstKey, env).then(ev => nostr.forEach(r => r.publish(ev))).catch(() => {});
+  return n;
 }
-async function onMqtt(buf) {
-  let o; try { o = JSON.parse(typeof buf === 'string' ? buf : new TextDecoder().decode(buf)); } catch { return; }
-  if (!o || o.d !== me.key || !isKey(o.s) || o.s === me.key || typeof o.b !== 'string' || o.b.length > 200000 || typeof o.g !== 'string') return;
+async function onEnvelope(raw, via) {
+  let o; try { o = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch { return; }
+  if (!o || o.d !== me.key || !isKey(o.s) || o.s === me.key || typeof o.b !== 'string' || o.b.length > 200000 || typeof o.g !== 'string' || !validPub(o.k)) return;
   if (Math.abs(Date.now() - Number(o.t)) > 120000) return;           // stale or replayed
   let p; try { p = JSON.parse(o.b); } catch { return; }
   if (!p || typeof p.i !== 'string' || recentSig.has(p.i)) return;
-  const c = contacts.get(o.s);
-  const pub = (c && c.pub) || (validPub(o.k) ? o.k : null);
-  if (!pub) return;
-  // signed by the sender's identity key: nobody can fake messages from a known contact
-  if (!await verify(pub, o.g, `${PROTO}|sig|${o.s}|${me.key}|${o.t}|${o.b}`)) return;
-  if (c && !c.pub && c.ph && await pubHash(pub) !== c.ph) return;
+  if (await keyOf(o.k) !== o.s) return;                              // the key must be the one their link is made from
+  if (!await verify(o.k, o.g, `${PROTO}|env|${o.s}|${me.key}|${o.t}|${o.b}`)) return;
   if (seenSig(p.i)) return;
-  onSignal(o.s, p, !!(c && c.pub)).catch(e => console.warn(e));
+  dbg('←', p.k, 'from', o.s.slice(0, 6), 'via', via);
+  onSignal(o.s, p, true).catch(e => console.warn(e));
 }
-function loadMqtt() {
+/* --- backup service 1: MQTT brokers --- */
+const TOPIC = k => 'p2pc5/in/' + k;
+function loadScript(urls) {
   return new Promise(r => {
-    if (window.mqtt || !MQTT_BROKERS.length) return r();
-    const sc = document.createElement('script'); sc.src = MQTT_LIB; sc.async = true; sc.onload = r; sc.onerror = r;
-    document.head.append(sc); setTimeout(r, 15000);
+    const next = i => {
+      if (window.mqtt || i >= urls.length) return r();
+      const sc = document.createElement('script'); sc.src = urls[i]; sc.async = true;
+      sc.onload = r; sc.onerror = () => next(i + 1); document.head.append(sc);
+    };
+    next(0); setTimeout(r, 20000);
   });
 }
 function startMqtt() {
@@ -654,16 +712,51 @@ function startMqtt() {
   if (!window.mqtt || !active) return;
   mqttClients = MQTT_BROKERS.map(url => {
     let m;
-    try { m = mqtt.connect(url, { clientId: 'p2pc_' + genKey(16), clean: true, keepalive: 30, reconnectPeriod: 3000, connectTimeout: 10000, protocolVersion: 4 }); } catch { return null; }
-    m.on('connect', () => { dbg('backup service up', url); m.subscribe(TOPIC(me.key), { qos: 0 }); setMeStat(); knockAll(); });
-    m.on('message', (t, b) => { onMqtt(b).catch(() => {}); });
-    ['close', 'offline', 'reconnect'].forEach(ev => m.on(ev, setMeStat));
+    try { m = mqtt.connect(url, { clientId: 'p2pc_' + genKey(16), clean: true, keepalive: 30, reconnectPeriod: 4000, connectTimeout: 10000, protocolVersion: 4 }); } catch { return null; }
+    m.on('connect', () => { dbg('service up', url); m.subscribe(TOPIC(me.key), { qos: 0 }); setMeStat(); knockAll(); });
+    m.on('message', (t, b) => { onEnvelope(b, 'mqtt').catch(() => {}); });
+    ['close', 'offline'].forEach(ev => m.on(ev, setMeStat));
     m.on('error', () => {});
     return m;
   }).filter(Boolean);
   setMeStat();
 }
 function stopMqtt() { mqttClients.forEach(m => { try { m.end(true); } catch {} }); mqttClients = []; }
+/* --- backup service 2: Nostr relays (standard web port 443) --- */
+let nsk = null, npub = '';
+const ntopic = async k => hexOf(await sha('p2pc5-topic|' + k));
+async function nostrEvent(dstKey, content) {
+  if (!nsk) { nsk = N.schnorr.utils.randomPrivateKey(); npub = hexOf(N.schnorr.getPublicKey(nsk)); }
+  const created_at = Math.floor(Date.now() / 1000), tags = [['p', await ntopic(dstKey)]];
+  const id = hexOf(N.sha256(enc(JSON.stringify([0, npub, created_at, NKIND, tags, content]))));
+  return { id, pubkey: npub, created_at, kind: NKIND, tags, content, sig: hexOf(N.schnorr.sign(id, nsk)) };
+}
+class NostrRelay {
+  constructor(url) { this.url = url; this.open = false; this.n = 0; this.stopped = false; }
+  async connect() {
+    if (this.stopped || (this.ws && this.ws.readyState <= 1)) return;
+    const topic = await ntopic(me.key);
+    let ws; try { ws = new WebSocket(this.url); } catch { return this.retry(); }
+    this.ws = ws;
+    ws.onopen = () => {
+      this.open = true; this.n = 0;
+      ws.send(JSON.stringify(['REQ', 'p2p' + genKey(6), { kinds: [NKIND], '#p': [topic], since: Math.floor(Date.now() / 1000) - 60 }]));
+      dbg('service up', this.url); setMeStat(); knockAll();
+    };
+    ws.onmessage = e => {
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m[0] === 'EVENT' && m[2] && m[2].kind === NKIND && typeof m[2].content === 'string') onEnvelope(m[2].content, 'nostr').catch(() => {});
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => { if (this.ws !== ws) return; this.open = false; setMeStat(); this.retry(); };
+  }
+  retry() { if (this.stopped) return; clearTimeout(this.rt); this.rt = setTimeout(() => this.connect(), [1000, 3000, 6000, 12000, 30000][Math.min(this.n++, 4)]); }
+  kick() { if (!this.stopped && (!this.ws || this.ws.readyState > 1)) { this.n = 0; clearTimeout(this.rt); this.connect(); } }
+  publish(ev) { try { if (this.open && this.ws.readyState === 1) this.ws.send(JSON.stringify(['EVENT', ev])); } catch {} }
+  stop() { this.stopped = true; clearTimeout(this.rt); try { this.ws && this.ws.close(); } catch {} this.open = false; }
+}
+function startNostr() { stopNostr(); if (!N || !active) return; nostr = NOSTR_RELAYS.map(u => new NostrRelay(u)); nostr.forEach(r => r.connect()); }
+function stopNostr() { nostr.forEach(r => r.stop()); nostr = []; }
 
 /* ======================= ONE CONNECTION PER CONTACT ======================= */
 function getLink(key) {
@@ -682,7 +775,13 @@ function knock(key) {
   dbg('knock →', key.slice(0, 6));
   sigSend(key, { k: 'knock', v: 3 });
 }
-function knockAll() { contacts.forEach(c => { if (dialable(c) && !(c.live && c.live.open)) knock(c.key); }); }
+let lastKnockAll = 0;
+function knockAll() {
+  // several services come up within moments of each other: one round of knocks is enough
+  if (Date.now() - lastKnockAll < 2500) return setTimeout(() => { if (Date.now() - lastKnockAll >= 2500) knockAll(); }, 2600);
+  lastKnockAll = Date.now();
+  contacts.forEach(c => { if (dialable(c) && !(c.live && c.live.open)) knock(c.key); });
+}
 function onAway(key) {
   const L = links.get(key); if (!L) return;
   L.away = true;
@@ -700,11 +799,13 @@ async function onKnock(key) {
   if (!canTalk(key)) return;
   const L = getLink(key);
   L.away = false;
+  if (Date.now() - (L.knockSeen || 0) < 2000) return;   // the same knock arriving over several services
+  L.knockSeen = Date.now();
   // They knocked, so they have no working connection to us: any older attempt of ours went
   // nowhere (they were offline) and is stale. Only a brand-new one (both knocking at once) is kept.
   if (L.pc && !L.authed && L.pc.signalingState === 'have-local-offer' && L.sent && L.sent.length && Date.now() - L.created < 15000) {
     // our offer is still waiting: they probably missed it while offline, so repeat it instead of starting over
-    dbg('repeat offer', key.slice(0, 6)); L.sent.forEach(p => sigSend(key, { ...p })); return;
+    dbg('repeat offer', key.slice(0, 6)); L.sent.forEach(p => sigSend(key, p)); return;
   }
   if (L.pc && !L.authed && Date.now() - L.created < 1500) return;
   if (L.open && iceOk(L.pc) && Date.now() - L.lastRx < 3000) { send(L, { t: 'ping' }); return; }
@@ -716,8 +817,8 @@ function createPC(L, sid, initiator) {
   dbg('new connection', L.key.slice(0, 6), sid.slice(0, 4), initiator ? '(we offer)' : '(we answer)');
   dropLink(L, false, true);
   links.set(L.key, L);
-  const pc = new RTCPeerConnection(RTC_CFG);
-  L.sent = [];
+  const pc = new RTCPeerConnection(rtcCfg());
+  L.sent = []; L.descSent = false; L.mine = !!initiator; L.iceOut = []; clearTimeout(L.iceOutT);
   Object.assign(L, { pc, sid, created: Date.now(), lastRx: Date.now(), authed: false, open: false, hi: null, nonce: genKey(32), makingOffer: false, ignoreOffer: false, answering: false, iceQ: (L.early && L.early[sid]) || [], restartAt: 0 });
   L.early = {};
   const dc = pc.createDataChannel('ctl', { negotiated: true, id: 0, ordered: true });
@@ -734,17 +835,26 @@ function createPC(L, sid, initiator) {
       const o = await pc.createOffer();
       if (L.pc !== pc || pc.signalingState !== 'stable') return;
       await pc.setLocalDescription({ type: 'offer', sdp: tuneSdp(o.sdp) });
+      await gathered(pc);
+      if (L.pc !== pc) return;
+      L.descSent = true;
       sendSig(L, { k: 'sdp', d: { type: 'offer', sdp: pc.localDescription.sdp } });
     } catch {} finally { L.makingOffer = false; }
   };
-  pc.onicecandidate = e => { if (L.pc === pc && e.candidate) sendSig(L, { k: 'ice', c: e.candidate.toJSON() }); };
+  // candidates found before the description goes out travel inside it; only late ones are sent separately
+  // ...and every address is also sent on its own, a few at a time, in case the description went out before it was found
+  pc.onicecandidate = e => {
+    if (L.pc !== pc || !e.candidate) return;
+    L.iceOut.push(e.candidate.toJSON());
+    if (!L.iceOutT) L.iceOutT = setTimeout(() => { L.iceOutT = null; if (L.pc === pc && L.iceOut.length) sendSig(L, { k: 'ice', cs: L.iceOut.splice(0, 30) }); }, 250);
+  };
   pc.oniceconnectionstatechange = () => onIce(L, pc);
   pc.ondatachannel = e => onFileChannel(L, e.channel);
   return pc;
 }
 // Signalling goes over our own encrypted channel when it works, otherwise via the introduction service.
 function sendSig(L, p) {
-  p.sid = L.sid; p.v = 3;
+  p.sid = L.sid; p.v = 5;
   // remember the setup messages of the current attempt, so they can be repeated if the other side was briefly away
   if (!L.authed && p.k !== 'bye') { L.sent = L.sent || []; if (L.sent.length < 80) L.sent.push(p); }
   if (L.dc && L.dc.readyState === 'open' && iceOk(L.pc)) { try { L.dc.send(JSON.stringify({ t: 'sig', p })); return; } catch {} }
@@ -765,8 +875,10 @@ async function onSignal(key, p, trusted) {
       if (L.sid !== p.sid) {
         const st = L.pc && L.pc.connectionState;
         // A new connection from them: take it if ours isn't working or theirs is the "winner" of a simultaneous start
-        if (st === 'connected' && !trusted) return;   // an unverified sender can't replace a working connection
-        if (!L.pc || st === 'connected' || st === 'failed' || st === 'closed' || st === 'disconnected' || p.sid > L.sid) createPC(L, p.sid, false);
+        // Real collision only if we both just started and neither has an answer yet; then the larger id wins.
+        // In every other case their new attempt replaces ours (they restarted, or ours went nowhere).
+        const glare = L.pc && L.mine && L.pc.signalingState === 'have-local-offer' && !['failed', 'closed', 'disconnected'].includes(st) && Date.now() - L.created < 10000;
+        if (!glare || p.sid > L.sid) createPC(L, p.sid, false);
         else return;
       }
       const pc = L.pc;
@@ -780,6 +892,9 @@ async function onSignal(key, p, trusted) {
         await flushIce(L, pc);
         const a = await pc.createAnswer();
         await pc.setLocalDescription({ type: 'answer', sdp: tuneSdp(a.sdp) });
+        await gathered(pc);
+        if (L.pc !== pc) return;
+        L.descSent = true;
         sendSig(L, { k: 'sdp', d: { type: 'answer', sdp: pc.localDescription.sdp } });
       } catch {} finally { L.answering = false; }
     } else if (d.type === 'answer') {
@@ -789,12 +904,20 @@ async function onSignal(key, p, trusted) {
     }
   } else if (p.k === 'ice') {
     const pc = L.pc;
-    if (!p.c) return;
-    // candidates can overtake their offer when several services deliver at once: keep them for a moment
-    if (L.sid !== p.sid || !pc) { L.early = L.early || {}; const q = L.early[p.sid] = L.early[p.sid] || []; if (q.length < 60) q.push(p.c); return; }
-    if (!pc.remoteDescription) { L.iceQ.push(p.c); return; }
-    try { await pc.addIceCandidate(p.c); } catch {}
+    const list = (Array.isArray(p.cs) ? p.cs : p.c ? [p.c] : []).filter(c => c && typeof c.candidate === 'string').slice(0, 40);
+    // addresses can overtake their offer when several services deliver at once: keep them for a moment
+    if (L.sid !== p.sid || !pc) { L.early = L.early || {}; const q = L.early[p.sid] = L.early[p.sid] || []; list.forEach(c => q.length < 80 && q.push(c)); return; }
+    if (!pc.remoteDescription) { L.iceQ.push(...list); return; }
+    for (const c of list) { try { await pc.addIceCandidate(c); } catch {} }
   }
+}
+// wait (briefly) until the browser has found its network addresses, so they go in one message
+function gathered(pc, ms = 1000) {
+  return new Promise(r => {
+    if (pc.iceGatheringState === 'complete') return r();
+    const t = setTimeout(r, ms);
+    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } });
+  });
 }
 async function flushIce(L, pc) { const q = L.iceQ.splice(0); for (const c of q) { try { await pc.addIceCandidate(c); } catch {} } }
 
@@ -805,16 +928,27 @@ function onIce(L, pc) {
   const st = pc.iceConnectionState;
   dbg('ice', L.key.slice(0, 6), st);
   clearTimeout(L.iceT1); clearTimeout(L.iceT2);
-  if (st === 'connected' || st === 'completed') { L.restartAt = 0; L.away = false; if (cs && cs.key === L.key) callTick(); return; }
+  if (st === 'connected' || st === 'completed') { L.restartAt = 0; L.away = false; L.iceFails = 0; L.path = null; pathOf(L); if (cs && cs.key === L.key) callTick(); return; }
+  if (st === 'failed') { L.iceFails = (L.iceFails || 0) + 1; L.lastIceFail = Date.now(); refresh(L.key); }
   if (st === 'disconnected' || st === 'failed') {
     if (cs && cs.key === L.key && cs.stage === 'active') setStat('Reconnecting…');
     L.iceT1 = setTimeout(() => { if (L.pc === pc && !iceOk(pc)) restartIce(L); }, st === 'failed' ? 0 : 2000);
     L.iceT2 = setTimeout(() => { if (L.pc === pc && !iceOk(pc)) { dropLink(L, true, false, true); knock(L.key); connectTo(L.key); } }, 14000);
   }
 }
+// direct or via the relay? shown in contact info, handy when something doesn't work
+async function pathOf(L) {
+  try {
+    const st = await L.pc.getStats();
+    let pair = null; st.forEach(r => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = st.get(r.selectedCandidatePairId); });
+    if (!pair) st.forEach(r => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r; });
+    const loc = pair && st.get(pair.localCandidateId), rem = pair && st.get(pair.remoteCandidateId);
+    L.path = loc && rem ? (loc.candidateType === 'relay' || rem.candidateType === 'relay' ? 'through your relay' : 'direct') : null;
+  } catch {}
+}
 function restartIce(L) {
   const pc = L.pc; if (!pc || Date.now() - L.restartAt < 6000) return;
-  L.restartAt = Date.now();
+  L.restartAt = Date.now(); L.descSent = false;
   try { pc.restartIce(); } catch {}
 }
 function dropLink(L, notify, quiet, sayBye) {
@@ -839,7 +973,7 @@ function wireDC(L, dc) {
   dc.onopen = () => {
     if (L.dc !== dc) return;
     L.lastRx = Date.now();
-    send(L, { t: 'hi', v: 3, key: me.key, name: me.name, pub: me.pub, nonce: L.nonce });
+    send(L, { t: 'hi', v: 5, key: me.key, name: me.name, pub: me.pub, nonce: L.nonce });
   };
   dc.onmessage = e => {
     if (L.dc !== dc || typeof e.data !== 'string' || e.data.length > 400000) return;
@@ -859,17 +993,11 @@ async function onCtl(L, m) {
   if (m.t === 'pong') return;
   if (!L.authed) {
     if (m.t === 'hi' && !L.hi) {
-      if (m.key !== L.key || !validPub(m.pub) || typeof m.nonce !== 'string' || m.nonce.length > 100) return dropLink(L, false);
-      const c = contacts.get(L.key);
-      const ph = await pubHash(m.pub);
-      if ((c && c.pub && !samePub(c.pub, m.pub)) || (c && !c.pub && c.ph && c.ph !== ph)) {
-        // Someone is using this person's link with a different identity: refuse
-        if (!c.warn) { c.warn = { x: m.pub.x, y: m.pub.y }; saveContact(c); addMsg({ id: uid(), c: c.key, k: 'sys', ts: Date.now(), text: dname(c) + '\'s security key changed. Connection refused until you check it.' }); refresh(c.key); }
-        return dropLink(L, false);
-      }
-      L.hi = { name: str(m.name, 40), pub: { x: m.pub.x, y: m.pub.y } };
+      // their link is a hash of their identity key, so a different key can never pass as them
+      if (m.key !== L.key || !validPub(m.pub) || typeof m.nonce !== 'string' || m.nonce.length > 100 || await keyOf(m.pub) !== L.key) return dropLink(L, false);
+      L.hi = { name: str(m.name, 40), pub: m.pub };
       const lf = fpOf(L.pc.localDescription && L.pc.localDescription.sdp), rf = fpOf(L.pc.remoteDescription && L.pc.remoteDescription.sdp);
-      send(L, { t: 'proof', sig: await sign(`${PROTO}|${m.nonce}|${L.key}|${me.key}|${lf}|${rf}`) });
+      send(L, { t: 'proof', sig: sign(`${PROTO}|${m.nonce}|${L.key}|${me.key}|${lf}|${rf}`) });
       if (L.earlyProof) { const p = L.earlyProof; L.earlyProof = null; return onCtl(L, p); }
       return;
     }
@@ -1185,6 +1313,7 @@ function chatStatus(c) {
   if (c.status === 'declined') return 'declined your request';
   if (c.status === 'blocked') return 'blocked';
   if (c.waiting) return 'waiting for them to accept you';
+  { const L = links.get(c.key); if (L && L.iceFails && Date.now() - L.lastIceFail < 120000) return 'can\'t connect: network blocks it · add a relay in Settings'; }
   return c.seen ? 'last seen ' + seenText(c.seen) : 'offline';
 }
 function chatBanner(c) {
@@ -1488,9 +1617,8 @@ function handleLink(link) {
   const k = link.key;
   if (k === me.key) return toast('That\'s your own link. Share it with others.');
   let c = contacts.get(k);
-  if (!c) { c = { key: k, name: '', status: 'outgoing', added: Date.now(), unread: 0, ph: link.ph || undefined }; contacts.set(k, c); saveContact(c); }
+  if (!c) { c = { key: k, name: '', status: 'outgoing', added: Date.now(), unread: 0 }; contacts.set(k, c); saveContact(c); }
   else {
-    if (!c.ph && !c.pub && link.ph) { c.ph = link.ph; saveContact(c); }
     if (c.status === 'declined') { c.status = 'outgoing'; saveContact(c); }
     else if (c.status === 'incoming') acceptRequest(k);
   }
@@ -1546,6 +1674,66 @@ function exportChat(key) {
   saveUrl(u, 'chat-' + dname(c).replace(/[^\w-]+/g, '_') + '.txt');
   setTimeout(() => URL.revokeObjectURL(u), 5000);
 }
+async function deleteAll() {
+  if (cs) endCall(true);
+  links.forEach(L => dropLink(L, false, true, true));
+  links.clear();
+  blobs.forEach(u => URL.revokeObjectURL(u)); blobs.clear(); files.clear(); xfers.clear();
+  await db.clear('msgs'); await db.clear('media'); await db.clear('contacts');
+  contacts.clear(); msgCache.clear(); drafts.clear();
+  if (activeKey) { if (history.state && history.state.chat) history.back(); closeChat(); }
+  renderList(); toast('All chats deleted');
+}
+/* ---------- settings & network check ---------- */
+let codeShown = false;
+function openSettings() {
+  codeShown = false; $('#codeShow').textContent = '•••• •••• •••• ••••'; $('#codeReveal').textContent = 'Show';
+  $('#tHost').value = (turnCfg && turnCfg.host) || ''; $('#tUser').value = (turnCfg && turnCfg.user) || ''; $('#tPass').value = (turnCfg && turnCfg.pass) || '';
+  $('#netOut').innerHTML = ''; $('#verL').textContent = VERSION; setMeStat();
+  $('#setOv').classList.remove('hide');
+}
+$('#setClose').onclick = () => $('#setOv').classList.add('hide');
+$('#codeReveal').onclick = () => { codeShown = !codeShown; $('#codeShow').textContent = codeShown ? me.code.replace(/-/g, ' ') : '•••• •••• •••• ••••'; $('#codeReveal').textContent = codeShown ? 'Hide' : 'Show'; };
+$('#codeCopy').onclick = () => navigator.clipboard.writeText(me.code).then(() => toast('Recovery code copied. Keep it somewhere private.'), () => toast('Couldn\'t copy. Tap Show and write it down.'));
+$('#tSave').onclick = async () => {
+  const host = $('#tHost').value.trim(), user = $('#tUser').value.trim(), pass = $('#tPass').value;
+  turnCfg = host && user && pass ? { host, user, pass } : null;
+  await db.put('kv', turnCfg, 'turn');
+  toast(turnCfg ? 'Relay saved. New connections will use it.' : 'Relay removed');
+  // rebuild connections that aren't working so they pick it up
+  links.forEach(L => { if (L.pc && !L.open) dropLink(L, false, true); });
+  knockAll();
+};
+function gatherTypes(cfg, ms) {
+  return new Promise(async r => {
+    const types = new Set(); let pc;
+    try {
+      pc = new RTCPeerConnection(cfg); pc.createDataChannel('t');
+      pc.onicecandidate = e => { if (e.candidate) { const m = / typ (\w+)/.exec(e.candidate.candidate); if (m) types.add(m[1]); } };
+      await pc.setLocalDescription(await pc.createOffer());
+    } catch { return r(types); }
+    const done = () => { try { pc.close(); } catch {} r(types); };
+    const t = setTimeout(done, ms);
+    pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); done(); } };
+  });
+}
+$('#netBtn').onclick = async () => {
+  const out = $('#netOut'); out.innerHTML = '';
+  const line = (ok, t) => { const li = el('li', null, (ok === true ? '✓ ' : ok === false ? '✗ ' : '• ') + t); if (ok === false) li.style.color = 'var(--red)'; out.append(li); };
+  $('#netBtn').disabled = true; line(null, 'Checking…');
+  const svc = [['PeerJS', sigc && sigc.open], ...MQTT_BROKERS.map((u, i) => ['MQTT ' + (i + 1), mqttClients[i] && mqttClients[i].connected]), ...NOSTR_RELAYS.map(u => [u.replace('wss://', ''), (nostr.find(r => r.url === u) || {}).open])];
+  const direct = await gatherTypes({ iceServers: BASE_ICE }, 4000);
+  const relayCfg = rtcCfg().iceServers.filter(x => x.username || /^turns?:/.test([].concat(x.urls)[0]));
+  const relay = relayCfg.length ? await gatherTypes({ iceServers: relayCfg, iceTransportPolicy: 'relay' }, 6000) : null;
+  out.innerHTML = '';
+  const up = svc.filter(x => x[1]).length;
+  line(up > 0, `Introduction services: ${up} of ${svc.length} connected` + (up ? '' : ' — your network may be blocking them, or you are offline'));
+  svc.forEach(([n, ok]) => line(!!ok, n));
+  line(direct.has('srflx'), direct.has('srflx') ? 'Your device can find its public address (needed for direct connections)' : 'Couldn\'t find a public address: this network blocks direct connections, so a relay is needed');
+  if (!relay) line(false, 'No relay set: phones on mobile data usually can\'t connect without one');
+  else line(relay.has('relay'), relay.has('relay') ? 'Relay works' : 'Relay didn\'t answer: check the server, username and password');
+  $('#netBtn').disabled = false;
+};
 function confirmBox(title, body, yesLabel, fn) {
   $('#confT').textContent = title; $('#confP').textContent = body; $('#confYes').textContent = yesLabel;
   $('#confOv').classList.remove('hide');
@@ -1556,7 +1744,7 @@ async function openInfo(key) {
   const c = contacts.get(key); if (!c) return;
   paintAv($('#iAv'), dname(c), c.key);
   $('#iName').textContent = c.name || 'New contact';
-  $('#iSub').textContent = chatStatus(c);
+  { const L = links.get(key); $('#iSub').textContent = chatStatus(c) + (L && L.open && L.path ? ' · connected ' + L.path : ''); }
   $('#aliasIn').value = c.alias || '';
   $('#iCode').textContent = c.pub ? await safetyCode(c.pub) : 'Available after your first connection';
   $('#iBlock').textContent = c.status === 'blocked' ? 'Unblock' : 'Block';
@@ -1575,7 +1763,7 @@ async function openInfo(key) {
 }
 
 /* ======================= MENUS ======================= */
-const myLink = () => location.href.split('#')[0] + '#' + me.key + '.' + me.ph;
+const myLink = () => location.href.split('#')[0].split('?')[0] + '#' + me.key;
 function copyMyLink() { navigator.clipboard.writeText(myLink()).then(() => toast('Your link is copied'), () => toast('Couldn\'t copy. Select the link and copy it.')); }
 function shareMyLink() {
   if (navigator.share) navigator.share({ title: 'Chat with ' + me.name, text: 'Chat and call with me directly:', url: myLink() }).catch(() => {});
@@ -1608,7 +1796,9 @@ $('#lMenu').onclick = e => {
   if (m === 'invite') openInvite(false);
   if (m === 'add') openInvite(true);
   if (m === 'name') askName(true);
-  if (m === 'about') { setMeStat(); $('#aboutOv').classList.remove('hide'); }
+  if (m === 'about') $('#aboutOv').classList.remove('hide');
+  if (m === 'settings') openSettings();
+  if (m === 'delall') confirmBox('Delete all chats?', 'Removes every contact, message and file from this browser. Your link and recovery code stay the same. This can\'t be undone.', 'Delete all', deleteAll);
   if (m === 'perm') withMedia(true, s => { s.getTracks().forEach(t => t.stop()); toast('Microphone and camera are allowed'); }, null,
     () => withMedia(false, s => { s.getTracks().forEach(t => t.stop()); toast('Microphone is allowed'); }));
   if (m === 'notif') {
@@ -1631,6 +1821,7 @@ function askName(change) {
   $('#nameTitle').textContent = change ? 'Your name' : 'Welcome';
   $('#nameSub').classList.toggle('hide', !!change);
   $('#nameCancel').classList.toggle('hide', !change);
+  $('#restoreBox').classList.toggle('hide', !!change); $('#nameErr').textContent = '';
   $('#nameIn').value = me.name;
   $('#nameOv').classList.remove('hide');
   setTimeout(() => $('#nameIn').focus(), 50);
@@ -1639,6 +1830,13 @@ $('#nameCancel').onclick = () => $('#nameOv').classList.add('hide');
 $('#nameForm').onsubmit = async e => {
   e.preventDefault();
   const n = $('#nameIn').value.trim().slice(0, 40); if (!n) return;
+  if (!me.code) {
+    // first start: make an identity, or restore it from a recovery code
+    const typed = $('#codeIn').value.trim();
+    let id;
+    try { id = await identityFrom(typed || newRecoveryCode()); } catch { $('#nameErr').textContent = 'That recovery code isn\'t valid. It has 32 letters and numbers.'; return; }
+    Object.assign(me, id); await db.put('kv', me.code, 'code');
+  }
   me.name = n; await db.put('kv', n, 'name');
   $('#nameOv').classList.add('hide');
   paintAv($('#meAv'), me.name, me.key); setMeStat();
@@ -2126,6 +2324,7 @@ function resumeApp() {
   lastResume = Date.now();
   if (sigc) sigc.kick();
   mqttClients.forEach(m => { if (!m.connected && !m.reconnecting) try { m.reconnect(); } catch {} });
+  nostr.forEach(r => r.kick());
   setMeStat();
   // a phone waking up often has a new network path: refresh every connection that isn't healthy
   links.forEach(L => { if (L.pc && !iceOk(L.pc)) restartIce(L); else if (L.open) send(L, { t: 'ping' }); });
@@ -2156,15 +2355,14 @@ function deactivate() {
   if (cs) endCall(true, 'Call moved to another tab');
   links.forEach(L => dropLink(L, false));
   if (sigc) sigc.stop();
-  stopMqtt();
+  stopMqtt(); stopNostr();
   contacts.forEach(c => { c.live = null; });
   $('#tabT').textContent = 'Opened in another tab';
   $('#tabOv').classList.remove('hide');
   renderList(); if (activeKey) refresh(activeKey);
 }
 $('#useHere').onclick = async () => { bc && bc.postMessage('takeover'); $('#tabOv').classList.add('hide'); await sleep(800); activate(); };
-let sigToken = '';
-function activate() { active = true; startSignal(sigToken); loadMqtt().then(startMqtt); }
+function activate() { active = true; startSignal(me.token); startNostr(); loadScript(MQTT_LIBS).then(startMqtt); }
 
 /* ======================= MOBILE VIEWPORT ======================= */
 const root = document.documentElement, vv = window.visualViewport;
@@ -2184,17 +2382,17 @@ async function boot() {
   if (!window.isSecureContext) { $('#meStat').textContent = 'open this page over https'; return; }
   if (!window.RTCPeerConnection) { $('#meStat').textContent = 'this browser can\'t make direct connections'; return; }
   try { DB = await openDB(); } catch { $('#meStat').textContent = 'storage is blocked (private mode?)'; toast('This browser blocks storage here. Try a normal (non-private) window.'); return; }
-  me.key = await db.get('kv', 'key');
-  if (!isKey(me.key)) { me.key = genKey(KEY_LEN); await db.put('kv', me.key, 'key'); }
-  sigToken = await db.get('kv', 'sigtoken');
-  if (!sigToken || !/^[A-Za-z0-9]{16,40}$/.test(sigToken)) { sigToken = genKey(24); await db.put('kv', sigToken, 'sigtoken'); }
+  if (!N || !N.ed25519) { $('#meStat').textContent = 'couldn\'t start (signing library missing)'; return; }
+  turnCfg = (await db.get('kv', 'turn')) || null;
+  const code = await db.get('kv', 'code');
+  if (code) Object.assign(me, await identityFrom(code));
   me.name = (await db.get('kv', 'name')) || '';
   (await db.all('contacts')).forEach(c => { if (c.status === 'incoming' || c.status === 'declined') { c.status = c.status === 'incoming' ? 'accepted' : 'outgoing'; saveContact(c); } contacts.set(c.key, c); });
   renderList();
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
-  if (!me.name) { await new Promise(r => { afterName = r; askName(false); }); }
+  if (!me.name || !me.code) { await new Promise(r => { afterName = r; askName(false); }); }
   paintAv($('#meAv'), me.name, me.key);
-  await loadIdentity();
+  dbg('I am', me.key, VERSION);
   const link = location.hash ? parseLink(location.hash) : null;
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   if (await otherTabRunning()) { $('#tabT').textContent = 'Open in another tab'; $('#tabOv').classList.remove('hide'); }
