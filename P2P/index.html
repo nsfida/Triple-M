@@ -196,14 +196,32 @@ function handleReceiver(conn, file) {
     if (st === 'checking') s.textContent = 'connecting… (finding a network path)';
     if (st === 'failed') s.textContent = 'failed — ' + NAT_MSG;
   });
+  let approved = false;
   conn.on('open', () => {
-    s.textContent = 'connected — waiting for them to press Download';
-    conn.send(JSON.stringify({ t: 'meta', name: file.name, size: file.size, type: file.type }));
+    s.textContent = 'wants to download this file';
+    const box = document.createElement('div');
+    box.className = 'row';
+    box.style.marginTop = '8px';
+    box.innerHTML = '<button type="button" data-ok>Approve</button><button type="button" class="ghost" data-no>Decline</button>';
+    li.append(box);
+    box.querySelector('[data-ok]').addEventListener('click', () => {
+      approved = true;
+      box.remove();
+      s.textContent = 'approved — waiting for them to press Download';
+      conn.send(JSON.stringify({ t: 'meta', name: file.name, size: file.size, type: file.type }));
+    });
+    box.querySelector('[data-no]').addEventListener('click', () => {
+      box.remove();
+      s.textContent = 'declined';
+      try { conn.send(JSON.stringify({ t: 'denied' })); } catch {}
+      setTimeout(() => conn.close(), 500);
+    });
+    try { document.title = '(1) Request · P2P File Share'; setTimeout(() => document.title = 'P2P File Share', 4000); } catch {}
   });
   conn.on('data', async msg => {
     if (typeof msg !== 'string') return;
     let m; try { m = JSON.parse(msg); } catch { return; }
-    if (m.t === 'get') {
+    if (m.t === 'get' && approved) {
       cancelled = false;
       await streamFile(conn, file, Number(m.offset) || 0, (sent, rate) => {
         fill.style.width = (sent / file.size * 100).toFixed(1) + '%';
@@ -266,7 +284,7 @@ function startReceiving(code) {
       if (st === 'checking') pill($('#rStatus'), 'Found the sender, finding a network path…');
       if (st === 'failed') { clearTimeout(timeout); fail(NAT_MSG); }
     });
-    rConn.on('open', () => { clearTimeout(timeout); pill($('#rStatus'), 'Connected to the sender', 'ok'); });
+    rConn.on('open', () => { clearTimeout(timeout); pill($('#rStatus'), 'Connected — waiting for the sender to approve you…', 'ok'); });
     rConn.on('data', onData);
     rConn.on('close', () => { if (!finished) fail('The sender went offline.'); });
     rConn.on('error', e => fail(e.message || 'Connection error.'));
@@ -283,11 +301,14 @@ function fail(msg) {
   $('#rDl').classList.add('hide');
 }
 
+let savedAs = '';
 let received = 0, writer = null, chunks = null, writeQ = Promise.resolve(), finished = false, rt0 = 0, rLast = 0;
 function onData(d) {
   if (typeof d === 'string') {
     let m; try { m = JSON.parse(d); } catch { return; }
+    if (m.t === 'denied') { finished = true; fail('The sender declined your request.'); $('#rRetry').classList.add('hide'); return; }
     if (m.t === 'meta') {
+      pill($('#rStatus'), 'Approved — ready to download', 'ok');
       meta = { name: String(m.name || 'download'), size: Number(m.size) || 0, type: String(m.type || '') };
       $('#rName').textContent = meta.name;
       $('#rSize').textContent = fmt(meta.size) + (meta.type ? ' · ' + meta.type : '');
@@ -325,7 +346,9 @@ async function finish() {
     $('#rDl').onclick = () => { const b = document.createElement('a'); b.href = url; b.download = meta.name; b.click(); };
   }
   $('#rBar').classList.add('done');
-  pill($('#rStatus'), 'Download complete', 'ok');
+  pill($('#rStatus'), savedAs
+    ? `Download complete — saved as "${savedAs}" in the folder you picked in the Save window`
+    : 'Download complete — check your Downloads folder', 'ok');
   try { rConn.send(JSON.stringify({ t: 'done' })); } catch {}
 }
 
@@ -334,7 +357,8 @@ $('#rDl').onclick = async () => {
   showErr('');
   if (window.showSaveFilePicker) {
     try {
-      const h = await showSaveFilePicker({ suggestedName: meta.name });
+      const h = await showSaveFilePicker({ suggestedName: meta.name, startIn: 'downloads' });
+      savedAs = h.name;
       writer = await h.createWritable();
     } catch (e) { if (e.name === 'AbortError') return; writer = null; }
   }
