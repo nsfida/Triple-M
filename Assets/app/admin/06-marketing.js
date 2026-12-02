@@ -1004,7 +1004,7 @@
       const running = !!f.runner;
       const state = running ? (c.waiting ? `Waiting to retry ${c.waiting} area${c.waiting === 1 ? "" : "s"}…` : "Searching…")
         : j.status === "done" ? "Finished" : j.status === "limit" ? "Stopped: the result limit was reached" : j.status === "partial" ? "Finished with areas that did not answer"
-        : j.status === "cancelled" ? "Stopped" : "Saved search";
+        : j.status === "cancelled" ? "Stopped" : j.status === "error" ? "The search could not run" : "Saved search";
       const actions = running ? b("mk-f-cancel", "Cancel", "fa-solid fa-stop", { danger: true })
         : [c.pending ? b("mk-f-resume", j.status === "limit" ? "Continue" : "Resume", "fa-solid fa-play", { primary: true }) : "",
            c.failed ? b("mk-f-retry", `Retry ${c.failed} area${c.failed === 1 ? "" : "s"}`, "fa-solid fa-rotate-right") : "",
@@ -1015,6 +1015,8 @@
           <div class="tm-mk-job-stats"><span>Areas <b>${num(c.done)}</b> of ${num(c.total)}</span><span>Found <b>${num(j.items.length)}</b></span><span>New <b>${num(fresh)}</b></span>
             <span>Duplicates removed <b>${num(j.stats.duplicates)}</b></span>${j.stats.skipped ? `<span>Skipped <b>${num(j.stats.skipped)}</b></span>` : ""}${j.stats.retries ? `<span>Retries <b>${num(j.stats.retries)}</b></span>` : ""}${c.failed ? `<span class="is-bad">Failed areas <b>${num(c.failed)}</b></span>` : ""}</div>
           ${j.note ? `<p class="tm-mk-hint">${esc(j.note)}</p>` : ""}
+          ${j.fatal ? `<p class="tm-mk-job-err" role="alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${esc(j.fatal)}</p>`
+            : c.failed && j.lastError ? `<p class="tm-mk-job-err"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Last error: ${esc(j.lastError)}</p>` : ""}
           ${!running && f.saved && j === f.saved && c.pending ? `<p class="tm-mk-hint">A search from ${esc(day(new Date(j.startedAt).toISOString()))} stopped before it finished (${esc(MA().describe(j.params.area))}). Resume continues with the areas not searched yet.</p>` : ""}
         </div>`;
     }
@@ -1558,7 +1560,7 @@
         f.map?.showCells(job.cells); f.map?.showResults(job.items);
         if (dp.custom.currentTab() === "find") R();
       };
-      f.runner = MD().run(job, { call: finderCall, owner: owner(), onUpdate: paint, browserFetch: browserCellFetch });
+      f.runner = MD().run(job, { call: finderCall, owner: owner(), onUpdate: paint, browserFetch: browserCellFetch, compat: compatCell });
       R();
       f.runner.done.then(() => {
         f.runner = null; paint(); R();
@@ -1566,6 +1568,32 @@
         if (job.status !== "cancelled") dp.toast(`${num(job.items.length)} businesses found${c.failed ? ` · ${c.failed} area${c.failed === 1 ? "" : "s"} did not answer` : ""}.`, !c.failed);
         if (f.scan && f.searchId === myId && job.items.length) scanWebsites(myId);
       });
+    }
+    // A map cell on a server whose marketing-finder function predates "cell": the older "plan" request
+    // gives the query (only its bounding box and size are changed), this computer asks the map servers,
+    // and the older "enrich" request checks the results (at most 100 per request).
+    const planCache = new Map();
+    async function compatCell(base, signal){
+      const key = `${base.category}|${base.keyword}`;
+      let plan = planCache.get(key);
+      if (!plan) {
+        const c = base.cell;
+        plan = await finderCall({ action: "plan", category: base.category, keyword: base.keyword, lat: (c.s + c.n) / 2, lon: (c.w + c.e) / 2, label: base.place, limit: 100, city: base.place, country: "" }, { signal });
+        if (!plan?.query_small || !/\[bbox:[^\]]+\]/.test(plan.query_small)) throw Object.assign(new Error("The server's search plan has an unexpected format."), { status: 500 });
+        planCache.set(key, plan);
+      }
+      const c = base.cell, f5 = v => Number(v.toFixed(5));
+      const query = plan.query_small.replace(/\[bbox:[^\]]+\]/, `[bbox:${f5(c.s)},${f5(c.w)},${f5(c.n)},${f5(c.e)}]`).replace(/out center tags qt \d+;\s*$/, "out center tags qt 201;");
+      const raw = await browserCellFetch({ query, endpoints: plan.endpoints }, signal);
+      const area = st.finder.job?.params?.area;
+      const pt = e => [Number(e?.lat ?? e?.center?.lat), Number(e?.lon ?? e?.center?.lon)];
+      const inside = raw.filter(e => { const [la, lo] = pt(e); return la >= c.s && la <= c.n && lo >= c.w && lo <= c.e && (!area || MD()._test.inside(la, lo, area)); });
+      const items = []; let skipped = 0, template = "", attribution = "";
+      for (let i = 0; i < inside.length; i += 100) {
+        const d = await finderCall({ action: "enrich", category: base.category, keyword: base.keyword, must: base.must, skip_known: base.skip_known, elements: inside.slice(i, i + 100), place: base.place, city: base.place, country: "", limit: 100, scan: false }, { signal });
+        items.push(...(d.items || [])); skipped += Number(d.skipped || 0); template = d.template || template; attribution = d.attribution || attribution;
+      }
+      return { items, skipped, truncated: raw.length > 200, template, attribution, via: "compat" };
     }
     // Website contacts are read in the background, 12 sites per request, 2 requests at a time.
     async function scanWebsites(searchId){

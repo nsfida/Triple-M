@@ -33,7 +33,8 @@ test("Pro at sign-up: card by default, bank transfer optional, Store and team se
 
 test("every side panel slides back out when it closes", () => {
   const sheets = read("Assets/app/ui/09-side-sheets.js");
-  assert.match(sheets, /else if \(m\.classList\?\.contains\("tm-sheet"\) && m\.classList\.contains\("hide"\) && r\.oldValue && !\/\\bhide\\b\/\.test\(r\.oldValue\)\) slideOut\(m\);/);
+  // 2026-12-02: dialogs opened from a button (element-origin motion) also animate out; side sheets as before.
+  assert.match(sheets, /else if \(m\.classList\?\.contains\("modal"\) && m\.classList\.contains\("hide"\) && r\.oldValue && !\/\\bhide\\b\/\.test\(r\.oldValue\) && \(m\.classList\.contains\("tm-sheet"\) \|\| m\._tmSrc\)\) slideOut\(m\);/);
   assert.match(sheets, /ghost\.inert = true;/);
   const css = read("Assets/style/69-admin-user-manager.css");
   assert.match(css, /\.aum-root\{[^}]*transition:visibility 0s linear \.34s\}/);

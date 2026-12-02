@@ -132,6 +132,28 @@ test("runner: stops at the limit and switches to this computer when the server a
   assert.equal(j2.status, "done");
 });
 
+test("runner: an older server function is detected and the compatible path is used for every area", async () => {
+  const { D } = load();
+  const job = D.newJob({ category: "insurance", area: circle, limit: 0 });
+  const used = [];
+  const old = async () => { const e = new Error("Unsupported action"); e.status = 400; e.code = "bad_request"; throw e; };
+  await D.run(job, { call: old, compat: async b => { used.push(b.cell); return { items: [item(`c${used.length}`)] }; }, concurrency: 2 }).done;
+  assert.equal(job.status, "done", "no area fails because two areas met the old server at the same time");
+  assert.ok(job.stats.compat);
+  assert.match(job.note, /older version/);
+  assert.equal(used.length, job.cells.filter(c => c.status === "done").length);
+});
+
+test("runner: a permanent error on several areas stops the search and is shown, not hidden", async () => {
+  const { D } = load();
+  const job = D.newJob({ category: "insurance", area: circle, limit: 0 });
+  let calls = 0;
+  await D.run(job, { call: async () => { calls++; const e = new Error("Only the Main Admin can use Marketing."); e.status = 403; throw e; } }).done;
+  assert.equal(job.status, "error");
+  assert.equal(job.fatal, "Only the Main Admin can use Marketing.");
+  assert.ok(calls <= 4, `stopped early (${calls} calls)`);
+});
+
 test("server: the cell action checks the area and limits each cell", { skip: !exists("supabase/functions/marketing-finder/index.ts") }, () => {
   const s = read("supabase/functions/marketing-finder/index.ts");
   const lib = read("supabase/functions/marketing-finder/lib.ts");

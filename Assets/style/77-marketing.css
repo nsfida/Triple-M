@@ -562,3 +562,4 @@ html[data-theme="dark"] .tm-mk-next.is-ok,.theme-dark .tm-mk-next.is-ok{color:#8
 .tm-mk-job-stats b{color:var(--text,#0f172a);font-weight:500;font-variant-numeric:tabular-nums}
 .tm-mk-job-stats .is-bad,.tm-mk-job-stats .is-bad b{color:#b91c1c}
 @media (prefers-reduced-motion:reduce){ .tm-mk-job-bar span{transition:none} }
+.tm-mk-job-err{margin:8px 0 0;font-size:.74rem;line-height:1.45;color:#b91c1c;overflow-wrap:anywhere}

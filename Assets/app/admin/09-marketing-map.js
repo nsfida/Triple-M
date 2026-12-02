@@ -354,17 +354,22 @@
   function forget(owner){ try { localStorage.removeItem(`${STORE}:${owner || "x"}`); } catch (_) {} }
 
   // run(job, { call(body, { signal }), onUpdate(job), owner, concurrency }) -> controller { cancel(), done }
-  function run(job, { call, onUpdate = () => {}, owner = "", concurrency = 2, browserFetch = null } = {}){
+  // compat(base, signal): used when the server's marketing-finder function is older than this app
+  // (it answers "Unsupported action" to "cell"): the same cell is searched with the older plan +
+  // enrich requests, the map servers being asked from this computer.
+  function run(job, { call, onUpdate = () => {}, owner = "", concurrency = 2, browserFetch = null, compat = null } = {}){
     const ctl = new AbortController();
     const refs = new Set(job.refs || job.items.map(r => r.source_ref));
     let unreachable = 0, saveT = 0;
+    const hardErrors = new Map();   // the same permanent error on several areas stops the search
     const p = job.params;
-    job.status = "running"; job.note = "";
+    job.status = "running"; job.note = job.stats.compat ? job.note : ""; job.fatal = "";
     const update = () => { onUpdate(job); clearTimeout(saveT); saveT = setTimeout(() => save(job, owner), 600); };
     const limitReached = () => p.limit > 0 && job.items.filter(r => !r.in_list).length >= p.limit;
     async function fetchCell(c){
       const base = { action: "cell", category: p.category, keyword: p.keyword || "", must: p.must || "", skip_known: !!p.skip, cell: { s: c.s, w: c.w, n: c.n, e: c.e },
         shape: shapeForServer(p.area), cap: 200, place: p.area.label || "Map area" };
+      if (job.stats.compat && compat) return compat(base, ctl.signal);
       if (!job.stats.browser) return call(base, { signal: ctl.signal });
       // the map servers refuse the server's shared cloud address: this computer asks them instead
       const plan = await call({ ...base, plan_only: true }, { signal: ctl.signal });
@@ -393,19 +398,30 @@
           unreachable = 0;
         } catch (err) {
           if (ctl.signal.aborted) { c.status = "pending"; return; }
+          const msg = String(err?.message || err);
+          if (Number(err?.status) === 400 && /unsupported action/i.test(msg) && compat && !c.compatTried) {
+            // (two areas can get this answer at the same time: each is searched again the older way)
+            c.compatTried = true;
+            if (!job.stats.compat) { job.stats.compat = true; job.note = "The marketing-finder function on the server is an older version. Searching with the older requests from this computer; deploy the function to search from the server."; }
+            c.status = "pending"; update(); continue;
+          }
           if (err?.code === "osm_unreachable" && ++unreachable >= 2 && browserFetch && !job.stats.browser) { job.stats.browser = true; job.note = "The map servers refused the server's address; searching from this computer."; }
           if (retryable(err) && c.tries < 4) {
             c.tries++; job.stats.retries++; c.status = "waiting"; c.err = String(err?.message || err); update();
             await sleep(Math.min(1500 * 2 ** (c.tries - 1), 12000) + Math.random() * 700, ctl.signal);
             if (c.status === "waiting") c.status = "pending";
-          } else { c.status = "failed"; c.err = String(err?.message || err); }
+          } else {
+            c.status = "failed"; c.err = msg; job.lastError = msg;
+            const n = (hardErrors.get(msg) || 0) + 1; hardErrors.set(msg, n);
+            if (!retryable(err) && n >= 3 && !job.cells.some(x => x.status === "done")) { job.fatal = msg; ctl.abort(); }
+          }
         }
         update();
       }
     }
     const done = Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, 3)) }, worker)).then(() => {
       const k = counts(job);
-      job.status = ctl.signal.aborted ? "cancelled" : k.pending || k.waiting ? (limitReached() ? "limit" : "cancelled") : k.failed ? "partial" : "done";
+      job.status = job.fatal ? "error" : ctl.signal.aborted ? "cancelled" : k.pending || k.waiting ? (limitReached() ? "limit" : "cancelled") : k.failed ? "partial" : "done";
       job.finishedAt = Date.now();
       if (job.status === "done") forget(owner); else save(job, owner);
       onUpdate(job);

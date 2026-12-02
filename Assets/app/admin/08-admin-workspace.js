@@ -96,6 +96,11 @@
   function users(){ try { return Array.isArray(state.adminUsersCache) ? state.adminUsersCache : null; } catch (_) { return null; } }
   function count(f){ const list = users(); return list ? list.filter(PRED[f]).length : null; }
 
+  function tile(id, icon, color, title, desc, attr){
+    return `<button type="button" class="aw-tile" ${attr}="${esc(id)}" style="--c:${esc(color)}" title="${esc(desc)}" aria-label="${esc(title)}: ${esc(desc)}">
+        <span class="aw-tile-ico" aria-hidden="true"><i class="${esc(icon)}"></i></span>
+        <span class="aw-tile-label">${esc(title)}</span></button>`;
+  }
   function homeHtml(){
     const me = (() => { try { return state.sessionUser?.display_name || state.sessionUser?.username || "Admin"; } catch (_) { return "Admin"; } })();
     const hr = new Date().getHours(); const hello = hr < 5 ? "Good evening" : hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening"; // same rule as the Home page
@@ -105,10 +110,9 @@
     const n = f => { const v = count(f); return v == null ? "…" : v.toLocaleString(); };
     const kpis = [["all", "Accounts", "fa-solid fa-users"], ["companies", "Business", "fa-solid fa-building"], ["team", "Team members", "fa-solid fa-people-group"],
       ["trial", "Trials", "fa-solid fa-hourglass-half"], ["paid", "Paid", "fa-solid fa-circle-check"], ["pending", "Payments to review", "fa-solid fa-credit-card"], ["attention", "Need attention", "fa-solid fa-triangle-exclamation"]];
-    const card = t => `<button type="button" class="aw-card" data-aw-tool="${esc(t.id)}" style="--c:${esc(t.c)}">
-        <span class="aw-ico"><i class="${esc(t.icon)}" aria-hidden="true"></i></span>
-        <span class="aw-txt"><b>${esc(t.title)}</b><small>${esc(t.desc)}</small></span>
-        <i class="fa-solid fa-chevron-right aw-go" aria-hidden="true"></i></button>`;
+    // Same structure as the Home cards: a frameless tile, the icon centred, the title under it.
+    // (Class names avoid "-card": the theme system frames every element named "*-card".)
+    const card = t => tile(t.id, t.icon, t.c, t.title, t.desc, "data-aw-tool");
     const recents = !q && st.recents.map(id => tools.find(t => t.id === id)).filter(Boolean);
     const groups = CATEGORIES.map(([id, label, icon]) => {
       const list = shown.filter(t => t.cat === id); if (!list.length) return "";
@@ -141,7 +145,7 @@
       ["adminBackupDownloadSqlBtn", "fa-solid fa-file-lines", "Download SQL", "SQL insert statements of the data."]];
     return `<div class="aw-viewbar"><button type="button" class="aw-back" data-aw-home><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Admin home</button>
         <h2><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Backup & restore</h2></div>
-      <div class="aw-grid">${items.filter(([id]) => $(id)).map(([id, icon, t, d]) => `<button type="button" class="aw-card" data-aw-proxy="${id}" style="--c:#16a34a"><span class="aw-ico"><i class="${icon}" aria-hidden="true"></i></span><span class="aw-txt"><b>${esc(t)}</b><small>${esc(d)}</small></span><i class="fa-solid fa-chevron-right aw-go" aria-hidden="true"></i></button>`).join("")}</div>
+      <div class="aw-grid">${items.filter(([id]) => $(id)).map(([id, icon, t, d]) => tile(id, icon, "#16a34a", t, d, "data-aw-proxy")).join("")}</div>
       <p class="aw-status" data-aw-backup-status aria-live="polite">${esc($("adminBackupStatus")?.textContent || "")}</p>`;
   }
 

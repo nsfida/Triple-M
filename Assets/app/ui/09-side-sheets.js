@@ -139,8 +139,24 @@
   // places by adding "hide", which removes them at once; a copy of the panel as it was is shown
   // for the length of the slide and then removed. The copy cannot be clicked or focused.
   const reducedMotion = () => { try { return global.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (_) { return false; } };
+  // 2026-12-02: a panel or dialog that grew out of the element that opened it (ui/15-origin-motion.js)
+  // shrinks back into that element; others keep the slide.
+  function originIn(modal){
+    const O = global.TriplemOrigin, dialog = modal.querySelector(":scope > .modal-dialog");
+    modal._tmSrc = null;
+    if (!O?.enabled?.() || !dialog || modal.dataset.tmGhost) return false;
+    const s = O.source(), from = O.rectOf(s);
+    if (!from || modal.contains(s.el)) return false;
+    modal._tmSrc = s;
+    modal.classList.remove("tm-sheet-in");
+    O.grow(dialog, from, { radius: s.radius });
+    return true;
+  }
   function slideOut(modal){
     if (reducedMotion() || modal.dataset.tmGhost) return;
+    const O = global.TriplemOrigin, src = modal._tmSrc, toRect = src && O?.rectOf?.(src);
+    modal._tmSrc = null;
+    if (!toRect && !modal.classList.contains("tm-sheet")) return;   // plain dialogs without an origin close at once, as before
     const dialog = modal.querySelector(":scope > .modal-dialog");
     if (!dialog || !document.body) return;
     const ghost = modal.cloneNode(true);
@@ -150,7 +166,7 @@
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
     ghost.classList.remove("hide", "tm-sheet-in");
-    ghost.classList.add("tm-sheet-out");
+    ghost.classList.add(toRect ? "tm-origin-out" : "tm-sheet-out");
     // Typed values are not copied by cloneNode; copy them so the panel looks the same while leaving.
     const from = modal.querySelectorAll("input, textarea, select"), to = ghost.querySelectorAll("input, textarea, select");
     from.forEach((el, i) => { const t = to[i]; if (!t) return; try { if (el.type === "checkbox" || el.type === "radio") t.checked = el.checked; else if (el.type !== "file") t.value = el.value; } catch (_) {} });
@@ -166,6 +182,12 @@
       // Code that closed another dialog during the slide may have seen the copy as "still open".
       if (overflowBefore !== "hidden" && document.body.style.overflow === "hidden" && !document.querySelector(".modal:not(.hide):not([data-tm-ghost])")) document.body.style.overflow = overflowBefore;
     };
+    if (toRect) {
+      ghost.querySelector(":scope > .modal-backdrop")?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "ease-out", fill: "forwards" });
+      O.shrink(ghost.querySelector(":scope > .modal-dialog"), toRect, { radius: src.radius }).then(done);
+      setTimeout(done, 900);
+      return;
+    }
     ghost.addEventListener("animationend", e => { if (e.target === ghost.querySelector(":scope > .modal-dialog")) done(); });
     setTimeout(done, 520);
   }
@@ -182,14 +204,14 @@
     for (const r of records) {
       if (r.type === "attributes") {
         const m = r.target;
-        if (m.classList?.contains("modal") && !m.classList.contains("hide") && r.oldValue && /\bhide\b/.test(r.oldValue)) decorate(m);
-        else if (m.classList?.contains("tm-sheet") && m.classList.contains("hide") && r.oldValue && !/\bhide\b/.test(r.oldValue)) slideOut(m);
+        if (m.classList?.contains("modal") && !m.classList.contains("hide") && r.oldValue && /\bhide\b/.test(r.oldValue)) { decorate(m); originIn(m); }
+        else if (m.classList?.contains("modal") && m.classList.contains("hide") && r.oldValue && !/\bhide\b/.test(r.oldValue) && (m.classList.contains("tm-sheet") || m._tmSrc)) slideOut(m);
         touched = true;
       } else {
         r.addedNodes.forEach(n => {
           if (n.nodeType !== 1 || n.dataset?.tmGhost) return;
           const list = n.classList?.contains("modal") ? [n] : [...(n.querySelectorAll?.(".modal") || [])];
-          list.forEach(m => { if (!seen.has(m)) { seen.add(m); watch(m); } if (!m.classList.contains("hide")) decorate(m); });
+          list.forEach(m => { if (!seen.has(m)) { seen.add(m); watch(m); } if (!m.classList.contains("hide")) { decorate(m); originIn(m); } });
         });
       }
     }

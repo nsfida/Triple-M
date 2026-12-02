@@ -499,3 +499,16 @@ html body #tmDetailPanel#tmDetailPanel#tmDetailPanel#tmDetailPanel .tm-dp-docked
 .aum-drive{display:flex;flex-direction:column;gap:10px;margin-top:10px;padding:12px;border-radius:14px;border:1px solid var(--line,#e3e8f1);background:color-mix(in srgb,var(--primary,#2563eb) 4%,transparent)}
 .aum-drive a{color:var(--primary,#1d4ed8);font-weight:600;word-break:break-all}
 .aum-drive .aum-actions{display:flex;flex-wrap:wrap;gap:8px}
+
+/* ---- Element-origin transitions (ui/15-origin-motion.js, 2026-12-02) ----
+   Still copies of a screen while a section opens or closes; they cannot be clicked. */
+.tm-origin-ghost{position:fixed;inset:0;z-index:2147481500;pointer-events:none;overflow:hidden;contain:strict}
+/* a still copy: entrance animations of the copied cards must not replay (they start at opacity 0) */
+.tm-origin-ghost,.tm-origin-ghost *{animation:none !important;transition:none !important}
+/* A side panel that grew from a card shrinks back into it before the panel is hidden. */
+html body .aum-root.tm-origin-closing{visibility:visible !important;transition:none !important}
+html body .aum-root.tm-origin-closing .aum-panel{opacity:1;transform:none;transition:none}
+/* opened from a source element: the origin animation (Web Animations) replaces the slide; CSS transitions would win over it */
+html body .aum-root.tm-origin.is-open .aum-panel{opacity:1;transform:none;transition:none}
+/* The copy of a dialog shrinking back into the element that opened it. */
+html body .modal.tm-origin-out:is(#sh-a,*):is(#sh-b,*){display:block !important;pointer-events:none !important}

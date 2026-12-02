@@ -13192,6 +13192,19 @@ html body #tmDetailPanel#tmDetailPanel#tmDetailPanel#tmDetailPanel .tm-dp-docked
 .aum-drive a{color:var(--primary,#1d4ed8);font-weight:600;word-break:break-all}
 .aum-drive .aum-actions{display:flex;flex-wrap:wrap;gap:8px}
 
+/* ---- Element-origin transitions (ui/15-origin-motion.js, 2026-12-02) ----
+   Still copies of a screen while a section opens or closes; they cannot be clicked. */
+.tm-origin-ghost{position:fixed;inset:0;z-index:2147481500;pointer-events:none;overflow:hidden;contain:strict}
+/* a still copy: entrance animations of the copied cards must not replay (they start at opacity 0) */
+.tm-origin-ghost,.tm-origin-ghost *{animation:none !important;transition:none !important}
+/* A side panel that grew from a card shrinks back into it before the panel is hidden. */
+html body .aum-root.tm-origin-closing{visibility:visible !important;transition:none !important}
+html body .aum-root.tm-origin-closing .aum-panel{opacity:1;transform:none;transition:none}
+/* opened from a source element: the origin animation (Web Animations) replaces the slide; CSS transitions would win over it */
+html body .aum-root.tm-origin.is-open .aum-panel{opacity:1;transform:none;transition:none}
+/* The copy of a dialog shrinking back into the element that opened it. */
+html body .modal.tm-origin-out:is(#sh-a,*):is(#sh-b,*){display:block !important;pointer-events:none !important}
+
 /* ===== SOURCE: Assets/style/70-ms-store.css ===== */
 /* Triplem VIP · Microsoft Store availability on the homepage (2026-11-16)
    Hero chip, the "Now on the Microsoft Store" section, the official badge and the
@@ -15219,6 +15232,7 @@ html[data-theme="dark"] .tm-mk-next.is-ok,.theme-dark .tm-mk-next.is-ok{color:#8
 .tm-mk-job-stats b{color:var(--text,#0f172a);font-weight:500;font-variant-numeric:tabular-nums}
 .tm-mk-job-stats .is-bad,.tm-mk-job-stats .is-bad b{color:#b91c1c}
 @media (prefers-reduced-motion:reduce){ .tm-mk-job-bar span{transition:none} }
+.tm-mk-job-err{margin:8px 0 0;font-size:.74rem;line-height:1.45;color:#b91c1c;overflow-wrap:anywhere}
 
 /* ===== SOURCE: Assets/style/78-admin-workspace.css ===== */
 /* Triplem VIP · Admin workspace (2026-12-01)
@@ -15235,18 +15249,18 @@ html[data-theme="dark"] .tm-mk-next.is-ok,.theme-dark .tm-mk-next.is-ok{color:#8
 .aw{--aw-line:var(--line,rgba(15,23,42,.1));--aw-soft:color-mix(in srgb,var(--muted,#64748b) 7%,transparent);
   font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text,#0f172a);font-size:13px;line-height:1.45}
 .aw:empty{display:none}
-.aw-hero{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 20px;padding:18px 20px;margin-bottom:12px;
+.aw-hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;padding:22px 20px;margin:0 auto 14px;max-width:1180px;
   border:1px solid var(--aw-line);border-radius:18px;
   background:radial-gradient(120% 140% at 0% 0%,color-mix(in srgb,var(--primary,#2563eb) 10%,transparent),transparent 60%),var(--surface-elevated,#fff)}
 .aw-kicker{display:inline-flex;align-items:center;gap:6px;font-size:.68rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--primary,#2563eb)}
 .aw-hero h2{margin:4px 0 2px;font-size:1.35rem;font-weight:600;letter-spacing:-.015em;line-height:1.2}
 .aw-hero p{margin:0;color:var(--muted,#64748b);font-size:.82rem}
-.aw-search{display:flex;align-items:center;gap:8px;min-width:min(320px,100%);flex:0 1 340px;padding:0 12px;height:38px;border-radius:12px;
+.aw-search{display:flex;align-items:center;gap:8px;flex:none;width:min(420px,100%);box-sizing:border-box;padding:0 12px;height:38px;border-radius:12px;
   border:1px solid var(--aw-line);background:var(--surface,#fff);color:var(--muted,#64748b)}
 .aw-search:focus-within{border-color:color-mix(in srgb,var(--primary,#2563eb) 55%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary,#2563eb) 16%,transparent)}
 .aw-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text,#0f172a);font:inherit;font-size:.86rem;height:100%;padding:0;box-shadow:none}
 
-.aw-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin-bottom:14px}
+.aw-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin:0 auto 18px;max-width:1180px}
 .aw-kpi{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:9px;align-items:center;
   padding:10px 12px;border:1px solid var(--aw-line);border-radius:14px;background:var(--surface-elevated,#fff);transition:border-color .15s,transform .15s}
 .aw-kpi i{grid-row:1/3;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:.8rem;color:var(--primary,#2563eb);
@@ -15256,22 +15270,31 @@ html[data-theme="dark"] .tm-mk-next.is-ok,.theme-dark .tm-mk-next.is-ok{color:#8
 .aw-kpi:hover{border-color:color-mix(in srgb,var(--primary,#2563eb) 40%,transparent)}
 .aw-kpi:focus-visible{outline:2px solid var(--primary,#2563eb);outline-offset:2px}
 
-.aw-group{margin:0 0 16px}
-.aw-group h3{display:flex;align-items:center;gap:8px;margin:0 2px 8px 0;font-size:.72rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#64748b)}
-.aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
-.aw-card{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;min-height:76px;
-  padding:13px 14px;border:1px solid var(--aw-line);border-radius:16px;background:var(--surface-elevated,#fff);
-  transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}
-.aw-card:hover{border-color:color-mix(in srgb,var(--c,#2563eb) 45%,transparent);box-shadow:0 8px 22px color-mix(in srgb,var(--c,#2563eb) 12%,transparent);transform:translateY(-1px)}
-.aw-card:focus-visible{outline:2px solid var(--c,#2563eb);outline-offset:2px}
-.aw-ico{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:1rem;color:var(--c,#2563eb);
-  background:color-mix(in srgb,var(--c,#2563eb) 12%,transparent)}
-.aw-txt{min-width:0}
-.aw-txt b{display:block;font-size:.9rem;font-weight:600;letter-spacing:-.005em;line-height:1.3}
-.aw-txt small{display:block;margin-top:2px;color:var(--muted,#64748b);font-size:.75rem;line-height:1.4}
-.aw-go{color:var(--muted,#64748b);font-size:.7rem;opacity:.5;transition:opacity .15s,transform .15s}
-.aw-card:hover .aw-go{opacity:1;transform:translateX(-2px);color:var(--c,#2563eb)}
-.aw-chips{display:flex;flex-wrap:wrap;gap:6px}
+.aw-group{margin:0 auto 22px;max-width:1180px}
+.aw-group h3{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 6px;font-size:.72rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#64748b);text-align:center}
+/* Tiles: the same metrics as the Home cards (66-workspace-home-v2.css) */
+/* tiles keep one width (as on Home) and a short row is centred under its centred heading */
+.aw-grid{--aw-tw:calc(92px * var(--wh-icon-scale,1) + 72px);display:flex;flex-wrap:wrap;justify-content:center;
+  column-gap:calc(clamp(10px,1.6vw,22px) * var(--wh-gap-scale,1));row-gap:calc(clamp(10px,1.6vw,18px) * var(--wh-gap-scale,1));width:100%}
+.aw-grid > .aw-tile{flex:0 0 var(--aw-tw);width:var(--aw-tw)}
+.aw-tile{all:unset;box-sizing:border-box;position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:10px;
+  padding:14px 10px 12px;border-radius:24px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent;
+  transition:background-color .2s ease,transform .2s cubic-bezier(.22,.75,.22,1)}
+.aw-tile:hover{background:color-mix(in srgb,var(--primary,#2563eb) 6%,transparent)}
+.aw-tile:focus-visible{background:color-mix(in srgb,var(--primary,#2563eb) 8%,transparent);box-shadow:0 0 0 2px color-mix(in srgb,var(--primary,#2563eb) 55%,transparent)}
+.aw-tile:active{transform:scale(.97)}
+.aw-tile-ico{position:relative;display:grid;place-items:center;flex:none;width:calc(92px * var(--wh-icon-scale,1));height:calc(92px * var(--wh-icon-scale,1));
+  border-radius:calc(26px * var(--wh-icon-scale,1));color:#fff;font-size:calc(38px * var(--wh-icon-scale,1));
+  background:linear-gradient(150deg,color-mix(in srgb,var(--c,#2563eb) 72%,#fff) 0%,var(--c,#2563eb) 58%,color-mix(in srgb,var(--c,#2563eb) 82%,#000) 100%);
+  box-shadow:0 10px 22px -10px color-mix(in srgb,var(--c,#2563eb) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.35);
+  transform-origin:50% 60%;transition:transform .32s cubic-bezier(.34,1.56,.64,1)}
+.aw-tile-ico i{filter:drop-shadow(0 2px 3px rgba(0,0,0,.18))}
+.aw-tile:hover .aw-tile-ico,.aw-tile:focus-visible .aw-tile-ico{transform:scale(1.14)}
+.aw-tile:active .aw-tile-ico{transform:scale(1.06);transition-duration:.12s}
+.aw-tile-label{display:block;max-width:100%;color:var(--text,#0f172a);font-size:calc(.95rem * var(--wh-text-scale,1));font-weight:800;line-height:1.2;letter-spacing:-.018em;overflow-wrap:break-word;transition:color .2s ease}
+.aw-tile:hover .aw-tile-label{color:var(--primary,#2563eb)}
+@media (hover:none){ .aw-tile:hover .aw-tile-ico{transform:none} .aw-tile:hover .aw-tile-label{color:var(--text,#0f172a)} }
+.aw-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 .aw-chip{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;font-size:.78rem;
   border:1px solid var(--aw-line);background:var(--surface-elevated,#fff)}
 .aw-chip i{color:var(--c,#2563eb);font-size:.74rem}
@@ -15300,11 +15323,12 @@ html[data-theme="dark"] .tm-mk-next.is-ok,.theme-dark .tm-mk-next.is-ok{color:#8
 @media (max-width:640px){
   .aw-hero{padding:14px}
   .aw-hero h2{font-size:1.15rem}
-  .aw-search{flex:1 1 100%}
-  .aw-grid{grid-template-columns:1fr}
+  .aw-search{flex:0 1 auto;width:100%}
+  .aw-grid{--aw-tw:calc(50% - 8px);column-gap:8px}
+  .aw-tile-ico{width:72px;height:72px;font-size:30px;border-radius:21px}
   .aw-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
-@media (prefers-reduced-motion:reduce){ .aw-card,.aw-go,.aw-kpi{transition:none} .aw-card:hover{transform:none} }
+@media (prefers-reduced-motion:reduce){ .aw-tile,.aw-tile-ico,.aw-kpi{transition:none} .aw-tile:hover .aw-tile-ico{transform:none} }
 
 /* ---- Home cards: the ⋮ menu appears on hover (2026-12-01) -------------------------------------------------
    Mouse and trackpad users see the button when the pointer is over the card, when the card or button has

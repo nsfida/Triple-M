@@ -189,8 +189,8 @@
     },
     {
       "path": "Assets/style/69-admin-user-manager.css",
-      "bytes": 57235,
-      "sha256": "a885fff6d86e7148f38c7e8749e766b93d3d2079f467a31158a493099425019b"
+      "bytes": 58387,
+      "sha256": "6af8e1725c1783f24131601a9c457c8b41cb4e42180a328a3d73bf866f05df37"
     },
     {
       "path": "Assets/style/70-ms-store.css",
@@ -229,13 +229,13 @@
     },
     {
       "path": "Assets/style/77-marketing.css",
-      "bytes": 46141,
-      "sha256": "b484f44b37d63d9e1aa09619f7fdba73e3b350e93b3147a228e9f8174546cbe5"
+      "bytes": 46243,
+      "sha256": "6d3db05c75e3c66a7822b33b1b75fc1fb00308b54a977d25e59c0e648c38320f"
     },
     {
       "path": "Assets/style/78-admin-workspace.css",
-      "bytes": 10423,
-      "sha256": "8e39ce5fe06c88e49f7eb3fe7fad95608fbb07d4220233a93b012bb2ef486d80"
+      "bytes": 11763,
+      "sha256": "aa7352a68e648be3780601e60e97ea30c67d45c7246657bf5de21cb173af98d9"
     },
     {
       "path": "Assets/style/79-team-access.css",
@@ -243,6 +243,6 @@
       "sha256": "6bcca35d379fc7e2346442d78b9e90166c2465f305adea085fac9e9faae0b31c"
     }
   ],
-  "bytes": 1128232,
-  "sha256": "22cca1fdc6d8906d3924dba5d932f454c3f0a0a61ee1969079f2d35919d36a73"
+  "bytes": 1130826,
+  "sha256": "988c1ffe60cdb14fb5fcba9f229e2cb0c90104bd2f347d881b08bc773e47f289"
 }

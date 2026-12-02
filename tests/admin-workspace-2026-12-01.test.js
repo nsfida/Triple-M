@@ -46,7 +46,7 @@ test("recents use guarded local storage", () => {
 test("styles are bundled and the Home ⋮ button only hides where hover exists", () => {
   const css = read("Assets/style/78-admin-workspace.css");
   assert.ok(read("scripts/build_feature_css_bundle.js").includes("78-admin-workspace.css"));
-  assert.ok(read("Assets/style/app.feature.bundle.css").includes(".aw-card"));
+  assert.ok(read("Assets/style/app.feature.bundle.css").includes(".aw-tile"));
   assert.match(css, /@media \(hover:hover\) and \(pointer:fine\)\{\s*\.wh2-card \.wh2-menu,/);
   assert.match(css, /\.wh2-card:focus-within \.wh2-menu/);
   assert.match(css, /\.wh2-menu\[aria-expanded="true"\]/);
