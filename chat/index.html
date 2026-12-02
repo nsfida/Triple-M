@@ -287,7 +287,7 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
 <div class="ov hide" id="inviteOv">
   <div class="sheet">
     <h2>Your link</h2>
-    <p>Anyone who opens your link connects with you automatically. No chat requests or approvals. Your identity is verified during the encrypted connection.</p>
+    <p>Anyone who opens it is connected with you straight away, no approval needed. You can block someone from their contact info. The link is permanently yours on this device and proves it's really you.</p>
     <div class="linkrow"><input readonly id="myLink" aria-label="Your link"></div>
     <div class="linkrow" style="margin-top:10px"><button class="btn" id="copyMy">Copy</button><button class="btn ghost" id="shareMy">Share</button></div>
     <label for="addIn" style="margin-top:22px">Got someone's link? Paste it to add them</label>
@@ -327,9 +327,10 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
 <div class="ov hide" id="aboutOv">
   <div class="sheet">
     <h2>How it works</h2>
-    <p>Messages, calls and files travel straight from your device to theirs over one encrypted connection per contact. A free introduction service only passes the first "hello" so two devices can find each other, and a relay steps in only on networks that block direct connections. Neither can read anything, and the app checks every connection against your contact's identity key.</p>
+    <p>Messages, calls and files travel straight from your device to theirs over one encrypted connection per contact. Free introduction services (several at once, for reliability) only pass the first "hello" so two devices can find each other, and a relay steps in only on networks that block direct connections. Neither can read anything, and the app checks every connection against your contact's identity key.</p>
     <p>There's no server holding messages. A message you send while your contact is offline waits on your device (clock icon) and is delivered automatically the moment you're both online. One tick: sent. Two ticks: delivered. Blue: read.</p>
     <p>Your chats, contacts and identity are stored only in this browser on this device. Clearing browser data deletes them.</p>
+    <p id="relayStat" style="font-weight:600"></p>
     <div class="acts"><button class="btn" id="aboutClose">Got it</button></div>
   </div>
 </div>
@@ -405,6 +406,11 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
 const TURN = [];
 // Free public introduction service (the PeerJS cloud). It only relays the first "hello"; nothing else passes through it.
 const SIG = { host: '0.peerjs.com', port: 443, path: '/', key: 'peerjs', secure: true };
+// Backup introduction services, used at the same time as the one above: whichever answers first wins,
+// so one service being slow or down never stops you connecting. Messages on them are signed.
+const MQTT_BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js';
+const TOPIC = k => 'p2pc3/in/' + k;
 const RTC_CFG = { iceServers: [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
   { urls: 'stun:stun.cloudflare.com:3478' },
@@ -467,6 +473,9 @@ const b64 = buf => { let s = ''; new Uint8Array(buf).forEach(b => s += String.fr
 const b64url = buf => b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+// add ?debug to the address to log connection steps to the browser console
+const DEBUG = /[?&]debug\b/.test(location.search);
+const dbg = (...a) => { if (DEBUG) console.log('[p2p ' + new Date().toISOString().slice(14, 23) + ']', ...a); };
 const iceOk = pc => pc && (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed');
 
 /* ======================= DEVICE STORAGE (IndexedDB) ======================= */
@@ -541,7 +550,7 @@ let sigc = null, active = false, activeKey = null, cs = null, pendingCall = null
 const CF = ['key', 'name', 'alias', 'pub', 'ph', 'status', 'added', 'seen', 'last', 'unread', 'warn'];
 function saveContact(c) { const o = {}; CF.forEach(f => { if (c[f] !== undefined) o[f] = c[f]; }); return db.put('contacts', o); }
 const dname = c => (c && (c.alias || c.name)) || 'New contact';
-const dialable = c => c && c.status !== 'blocked' && !c.warn;
+const dialable = c => c && (c.status === 'accepted' || c.status === 'outgoing') && !c.warn;
 
 /* ======================= INTRODUCTION SERVICE CLIENT ======================= */
 // A tiny client for the PeerJS server protocol. We keep a permanent token so a reconnect
@@ -584,23 +593,77 @@ class Signal {
 function startSignal(token) {
   if (sigc) sigc.stop();
   sigc = new Signal(PREFIX + me.key, token);
-  sigc.on('open', () => {
-    setMeStat();
-    knockAll(true);
-    // If this page was opened from an invite link, start the owner's connection immediately
-    // as soon as the signalling socket is ready (do not wait for the background retry timer).
-    const current = activeKey && contacts.get(activeKey);
-    if (current && dialable(current) && !(current.live && current.live.open)) connectTo(current.key);
-  });
-  sigc.on('close', taken => { setMeStat(taken); });
+  sigc.on('open', () => { dbg('PeerJS service up'); setMeStat(); knockAll(); });
+  sigc.on('close', taken => { sigTaken = !!taken; setMeStat(); });
   sigc.on('expire', src => { const k = keyFrom(src); if (k) onAway(k); });
   sigc.on('leave', src => { const k = keyFrom(src); if (k) onAway(k); });
-  sigc.on('msg', (src, p) => { const k = keyFrom(src); if (k && k !== me.key) onSignal(k, p).catch(e => console.warn(e)); });
+  // the PeerJS service vouches for the sender, so these count as trusted
+  sigc.on('msg', (src, p) => { const k = keyFrom(src); if (k && k !== me.key && p && !seenSig(p.i)) onSignal(k, p, true).catch(e => console.warn(e)); });
   sigc.connect();
 }
-function setMeStat(taken) {
-  $('#meStat').textContent = !navigator.onLine ? 'no internet' : taken ? 'your link is open on another device' : sigc && sigc.open ? me.name + ' · online' : 'connecting…';
+let sigTaken = false, mqttClients = [];
+const relayOnline = () => !!(sigc && sigc.open) || mqttClients.some(m => m.connected);
+function setMeStat() {
+  const up = (sigc && sigc.open ? 1 : 0) + mqttClients.filter(m => m.connected).length;
+  $('#meStat').textContent = !navigator.onLine ? 'no internet' : up ? me.name + ' · online' : sigTaken ? 'your link is open on another device' : 'connecting…';
+  $('#relayStat').textContent = `Introduction services connected: ${up} of ${1 + MQTT_BROKERS.length}` + (window.mqtt || !MQTT_BROKERS.length ? '' : ' (backups still loading)');
 }
+const recentSig = new Map();
+function seenSig(i) {
+  if (typeof i !== 'string' || !i) return false;
+  if (recentSig.has(i)) return true;
+  recentSig.set(i, Date.now());
+  if (recentSig.size > 4000) { const cut = Date.now() - 300000; recentSig.forEach((t, k) => { if (t < cut) recentSig.delete(k); }); }
+  return false;
+}
+// Every signalling message goes out on all connected services at once; the receiver drops duplicates.
+async function sigSend(dstKey, payload) {
+  const msg = { ...payload, i: genKey(12) };
+  if (sigc) sigc.send(dstKey, msg);
+  const live = mqttClients.filter(m => m.connected);
+  if (!live.length) return;
+  const t = Date.now(), body = JSON.stringify(msg);
+  const g = await sign(`${PROTO}|sig|${me.key}|${dstKey}|${t}|${body}`);
+  const out = JSON.stringify({ s: me.key, d: dstKey, t, b: body, g, k: me.pub });
+  live.forEach(m => { try { m.publish(TOPIC(dstKey), out, { qos: 0 }); } catch {} });
+}
+async function onMqtt(buf) {
+  let o; try { o = JSON.parse(typeof buf === 'string' ? buf : new TextDecoder().decode(buf)); } catch { return; }
+  if (!o || o.d !== me.key || !isKey(o.s) || o.s === me.key || typeof o.b !== 'string' || o.b.length > 200000 || typeof o.g !== 'string') return;
+  if (Math.abs(Date.now() - Number(o.t)) > 120000) return;           // stale or replayed
+  let p; try { p = JSON.parse(o.b); } catch { return; }
+  if (!p || typeof p.i !== 'string' || recentSig.has(p.i)) return;
+  const c = contacts.get(o.s);
+  const pub = (c && c.pub) || (validPub(o.k) ? o.k : null);
+  if (!pub) return;
+  // signed by the sender's identity key: nobody can fake messages from a known contact
+  if (!await verify(pub, o.g, `${PROTO}|sig|${o.s}|${me.key}|${o.t}|${o.b}`)) return;
+  if (c && !c.pub && c.ph && await pubHash(pub) !== c.ph) return;
+  if (seenSig(p.i)) return;
+  onSignal(o.s, p, !!(c && c.pub)).catch(e => console.warn(e));
+}
+function loadMqtt() {
+  return new Promise(r => {
+    if (window.mqtt || !MQTT_BROKERS.length) return r();
+    const sc = document.createElement('script'); sc.src = MQTT_LIB; sc.async = true; sc.onload = r; sc.onerror = r;
+    document.head.append(sc); setTimeout(r, 15000);
+  });
+}
+function startMqtt() {
+  stopMqtt();
+  if (!window.mqtt || !active) return;
+  mqttClients = MQTT_BROKERS.map(url => {
+    let m;
+    try { m = mqtt.connect(url, { clientId: 'p2pc_' + genKey(16), clean: true, keepalive: 30, reconnectPeriod: 3000, connectTimeout: 10000, protocolVersion: 4 }); } catch { return null; }
+    m.on('connect', () => { dbg('backup service up', url); m.subscribe(TOPIC(me.key), { qos: 0 }); setMeStat(); knockAll(); });
+    m.on('message', (t, b) => { onMqtt(b).catch(() => {}); });
+    ['close', 'offline', 'reconnect'].forEach(ev => m.on(ev, setMeStat));
+    m.on('error', () => {});
+    return m;
+  }).filter(Boolean);
+  setMeStat();
+}
+function stopMqtt() { mqttClients.forEach(m => { try { m.end(true); } catch {} }); mqttClients = []; }
 
 /* ======================= ONE CONNECTION PER CONTACT ======================= */
 function getLink(key) {
@@ -609,14 +672,15 @@ function getLink(key) {
   return L;
 }
 const strangerCount = () => [...links.values()].filter(L => L.pc && !contacts.has(L.key)).length;
-function canTalk(key) { const c = contacts.get(key); if (c) return c.status !== 'blocked' && !c.warn; return strangerCount() < 8; }
+function canTalk(key) { const c = contacts.get(key); if (c) return c.status !== 'blocked'; return strangerCount() < 8; }
 
 // "I'm here": sent through the introduction service when we come online or need a connection.
 // If they're online they connect back at once; if not, the service tells us (EXPIRE).
 function knock(key) {
   const L = getLink(key);
   L.lastKnock = Date.now();
-  if (sigc) sigc.send(key, { k: 'knock', v: 3 });
+  dbg('knock →', key.slice(0, 6));
+  sigSend(key, { k: 'knock', v: 3 });
 }
 function knockAll() { contacts.forEach(c => { if (dialable(c) && !(c.live && c.live.open)) knock(c.key); }); }
 function onAway(key) {
@@ -626,26 +690,36 @@ function onAway(key) {
   if (cs && cs.key === key && cs.out && cs.stage === 'calling' && !cs.sent) setStat('Calling… (' + dname(contacts.get(key)) + ' is offline)');
 }
 function connectTo(key) {
-  if (!sigc || !sigc.open || !canTalk(key)) return;
+  if (!relayOnline() || !canTalk(key)) return;
   const L = getLink(key);
   if (L.pc && Date.now() - L.created < 6000 && !['failed', 'closed'].includes(L.pc.connectionState)) return; // an attempt is already under way
   createPC(L, genKey(16), true);
 }
 async function onKnock(key) {
+  dbg('knock ←', key.slice(0, 6));
   if (!canTalk(key)) return;
   const L = getLink(key);
   L.away = false;
-  // They knocked, so they have no working connection to us: any old one on our side is stale.
-  if (L.pc && Date.now() - L.created < 6000) return;
-  dropLink(L, false);
-  connectTo(key);
+  // They knocked, so they have no working connection to us: any older attempt of ours went
+  // nowhere (they were offline) and is stale. Only a brand-new one (both knocking at once) is kept.
+  if (L.pc && !L.authed && L.pc.signalingState === 'have-local-offer' && L.sent && L.sent.length && Date.now() - L.created < 15000) {
+    // our offer is still waiting: they probably missed it while offline, so repeat it instead of starting over
+    dbg('repeat offer', key.slice(0, 6)); L.sent.forEach(p => sigSend(key, { ...p })); return;
+  }
+  if (L.pc && !L.authed && Date.now() - L.created < 1500) return;
+  if (L.open && iceOk(L.pc) && Date.now() - L.lastRx < 3000) { send(L, { t: 'ping' }); return; }
+  dropLink(L, false, true);
+  createPC(L, genKey(16), true);
 }
 
 function createPC(L, sid, initiator) {
+  dbg('new connection', L.key.slice(0, 6), sid.slice(0, 4), initiator ? '(we offer)' : '(we answer)');
   dropLink(L, false, true);
   links.set(L.key, L);
   const pc = new RTCPeerConnection(RTC_CFG);
-  Object.assign(L, { pc, sid, created: Date.now(), lastRx: Date.now(), authed: false, open: false, hi: null, nonce: genKey(32), makingOffer: false, ignoreOffer: false, answering: false, iceQ: [], restartAt: 0 });
+  L.sent = [];
+  Object.assign(L, { pc, sid, created: Date.now(), lastRx: Date.now(), authed: false, open: false, hi: null, nonce: genKey(32), makingOffer: false, ignoreOffer: false, answering: false, iceQ: (L.early && L.early[sid]) || [], restartAt: 0 });
+  L.early = {};
   const dc = pc.createDataChannel('ctl', { negotiated: true, id: 0, ordered: true });
   L.dc = dc; wireDC(L, dc);
   if (initiator) {
@@ -671,22 +745,27 @@ function createPC(L, sid, initiator) {
 // Signalling goes over our own encrypted channel when it works, otherwise via the introduction service.
 function sendSig(L, p) {
   p.sid = L.sid; p.v = 3;
+  // remember the setup messages of the current attempt, so they can be repeated if the other side was briefly away
+  if (!L.authed && p.k !== 'bye') { L.sent = L.sent || []; if (L.sent.length < 80) L.sent.push(p); }
   if (L.dc && L.dc.readyState === 'open' && iceOk(L.pc)) { try { L.dc.send(JSON.stringify({ t: 'sig', p })); return; } catch {} }
-  sigc && sigc.send(L.key, p);
+  sigSend(L.key, p);
 }
-async function onSignal(key, p) {
+// trusted = we know the sender is who they claim (PeerJS-vouched, signed by a known contact, or our own channel)
+async function onSignal(key, p, trusted) {
   if (!p || typeof p !== 'object') return;
   if (p.k === 'knock') return onKnock(key);
-  if (p.k === 'bye') { const L = links.get(key); if (L && L.pc && (!p.sid || p.sid === L.sid)) { dropLink(L, true); } return; }
+  if (p.k === 'bye') { if (!trusted) return; const L = links.get(key); if (L && L.pc && (!p.sid || p.sid === L.sid)) { dropLink(L, true); } return; }
   if (!canTalk(key) || typeof p.sid !== 'string' || p.sid.length > 40) return;
   const L = getLink(key);
   L.away = false;
   if (p.k === 'sdp') {
+    dbg('sdp ←', key.slice(0, 6), p.d && p.d.type, String(p.sid).slice(0, 4), 'ours', String(L.sid).slice(0, 4), trusted ? 'trusted' : '');
     const d = p.d; if (!d || typeof d.sdp !== 'string' || d.sdp.length > 200000) return;
     if (d.type === 'offer') {
       if (L.sid !== p.sid) {
         const st = L.pc && L.pc.connectionState;
         // A new connection from them: take it if ours isn't working or theirs is the "winner" of a simultaneous start
+        if (st === 'connected' && !trusted) return;   // an unverified sender can't replace a working connection
         if (!L.pc || st === 'connected' || st === 'failed' || st === 'closed' || st === 'disconnected' || p.sid > L.sid) createPC(L, p.sid, false);
         else return;
       }
@@ -710,7 +789,9 @@ async function onSignal(key, p) {
     }
   } else if (p.k === 'ice') {
     const pc = L.pc;
-    if (L.sid !== p.sid || !pc || !p.c) return;
+    if (!p.c) return;
+    // candidates can overtake their offer when several services deliver at once: keep them for a moment
+    if (L.sid !== p.sid || !pc) { L.early = L.early || {}; const q = L.early[p.sid] = L.early[p.sid] || []; if (q.length < 60) q.push(p.c); return; }
     if (!pc.remoteDescription) { L.iceQ.push(p.c); return; }
     try { await pc.addIceCandidate(p.c); } catch {}
   }
@@ -722,6 +803,7 @@ async function flushIce(L, pc) { const q = L.iceQ.splice(0); for (const c of q) 
 function onIce(L, pc) {
   if (L.pc !== pc) return;
   const st = pc.iceConnectionState;
+  dbg('ice', L.key.slice(0, 6), st);
   clearTimeout(L.iceT1); clearTimeout(L.iceT2);
   if (st === 'connected' || st === 'completed') { L.restartAt = 0; L.away = false; if (cs && cs.key === L.key) callTick(); return; }
   if (st === 'disconnected' || st === 'failed') {
@@ -737,7 +819,8 @@ function restartIce(L) {
 }
 function dropLink(L, notify, quiet, sayBye) {
   const pc = L.pc; if (!pc) return;
-  if (sayBye && sigc) sigc.send(L.key, { k: 'bye', sid: L.sid });
+  dbg('drop connection', L.key.slice(0, 6), String(L.sid).slice(0, 4), L.open ? '(was open)' : '');
+  if (sayBye) sigSend(L.key, { k: 'bye', sid: L.sid });
   L.pc = null; clearInterval(L.pingT); clearTimeout(L.iceT1); clearTimeout(L.iceT2);
   try { L.dc && L.dc.close(); } catch {}
   try { pc.close(); } catch {}
@@ -771,7 +854,7 @@ const sendTo = (key, m) => { const c = contacts.get(key); return send(c && c.liv
 
 async function onCtl(L, m) {
   if (!m || typeof m !== 'object') return;
-  if (m.t === 'sig') return onSignal(L.key, m.p);
+  if (m.t === 'sig') return onSignal(L.key, m.p, true);
   if (m.t === 'ping') return send(L, { t: 'pong' });
   if (m.t === 'pong') return;
   if (!L.authed) {
@@ -813,36 +896,50 @@ async function onCtl(L, m) {
     default: return onCallMsg(c, L, m);
   }
 }
+function myStatusFor(key) {
+  const c = contacts.get(key);
+  if (!c) return 'none';
+  return c.status === 'accepted' ? 'accepted' : c.status === 'blocked' ? 'none' : 'outgoing';
+}
 function onAuthed(L) {
-  // A shared personal link is an invitation to connect, not a chat request.
-  // The signed identity/DTLS-fingerprint handshake has already succeeded here.
-  let c = contacts.get(L.key);
-  if (c && c.status === 'blocked') return dropLink(L, false);
-  if (c && c.warn) return dropLink(L, false); // retain the explicit identity-change safety gate
-  if (!c) {
-    c = { key: L.key, name: L.hi.name || 'New contact', pub: L.hi.pub,
-      status: 'accepted', added: Date.now(), unread: 0 };
-    contacts.set(c.key, c);
-  } else {
-    if (!c.pub) c.pub = L.hi.pub;
+  const c = contacts.get(L.key);
+  if (c) {
+    if (!c.pub) c.pub = L.hi.pub;          // first contact: remember their identity
     if (L.hi.name) c.name = L.hi.name;
-    c.status = 'accepted';
-    c.waiting = false;
+    saveContact(c);
   }
-  saveContact(c);
-  openSession(L);
+  send(L, { t: 'st', s: myStatusFor(L.key) });
 }
 function onSt(L, theirS) {
-  // Compatibility with older tabs/builds: a valid authenticated peer is auto-accepted.
-  if (!L || !L.authed) return;
-  const c = contacts.get(L.key);
-  if (!c || c.status === 'blocked' || c.warn) return dropLink(L, false);
-  c.status = 'accepted'; c.waiting = false; saveContact(c);
-  if (!L.open) openSession(L);
+  let c = contacts.get(L.key);
+  if (c && c.status === 'blocked') return dropLink(L, false);
+  if (theirS === 'declined') {
+    if (c && c.status !== 'declined') { c.status = 'declined'; saveContact(c); addMsg({ id: uid(), c: c.key, k: 'sys', ts: Date.now(), text: dname(c) + ' declined your request' }); }
+    dropLink(L, false); refresh(L.key); return;
+  }
+  if (theirS === 'none') {
+    if (!c) return dropLink(L, false);
+    return;                                  // they'll add us as soon as they see our "accepted"
+  }
+  if (theirS !== 'outgoing' && theirS !== 'accepted') return;
+  if (!c) {
+    // no approvals: whoever opens your link is added and connected straight away
+    c = { key: L.key, name: L.hi.name, pub: L.hi.pub, status: 'accepted', added: Date.now(), unread: 0 };
+    contacts.set(c.key, c); saveContact(c);
+    notify('New chat', dname(c) + ' opened your link', c.key);
+    if (!document.hidden) toast(dname(c) + ' opened your link and is now connected');
+    blip();
+  }
+  if (c.status !== 'accepted') { c.status = 'accepted'; saveContact(c); }
+  if (c.status === 'accepted') {
+    c.waiting = false;
+    if (theirS === 'accepted') { if (!L.open) { send(L, { t: 'st', s: 'accepted' }); openSession(L); } }
+    else send(L, { t: 'st', s: 'accepted' });
+  }
 }
-
 function openSession(L) {
   const c = contacts.get(L.key); if (!c) return;
+  dbg('CONNECTED', L.key.slice(0, 6), Math.round(Date.now() - L.created) + 'ms');
   L.open = true; c.live = L; c.waiting = false; L.away = false;
   c.seen = Date.now(); saveContact(c);
   send(L, { t: 'name', name: me.name });
@@ -864,17 +961,20 @@ function openSession(L) {
 // Quietly keeps trying to reach people who aren't connected; the user never waits on it.
 function hasPendingOut(c) { return c.hasPending || (msgCache.get(c.key) || []).some(m => m.k === 'me' && m.st === 'pending'); }
 setInterval(() => {
-  if (!active || !sigc) return;
-  if (!sigc.open) { if (!document.hidden) sigc.kick(); return; }
+  if (!active) return;
+  if (sigc && !sigc.open && !document.hidden) sigc.kick();
+  if (!relayOnline()) return;
   const now = Date.now();
   contacts.forEach(c => {
     if (!dialable(c) || (c.live && c.live.open)) return;
     const L = getLink(c.key);
-    if (L.pc && !L.authed && now - L.created > 20000) dropLink(L, false, true);   // a stuck attempt (not one waiting on a request)
+    if (L.pc && !L.authed && now - L.created > 20000) { dropLink(L, false, true); L.away = true; }   // nobody answered: they're offline
+
     const urgent = c.key === activeKey || hasPendingOut(c) || c.status === 'outgoing' || (cs && cs.key === c.key);
     let every = urgent ? 12000 : 60000;
     if (document.hidden) every *= 2;
-    if (now - L.lastKnock > every) { knock(c.key); if (urgent && !L.away) connectTo(c.key); }
+    // while they're away we only knock (one tiny message); they connect back the moment they're online
+    if (now - L.lastKnock > every) { knock(c.key); if (urgent && !L.away && !L.pc) connectTo(c.key); }
   });
 }, 4000);
 
@@ -988,7 +1088,7 @@ function listItem(c) {
   const pv = el('span', 'pv');
   const typing = c.live && c.typingUntil > Date.now();
   if (typing) { pv.textContent = 'typing…'; pv.classList.add('typing'); }
-  else if (c.status === 'outgoing') pv.textContent = 'Request sent · they\'ll see it when you\'re both online';
+  else if (c.status === 'outgoing') pv.textContent = 'Connecting · you\'ll be connected as soon as you\'re both online';
   else if (c.status === 'declined') pv.textContent = 'Declined your request';
   else if (c.status === 'blocked') pv.textContent = 'Blocked';
   else if (c.warn) pv.textContent = 'Security key changed';
@@ -1014,7 +1114,7 @@ function requestCard(c) {
 }
 function welcomeCard() {
   const c = el('div', 'banner');
-  c.innerHTML = '<h3>Start your first chat</h3><p>Share your personal link. When someone opens it, the chat connects automatically.</p><div class="linkrow"><button class="btn" data-c>Copy my link</button><button class="btn ghost" data-s>Share</button></div>';
+  c.innerHTML = '<h3>Start your first chat</h3><p>Share your personal link. Anyone who opens it is connected with you straight away.</p><div class="linkrow"><button class="btn" data-c>Copy my link</button><button class="btn ghost" data-s>Share</button></div>';
   c.querySelector('[data-c]').onclick = copyMyLink; c.querySelector('[data-s]').onclick = shareMyLink;
   return c;
 }
@@ -1072,7 +1172,7 @@ function chatHeader(c) {
   $('#cNameH').textContent = dname(c);
   $('#cStatH').textContent = chatStatus(c);
   // calling is allowed even when they're offline: it rings as soon as they're reachable
-  const can = c.status !== 'blocked' && !c.warn && !cs && !pendingCall;
+  const can = c.status === 'accepted' && !c.warn && !cs && !pendingCall;
   $('#callBtn').disabled = $('#videoBtn').disabled = !can;
 }
 function chatStatus(c) {
@@ -1080,7 +1180,7 @@ function chatStatus(c) {
   if (c.live && c.typingUntil > Date.now()) return 'typing…';
   if (c.live) return 'online';
   if (c.warn) return 'security key changed';
-  if (c.status === 'outgoing') return 'request sent · waiting for them';
+  if (c.status === 'outgoing') return 'waiting for them to come online';
   if (c.status === 'incoming') return 'wants to chat with you';
   if (c.status === 'declined') return 'declined your request';
   if (c.status === 'blocked') return 'blocked';
@@ -1102,7 +1202,7 @@ function chatBanner(c) {
     blk.onclick = () => blockContact(c.key); no.onclick = () => declineRequest(c.key); yes.onclick = () => acceptRequest(c.key);
     r.append(blk, no, yes); b.append(r); return b;
   }
-  if (c.status === 'outgoing') { b.append(el('h3', null, 'Request sent'), el('p', null, 'You can write now. Messages wait on your device and are delivered once they accept, while you\'re both online.')); return b; }
+  if (c.status === 'outgoing') { b.append(el('h3', null, 'Connecting to ' + dname(c)), el('p', null, 'You\'ll be connected automatically the moment you\'re both online. You can write now: messages wait on your device and are delivered then.')); return b; }
   if (c.status === 'declined') {
     b.append(el('h3', null, 'Request declined'), el('p', null, dname(c) + ' declined your chat request.'));
     const r = el('div', 'linkrow'), again = el('button', 'btn ghost', 'Ask again');
@@ -1119,7 +1219,7 @@ function chatBanner(c) {
   return null;
 }
 function composerState(c) {
-  const can = c.status !== 'blocked' && !c.warn;
+  const can = (c.status === 'accepted' || c.status === 'outgoing') && !c.warn;
   const recording = rec && rec.state === 'recording';
   $('#composer').classList.toggle('hide', !can || recording);
   $('#recBar').classList.toggle('hide', !can || !recording);
@@ -1388,19 +1488,14 @@ function handleLink(link) {
   const k = link.key;
   if (k === me.key) return toast('That\'s your own link. Share it with others.');
   let c = contacts.get(k);
-  if (!c) {
-    c = { key: k, name: '', status: 'accepted', added: Date.now(), unread: 0, ph: link.ph || undefined };
-    contacts.set(k, c); saveContact(c);
-  } else {
-    if (!c.ph && !c.pub && link.ph) c.ph = link.ph;
-    if (c.status !== 'blocked') c.status = 'accepted';
-    c.waiting = false;
-    saveContact(c);
+  if (!c) { c = { key: k, name: '', status: 'outgoing', added: Date.now(), unread: 0, ph: link.ph || undefined }; contacts.set(k, c); saveContact(c); }
+  else {
+    if (!c.ph && !c.pub && link.ph) { c.ph = link.ph; saveContact(c); }
+    if (c.status === 'declined') { c.status = 'outgoing'; saveContact(c); }
+    else if (c.status === 'incoming') acceptRequest(k);
   }
   renderList(); openChat(k);
-  // Keep trying while the peer is unavailable; the reconnect scheduler handles retries.
-  knock(k);
-  connectTo(k);
+  knock(k); connectTo(k);
 }
 function acceptRequest(key) {
   const c = contacts.get(key); if (!c) return;
@@ -1513,7 +1608,7 @@ $('#lMenu').onclick = e => {
   if (m === 'invite') openInvite(false);
   if (m === 'add') openInvite(true);
   if (m === 'name') askName(true);
-  if (m === 'about') $('#aboutOv').classList.remove('hide');
+  if (m === 'about') { setMeStat(); $('#aboutOv').classList.remove('hide'); }
   if (m === 'perm') withMedia(true, s => { s.getTracks().forEach(t => t.stop()); toast('Microphone and camera are allowed'); }, null,
     () => withMedia(false, s => { s.getTracks().forEach(t => t.stop()); toast('Microphone is allowed'); }));
   if (m === 'notif') {
@@ -1726,7 +1821,7 @@ function callTick() {
 }
 function startCall(video) {
   const c = contacts.get(activeKey);
-  if (!c || c.status === 'blocked' || c.warn || cs || pendingCall) return;
+  if (!c || c.status !== 'accepted' || cs || pendingCall) return;
   const key = c.key;
   withMedia(video, s => placeCall(key, video, s), null, video ? () => startCall(false) : null);
 }
@@ -2030,10 +2125,11 @@ function resumeApp() {
   if (!active || Date.now() - lastResume < 1500) return;
   lastResume = Date.now();
   if (sigc) sigc.kick();
+  mqttClients.forEach(m => { if (!m.connected && !m.reconnecting) try { m.reconnect(); } catch {} });
   setMeStat();
   // a phone waking up often has a new network path: refresh every connection that isn't healthy
   links.forEach(L => { if (L.pc && !iceOk(L.pc)) restartIce(L); else if (L.open) send(L, { t: 'ping' }); });
-  if (sigc && sigc.open) knockAll();
+  if (relayOnline()) knockAll();
   if (cs) { wakeLock(); $('#ra').play().catch(() => {}); fixLocalTracks(); }
   markRead(activeKey);
 }
@@ -2060,6 +2156,7 @@ function deactivate() {
   if (cs) endCall(true, 'Call moved to another tab');
   links.forEach(L => dropLink(L, false));
   if (sigc) sigc.stop();
+  stopMqtt();
   contacts.forEach(c => { c.live = null; });
   $('#tabT').textContent = 'Opened in another tab';
   $('#tabOv').classList.remove('hide');
@@ -2067,7 +2164,7 @@ function deactivate() {
 }
 $('#useHere').onclick = async () => { bc && bc.postMessage('takeover'); $('#tabOv').classList.add('hide'); await sleep(800); activate(); };
 let sigToken = '';
-function activate() { active = true; startSignal(sigToken); }
+function activate() { active = true; startSignal(sigToken); loadMqtt().then(startMqtt); }
 
 /* ======================= MOBILE VIEWPORT ======================= */
 const root = document.documentElement, vv = window.visualViewport;
@@ -2092,7 +2189,7 @@ async function boot() {
   sigToken = await db.get('kv', 'sigtoken');
   if (!sigToken || !/^[A-Za-z0-9]{16,40}$/.test(sigToken)) { sigToken = genKey(24); await db.put('kv', sigToken, 'sigtoken'); }
   me.name = (await db.get('kv', 'name')) || '';
-  (await db.all('contacts')).forEach(c => { if (c.status !== 'blocked' && !c.warn) c.status = 'accepted'; contacts.set(c.key, c); });
+  (await db.all('contacts')).forEach(c => { if (c.status === 'incoming' || c.status === 'declined') { c.status = c.status === 'incoming' ? 'accepted' : 'outgoing'; saveContact(c); } contacts.set(c.key, c); });
   renderList();
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
   if (!me.name) { await new Promise(r => { afterName = r; askName(false); }); }
