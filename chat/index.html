@@ -168,6 +168,7 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
     <button data-m="copy" role="menuitem">Copy invite link</button>
     <button data-m="share" role="menuitem">Share invite link</button>
     <button data-m="name" role="menuitem">Change my name</button>
+    <button data-m="perm" role="menuitem">Check microphone &amp; camera</button>
     <button data-m="export" role="menuitem">Export chat</button>
     <button data-m="clear" role="menuitem">Clear chat</button>
     <button data-m="newlink" role="menuitem" id="mNew">Make a new invite link</button>
@@ -214,6 +215,22 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
     <div id="outWrap"><label for="outSel">Speaker or headphones</label><select id="outSel"></select></div>
     <p id="outNote" class="hide" style="margin-top:12px">This browser lets your phone choose the speaker. Use the phone's own audio button (e.g. in Control Centre) or connect Bluetooth headphones.</p>
     <div class="acts"><button class="btn" id="devDone">Done</button></div>
+  </div>
+</div>
+
+<!-- Microphone / camera permission -->
+<div class="ov hide" id="permOv" role="dialog" aria-modal="true" aria-labelledby="permTitle">
+  <div class="sheet">
+    <div class="fico" style="width:52px;height:52px;border-radius:50%;margin-bottom:12px" id="permIco"><svg class="ic"><use href="#i-mic"/></svg></div>
+    <h2 id="permTitle">Allow your microphone</h2>
+    <p id="permBody"></p>
+    <ol id="permSteps" style="margin:0 0 6px;padding-left:20px;font-size:14px;line-height:1.5"></ol>
+    <div class="linkrow hide" id="permLink" style="margin-top:12px"><button class="btn ghost" id="permCopy">Copy link to open in your browser</button></div>
+    <div class="acts" style="flex-wrap:wrap">
+      <button class="btn ghost" id="permCancel">Not now</button>
+      <button class="btn ghost hide" id="permVoice">Voice only</button>
+      <button class="btn" id="permGo">Allow</button>
+    </div>
   </div>
 </div>
 
@@ -343,6 +360,12 @@ function renderAll() {
   const e2e = el('div', 'e2e'); e2e.innerHTML = svg('lock') + '<span>Messages, calls and files go directly between your two devices, end-to-end encrypted. Chats are stored only on each device.</span>';
   msgs.append(e2e);
   if (role === 'host' && !conn) msgs.append(inviteCard());
+  if (inApp) {
+    const b = el('div', 'banner');
+    b.innerHTML = '<h3>Open in your browser for calls</h3><p>You\'re in an app\'s built-in browser, which usually blocks the microphone. Chat works here, but for calls open this link in ' + (isIOS ? 'Safari' : 'Chrome') + '.</p><div class="linkrow"><button class="btn">Copy link</button></div>';
+    b.querySelector('button').onclick = () => $('#permCopy').click();
+    msgs.append(b);
+  }
   hist.forEach(e => msgs.append(...nodesFor(e)));
   scrollDown(true);
 }
@@ -609,7 +632,7 @@ function onData(c, m) {
     case 'typing': typingUntil = Date.now() + 3000; header(); setTimeout(header, 3100); break;
     case 'name': friend = String(m.name || friend || 'Friend').slice(0, 40); ls.set('p2pc-friend-' + key, friend); header(); break;
     case 'hangup':
-      if (pendingCall) { stopTone(); $('#ringScr').classList.add('hide'); try { pendingCall.close(); } catch {} pendingCall = null; sys('Missed ' + (m.video ? 'video' : 'voice') + ' call'); }
+      if (pendingCall) { stopTone(); $('#ringScr').classList.add('hide'); $('#permOv').classList.add('hide'); try { pendingCall.close(); } catch {} pendingCall = null; sys('Missed ' + (m.video ? 'video' : 'voice') + ' call'); }
       else if (cs) endCall(false);
       break;
     case 'decline': if (cs) endCall(false, (cs.video ? 'Video' : 'Voice') + ' call declined'); break;
@@ -744,10 +767,12 @@ async function fetchFile(e, toDisk) {
 
 /* ---------- voice messages ---------- */
 let rec = null, recChunks = [], recStart = 0, recTimer = null, recStream = null, recCancel = false;
-async function startRecording() {
+function startRecording() {
   if (!window.MediaRecorder) return toast('Voice messages aren\'t supported in this browser');
-  try { recStream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO }); }
-  catch { return toast('Microphone permission was blocked'); }
+  withMedia(false, s => { s.getVideoTracks().forEach(t => t.stop()); beginRecording(s); });
+}
+function beginRecording(stream) {
+  recStream = stream;
   const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t)) || '';
   rec = new MediaRecorder(recStream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
   recChunks = []; recCancel = false;
@@ -799,6 +824,88 @@ const media = (video, facing = 'user') => navigator.mediaDevices.getUserMedia({
   video: video ? { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } : false
 });
 
+/* ---------- microphone / camera permission with consent ---------- */
+const UA = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/.test(UA);
+const isCriOS = /CriOS|FxiOS|EdgiOS/.test(UA);
+const inApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|Snapchat|musical_ly|TikTok|BytedanceWebview|MicroMessenger|Twitter|LinkedInApp|; wv\)/i.test(UA);
+
+async function permState(video) {
+  try {
+    const q = n => navigator.permissions.query({ name: n }).then(r => r.state);
+    const mic = await q('microphone');
+    if (!video) return mic;
+    const cam = await q('camera');
+    return mic === 'denied' || cam === 'denied' ? 'denied' : mic === 'granted' && cam === 'granted' ? 'granted' : 'prompt';
+  } catch { return 'unknown'; }
+}
+async function getStream(video) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { const e = new Error('unsupported'); e.name = 'Unsupported'; throw e; }
+  try { return await media(video); }
+  catch (e) {
+    // Some phones reject the high-quality settings: retry with the simplest request
+    if (e.name === 'OverconstrainedError' || e.name === 'TypeError' || e.name === 'NotReadableError')
+      return await navigator.mediaDevices.getUserMedia({ audio: true, video: !!video });
+    throw e;
+  }
+}
+function deniedSteps(video) {
+  const what = video ? 'Microphone and Camera' : 'Microphone';
+  if (isIOS && isCriOS) return [`Open the iPhone Settings app`, `Scroll down and tap this browser (e.g. Chrome)`, `Turn on ${what}`, `Come back here and tap Try again`];
+  if (isIOS) return [`Tap "aA" (or the page icon) on the left of the address bar`, `Tap Website Settings`, `Set ${what} to Allow`, `Tap Try again`];
+  if (isAndroid) return [`Tap the icon on the left of the address bar`, `Tap Permissions (or Site settings)`, `Set ${what} to Allow`, `Tap Try again`];
+  return [`Click the icon on the left of the address bar`, `Set ${what} to Allow`, `Tap Try again`];
+}
+// Shows the explanation sheet. kind: prompt | denied | inapp | nomic | busy | unsupported
+function permSheet(kind, video, { onGo, onCancel, onVoice }) {
+  const T = {
+    prompt: [video ? 'Allow microphone and camera' : 'Allow your microphone', `To ${video ? 'video ' : ''}call, your browser will ask for permission. Tap Allow below, then choose Allow in the browser's pop-up.`, [], 'Allow'],
+    denied: [video ? 'Microphone or camera is blocked' : 'Microphone is blocked', 'Your browser is blocking access for this page. Turn it back on like this:', deniedSteps(video), 'Try again'],
+    inapp: ['Open in your browser', 'This app\'s built-in browser doesn\'t allow calls. Copy the link and open it in ' + (isIOS ? 'Safari' : 'Chrome') + ' to call.', [], 'Try anyway'],
+    nomic: ['No microphone found', video ? 'No microphone or camera was found. Connect one, or check that it\'s turned on.' : 'No microphone was found. Connect headphones with a mic, or check that it\'s turned on.', [], 'Try again'],
+    busy: ['Microphone is in use', 'Another app (a phone call, voice recorder or another tab) is using the ' + (video ? 'microphone or camera' : 'microphone') + '. Close it, then try again.', [], 'Try again'],
+    unsupported: ['Calls aren\'t supported here', 'This browser can\'t use the microphone. Open the link in ' + (isIOS ? 'Safari' : 'Chrome') + ' instead.', [], 'Try anyway']
+  }[kind];
+  $('#permTitle').textContent = T[0];
+  $('#permBody').textContent = T[1];
+  const ol = $('#permSteps'); ol.innerHTML = ''; T[2].forEach(s => ol.append(el('li', null, s)));
+  $('#permIco').innerHTML = svg(video ? 'video' : 'mic');
+  $('#permGo').textContent = T[3];
+  $('#permLink').classList.toggle('hide', !(kind === 'inapp' || kind === 'unsupported'));
+  $('#permVoice').classList.toggle('hide', !(video && onVoice));
+  $('#permOv').classList.remove('hide');
+  const close = () => $('#permOv').classList.add('hide');
+  $('#permGo').onclick = () => { close(); onGo(); };          // runs inside the tap, so the browser allows its pop-up
+  $('#permCancel').onclick = () => { close(); onCancel && onCancel(); };
+  $('#permVoice').onclick = () => { close(); onVoice(); };
+}
+$('#permCopy').onclick = () => navigator.clipboard.writeText(location.href).then(() => toast('Link copied. Paste it into ' + (isIOS ? 'Safari' : 'Chrome')), () => toast('Couldn\'t copy. Use the app menu: Open in browser'));
+
+// Gets mic (and camera) with the user's consent, explaining and retrying when something blocks it.
+async function withMedia(video, onOk, onCancel, onVoice) {
+  const attempt = async () => {
+    try { onOk(await getStream(video)); }
+    catch (e) {
+      const n = e.name;
+      const kind = inApp && (n === 'NotAllowedError' || n === 'Unsupported') ? 'inapp'
+        : n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError' ? 'denied'
+        : n === 'NotFoundError' || n === 'DevicesNotFoundError' ? 'nomic'
+        : n === 'NotReadableError' || n === 'AbortError' || n === 'TrackStartError' ? 'busy'
+        : 'unsupported';
+      permSheet(kind, video, { onGo: attempt, onCancel, onVoice });
+    }
+  };
+  if (inApp && !ls.get('p2pc-inapp-ok', false)) {
+    return permSheet('inapp', video, { onGo: () => { ls.set('p2pc-inapp-ok', true); attempt(); }, onCancel, onVoice });
+  }
+  const st = await permState(video);
+  if (st === 'granted') return attempt();
+  if (st === 'denied') return permSheet('denied', video, { onGo: attempt, onCancel, onVoice });
+  // first time (or unknown): explain, then ask from inside the user's tap
+  permSheet('prompt', video, { onGo: attempt, onCancel, onVoice });
+}
+
 function showCall(video, status) {
   const scr = $('#callScr');
   scr.classList.remove('hide', 'live'); scr.classList.toggle('video', video); scr.classList.add('pulse');
@@ -837,12 +944,13 @@ function connected() {
   tick(); cs.timer = setInterval(tick, 1000);
   wakeLock();
 }
-async function startCall(video) {
+function startCall(video) {
   if (!conn || !conn.open || cs) return;
-  cs = { video, out: true };
-  try { cs.local = await media(video); }
-  catch { cs = null; header(); return toast(video ? 'Camera or microphone permission was blocked' : 'Microphone permission was blocked'); }
-  cs.facing = 'user';
+  withMedia(video, stream => placeCall(video, stream), null, video ? () => startCall(false) : null);
+}
+function placeCall(video, stream) {
+  if (!conn || !conn.open || cs) { stream.getTracks().forEach(t => t.stop()); return; }
+  cs = { video, out: true, local: stream, facing: 'user' };
   showCall(video, 'Calling…');
   startTone('back');
   const c = peer.call(conn.peer, cs.local, { metadata: { video }, sdpTransform: tuneSdp });
@@ -859,27 +967,33 @@ function onIncomingCall(c) {
   $('#ringScr').classList.remove('hide');
   startTone('ring');
   flashTitle('Incoming call');
-  c.on('close', () => { if (pendingCall === c) { pendingCall = null; stopTone(); $('#ringScr').classList.add('hide'); } });
+  c.on('close', () => { if (pendingCall === c) { pendingCall = null; stopTone(); $('#ringScr').classList.add('hide'); $('#permOv').classList.add('hide'); } });
 }
-$('#acceptBtn').onclick = async () => {
+$('#acceptBtn').onclick = () => {
   const c = pendingCall; if (!c) return;
-  pendingCall = null; stopTone(); $('#ringScr').classList.add('hide');
+  stopTone(); $('#ringScr').classList.add('hide');
   const video = !!(c.metadata && c.metadata.video);
-  cs = { video, out: false };
-  try { cs.local = await media(video); }
-  catch { cs = null; header(); try { conn.send({ t: 'decline' }); } catch {} c.close(); return toast('Microphone permission was blocked'); }
-  cs.facing = 'user';
-  showCall(video, 'Connecting…');
-  c.answer(cs.local, { sdpTransform: tuneSdp });
-  wire(c);
+  const answer = (stream, withVideo) => {
+    if (pendingCall !== c) { stream.getTracks().forEach(t => t.stop()); return toast('The call has ended'); }
+    pendingCall = null;
+    cs = { video, out: false, local: stream, facing: 'user' };
+    showCall(video, 'Connecting…');
+    if (!withVideo) $('#lv').classList.add('hide');
+    c.answer(stream, { sdpTransform: tuneSdp });
+    wire(c);
+  };
+  // keep the call waiting while the person sorts out permission (caller gives up after 45s)
+  withMedia(video, s => answer(s, video), () => declineCall(c),
+    video ? () => withMedia(false, s => answer(s, false), () => declineCall(c)) : null);
 };
-$('#declineBtn').onclick = () => {
-  const c = pendingCall; if (!c) return;
+function declineCall(c) {
+  if (pendingCall !== c) return;
   pendingCall = null; stopTone(); $('#ringScr').classList.add('hide');
   try { conn.send({ t: 'decline' }); } catch {}
   try { c.close(); } catch {}
   sys('Declined ' + (c.metadata && c.metadata.video ? 'video' : 'voice') + ' call');
-};
+}
+$('#declineBtn').onclick = () => declineCall(pendingCall);
 function endCall(notify, note) {
   if (!cs) return;
   const s = cs; cs = null;
@@ -1002,6 +1116,8 @@ $('#menu').onclick = e => {
   if (m === 'copy') copyLink();
   if (m === 'share') shareLink();
   if (m === 'name') askName(true);
+  if (m === 'perm') withMedia(true, s => { s.getTracks().forEach(t => t.stop()); toast('Microphone and camera are allowed ✓'); }, null,
+    () => withMedia(false, s => { s.getTracks().forEach(t => t.stop()); toast('Microphone is allowed ✓'); }));
   if (m === 'export') exportChat();
   if (m === 'newlink') { if (conn) conn.close(); conn = null; startHost(true); toast('New invite link made. The old one no longer works.'); }
   if (m === 'clear') {
