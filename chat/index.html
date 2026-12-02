@@ -135,7 +135,7 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
 .sheet label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 .sheet input,.sheet select{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--wall);color:var(--ink);min-height:46px}
 .sheet .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;flex-wrap:wrap}
-.code{font:600 17px/1.6 ui-monospace,monospace;letter-spacing:.06em;background:var(--wall);border-radius:10px;padding:10px 14px;text-align:center;word-spacing:.4em}
+.code{font:600 17px/1.6 ui-monospace,monospace;letter-spacing:.06em;background:var(--wall);border-radius:10px;padding:10px 14px;text-align:center;word-spacing:.4em;white-space:pre-line}
 .stack{display:grid;gap:8px;margin-top:16px}
 .stack .btn{width:100%}
 #viewer{background:rgba(0,0,0,.92);display:flex;flex-direction:column;padding:0}
@@ -153,24 +153,33 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
 @keyframes ring{0%{box-shadow:0 0 0 0 rgba(127,216,189,.45)}100%{box-shadow:0 0 0 34px rgba(127,216,189,0)}}
 .cname{font-size:clamp(24px,6vw,30px);font-weight:700;overflow-wrap:anywhere}
 .cstat{font-size:16px;opacity:.85;margin-top:6px;font-variant-numeric:tabular-nums}
-.cctl{display:flex;gap:clamp(10px,4vw,22px);z-index:3;background:rgba(0,0,0,.3);padding:14px clamp(14px,4vw,24px);border-radius:44px;backdrop-filter:blur(8px);flex-wrap:wrap;justify-content:center}
+.cctl{display:flex;gap:clamp(10px,4vw,22px);z-index:3;background:rgba(0,0,0,.3);padding:14px clamp(14px,4vw,24px);border-radius:44px;backdrop-filter:blur(8px);flex-wrap:wrap;justify-content:center;position:relative}
 .cb{width:58px;height:58px;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center}
 .cb .ic{width:26px;height:26px}
 .cb.on{background:#fff;color:#0b2a23}
 .cb.end{background:var(--red);color:#fff}
 .cb.ok{background:var(--accent)}
 .cb.big{width:68px;height:68px}
-.cl{font-size:12px;opacity:.8;text-align:center;margin-top:6px}
+.cl{font-size:12px;opacity:.8;text-align:center;margin-top:6px;max-width:72px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cbw{display:flex;flex-direction:column;align-items:center}
 #rv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;display:none;z-index:1}
 #lv{position:absolute;right:14px;top:calc(max(14px,env(safe-area-inset-top)) + 56px);width:min(30vw,170px);aspect-ratio:3/4;object-fit:cover;border-radius:12px;background:#111;display:none;z-index:4;box-shadow:0 4px 16px rgba(0,0,0,.4)}
 .mirror{transform:scaleX(-1)}
-.callscr.video.live #rv{display:block}
-.callscr.video #lv{display:block}
-.callscr.video.live .cmid{margin-top:0;align-self:flex-start;text-align:left;text-shadow:0 1px 4px rgba(0,0,0,.6)}
-.callscr.video.live .cav{display:none}
-.callscr.video.live .cname{font-size:20px}
+.callscr.rvid #rv{display:block}
+.callscr.lvid #lv{display:block}
+.callscr.rvid .cmid{margin-top:0;align-self:flex-start;text-align:left;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+.callscr.rvid .cav{display:none}
+.callscr.rvid .cname{font-size:20px}
 .ringbtns{display:flex;justify-content:space-around;width:min(360px,100%);z-index:3}
+/* audio route popover, opens straight from the speaker button */
+.pop{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);background:#fff;color:#111b21;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:6px;min-width:240px;max-width:calc(100vw - 32px);z-index:5}
+.pop h4{margin:8px 12px 4px;font-size:12px;color:#667781;font-weight:600}
+.pop button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 12px;border-radius:10px;font-size:15px}
+.pop button:hover{background:#f0f2f5}
+.pop button .ic{width:20px;height:20px;color:#13a37c;visibility:hidden}
+.pop button.sel .ic{visibility:visible}
+.pop p{margin:8px 12px;font-size:13px;color:#667781}
+@media(max-width:440px){.cctl{gap:8px;padding:12px 10px}.cb{width:52px;height:52px}.cb .ic{width:24px;height:24px}.cb.big{width:66px;height:66px}}
 @media(prefers-reduced-motion:reduce){.pulse .cav,.rec .dot{animation:none}}
 </style>
 </head>
@@ -183,6 +192,8 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
   <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 14c1.7 0 3-1.3 3-3V5c0-1.7-1.3-3-3-3S9 3.3 9 5v6c0 1.7 1.3 3 3 3zm5.3-3c0 3-2.5 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c3.3-.5 6-3.3 6-6.7h-1.7z"/></symbol>
   <symbol id="i-micoff" viewBox="0 0 24 24"><path d="M12 14c1.7 0 3-1.3 3-3V5c0-1.7-1.3-3-3-3S9 3.3 9 5v6c0 1.7 1.3 3 3 3zm5.3-3c0 3-2.5 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c3.3-.5 6-3.3 6-6.7h-1.7z" opacity=".45"/><path d="M3.3 2 2 3.3 20.7 22l1.3-1.3z"/></symbol>
   <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.8-1-3.3-2.5-4v8c1.5-.7 2.5-2.2 2.5-4zM14 3.2v2.1c2.9.9 5 3.5 5 6.7s-2.1 5.8-5 6.7v2.1c4-.9 7-4.5 7-8.8s-3-7.9-7-8.8z"/></symbol>
+  <symbol id="i-ear" viewBox="0 0 24 24"><path d="M17 20c-.3 0-.6-.1-.8-.2-.7-.4-1.2-.9-1.7-2.4-.5-1.5-1.4-2.2-2.3-2.9-.7-.6-1.5-1.2-2.2-2.4C9.4 11.2 9 10 9 9c0-2.8 2.2-5 5-5s5 2.2 5 5h2c0-3.9-3.1-7-7-7S7 5.1 7 9c0 1.3.4 2.7 1.2 4.1.9 1.5 1.9 2.3 2.7 2.9.7.6 1.2 1 1.6 2 .6 1.8 1.4 2.8 2.7 3.5.5.3 1.1.5 1.8.5 2.2 0 4-1.8 4-4h-2c0 1.1-.9 2-2 2zM7.6 2.1 6.2.7A10.9 10.9 0 0 0 3 9c0 3.2 1.4 6.2 3.6 8.2L8 15.8A9 9 0 0 1 5 9c0-2.6 1.1-5 2.6-6.9zM11.5 9a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0-5 0z"/></symbol>
+  <symbol id="i-head" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-9 9v7c0 1.1.9 2 2 2h3v-8H5v-1a7 7 0 0 1 14 0v1h-3v8h3c1.1 0 2-.9 2-2v-7a9 9 0 0 0-9-9z"/></symbol>
   <symbol id="i-flip" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 8 8h-2a6 6 0 1 1-1.76-4.24L13 11h7V4l-2.35 2.35z"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M3 20.5 22 12 3 3.5v6.6l13 1.9-13 1.9z"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></symbol>
@@ -230,8 +241,8 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
       <button class="hb" id="backBtn" aria-label="Back to chats"><svg class="ic"><use href="#i-back"/></svg></button>
       <div class="av" id="cAvH">?</div>
       <div class="who" id="cWho"><b id="cNameH"></b><small id="cStatH"></small></div>
-      <button class="hb" id="videoBtn" aria-label="Video call" disabled><svg class="ic"><use href="#i-video"/></svg></button>
-      <button class="hb" id="callBtn" aria-label="Voice call" disabled><svg class="ic"><use href="#i-phone"/></svg></button>
+      <button class="hb" id="videoBtn" aria-label="Video call"><svg class="ic"><use href="#i-video"/></svg></button>
+      <button class="hb" id="callBtn" aria-label="Voice call"><svg class="ic"><use href="#i-phone"/></svg></button>
       <button class="hb" id="cMenuBtn" aria-label="Chat menu" aria-haspopup="true"><svg class="ic"><use href="#i-more"/></svg></button>
     </header>
     <div id="cMenu" class="menu hide" role="menu">
@@ -276,7 +287,7 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
 <div class="ov hide" id="inviteOv">
   <div class="sheet">
     <h2>Your link</h2>
-    <p>Anyone who opens it can send you a chat request. You decide who to accept. This link is permanently yours on this device.</p>
+    <p>Anyone who opens it can send you a chat request. You decide who to accept. The link is permanently yours on this device and proves it's really you.</p>
     <div class="linkrow"><input readonly id="myLink" aria-label="Your link"></div>
     <div class="linkrow" style="margin-top:10px"><button class="btn" id="copyMy">Copy</button><button class="btn ghost" id="shareMy">Share</button></div>
     <label for="addIn" style="margin-top:22px">Got someone's link? Paste it to add them</label>
@@ -316,9 +327,9 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
 <div class="ov hide" id="aboutOv">
   <div class="sheet">
     <h2>How it works</h2>
-    <p>Messages, calls and files go straight from your device to theirs, end-to-end encrypted. A free introduction service only helps two devices find each other, and a relay steps in only on networks that block direct connections. Neither can read anything.</p>
-    <p>There's no server holding messages. A message you send while your contact is offline waits on your device (clock icon) and is delivered automatically when you're both online. One tick: sent. Two ticks: delivered. Blue: read.</p>
-    <p>Your chats, contacts and identity live only in this browser on this device. Clearing browser data deletes them.</p>
+    <p>Messages, calls and files travel straight from your device to theirs over one encrypted connection per contact. A free introduction service only passes the first "hello" so two devices can find each other, and a relay steps in only on networks that block direct connections. Neither can read anything, and the app checks every connection against your contact's identity key.</p>
+    <p>There's no server holding messages. A message you send while your contact is offline waits on your device (clock icon) and is delivered automatically the moment you're both online. One tick: sent. Two ticks: delivered. Blue: read.</p>
+    <p>Your chats, contacts and identity are stored only in this browser on this device. Clearing browser data deletes them.</p>
     <div class="acts"><button class="btn" id="aboutClose">Got it</button></div>
   </div>
 </div>
@@ -345,19 +356,6 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
       <button class="btn ghost hide" id="permVoice">Voice only</button>
       <button class="btn" id="permGo">Allow</button>
     </div>
-  </div>
-</div>
-
-<!-- Audio devices -->
-<div class="ov hide" id="devOv">
-  <div class="sheet">
-    <h2>Audio</h2>
-    <p>Connect headphones at any time, then pick them here.</p>
-    <label for="micSel">Microphone</label>
-    <select id="micSel"></select>
-    <div id="outWrap"><label for="outSel">Speaker or headphones</label><select id="outSel"></select></div>
-    <p id="outNote" class="hide" style="margin-top:12px">On this phone the system picks the speaker. Use its audio button (e.g. Control Centre) or connect Bluetooth headphones.</p>
-    <div class="acts"><button class="btn" id="devDone">Done</button></div>
   </div>
 </div>
 
@@ -388,10 +386,11 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
     <span style="width:44px"></span>
   </div>
   <div class="cmid"><div class="cav" id="cAv">?</div><div class="cname" id="cName"></div><div class="cstat" id="cStat">Calling…</div></div>
-  <div class="cctl">
-    <div class="cbw"><button class="cb" id="spkBtn" aria-label="Speaker and headphones"><svg class="ic"><use href="#i-speaker"/></svg></button><div class="cl">Audio</div></div>
-    <div class="cbw" id="camW"><button class="cb" id="camBtn" aria-label="Camera on or off"><svg class="ic"><use href="#i-video" id="camIcon"/></svg></button><div class="cl">Camera</div></div>
-    <div class="cbw" id="flipW"><button class="cb" id="flipBtn" aria-label="Switch camera"><svg class="ic"><use href="#i-flip"/></svg></button><div class="cl">Flip</div></div>
+  <div class="cctl" id="cctl">
+    <div class="pop hide" id="routePop" role="menu"></div>
+    <div class="cbw"><button class="cb" id="spkBtn" aria-label="Sound output" aria-haspopup="true"><svg class="ic"><use href="#i-ear" id="spkIcon"/></svg></button><div class="cl" id="spkL">Phone</div></div>
+    <div class="cbw"><button class="cb" id="camBtn" aria-label="Camera"><svg class="ic"><use href="#i-videooff" id="camIcon"/></svg></button><div class="cl" id="camL">Camera</div></div>
+    <div class="cbw hide" id="flipW"><button class="cb" id="flipBtn" aria-label="Switch camera"><svg class="ic"><use href="#i-flip"/></svg></button><div class="cl">Flip</div></div>
     <div class="cbw"><button class="cb" id="muteBtn" aria-label="Mute"><svg class="ic"><use href="#i-mic" id="muteIcon"/></svg></button><div class="cl" id="muteL">Mute</div></div>
     <div class="cbw"><button class="cb end" id="endBtn" aria-label="End call"><svg class="ic"><use href="#i-end"/></svg></button><div class="cl">End</div></div>
   </div>
@@ -399,23 +398,24 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
 
 <div id="toast" class="hide" role="status"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 {
 /* ======================= SETTINGS ======================= */
 // Relay for networks that block direct connections (mobile data etc). Paste your entries here.
 const TURN = [];
-const PEER_OPTS = { config: { iceServers: [
+// Free public introduction service (the PeerJS cloud). It only relays the first "hello"; nothing else passes through it.
+const SIG = { host: '0.peerjs.com', port: 443, path: '/', key: 'peerjs', secure: true };
+const RTC_CFG = { iceServers: [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
   { urls: 'stun:stun.cloudflare.com:3478' },
   ...TURN
-], iceCandidatePoolSize: 4 } };
-const PREFIX = 'p2pc2-';
-const KEY_LEN = 22;                  // personal link key: ~131 bits, A–Z a–z 0–9
+], iceCandidatePoolSize: 2, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' };
+const PREFIX = 'p2pc3-';
+const KEY_LEN = 22;                  // personal key: ~131 bits, A–Z a–z 0–9
 const AUTO_DL = 16 * 1024 * 1024;    // auto-download media up to this size
-const KEEP = 50 * 1024 * 1024;       // files up to this size are kept on the device (survive reloads)
+const KEEP = 50 * 1024 * 1024;       // files up to this size stay on the device
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: true, channelCount: 1, sampleRate: 48000 };
-const PROTO = 'p2pc-v2';
+const PROTO = 'p2pc-v3';
 
 /* ======================= HELPERS ======================= */
 const $ = s => document.querySelector(s);
@@ -429,9 +429,13 @@ function genKey(n) {
   return out;
 }
 const uid = () => genKey(14);
-const KEY_RE = new RegExp('^[A-Za-z0-9]{' + KEY_LEN + '}$');
-const parseKey = v => { const s = String(v || '').trim(); const h = s.includes('#') ? s.split('#').pop() : s; return KEY_RE.test(h) ? h : null; };
-const keyFrom = pid => typeof pid === 'string' && pid.startsWith(PREFIX) ? parseKey(pid.slice(PREFIX.length)) : null;
+const LINK_RE = new RegExp('^([A-Za-z0-9]{' + KEY_LEN + '})(?:\\.([A-Za-z0-9_-]{22}))?$');
+function parseLink(v) {
+  const s = String(v || '').trim(); const h = decodeURIComponent(s.includes('#') ? s.split('#').pop() : s);
+  const m = h.match(LINK_RE); return m ? { key: m[1], ph: m[2] || null } : null;
+}
+const isKey = k => typeof k === 'string' && new RegExp('^[A-Za-z0-9]{' + KEY_LEN + '}$').test(k);
+const keyFrom = pid => typeof pid === 'string' && pid.startsWith(PREFIX) && isKey(pid.slice(PREFIX.length)) ? pid.slice(PREFIX.length) : null;
 const fmtSize = b => { if (!b) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(4, Math.floor(Math.log(b) / Math.log(1024))); return (b / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i]; };
 const hhmm = ts => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const dur = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
@@ -456,22 +460,14 @@ const hue = k => [...String(k)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 
 function paintAv(node, name, key) { node.textContent = initial(name); node.style.background = `hsl(${hue(key || 'x')} 48% 72%)`; }
 let toastT;
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.remove('hide'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.add('hide'), 2800); }
-function watchIce(c, onState) {
-  let n = 0;
-  const t = setInterval(() => {
-    const pc = c.peerConnection;
-    if (!pc) { if (++n > 75) clearInterval(t); return; }
-    clearInterval(t);
-    const r = () => onState(pc.iceConnectionState);
-    pc.addEventListener('iceconnectionstatechange', r); r();
-  }, 200);
-}
 const isTouch = matchMedia('(pointer:coarse)').matches;
 const wide = () => matchMedia('(min-width:900px)').matches;
 const enc = s => new TextEncoder().encode(s);
 const b64 = buf => { let s = ''; new Uint8Array(buf).forEach(b => s += String.fromCharCode(b)); return btoa(s); };
+const b64url = buf => b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+const iceOk = pc => pc && (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed');
 
 /* ======================= DEVICE STORAGE (IndexedDB) ======================= */
 let DB;
@@ -501,7 +497,8 @@ const db = {
 };
 
 /* ======================= IDENTITY & SIGNING ======================= */
-const me = { key: '', name: '', pub: null, priv: null };
+const me = { key: '', name: '', pub: null, priv: null, ph: '' };
+async function pubHash(pub) { return b64url(await crypto.subtle.digest('SHA-256', enc(pub.x + '.' + pub.y))).slice(0, 22); }
 async function loadIdentity() {
   let kp = await db.get('kv', 'keypair');
   if (!kp) {
@@ -510,7 +507,8 @@ async function loadIdentity() {
   }
   me.priv = kp.privateKey;
   const j = await crypto.subtle.exportKey('jwk', kp.publicKey);
-  me.pub = { kty: 'EC', crv: 'P-256', x: j.x, y: j.y };
+  me.pub = { x: j.x, y: j.y };
+  me.ph = await pubHash(me.pub);
 }
 const sign = async data => b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, me.priv, enc(data)));
 async function verify(pub, sig, data) {
@@ -528,135 +526,276 @@ async function safetyCode(pub) {
   for (let i = 0; i < 12; i++) out += String(((h[i * 2] << 8) | h[i * 2 + 1]) % 100000).padStart(5, '0') + (i % 4 === 3 ? '\n' : ' ');
   return out.trim();
 }
+// DTLS certificate fingerprint of a description: binding it into the signed handshake means nobody
+// (not even the introduction service) can sit in the middle of the encrypted connection.
+const fpOf = sdp => ((sdp || '').match(/a=fingerprint:\S+ (\S+)/i) || [])[1] || '';
 
 /* ======================= STATE ======================= */
-const contacts = new Map();  // key -> contact (persistent fields + live session)
+const contacts = new Map();  // key -> contact (stored fields + .live link when connected)
 const msgCache = new Map();  // key -> sorted messages of opened chats
 const files = new Map();     // msg id -> File/Blob I can send this session
 const blobs = new Map();     // msg id -> object URL for display
 const xfers = new Map();     // msg id -> transfer %
-const dialing = new Map();   // key -> outgoing DataConnection in progress
-const dialT = new Map();     // key -> {t, n} redial timers
-const pendSess = new Map();  // key -> authenticated session waiting on a request decision
-let peer = null, peerReady = false, active = false, activeKey = null, cs = null, pendingCall = null;
-const CF = ['key', 'name', 'alias', 'pub', 'status', 'added', 'seen', 'last', 'unread', 'warn'];
+const links = new Map();     // key -> one connection per person
+let sigc = null, active = false, activeKey = null, cs = null, pendingCall = null;
+const CF = ['key', 'name', 'alias', 'pub', 'ph', 'status', 'added', 'seen', 'last', 'unread', 'warn'];
 function saveContact(c) { const o = {}; CF.forEach(f => { if (c[f] !== undefined) o[f] = c[f]; }); return db.put('contacts', o); }
 const dname = c => (c && (c.alias || c.name)) || 'New contact';
-
-/* ======================= CONNECTIONS ======================= */
-function startPeer() {
-  if (peer) try { peer.destroy(); } catch {}
-  peerReady = false; setMeStat();
-  peer = new Peer(PREFIX + me.key, PEER_OPTS);
-  let idRetry = 0;
-  peer.on('open', () => { peerReady = true; idRetry = 0; setMeStat(); connectAll(true); });
-  peer.on('connection', c => {
-    if (!active) return c.close();
-    if (c.label && c.label.startsWith('f-')) return serveFile(c);
-    setupConn(c, false);
-  });
-  peer.on('call', onIncomingCall);
-  peer.on('disconnected', () => { peerReady = false; setMeStat(); setTimeout(() => { if (peer && !peer.destroyed && peer.disconnected && active) try { peer.reconnect(); } catch {} }, 1500); });
-  peer.on('close', () => { peerReady = false; setMeStat(); });
-  peer.on('error', e => {
-    if (e.type === 'unavailable-id') {
-      // the ID is still held (old tab just closed) – retry for a little while
-      if (++idRetry <= 6) setTimeout(() => active && startPeer(), 2500);
-      else $('#meStat').textContent = 'your link is in use elsewhere';
-      return;
-    }
-    if (e.type === 'peer-unavailable') {
-      const k = keyFrom((String(e.message).match(/peer\s+(\S+)/) || [])[1]);
-      if (k) dialFailed(k);
-      return;
-    }
-    if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) { peerReady = false; setMeStat(); }
-  });
-}
-function setMeStat() {
-  $('#meStat').textContent = !navigator.onLine ? 'no internet' : peerReady ? me.name + ' · online' : 'connecting…';
-}
-
-function connectAll(fast) { contacts.forEach(c => scheduleDial(c, fast)); }
 const dialable = c => c && (c.status === 'accepted' || c.status === 'outgoing') && !c.warn;
-function scheduleDial(c, fast) {
-  if (!dialable(c) || c.live || dialing.has(c.key)) return;
-  const d = dialT.get(c.key) || { t: null, n: 0 };
-  if (d.t) { if (!fast) return; clearTimeout(d.t); }
-  const pendingOut = (msgCache.get(c.key) || []).some(m => m.k === 'me' && m.st === 'pending') || c.hasPending;
-  const max = pendingOut || c.status === 'outgoing' ? 45000 : 120000;
-  const delay = fast ? 300 + Math.random() * 700 : Math.min(max, 4000 * 2 ** d.n++) * (0.8 + Math.random() * 0.4);
-  d.t = setTimeout(() => { d.t = null; dial(c); }, delay);
-  dialT.set(c.key, d);
+
+/* ======================= INTRODUCTION SERVICE CLIENT ======================= */
+// A tiny client for the PeerJS server protocol. We keep a permanent token so a reconnect
+// (network change, reload) instantly reclaims our ID instead of being told it's taken.
+class Signal {
+  constructor(id, token) { this.id = id; this.token = token; this.ws = null; this.open = false; this.n = 0; this.h = {}; this.stopped = false; }
+  on(e, f) { this.h[e] = f; }
+  emit(e, ...a) { try { this.h[e] && this.h[e](...a); } catch (err) { console.warn(err); } }
+  connect() {
+    if (this.stopped || (this.ws && this.ws.readyState <= 1)) return;
+    clearTimeout(this.rt);
+    const url = `${SIG.secure ? 'wss' : 'ws'}://${SIG.host}:${SIG.port}${SIG.path}peerjs?key=${SIG.key}&id=${encodeURIComponent(this.id)}&token=${this.token}&version=1.5.4`;
+    let ws; try { ws = new WebSocket(url); } catch { return this.retry(); }
+    this.ws = ws;
+    ws.onopen = () => { clearInterval(this.hb); this.hb = setInterval(() => { try { ws.readyState === 1 && ws.send('{"type":"HEARTBEAT"}'); } catch {} }, 5000); };
+    ws.onmessage = e => {
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.type === 'OPEN') { this.open = true; this.n = 0; this.emit('open'); }
+      else if (m.type === 'ID-TAKEN') { this.taken = true; try { ws.close(); } catch {} }
+      else if (m.type === 'EXPIRE') this.emit('expire', m.src);
+      else if (m.type === 'LEAVE') this.emit('leave', m.src);
+      else if (m.type === 'OFFER' || m.type === 'ANSWER' || m.type === 'CANDIDATE') this.emit('msg', m.src, m.payload);
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.open = false; clearInterval(this.hb); this.emit('close', this.taken);
+      if (!this.stopped) this.retry(this.taken ? 6000 : 0);
+      this.taken = false;
+    };
+  }
+  retry(min = 0) { clearTimeout(this.rt); const d = Math.max(min, [400, 1000, 2000, 4000, 8000, 15000][Math.min(this.n++, 5)]); this.rt = setTimeout(() => this.connect(), d); }
+  kick() { if (this.stopped) return; this.n = 0; if (!this.ws || this.ws.readyState > 1) { clearTimeout(this.rt); this.connect(); } }
+  send(dstKey, payload) {
+    if (!this.open || !this.ws || this.ws.readyState !== 1) return false;
+    try { this.ws.send(JSON.stringify({ type: 'OFFER', dst: PREFIX + dstKey, payload })); return true; } catch { return false; }
+  }
+  stop() { this.stopped = true; clearTimeout(this.rt); clearInterval(this.hb); try { this.ws && this.ws.close(); } catch {} this.open = false; }
 }
-function dial(c) {
-  if (!active || !peerReady || !dialable(c) || c.live || dialing.has(c.key)) { if (!peerReady) scheduleDial(c); return; }
-  let conn;
-  try { conn = peer.connect(PREFIX + c.key, { reliable: true, serialization: 'json', label: 'chat' }); } catch { return scheduleDial(c); }
-  if (!conn) return scheduleDial(c);
-  dialing.set(c.key, conn);
-  setupConn(conn, true);
-  setTimeout(() => { if (dialing.get(c.key) === conn && !conn.open) { try { conn.close(); } catch {} dialFailed(c.key); } }, 20000);
+function startSignal(token) {
+  if (sigc) sigc.stop();
+  sigc = new Signal(PREFIX + me.key, token);
+  sigc.on('open', () => { setMeStat(); knockAll(true); });
+  sigc.on('close', taken => { setMeStat(taken); });
+  sigc.on('expire', src => { const k = keyFrom(src); if (k) onAway(k); });
+  sigc.on('leave', src => { const k = keyFrom(src); if (k) onAway(k); });
+  sigc.on('msg', (src, p) => { const k = keyFrom(src); if (k && k !== me.key) onSignal(k, p).catch(e => console.warn(e)); });
+  sigc.connect();
 }
-function dialFailed(key) {
-  const conn = dialing.get(key);
-  if (conn) { dialing.delete(key); try { conn.close(); } catch {} }
-  const c = contacts.get(key); if (c) scheduleDial(c);
+function setMeStat(taken) {
+  $('#meStat').textContent = !navigator.onLine ? 'no internet' : taken ? 'your link is open on another device' : sigc && sigc.open ? me.name + ' · online' : 'connecting…';
 }
 
-function setupConn(conn, outgoing) {
-  const key = keyFrom(conn.peer);
-  if (!key || key === me.key) return conn.close();
-  const c0 = contacts.get(key);
-  if (c0 && c0.status === 'blocked') return conn.close();
-  const s = { conn, key, init: outgoing ? me.key : key, nonce: genKey(32), authed: false, open: false, hi: null, lastRx: Date.now() };
-  conn.on('open', () => { s.lastRx = Date.now(); send(s, { t: 'hi', v: 2, key: me.key, name: me.name, pub: me.pub, nonce: s.nonce }); });
-  conn.on('data', m => onSessData(s, m).catch(() => {}));
-  conn.on('close', () => onSessClose(s));
-  conn.on('error', () => {});
-  watchIce(conn, st => {
-    if (st === 'failed') conn.close();
-    if (st === 'disconnected') setTimeout(() => { const pc = conn.peerConnection; if (pc && ['disconnected', 'failed'].includes(pc.iceConnectionState)) conn.close(); }, 12000);
-  });
+/* ======================= ONE CONNECTION PER CONTACT ======================= */
+function getLink(key) {
+  let L = links.get(key);
+  if (!L) { L = { key, pc: null, dc: null, sid: null, polite: me.key > key, open: false, authed: false, lastKnock: 0, away: false }; links.set(key, L); }
+  return L;
 }
-function send(s, m) { try { if (s && s.conn && s.conn.open) { s.conn.send(m); return true; } } catch {} return false; }
-const live = key => { const c = contacts.get(key); return c && c.live; };
-const sendTo = (key, m) => send(live(key), m);
+const strangerCount = () => [...links.values()].filter(L => L.pc && !contacts.has(L.key)).length;
+function canTalk(key) { const c = contacts.get(key); if (c) return c.status !== 'blocked'; return strangerCount() < 8; }
 
-async function onSessData(s, m) {
-  if (!m || typeof m !== 'object') return;
-  s.lastRx = Date.now();
-  if (!s.authed) {
-    if (m.t === 'hi' && !s.hi) {
-      if (m.key !== s.key || !validPub(m.pub) || typeof m.nonce !== 'string' || m.nonce.length > 100) return s.conn.close();
-      const c = contacts.get(s.key);
-      if (c && c.pub && !samePub(c.pub, m.pub)) {
-        // Someone is using this contact's link with a different identity: refuse
-        if (!c.warn) { c.warn = m.pub; saveContact(c); addMsg({ id: uid(), c: c.key, k: 'sys', ts: Date.now(), text: dname(c) + '\'s security key changed. Connection refused until you check it.' }); refresh(c.key); }
-        return s.conn.close();
+// "I'm here": sent through the introduction service when we come online or need a connection.
+// If they're online they connect back at once; if not, the service tells us (EXPIRE).
+function knock(key) {
+  const L = getLink(key);
+  L.lastKnock = Date.now();
+  if (sigc) sigc.send(key, { k: 'knock', v: 3 });
+}
+function knockAll() { contacts.forEach(c => { if (dialable(c) && !(c.live && c.live.open)) knock(c.key); }); }
+function onAway(key) {
+  const L = links.get(key); if (!L) return;
+  L.away = true;
+  if (L.pc && !L.open && !iceOk(L.pc)) dropLink(L, true);
+  if (cs && cs.key === key && cs.out && cs.stage === 'calling' && !cs.sent) setStat('Calling… (' + dname(contacts.get(key)) + ' is offline)');
+}
+function connectTo(key) {
+  if (!sigc || !sigc.open || !canTalk(key)) return;
+  const L = getLink(key);
+  if (L.pc && Date.now() - L.created < 6000 && !['failed', 'closed'].includes(L.pc.connectionState)) return; // an attempt is already under way
+  createPC(L, genKey(16), true);
+}
+async function onKnock(key) {
+  if (!canTalk(key)) return;
+  const L = getLink(key);
+  L.away = false;
+  // They knocked, so they have no working connection to us: any old one on our side is stale.
+  if (L.pc && Date.now() - L.created < 6000) return;
+  dropLink(L, false);
+  connectTo(key);
+}
+
+function createPC(L, sid, initiator) {
+  dropLink(L, false, true);
+  links.set(L.key, L);
+  const pc = new RTCPeerConnection(RTC_CFG);
+  Object.assign(L, { pc, sid, created: Date.now(), lastRx: Date.now(), authed: false, open: false, hi: null, nonce: genKey(32), makingOffer: false, ignoreOffer: false, answering: false, iceQ: [], restartAt: 0 });
+  const dc = pc.createDataChannel('ctl', { negotiated: true, id: 0, ordered: true });
+  L.dc = dc; wireDC(L, dc);
+  if (initiator) {
+    // audio + video lanes are set up once, idle until a call: starting a call then needs no renegotiation
+    pc.addTransceiver('audio', { direction: 'sendrecv' });
+    pc.addTransceiver('video', { direction: 'sendrecv' });
+  }
+  pc.onnegotiationneeded = async () => {
+    if (L.pc !== pc || L.answering) return;
+    try {
+      L.makingOffer = true;
+      const o = await pc.createOffer();
+      if (L.pc !== pc || pc.signalingState !== 'stable') return;
+      await pc.setLocalDescription({ type: 'offer', sdp: tuneSdp(o.sdp) });
+      sendSig(L, { k: 'sdp', d: { type: 'offer', sdp: pc.localDescription.sdp } });
+    } catch {} finally { L.makingOffer = false; }
+  };
+  pc.onicecandidate = e => { if (L.pc === pc && e.candidate) sendSig(L, { k: 'ice', c: e.candidate.toJSON() }); };
+  pc.oniceconnectionstatechange = () => onIce(L, pc);
+  pc.ondatachannel = e => onFileChannel(L, e.channel);
+  return pc;
+}
+// Signalling goes over our own encrypted channel when it works, otherwise via the introduction service.
+function sendSig(L, p) {
+  p.sid = L.sid; p.v = 3;
+  if (L.dc && L.dc.readyState === 'open' && iceOk(L.pc)) { try { L.dc.send(JSON.stringify({ t: 'sig', p })); return; } catch {} }
+  sigc && sigc.send(L.key, p);
+}
+async function onSignal(key, p) {
+  if (!p || typeof p !== 'object') return;
+  if (p.k === 'knock') return onKnock(key);
+  if (p.k === 'bye') { const L = links.get(key); if (L && L.pc && (!p.sid || p.sid === L.sid)) { dropLink(L, true); } return; }
+  if (!canTalk(key) || typeof p.sid !== 'string' || p.sid.length > 40) return;
+  const L = getLink(key);
+  L.away = false;
+  if (p.k === 'sdp') {
+    const d = p.d; if (!d || typeof d.sdp !== 'string' || d.sdp.length > 200000) return;
+    if (d.type === 'offer') {
+      if (L.sid !== p.sid) {
+        const st = L.pc && L.pc.connectionState;
+        // A new connection from them: take it if ours isn't working or theirs is the "winner" of a simultaneous start
+        if (!L.pc || st === 'connected' || st === 'failed' || st === 'closed' || st === 'disconnected' || p.sid > L.sid) createPC(L, p.sid, false);
+        else return;
       }
-      s.hi = { name: str(m.name, 40), pub: { x: m.pub.x, y: m.pub.y } };
-      send(s, { t: 'proof', sig: await sign(`${PROTO}|${m.nonce}|${s.key}|${me.key}`) });
-      if (s.earlyProof) { const p = s.earlyProof; s.earlyProof = null; return onSessData(s, p); }
+      const pc = L.pc;
+      const collision = L.makingOffer || pc.signalingState !== 'stable';
+      L.ignoreOffer = !L.polite && collision;
+      if (L.ignoreOffer) return;
+      L.answering = true;
+      try {
+        await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+        pc.getTransceivers().forEach(t => { try { if (!t.stopped && t.direction !== 'sendrecv') t.direction = 'sendrecv'; } catch {} });
+        await flushIce(L, pc);
+        const a = await pc.createAnswer();
+        await pc.setLocalDescription({ type: 'answer', sdp: tuneSdp(a.sdp) });
+        sendSig(L, { k: 'sdp', d: { type: 'answer', sdp: pc.localDescription.sdp } });
+      } catch {} finally { L.answering = false; }
+    } else if (d.type === 'answer') {
+      const pc = L.pc;
+      if (L.sid !== p.sid || !pc || pc.signalingState !== 'have-local-offer') return;
+      try { await pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }); await flushIce(L, pc); } catch {}
+    }
+  } else if (p.k === 'ice') {
+    const pc = L.pc;
+    if (L.sid !== p.sid || !pc || !p.c) return;
+    if (!pc.remoteDescription) { L.iceQ.push(p.c); return; }
+    try { await pc.addIceCandidate(p.c); } catch {}
+  }
+}
+async function flushIce(L, pc) { const q = L.iceQ.splice(0); for (const c of q) { try { await pc.addIceCandidate(c); } catch {} } }
+
+// Repair: on a network hiccup we restart ICE on the same connection (calls keep going);
+// only if that fails do we rebuild the connection from scratch.
+function onIce(L, pc) {
+  if (L.pc !== pc) return;
+  const st = pc.iceConnectionState;
+  clearTimeout(L.iceT1); clearTimeout(L.iceT2);
+  if (st === 'connected' || st === 'completed') { L.restartAt = 0; L.away = false; if (cs && cs.key === L.key) callTick(); return; }
+  if (st === 'disconnected' || st === 'failed') {
+    if (cs && cs.key === L.key && cs.stage === 'active') setStat('Reconnecting…');
+    L.iceT1 = setTimeout(() => { if (L.pc === pc && !iceOk(pc)) restartIce(L); }, st === 'failed' ? 0 : 2000);
+    L.iceT2 = setTimeout(() => { if (L.pc === pc && !iceOk(pc)) { dropLink(L, true, false, true); knock(L.key); connectTo(L.key); } }, 14000);
+  }
+}
+function restartIce(L) {
+  const pc = L.pc; if (!pc || Date.now() - L.restartAt < 6000) return;
+  L.restartAt = Date.now();
+  try { pc.restartIce(); } catch {}
+}
+function dropLink(L, notify, quiet, sayBye) {
+  const pc = L.pc; if (!pc) return;
+  if (sayBye && sigc) sigc.send(L.key, { k: 'bye', sid: L.sid });
+  L.pc = null; clearInterval(L.pingT); clearTimeout(L.iceT1); clearTimeout(L.iceT2);
+  try { L.dc && L.dc.close(); } catch {}
+  try { pc.close(); } catch {}
+  L.dc = null; L.authed = false; const wasOpen = L.open; L.open = false;
+  const c = contacts.get(L.key);
+  if (c && c.live === L) {
+    c.live = null; c.typingUntil = 0; c.seen = Date.now(); saveContact(c);
+    xfers.forEach((_, id) => { const m = findCached(id); if (m && m.c === c.key) { xfers.delete(id); rerender(id); } });
+    if (cs && cs.key === L.key) callLinkLost();
+    // don't flash "offline" for a quick reconnect: update the screen only if it's still down after a moment
+    setTimeout(() => { if (!c.live) refresh(c.key); }, quiet ? 4000 : 2500);
+  }
+  if (!contacts.has(L.key) && !wasOpen) links.delete(L.key);
+}
+function wireDC(L, dc) {
+  dc.onopen = () => {
+    if (L.dc !== dc) return;
+    L.lastRx = Date.now();
+    send(L, { t: 'hi', v: 3, key: me.key, name: me.name, pub: me.pub, nonce: L.nonce });
+  };
+  dc.onmessage = e => {
+    if (L.dc !== dc || typeof e.data !== 'string' || e.data.length > 400000) return;
+    L.lastRx = Date.now();
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    onCtl(L, m).catch(err => console.warn(err));
+  };
+  dc.onclose = () => { if (L.dc === dc) { dropLink(L, false); setTimeout(() => { if (!L.pc) { knock(L.key); connectTo(L.key); } }, 300); } };
+}
+function send(L, m) { try { if (L && L.dc && L.dc.readyState === 'open') { L.dc.send(JSON.stringify(m)); return true; } } catch {} return false; }
+const sendTo = (key, m) => { const c = contacts.get(key); return send(c && c.live, m); };
+
+async function onCtl(L, m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.t === 'sig') return onSignal(L.key, m.p);
+  if (m.t === 'ping') return send(L, { t: 'pong' });
+  if (m.t === 'pong') return;
+  if (!L.authed) {
+    if (m.t === 'hi' && !L.hi) {
+      if (m.key !== L.key || !validPub(m.pub) || typeof m.nonce !== 'string' || m.nonce.length > 100) return dropLink(L, false);
+      const c = contacts.get(L.key);
+      const ph = await pubHash(m.pub);
+      if ((c && c.pub && !samePub(c.pub, m.pub)) || (c && !c.pub && c.ph && c.ph !== ph)) {
+        // Someone is using this person's link with a different identity: refuse
+        if (!c.warn) { c.warn = { x: m.pub.x, y: m.pub.y }; saveContact(c); addMsg({ id: uid(), c: c.key, k: 'sys', ts: Date.now(), text: dname(c) + '\'s security key changed. Connection refused until you check it.' }); refresh(c.key); }
+        return dropLink(L, false);
+      }
+      L.hi = { name: str(m.name, 40), pub: { x: m.pub.x, y: m.pub.y } };
+      const lf = fpOf(L.pc.localDescription && L.pc.localDescription.sdp), rf = fpOf(L.pc.remoteDescription && L.pc.remoteDescription.sdp);
+      send(L, { t: 'proof', sig: await sign(`${PROTO}|${m.nonce}|${L.key}|${me.key}|${lf}|${rf}`) });
+      if (L.earlyProof) { const p = L.earlyProof; L.earlyProof = null; return onCtl(L, p); }
       return;
     }
     if (m.t === 'proof') {
-      if (!s.hi) { s.earlyProof = m; return; }
-      const ok = typeof m.sig === 'string' && await verify(s.hi.pub, m.sig, `${PROTO}|${s.nonce}|${me.key}|${s.key}`);
-      if (!ok) return s.conn.close();
-      s.authed = true;
-      return onAuthed(s);
+      if (!L.hi) { L.earlyProof = m; return; }
+      const lf = fpOf(L.pc.localDescription && L.pc.localDescription.sdp), rf = fpOf(L.pc.remoteDescription && L.pc.remoteDescription.sdp);
+      const ok = typeof m.sig === 'string' && lf && rf && await verify(L.hi.pub, m.sig, `${PROTO}|${L.nonce}|${me.key}|${L.key}|${rf}|${lf}`);
+      if (!ok) return dropLink(L, false);
+      L.authed = true;
+      return onAuthed(L);
     }
     return;
   }
-  const c = contacts.get(s.key);
-  switch (m.t) {
-    case 'ping': send(s, { t: 'pong' }); return;
-    case 'pong': return;
-    case 'st': return onSt(s, str(m.s, 12));
-    case 'bye': try { s.conn.close(); } catch {} return;   // they closed the page
-  }
-  if (!s.open || !c || c.live !== s) return;
+  const c = contacts.get(L.key);
+  if (m.t === 'st') return onSt(L, str(m.s, 12));
+  if (!L.open || !c || c.live !== L) return;
   switch (m.t) {
     case 'msg': return gotMsg(c, m);
     case 'file': return gotFile(c, m);
@@ -664,87 +803,87 @@ async function onSessData(s, m) {
     case 'read': return markStatus(c, m.ids, 'read');
     case 'typing': c.typingUntil = Date.now() + 3500; refresh(c.key); setTimeout(() => refresh(c.key), 3600); return;
     case 'name': c.name = str(m.name, 40) || c.name; saveContact(c); refresh(c.key); return;
-    case 'hangup': return onHangup(c, str(m.callId, 30));
-    case 'decline': if (cs && cs.key === c.key && cs.id === m.callId) endCall(false, (cs.video ? 'Video' : 'Voice') + ' call declined'); return;
-    case 'busy-call': if (cs && cs.key === c.key && cs.id === m.callId) endCall(false, dname(c) + ' is on another call'); return;
-    case 'callstate': if (cs && cs.key === c.key && cs.lostAt && m.id !== cs.id) endCall(false, 'Call ended'); return;
+    default: return onCallMsg(c, L, m);
   }
 }
-
 function myStatusFor(key) {
   const c = contacts.get(key);
   if (!c) return 'none';
   return c.status === 'accepted' ? 'accepted' : c.status === 'outgoing' || c.status === 'declined' ? 'outgoing' : 'none';
 }
-function onAuthed(s) {
-  const c = contacts.get(s.key);
+function onAuthed(L) {
+  const c = contacts.get(L.key);
   if (c) {
-    if (!c.pub) c.pub = s.hi.pub;        // first contact: remember their identity
-    if (s.hi.name) c.name = s.hi.name;
+    if (!c.pub) c.pub = L.hi.pub;          // first contact: remember their identity
+    if (L.hi.name) c.name = L.hi.name;
     saveContact(c);
   }
-  send(s, { t: 'st', s: myStatusFor(s.key) });
+  send(L, { t: 'st', s: myStatusFor(L.key) });
 }
-function onSt(s, theirS) {
-  let c = contacts.get(s.key);
-  if (c && c.status === 'blocked') return s.conn.close();
+function onSt(L, theirS) {
+  let c = contacts.get(L.key);
+  if (c && c.status === 'blocked') return dropLink(L, false);
   if (theirS === 'declined') {
     if (c && c.status !== 'declined') { c.status = 'declined'; saveContact(c); addMsg({ id: uid(), c: c.key, k: 'sys', ts: Date.now(), text: dname(c) + ' declined your request' }); }
-    s.conn.close(); refresh(s.key); return;
+    dropLink(L, false); refresh(L.key); return;
   }
   if (theirS === 'none') {
-    if (!c) return s.conn.close();
+    if (!c) return dropLink(L, false);
     if (c.status === 'accepted') { c.waiting = true; refresh(c.key); }
-    pendSess.set(s.key, s); return;          // keep the line open: they'll see our request
+    return;                                  // keep the line open: they'll see our request
   }
   if (theirS !== 'outgoing' && theirS !== 'accepted') return;
   if (!c) {
-    c = { key: s.key, name: s.hi.name, pub: s.hi.pub, status: 'incoming', added: Date.now(), unread: 0 };
+    c = { key: L.key, name: L.hi.name, pub: L.hi.pub, status: 'incoming', added: Date.now(), unread: 0 };
     contacts.set(c.key, c); saveContact(c);
-    pendSess.set(s.key, s);
     notify('Chat request', dname(c) + ' wants to chat with you', c.key);
-    refresh(c.key); return;
+    if (!document.hidden) toast(dname(c) + ' wants to chat with you');
+    blip(); refresh(c.key); return;
   }
-  if (c.status === 'incoming') { pendSess.set(s.key, s); refresh(c.key); return; }
+  if (c.status === 'incoming') { refresh(c.key); return; }
   if (c.status === 'outgoing' || c.status === 'declined') { c.status = 'accepted'; saveContact(c); }
   if (c.status === 'accepted') {
     c.waiting = false;
-    if (theirS === 'accepted') { if (!s.open) { send(s, { t: 'st', s: 'accepted' }); openSession(s); } }
-    else send(s, { t: 'st', s: 'accepted' });
+    if (theirS === 'accepted') { if (!L.open) { send(L, { t: 'st', s: 'accepted' }); openSession(L); } }
+    else send(L, { t: 'st', s: 'accepted' });
   }
 }
-function openSession(s) {
-  const c = contacts.get(s.key); if (!c) return;
-  if (c.live && c.live !== s) {
-    // two connections to the same person (both dialled at once): keep the one started by the smaller key
-    const win = me.key < s.key ? me.key : s.key;
-    if (c.live.init === win && s.init !== win) { s.replaced = true; s.conn.close(); return; }
-    c.live.replaced = true; c.live.open = false; try { c.live.conn.close(); } catch {}
-  }
-  s.open = true; c.live = s; c.waiting = false;
-  pendSess.delete(s.key);
-  if (dialing.get(s.key) && dialing.get(s.key) !== s.conn) { /* other attempt will be closed by its own timeout */ }
-  if (dialing.get(s.key) === s.conn) dialing.delete(s.key);
-  const d = dialT.get(s.key); if (d) { clearTimeout(d.t); dialT.delete(s.key); }
+function openSession(L) {
+  const c = contacts.get(L.key); if (!c) return;
+  L.open = true; c.live = L; c.waiting = false; L.away = false;
   c.seen = Date.now(); saveContact(c);
-  send(s, { t: 'name', name: me.name });
-  send(s, { t: 'callstate', id: cs && cs.key === c.key ? cs.id : null });
-  s.ping = setInterval(() => { if (Date.now() - s.lastRx > 90000) { s.conn.close(); return; } send(s, { t: 'ping' }); }, 15000);
+  send(L, { t: 'name', name: me.name });
+  clearInterval(L.pingT);
+  // heartbeat: answers come from the other side's event handler, so it works even in background tabs
+  L.pingT = setInterval(() => {
+    if (!L.open) return;
+    const idle = Date.now() - L.lastRx;
+    if (idle > 45000) { dropLink(L, false, false, true); knock(L.key); connectTo(L.key); return; }
+    if (idle > 22000) restartIce(L);
+    send(L, { t: 'ping' });
+  }, 8000);
   flush(c);
+  callLinkBack(L);
   refresh(c.key);
 }
-function onSessClose(s) {
-  clearInterval(s.ping);
-  if (dialing.get(s.key) === s.conn) dialing.delete(s.key);
-  if (pendSess.get(s.key) === s) pendSess.delete(s.key);
-  const c = contacts.get(s.key);
-  if (c && c.live === s) {
-    c.live = null; c.typingUntil = 0; c.seen = Date.now(); saveContact(c);
-    xfers.forEach((_, id) => { const m = findCached(id); if (m && m.c === c.key) { xfers.delete(id); rerender(id); } });
-    refresh(c.key);
-  }
-  if (c && !s.replaced) scheduleDial(c, false);
-}
+
+/* ======================= BACKGROUND KEEP-ALIVE ======================= */
+// Quietly keeps trying to reach people who aren't connected; the user never waits on it.
+function hasPendingOut(c) { return c.hasPending || (msgCache.get(c.key) || []).some(m => m.k === 'me' && m.st === 'pending'); }
+setInterval(() => {
+  if (!active || !sigc) return;
+  if (!sigc.open) { if (!document.hidden) sigc.kick(); return; }
+  const now = Date.now();
+  contacts.forEach(c => {
+    if (!dialable(c) || (c.live && c.live.open)) return;
+    const L = getLink(c.key);
+    if (L.pc && !L.authed && now - L.created > 20000) dropLink(L, false, true);   // a stuck attempt (not one waiting on a request)
+    const urgent = c.key === activeKey || hasPendingOut(c) || c.status === 'outgoing' || (cs && cs.key === c.key);
+    let every = urgent ? 12000 : 60000;
+    if (document.hidden) every *= 2;
+    if (now - L.lastKnock > every) { knock(c.key); if (urgent && !L.away) connectTo(c.key); }
+  });
+}, 4000);
 
 /* ======================= MESSAGES ======================= */
 function findCached(id) { for (const a of msgCache.values()) { const m = a.find(x => x.id === id); if (m) return m; } return null; }
@@ -792,7 +931,7 @@ async function markStatus(c, ids, st) {
   for (const id of ids.slice(0, 500)) { const m = await getMsg(str(id, 30)); if (m && m.c === c.key && m.k === 'me') setStatus(m, st); }
 }
 const ridOf = (key, rid) => 'r:' + key + ':' + rid;
-const seenIds = new Set();   // guards against the same message arriving twice at once
+const seenIds = new Set();
 async function isDup(id) { if (seenIds.has(id)) return true; seenIds.add(id); return !!(await getMsg(id)); }
 async function gotMsg(c, m) {
   const rid = str(m.id, 30); if (!rid) return;
@@ -807,7 +946,7 @@ async function gotFile(c, m) {
   send(c.live, { t: 'ack', ids: [rid] });
   const id = ridOf(c.key, rid);
   if (await isDup(id)) return;
-  const thumb = typeof m.thumb === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(m.thumb) && m.thumb.length < 300000 ? m.thumb : undefined;
+  const thumb = typeof m.thumb === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(m.thumb) && m.thumb.length < 120000 ? m.thumb : undefined;
   const msg = { id, rid, c: c.key, k: 'them', ts: Math.min(Number(m.ts) || Date.now(), Date.now()), text: m.text ? str(m.text, 5000) : undefined,
     file: { name: str(m.name || 'file', 200), size: Math.max(0, Number(m.size) || 0), type: str(m.mime, 100), voice: !!m.voice, dur: Number(m.dur) || 0, thumb } };
   addMsg(msg);
@@ -817,7 +956,7 @@ async function gotFile(c, m) {
 function received(c, text) {
   c.typingUntil = 0;
   if (activeKey !== c.key || document.hidden) { c.unread = (c.unread || 0) + 1; saveContact(c); }
-  if (document.hidden || activeKey !== c.key) { notify(dname(c), text, c.key); blip(); }
+  if (document.hidden || activeKey !== c.key) { notify(dname(c), text, c.key); if (!cs) blip(); }
   markRead(c.key); refresh(c.key);
 }
 function markRead(key) {
@@ -833,7 +972,9 @@ function markRead(key) {
 }
 
 /* ======================= CHATS LIST ======================= */
-function renderList() {
+let listQueued = false;
+function renderList() { if (listQueued) return; listQueued = true; requestAnimationFrame(() => { listQueued = false; drawList(); }); }
+function drawList() {
   const box = $('#clist'), q = $('#search').value.trim().toLowerCase();
   box.innerHTML = '';
   const all = [...contacts.values()];
@@ -889,20 +1030,22 @@ $('#search').addEventListener('input', renderList);
 /* ======================= CHAT VIEW ======================= */
 const msgs = $('#msgs');
 let lastDay = 0, lastSide = '';
+const drafts = new Map();
 async function openChat(key, noHistory) {
   const c = contacts.get(key); if (!c) return;
   $('#lMenu').classList.add('hide');
+  if (activeKey && activeKey !== key) drafts.set(activeKey, text.value);
   if (!msgCache.has(key)) msgCache.set(key, (await db.byC(key)).sort((a, b) => a.ts - b.ts));
   const was = activeKey;
   activeKey = key;
   if (!noHistory && !wide() && !was) history.pushState({ chat: key }, '');
   $('#app').classList.add('chat-open');
-  ['#noChat'].forEach(s => $(s).classList.add('hide'));
+  $('#noChat').classList.add('hide');
   ['#cHead', '#msgs'].forEach(s => $(s).classList.remove('hide'));
-  text.value = drafts.get(key) || ''; autosize(); updSendBtn();
+  text.value = drafts.get(key) || ''; updSendBtn();
   renderChat();
   markRead(key);
-  if (!c.live) scheduleDial(c, true);
+  if (dialable(c) && !(c.live && c.live.open)) { knock(key); connectTo(key); }
   if (!isTouch) text.focus();
 }
 function closeChat() {
@@ -913,7 +1056,6 @@ function closeChat() {
   $('#noChat').classList.remove('hide');
   renderList();
 }
-const drafts = new Map();
 $('#backBtn').onclick = () => { if (history.state && history.state.chat) history.back(); else closeChat(); };
 window.addEventListener('popstate', () => { if (activeKey && !wide()) closeChat(); });
 
@@ -924,7 +1066,9 @@ function renderChat() {
   const e2e = el('div', 'e2e'); e2e.innerHTML = svg('lock') + '<span>Messages, calls and files go directly between your devices, end-to-end encrypted, and are stored only on each device.</span>';
   msgs.append(e2e);
   const b = chatBanner(c); if (b) msgs.append(b);
-  (msgCache.get(c.key) || []).forEach(m => msgs.append(...nodesFor(m)));
+  const frag = document.createDocumentFragment();
+  (msgCache.get(c.key) || []).forEach(m => frag.append(...nodesFor(m)));
+  msgs.append(frag);
   composerState(c);
   autosize();
   scrollDown(true);
@@ -934,7 +1078,8 @@ function chatHeader(c) {
   $('#cAvH').classList.toggle('on', !!c.live);
   $('#cNameH').textContent = dname(c);
   $('#cStatH').textContent = chatStatus(c);
-  const can = !!(c.live && c.live.open) && !cs && !pendingCall;
+  // calling is allowed even when they're offline: it rings as soon as they're reachable
+  const can = c.status === 'accepted' && !c.warn && !cs && !pendingCall;
   $('#callBtn').disabled = $('#videoBtn').disabled = !can;
 }
 function chatStatus(c) {
@@ -952,9 +1097,9 @@ function chatStatus(c) {
 function chatBanner(c) {
   const b = el('div', 'banner');
   if (c.warn) {
-    b.append(el('h3', null, 'Security key changed'), el('p', null, `Someone connected using ${dname(c)}'s link with a different identity. This happens if they reinstalled or cleared their browser, or if someone is pretending to be them. Confirm with them by phone before trusting it.`));
+    b.append(el('h3', null, 'Security key changed'), el('p', null, `Someone connected as ${dname(c)} with a different identity. This happens if they reinstalled or cleared their browser, or if someone is pretending to be them. Check with them by phone before trusting it.`));
     const r = el('div', 'linkrow'), t = el('button', 'btn ghost', 'I checked: trust new key');
-    t.onclick = () => { c.pub = c.warn; c.warn = null; saveContact(c); refresh(c.key); scheduleDial(c, true); toast('New key trusted'); };
+    t.onclick = () => { c.pub = c.warn; c.warn = null; c.ph = undefined; saveContact(c); refresh(c.key); knock(c.key); connectTo(c.key); toast('New key trusted'); };
     r.append(t); b.append(r); return b;
   }
   if (c.status === 'incoming') {
@@ -968,13 +1113,13 @@ function chatBanner(c) {
   if (c.status === 'declined') {
     b.append(el('h3', null, 'Request declined'), el('p', null, dname(c) + ' declined your chat request.'));
     const r = el('div', 'linkrow'), again = el('button', 'btn ghost', 'Ask again');
-    again.onclick = () => { c.status = 'outgoing'; saveContact(c); refresh(c.key); scheduleDial(c, true); };
+    again.onclick = () => { c.status = 'outgoing'; saveContact(c); refresh(c.key); knock(c.key); connectTo(c.key); };
     r.append(again); b.append(r); return b;
   }
   if (c.status === 'blocked') {
     b.append(el('h3', null, 'Blocked'), el('p', null, 'They can\'t reach you. Unblock to chat again.'));
     const r = el('div', 'linkrow'), u = el('button', 'btn ghost', 'Unblock');
-    u.onclick = () => { c.status = 'outgoing'; saveContact(c); refresh(c.key); scheduleDial(c, true); };
+    u.onclick = () => { c.status = 'outgoing'; saveContact(c); refresh(c.key); knock(c.key); connectTo(c.key); };
     r.append(u); b.append(r); return b;
   }
   if (c.waiting) { b.append(el('h3', null, 'Waiting for ' + dname(c)), el('p', null, 'They removed this chat on their side. They\'ll see your request; messages are delivered once they accept.')); return b; }
@@ -988,11 +1133,10 @@ function composerState(c) {
   $('#lockNote').classList.toggle('hide', can);
   $('#lockNote').textContent = c.status === 'incoming' ? 'Accept the request to reply' : c.status === 'blocked' ? 'You blocked this contact' : c.warn ? 'Check the security key before chatting' : 'You can\'t message this contact';
 }
-// refresh whatever shows this contact
 function refresh(key) {
   renderList();
   if (key === activeKey) {
-    const c = contacts.get(key);
+    const c = contacts.get(key); if (!c) return;
     chatHeader(c);
     const banner = msgs.querySelector(':scope > .banner'), nb = chatBanner(c);
     if (banner) banner.remove();
@@ -1093,7 +1237,7 @@ function sendText() {
   if (!t || !c) return;
   const m = { id: uid(), c: c.key, k: 'me', ts: Date.now(), st: 'pending', text: t };
   addMsg(m);
-  if (!sendMsgOut(c, m)) { c.hasPending = true; scheduleDial(c, true); }
+  if (!sendMsgOut(c, m)) { c.hasPending = true; knock(c.key); connectTo(c.key); }
   text.value = ''; drafts.delete(c.key); autosize(); updSendBtn();
   if (!isTouch) text.focus();
 }
@@ -1121,55 +1265,66 @@ async function sendFile(file, extra = {}) {
   if (/^image\//.test(file.type)) m.file.thumb = await makeThumb(file).catch(() => undefined);
   if (file.size <= KEEP) { await db.put('media', file, m.id); m.file.has = true; }
   addMsg(m);
-  if (!sendMsgOut(c, m)) { c.hasPending = true; scheduleDial(c, true); }
+  if (!sendMsgOut(c, m)) { c.hasPending = true; knock(c.key); connectTo(c.key); }
 }
-function makeThumb(file) {
+function makeThumb(file, size = 320) {
   return new Promise((res, rej) => {
     const img = new Image(), u = URL.createObjectURL(file);
     img.onload = () => {
-      const s = Math.min(1, 320 / Math.max(img.width, img.height));
+      const s = Math.min(1, size / Math.max(img.width, img.height));
       const cv = document.createElement('canvas'); cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
       cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u);
-      res(cv.toDataURL('image/jpeg', 0.6));
+      const d = cv.toDataURL('image/jpeg', 0.6);
+      if (d.length > 100000 && size > 160) return makeThumb(file, 200).then(res, rej);
+      res(d);
     };
     img.onerror = () => { URL.revokeObjectURL(u); rej(); };
     img.src = u;
   });
 }
-// Sender side: the receiver opens a raw channel labelled f-<message id>
-function serveFile(conn) {
-  const id = conn.label.slice(2), key = keyFrom(conn.peer);
-  conn.on('open', async () => {
-    const c = key && contacts.get(key), m = await getMsg(id);
+// Files travel on their own channel inside the same encrypted connection.
+// The receiver opens a channel named after the message; the sender streams the file on it.
+function onFileChannel(L, ch) {
+  ch.binaryType = 'arraybuffer';
+  if (!/^f:[A-Za-z0-9]{1,30}$/.test(ch.label)) return ch.close();
+  const id = ch.label.slice(2);
+  ch.onopen = async () => {
+    const c = contacts.get(L.key), m = await getMsg(id);
     let src = files.get(id);
     if (!src && m && m.file && m.file.has) src = await db.get('media', id);
-    if (!c || !c.live || !c.live.open || !m || m.c !== key || m.k !== 'me' || !src) { try { conn.send('gone'); } catch {} setTimeout(() => conn.close(), 400); return; }
-    await streamFile(conn, src, p => setProgress(id, p));
+    if (!c || c.live !== L || !L.open || !m || m.c !== L.key || m.k !== 'me' || !src) { try { ch.send('gone'); } catch {} setTimeout(() => ch.close(), 400); return; }
+    await streamFile(ch, L.pc, src, p => setProgress(id, p));
     xfers.delete(id); rerender(id);
-  });
-  conn.on('close', () => { if (xfers.has(id)) { xfers.delete(id); rerender(id); } });
+  };
+  ch.onclose = () => { if (xfers.has(id)) { xfers.delete(id); rerender(id); } };
 }
-async function streamFile(conn, file, onProgress) {
-  const dc = conn.dataChannel, CH = 64 * 1024, READ = 1024 * 1024, HIGH = 8 * 1024 * 1024;
-  dc.bufferedAmountLowThreshold = 1024 * 1024;
-  const drain = () => new Promise(r => { const h = () => { dc.removeEventListener('bufferedamountlow', h); r(); }; dc.addEventListener('bufferedamountlow', h); });
+async function streamFile(ch, pc, file, onProgress) {
+  const maxMsg = (pc && pc.sctp && pc.sctp.maxMessageSize) || 65536;
+  const CH = Math.max(16384, Math.min(65536, maxMsg - 1024)), READ = 1024 * 1024;
+  const drain = high => new Promise(r => {
+    if (ch.bufferedAmount <= high) return r();
+    ch.bufferedAmountLowThreshold = Math.floor(high / 2);
+    const h = () => { ch.removeEventListener('bufferedamountlow', h); r(); };
+    ch.addEventListener('bufferedamountlow', h);
+    setTimeout(h, 2000);
+  });
   let sent = 0, last = 0;
   while (sent < file.size) {
-    if (dc.readyState !== 'open') return;
+    if (ch.readyState !== 'open') return;
     const buf = await file.slice(sent, Math.min(sent + READ, file.size)).arrayBuffer();
     for (let o = 0; o < buf.byteLength; o += CH) {
-      if (dc.bufferedAmount > HIGH) await drain();
-      if (dc.readyState !== 'open') return;
-      dc.send(buf.slice(o, o + CH));
+      // during a call keep the queue short so voice always goes first
+      await drain(cs ? 512 * 1024 : 8 * 1024 * 1024);
+      if (ch.readyState !== 'open') return;
+      ch.send(buf.slice(o, o + CH));
     }
     sent += buf.byteLength;
     if (performance.now() - last > 200) { last = performance.now(); onProgress(sent / file.size * 100); }
   }
 }
-// Receiver side
 async function fetchFile(m, toDisk) {
-  const c = contacts.get(m.c);
-  if (!c || !c.live || xfers.has(m.id) || !peerReady) return;
+  const c = contacts.get(m.c), L = c && c.live;
+  if (!L || !L.open || !L.pc || xfers.has(m.id)) return;
   const f = m.file;
   let writer = null, chunks = [], got = 0, q = Promise.resolve(), done = false;
   if (toDisk && window.showSaveFilePicker) {
@@ -1177,7 +1332,8 @@ async function fetchFile(m, toDisk) {
     catch (err) { if (err.name === 'AbortError') return; writer = null; }
   }
   setProgress(m.id, 0);
-  const conn = peer.connect(PREFIX + m.c, { reliable: true, serialization: 'raw', label: 'f-' + m.rid });
+  let ch; try { ch = L.pc.createDataChannel('f:' + m.rid, { ordered: true }); } catch { xfers.delete(m.id); rerender(m.id); return; }
+  ch.binaryType = 'arraybuffer';
   const finish = async () => {
     done = true; xfers.delete(m.id);
     if (writer) { await q; await writer.close(); f.saved = true; toast('Saved ' + f.name); }
@@ -1186,25 +1342,26 @@ async function fetchFile(m, toDisk) {
       blobs.set(m.id, URL.createObjectURL(blob));
       if (blob.size <= KEEP) { await db.put('media', blob, m.id); f.has = true; }
     }
-    chunks = null; saveMsg(m); rerender(m.id); conn.close();
+    chunks = null; saveMsg(m); rerender(m.id); try { ch.close(); } catch {}
   };
-  conn.on('data', d => {
+  ch.onmessage = e => {
     if (done) return;
-    if (typeof d === 'string') { if (d === 'gone') { f.gone = true; saveMsg(m); xfers.delete(m.id); rerender(m.id); conn.close(); } return; }
-    const buf = d instanceof ArrayBuffer ? d : d.buffer || d;
-    got += buf.byteLength;
-    if (writer) { const w = writer; q = q.then(() => w.write(buf)); } else chunks.push(buf);
+    const d = e.data;
+    if (typeof d === 'string') { if (d === 'gone') { f.gone = true; saveMsg(m); xfers.delete(m.id); rerender(m.id); ch.close(); } return; }
+    got += d.byteLength;
+    if (writer) { const w = writer; q = q.then(() => w.write(d)); } else chunks.push(d);
     setProgress(m.id, f.size ? got / f.size * 100 : 100);
     if (got >= f.size) finish();
-  });
-  conn.on('open', () => { if (f.size === 0) finish(); });
-  conn.on('close', () => { if (!done) { xfers.delete(m.id); rerender(m.id); } });
+  };
+  ch.onopen = () => { if (f.size === 0) finish(); };
+  ch.onclose = () => { if (!done) { xfers.delete(m.id); rerender(m.id); } };
 }
 
 /* ---------- voice messages ---------- */
 let rec = null, recChunks = [], recStart = 0, recTimer = null, recStream = null, recCancel = false;
 function startRecording() {
   if (!window.MediaRecorder) return toast('Voice messages aren\'t supported in this browser');
+  if (cs) return toast('Finish the call to record a voice message');
   withMedia(false, s => { s.getVideoTracks().forEach(t => t.stop()); beginRecording(s); });
 }
 function beginRecording(stream) {
@@ -1233,41 +1390,45 @@ $('#recSend').onclick = () => rec && rec.state !== 'inactive' && rec.stop();
 $('#recCancel').onclick = () => { recCancel = true; rec && rec.state !== 'inactive' && rec.stop(); };
 
 /* ======================= REQUESTS & CONTACT ACTIONS ======================= */
-function handleLink(k) {
-  if (!k) return toast('That isn\'t a valid link');
+function handleLink(link) {
+  if (!link) return toast('That isn\'t a valid link');
+  const k = link.key;
   if (k === me.key) return toast('That\'s your own link. Share it with others.');
   let c = contacts.get(k);
-  if (!c) { c = { key: k, name: '', status: 'outgoing', added: Date.now(), unread: 0 }; contacts.set(k, c); saveContact(c); }
-  else if (c.status === 'declined') { c.status = 'outgoing'; saveContact(c); }
-  else if (c.status === 'incoming') { acceptRequest(k); }
-  renderList(); openChat(k); scheduleDial(c, true);
+  if (!c) { c = { key: k, name: '', status: 'outgoing', added: Date.now(), unread: 0, ph: link.ph || undefined }; contacts.set(k, c); saveContact(c); }
+  else {
+    if (!c.ph && !c.pub && link.ph) { c.ph = link.ph; saveContact(c); }
+    if (c.status === 'declined') { c.status = 'outgoing'; saveContact(c); }
+    else if (c.status === 'incoming') acceptRequest(k);
+  }
+  renderList(); openChat(k);
+  knock(k); connectTo(k);
 }
 function acceptRequest(key) {
   const c = contacts.get(key); if (!c) return;
   c.status = 'accepted'; saveContact(c);
-  const s = pendSess.get(key);
-  if (s && s.conn.open) send(s, { t: 'st', s: 'accepted' }); else scheduleDial(c, true);
+  const L = links.get(key);
+  if (L && L.authed && send(L, { t: 'st', s: 'accepted' })) {} else { knock(key); connectTo(key); }
   refresh(key);
 }
 async function declineRequest(key) {
-  const s = pendSess.get(key);
-  if (s) { send(s, { t: 'st', s: 'declined' }); setTimeout(() => { try { s.conn.close(); } catch {} }, 500); }
+  const L = links.get(key);
+  if (L && L.authed) { send(L, { t: 'st', s: 'declined' }); await sleep(400); }
   await deleteContact(key, true);
 }
 function blockContact(key) {
   const c = contacts.get(key); if (!c) return;
   c.status = 'blocked'; saveContact(c);
   if (cs && cs.key === key) endCall(true);
-  [c.live, pendSess.get(key)].forEach(s => { if (s) { s.replaced = true; try { s.conn.close(); } catch {} } });
+  const L = links.get(key); if (L) dropLink(L, false, false, true);
   c.live = null;
   refresh(key); toast(dname(c) + ' blocked');
 }
 async function deleteContact(key, silent) {
   const c = contacts.get(key); if (!c) return;
   if (cs && cs.key === key) endCall(true);
-  [c.live, pendSess.get(key), { conn: dialing.get(key) }].forEach(s => { if (s && s.conn) { s.replaced = true; try { s.conn.close(); } catch {} } });
-  const d = dialT.get(key); if (d) clearTimeout(d.t);
-  dialT.delete(key); dialing.delete(key); pendSess.delete(key);
+  const L = links.get(key); if (L) dropLink(L, false, false, true);
+  links.delete(key);
   const keys = await db.keysByC(key);
   for (const id of keys) { await db.del('msgs', id); await db.del('media', id).catch(() => {}); if (blobs.has(id)) { URL.revokeObjectURL(blobs.get(id)); blobs.delete(id); } }
   await db.del('contacts', key);
@@ -1308,7 +1469,7 @@ async function openInfo(key) {
   $('#iBlock').textContent = c.status === 'blocked' ? 'Unblock' : 'Block';
   $('#iBlock').onclick = () => {
     $('#infoOv').classList.add('hide');
-    if (c.status === 'blocked') { c.status = 'outgoing'; saveContact(c); refresh(key); scheduleDial(c, true); }
+    if (c.status === 'blocked') { c.status = 'outgoing'; saveContact(c); refresh(key); knock(key); connectTo(key); }
     else confirmBox('Block ' + dname(c) + '?', 'They won\'t be able to message or call you. Your chat stays on this device.', 'Block', () => blockContact(key));
   };
   $('#iDelete').onclick = () => { $('#infoOv').classList.add('hide'); confirmBox('Delete chat with ' + dname(c) + '?', 'This removes the contact and all messages and files from this device. It can\'t be undone.', 'Delete', () => deleteContact(key)); };
@@ -1321,7 +1482,7 @@ async function openInfo(key) {
 }
 
 /* ======================= MENUS ======================= */
-const myLink = () => location.href.split('#')[0] + '#' + me.key;
+const myLink = () => location.href.split('#')[0] + '#' + me.key + '.' + me.ph;
 function copyMyLink() { navigator.clipboard.writeText(myLink()).then(() => toast('Your link is copied'), () => toast('Couldn\'t copy. Select the link and copy it.')); }
 function shareMyLink() {
   if (navigator.share) navigator.share({ title: 'Chat with ' + me.name, text: 'Chat and call with me directly:', url: myLink() }).catch(() => {});
@@ -1337,14 +1498,17 @@ $('#fab').onclick = () => openInvite(true);
 $('#copyMy').onclick = copyMyLink;
 $('#shareMy').onclick = shareMyLink;
 $('#inviteClose').onclick = () => $('#inviteOv').classList.add('hide');
-$('#addGo').onclick = () => { const k = parseKey($('#addIn').value); if (!k) return toast('Paste a full link from P2P Chat'); $('#inviteOv').classList.add('hide'); handleLink(k); };
+$('#addGo').onclick = () => { const l = parseLink($('#addIn').value); if (!l) return toast('Paste a full link from P2P Chat'); $('#inviteOv').classList.add('hide'); handleLink(l); };
 $('#addIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#addGo').click(); });
 $('#aboutClose').onclick = () => $('#aboutOv').classList.add('hide');
 $('#cWho').onclick = () => activeKey && openInfo(activeKey);
 
 $('#lMenuBtn').onclick = e => { e.stopPropagation(); $('#cMenu').classList.add('hide'); $('#lMenu').classList.toggle('hide'); };
 $('#cMenuBtn').onclick = e => { e.stopPropagation(); $('#lMenu').classList.add('hide'); $('#cMenu').classList.toggle('hide'); };
-document.addEventListener('click', e => { if (!e.target.closest('.menu')) { $('#lMenu').classList.add('hide'); $('#cMenu').classList.add('hide'); } });
+document.addEventListener('click', e => {
+  if (!e.target.closest('.menu')) { $('#lMenu').classList.add('hide'); $('#cMenu').classList.add('hide'); }
+  if (!e.target.closest('#routePop') && !e.target.closest('#spkBtn')) $('#routePop').classList.add('hide');
+});
 $('#lMenu').onclick = e => {
   const m = e.target.dataset.m; if (!m) return;
   $('#lMenu').classList.add('hide');
@@ -1408,10 +1572,8 @@ const isIOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.
 const isAndroid = /Android/.test(UA);
 const isCriOS = /CriOS|FxiOS|EdgiOS/.test(UA);
 const inApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|Snapchat|musical_ly|TikTok|BytedanceWebview|MicroMessenger|Twitter|LinkedInApp|; wv\)/i.test(UA);
-const media = (video, facing = 'user') => navigator.mediaDevices.getUserMedia({
-  audio: cs && cs.micId ? { ...AUDIO, deviceId: { exact: cs.micId } } : AUDIO,
-  video: video ? { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } : false
-});
+const camC = facing => ({ facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } });
+const media = video => navigator.mediaDevices.getUserMedia({ audio: AUDIO, video: video ? camC('user') : false });
 async function permState(video) {
   try {
     const q = n => navigator.permissions.query({ name: n }).then(r => r.state);
@@ -1477,8 +1639,10 @@ async function withMedia(video, onOk, onCancel, onVoice) {
 }
 
 /* ======================= CALLS ======================= */
-// Opus tuned for speech: error correction on, no silence-dropping, 64 kbps mono
+// Calls ride on the contact's existing connection: the audio/video lanes already exist,
+// so answering just plugs the microphone in. No renegotiation, no extra connection, no delay.
 function tuneSdp(sdp) {
+  // Opus tuned for speech: error correction on, no silence-dropping, 64 kbps mono
   const m = sdp.match(/a=rtpmap:(\d+) opus\/48000/i); if (!m) return sdp;
   const re = new RegExp('a=fmtp:' + m[1] + ' ([^\\r\\n]*)');
   return sdp.replace(re, (all, p) => {
@@ -1487,6 +1651,7 @@ function tuneSdp(sdp) {
     return 'a=fmtp:' + m[1] + ' ' + Object.entries(kv).map(([k, v]) => k + '=' + v).join(';');
   });
 }
+const lane = (pc, kind) => pc && pc.getTransceivers().find(t => !t.stopped && t.receiver && t.receiver.track && t.receiver.track.kind === kind);
 function tuneSenders(pc) {
   pc.getSenders().forEach(s => {
     if (!s.track) return;
@@ -1494,169 +1659,186 @@ function tuneSenders(pc) {
       const p = s.getParameters(); if (!p.encodings || !p.encodings.length) return;
       p.encodings.forEach(en => {
         if (s.track.kind === 'audio') { en.maxBitrate = 64000; en.priority = 'high'; en.networkPriority = 'high'; }
-        else en.maxBitrate = 2500000;
+        else { en.maxBitrate = 2000000; en.priority = 'low'; }
       });
       s.setParameters(p).catch(() => {});
     } catch {}
   });
+  pc.getReceivers().forEach(r => { try { if (r.track && r.track.kind === 'audio' && 'jitterBufferTarget' in r) r.jitterBufferTarget = 40; } catch {} });
 }
 const setStat = t => { $('#cStat').textContent = t; };
+function attachMedia() {
+  if (!cs) return;
+  const c = contacts.get(cs.key), L = c && c.live, pc = L && L.pc;
+  if (!pc) return false;
+  const a = lane(pc, 'audio'), v = lane(pc, 'video');
+  if (!a || !v) return false;
+  const at = cs.local.getAudioTracks()[0] || null, vt = cs.camOn ? cs.local.getVideoTracks()[0] || null : null;
+  a.sender.replaceTrack(at).catch(() => {});
+  v.sender.replaceTrack(vt).catch(() => {});
+  const ra = $('#ra');
+  if (!ra.srcObject || ra.srcObject.getAudioTracks()[0] !== a.receiver.track) ra.srcObject = new MediaStream([a.receiver.track]);
+  ra.play().catch(() => {});
+  cs.remoteVideoTrack = v.receiver.track;
+  showRemoteVideo();
+  tuneSenders(pc);
+  return true;
+}
+function detachMedia(key) {
+  const c = contacts.get(key), pc = c && c.live && c.live.pc;
+  if (!pc) return;
+  ['audio', 'video'].forEach(k => { const t = lane(pc, k); if (t) t.sender.replaceTrack(null).catch(() => {}); });
+}
+function showRemoteVideo() {
+  const scr = $('#callScr'), on = !!(cs && cs.remoteCam && cs.remoteVideoTrack);
+  if (on && (!$('#rv').srcObject || $('#rv').srcObject.getVideoTracks()[0] !== cs.remoteVideoTrack)) { $('#rv').srcObject = new MediaStream([cs.remoteVideoTrack]); $('#rv').play().catch(() => {}); }
+  scr.classList.toggle('rvid', on);
+}
+function showLocalVideo() {
+  const on = !!(cs && cs.camOn && cs.local.getVideoTracks()[0]);
+  $('#callScr').classList.toggle('lvid', on);
+  if (on) { $('#lv').srcObject = cs.local; $('#lv').classList.toggle('mirror', cs.facing === 'user'); }
+  $('#camBtn').classList.toggle('on', on);
+  $('#camIcon').setAttribute('href', on ? '#i-video' : '#i-videooff');
+  $('#camL').textContent = on ? 'Camera on' : 'Camera';
+  $('#flipW').classList.toggle('hide', !on);
+}
 function showCall() {
   const scr = $('#callScr'), c = contacts.get(cs.key);
-  scr.classList.remove('hide', 'live'); scr.classList.toggle('video', cs.video); scr.classList.add('pulse');
+  scr.classList.remove('hide', 'rvid'); scr.classList.add('pulse');
   paintAv($('#cAv'), dname(c), cs.key); $('#cName').textContent = dname(c);
   setStat(cs.out ? 'Calling…' : 'Connecting…');
-  $('#camW').classList.toggle('hide', !cs.video); $('#flipW').classList.toggle('hide', !cs.video);
   $('#muteBtn').classList.remove('on'); $('#muteIcon').setAttribute('href', '#i-mic'); $('#muteL').textContent = 'Mute';
-  $('#camBtn').classList.remove('on'); $('#camIcon').setAttribute('href', '#i-video');
-  const hasCam = cs.local.getVideoTracks().length > 0;
-  $('#lv').classList.toggle('hide', !hasCam);
-  if (hasCam) { $('#lv').srcObject = cs.local; $('#lv').classList.add('mirror'); }
+  showLocalVideo(); updRouteBtn();
   $('#mini').classList.add('hide');
   cs.local.getTracks().forEach(t => t.addEventListener('ended', () => { if (!document.hidden) fixLocalTracks(); }));
   mediaSession(true);
   refresh(cs.key);
 }
+function callTick() {
+  if (!cs) return;
+  const c = contacts.get(cs.key), L = c && c.live;
+  if (cs.stage !== 'active') return;
+  const down = !L || !L.open || !iceOk(L.pc);
+  const t = dur((Date.now() - cs.start) / 1000);
+  setStat(down ? 'Reconnecting…' : t);
+  $('#miniT').textContent = (down ? 'Reconnecting · ' : (cs.camOn || cs.remoteCam ? 'Video call ' : 'Voice call ')) + t;
+  if (!down) { clearTimeout(cs.giveUpT); cs.giveUpT = null; }
+  else if (!cs.giveUpT) cs.giveUpT = setTimeout(() => { if (cs) endCall(true, 'Call dropped (connection lost)'); }, 45000);
+}
 function startCall(video) {
   const c = contacts.get(activeKey);
-  if (!c || !c.live || cs || pendingCall) return;
+  if (!c || c.status !== 'accepted' || cs || pendingCall) return;
   const key = c.key;
   withMedia(video, s => placeCall(key, video, s), null, video ? () => startCall(false) : null);
 }
-function placeCall(key, video, stream) {
+async function placeCall(key, video, stream) {
   const c = contacts.get(key);
-  if (!c || !c.live || cs) { stream.getTracks().forEach(t => t.stop()); return toast(dname(c) + ' went offline'); }
-  cs = { key, id: genKey(12), video, out: true, local: stream, facing: 'user' };
+  if (!c || cs) { stream.getTracks().forEach(t => t.stop()); return; }
+  cs = { key, id: genKey(12), out: true, local: stream, camOn: video, remoteCam: false, facing: 'user', stage: 'calling', sent: false };
   showCall();
   startTone('back');
-  dialMedia(false);
-  cs.noAnswer = setTimeout(() => { if (cs && !cs.start) endCall(true, 'No answer'); }, 45000);
+  await defaultRoute();
+  if (c.live && c.live.open) sendCallInvite();
+  else { setStat('Calling…'); knock(key); connectTo(key); }   // rings as soon as they're reachable
+  cs.noAnswer = setTimeout(() => { if (cs && cs.stage === 'calling') endCall(true, 'No answer'); }, 50000);
 }
-function dialMedia(resume) {
-  if (!cs || !peer) return;
-  let mc;
-  try { mc = peer.call(PREFIX + cs.key, cs.local, { metadata: { video: cs.video, callId: cs.id, resume }, sdpTransform: tuneSdp }); } catch {}
-  if (mc) wire(mc);
+function sendCallInvite() {
+  if (!cs || cs.sent || !cs.out) return;
+  if (sendTo(cs.key, { t: 'call', id: cs.id, video: cs.camOn })) cs.sent = true;
 }
-function wire(mc) {
-  const old = cs.c; cs.c = mc;
-  if (old && old !== mc) try { old.close(); } catch {}
-  mc.on('stream', rs => {
-    if (!cs || cs.c !== mc) return;
-    $('#ra').srcObject = rs; $('#ra').play().catch(() => {});
-    if (cs.video) { $('#rv').srcObject = rs; $('#rv').play().catch(() => {}); }
-    applySink(); mediaUp();
-  });
-  mc.on('close', () => { if (cs && cs.c === mc) mediaLost(); });
-  mc.on('error', () => { if (cs && cs.c === mc) mediaLost(); });
-  watchIce(mc, st => {
-    if (!cs || cs.c !== mc) return;
-    if (st === 'connected' || st === 'completed') { tuneSenders(mc.peerConnection); mediaUp(); }
-    else if (st === 'disconnected') {
-      if (cs.start) setStat('Reconnecting…');
-      clearTimeout(cs.discT);
-      cs.discT = setTimeout(() => { const pc = mc.peerConnection; if (cs && cs.c === mc && pc && ['disconnected', 'failed'].includes(pc.iceConnectionState)) mediaLost(); }, 5000);
-    } else if (st === 'failed') mediaLost();
-  });
-}
-function mediaUp() {
-  if (!cs) return;
-  clearTimeout(cs.discT);
-  if (cs.lostAt) { cs.lostAt = 0; clearInterval(cs.redialT); clearTimeout(cs.giveUpT); }
-  if (!cs.start) {
-    stopTone(); clearTimeout(cs.noAnswer);
-    cs.start = Date.now();
-    $('#callScr').classList.remove('pulse'); $('#callScr').classList.add('live');
-    const tick = () => { if (!cs) return; const t = dur((Date.now() - cs.start) / 1000); if (!cs.lostAt) setStat(t); $('#miniT').textContent = (cs.lostAt ? 'Reconnecting ' : '') + t; };
-    tick(); cs.timer = setInterval(tick, 1000);
-    wakeLock();
-  } else setStat(dur((Date.now() - cs.start) / 1000));
-}
-// The audio link dropped (screen off, network switch, tab in background…): reconnect instead of hanging up
-function mediaLost() {
-  if (!cs) return;
-  if (!cs.start) { if (!cs.out) endCall(false, 'Call ended'); return; }  // never connected: caller waits for answer/timeout
-  if (cs.lostAt) return;
-  cs.lostAt = Date.now();
-  setStat('Reconnecting…');
-  if (me.key < cs.key) {               // one side re-dials, the other answers automatically
-    const again = () => {
-      if (!cs || !cs.lostAt) return;
-      if (peer && peer.disconnected && !peer.destroyed) { try { peer.reconnect(); } catch {} return; }
-      dialMedia(true);
-    };
-    setTimeout(again, 700);
-    cs.redialT = setInterval(again, 6000);
+function onCallMsg(c, L, m) {
+  const id = str(m.id, 30);
+  switch (m.t) {
+    case 'call':
+      if (cs || pendingCall) { send(L, { t: 'busy-call', id }); return; }
+      if (c.status !== 'accepted') return;
+      pendingCall = { key: c.key, id, video: !!m.video };
+      paintAv($('#rAv'), dname(c), c.key); $('#rName').textContent = dname(c);
+      $('#rKind').textContent = m.video ? 'Incoming video call' : 'Incoming voice call';
+      $('#acceptIcon').setAttribute('href', m.video ? '#i-video' : '#i-phone');
+      $('#ringScr').classList.remove('hide');
+      startTone('ring');
+      notify(dname(c), m.video ? 'Incoming video call' : 'Incoming voice call', c.key);
+      send(L, { t: 'ringing', id });
+      pendingCall.timeout = setTimeout(() => missed(), 55000);
+      refresh(c.key); return;
+    case 'ringing': if (cs && cs.id === id && cs.stage === 'calling') setStat('Ringing…'); return;
+    case 'answer': if (cs && cs.id === id && cs.out && cs.stage === 'calling') goLive(); return;
+    case 'decline': if (cs && cs.id === id) endCall(false, (cs.camOn ? 'Video' : 'Voice') + ' call declined'); return;
+    case 'busy-call': if (cs && cs.id === id) endCall(false, dname(c) + ' is on another call'); return;
+    case 'hangup':
+      if (pendingCall && pendingCall.id === id) missed();
+      else if (cs && cs.id === id) endCall(false);
+      return;
+    case 'cam': if (cs && cs.id === id) { cs.remoteCam = !!m.on; showRemoteVideo(); callTick(); } return;
+    case 'resume':
+      if (cs && cs.id === id && cs.key === c.key) { attachMedia(); send(L, { t: 'resumed', id, cam: !!cs.camOn }); cs.remoteCam = !!m.cam; showRemoteVideo(); callTick(); }
+      else send(L, { t: 'hangup', id });
+      return;
+    case 'resumed': if (cs && cs.id === id) { attachMedia(); cs.remoteCam = !!m.cam; showRemoteVideo(); callTick(); } return;
   }
-  cs.giveUpT = setTimeout(() => { if (cs && cs.lostAt) endCall(true, 'Call dropped (connection lost)'); }, 45000);
 }
-function onIncomingCall(mc) {
-  const key = keyFrom(mc.peer), c = key && contacts.get(key), md = mc.metadata || {};
-  const callId = str(md.callId, 30);
-  if (!c || c.status !== 'accepted' || !active) { try { mc.close(); } catch {} return; }
-  if (md.resume) {
-    if (cs && cs.key === key && cs.id === callId) { mc.answer(cs.local, { sdpTransform: tuneSdp }); wire(mc); }
-    else { try { mc.close(); } catch {} sendTo(key, { t: 'hangup', callId }); }
-    return;
-  }
-  if (!c.live || cs || pendingCall) { try { mc.close(); } catch {} sendTo(key, { t: 'busy-call', callId }); return; }
-  pendingCall = { mc, key, id: callId, video: !!md.video };
-  paintAv($('#rAv'), dname(c), key); $('#rName').textContent = dname(c);
-  $('#rKind').textContent = md.video ? 'Incoming video call' : 'Incoming voice call';
-  $('#acceptIcon').setAttribute('href', md.video ? '#i-video' : '#i-phone');
-  $('#ringScr').classList.remove('hide');
-  startTone('ring');
-  notify(dname(c), md.video ? 'Incoming video call' : 'Incoming voice call', key);
-  pendingCall.timeout = setTimeout(() => { if (pendingCall && pendingCall.mc === mc) missed(); }, 50000);
-  mc.on('close', () => { if (pendingCall && pendingCall.mc === mc) missed(); });
-  refresh(key);
+function goLive() {
+  if (!cs) return;
+  stopTone(); clearTimeout(cs.noAnswer);
+  cs.stage = 'active'; cs.start = Date.now();
+  cs.remoteCam = cs.out ? cs.remoteCam : cs.remoteCam;
+  attachMedia();
+  $('#callScr').classList.remove('pulse');
+  callTick(); clearInterval(cs.timer); cs.timer = setInterval(callTick, 1000);
+  wakeLock(); refresh(cs.key);
+}
+// the connection dropped mid-call: keep the call, show "Reconnecting…", carry on when it's back
+function callLinkLost() { if (!cs) return; if (cs.stage === 'active') callTick(); else if (cs.out && cs.stage === 'calling') { cs.sent = false; setStat('Calling…'); } }
+function callLinkBack(L) {
+  if (!cs || cs.key !== L.key) return;
+  if (cs.stage === 'calling' && cs.out) sendCallInvite();
+  else if (cs.stage === 'active') send(L, { t: 'resume', id: cs.id, cam: !!cs.camOn });
 }
 function missed() {
   const p = pendingCall; if (!p) return;
   pendingCall = null; clearTimeout(p.timeout); stopTone();
   $('#ringScr').classList.add('hide'); $('#permOv').classList.add('hide');
-  try { p.mc.close(); } catch {}
   addMsg({ id: uid(), c: p.key, k: 'sys', ts: Date.now(), text: 'Missed ' + (p.video ? 'video' : 'voice') + ' call' });
   refresh(p.key);
 }
 $('#acceptBtn').onclick = () => {
   const p = pendingCall; if (!p) return;
   stopTone(); $('#ringScr').classList.add('hide');
-  const answer = stream => {
+  const answer = async (stream, withVideo) => {
     if (pendingCall !== p) { stream.getTracks().forEach(t => t.stop()); return toast('The call has ended'); }
     pendingCall = null; clearTimeout(p.timeout);
-    cs = { key: p.key, id: p.id, video: p.video, out: false, local: stream, facing: 'user' };
+    cs = { key: p.key, id: p.id, out: false, local: stream, camOn: withVideo && stream.getVideoTracks().length > 0, remoteCam: p.video, facing: 'user', stage: 'answering' };
     showCall();
-    p.mc.answer(stream, { sdpTransform: tuneSdp });
-    wire(p.mc);
+    await defaultRoute();
+    if (!sendTo(p.key, { t: 'answer', id: p.id })) { cs.stage = 'active'; cs.start = Date.now(); callTick(); return; }
+    if (cs.camOn) sendTo(p.key, { t: 'cam', id: p.id, on: true });
+    goLive();
   };
-  withMedia(p.video, answer, () => declineCall(p), p.video ? () => withMedia(false, answer, () => declineCall(p)) : null);
+  withMedia(p.video, s => answer(s, p.video), () => declineCall(p), p.video ? () => withMedia(false, s => answer(s, false), () => declineCall(p)) : null);
 };
 function declineCall(p) {
   if (!p || pendingCall !== p) return;
   pendingCall = null; clearTimeout(p.timeout); stopTone(); $('#ringScr').classList.add('hide');
-  sendTo(p.key, { t: 'decline', callId: p.id });
-  try { p.mc.close(); } catch {}
+  sendTo(p.key, { t: 'decline', id: p.id });
   addMsg({ id: uid(), c: p.key, k: 'sys', ts: Date.now(), text: 'Declined ' + (p.video ? 'video' : 'voice') + ' call' });
   refresh(p.key);
 }
 $('#declineBtn').onclick = () => declineCall(pendingCall);
-function onHangup(c, callId) {
-  if (pendingCall && pendingCall.key === c.key && pendingCall.id === callId) missed();
-  else if (cs && cs.key === c.key && cs.id === callId) endCall(false);
-}
 function endCall(notifyPeer, note) {
   if (!cs) return;
   const s = cs; cs = null;
-  if (notifyPeer) sendTo(s.key, { t: 'hangup', callId: s.id });
-  [s.noAnswer, s.giveUpT, s.discT].forEach(clearTimeout); [s.timer, s.redialT].forEach(clearInterval);
+  if (notifyPeer) sendTo(s.key, { t: 'hangup', id: s.id });
+  [s.noAnswer, s.giveUpT].forEach(clearTimeout); clearInterval(s.timer);
   stopTone();
-  try { s.c && s.c.close(); } catch {}
+  detachMedia(s.key);
   s.local && s.local.getTracks().forEach(t => t.stop());
   ['#ra', '#rv', '#lv'].forEach(q => $(q).srcObject = null);
-  $('#callScr').classList.add('hide'); $('#mini').classList.add('hide'); $('#devOv').classList.add('hide');
+  $('#callScr').classList.add('hide'); $('#mini').classList.add('hide'); $('#routePop').classList.add('hide');
+  $('#callScr').classList.remove('rvid', 'lvid');
   releaseWake(); mediaSession(false);
-  const kind = s.video ? 'Video call' : 'Voice call';
+  const kind = s.camOn || s.remoteCam ? 'Video call' : 'Voice call';
   addMsg({ id: uid(), c: s.key, k: 'sys', ts: Date.now(), text: note || (s.start ? kind + ' · ' + dur((Date.now() - s.start) / 1000) : s.out ? kind + ' · no answer' : kind + ' ended') });
   refresh(s.key);
 }
@@ -1667,83 +1849,144 @@ $('#minBtn').onclick = () => { $('#callScr').classList.add('hide'); $('#mini').c
 $('#mini').onclick = () => { $('#mini').classList.add('hide'); $('#callScr').classList.remove('hide'); };
 $('#muteBtn').onclick = () => {
   if (!cs) return;
-  const tr = cs.local.getAudioTracks(), mute = tr.some(t => t.enabled);
+  const tr = cs.local.getAudioTracks(), mute = !cs.muted;
   tr.forEach(t => t.enabled = !mute); cs.muted = mute;
   $('#muteBtn').classList.toggle('on', mute); $('#muteIcon').setAttribute('href', mute ? '#i-micoff' : '#i-mic'); $('#muteL').textContent = mute ? 'Unmute' : 'Mute';
 };
-$('#camBtn').onclick = () => {
+// camera can be switched on and off during any call; it travels on the video lane that already exists
+$('#camBtn').onclick = async () => {
   if (!cs) return;
-  const tr = cs.local.getVideoTracks(), off = tr.some(t => t.enabled);
-  tr.forEach(t => t.enabled = !off); cs.camOff = off;
-  $('#camBtn').classList.toggle('on', off); $('#camIcon').setAttribute('href', off ? '#i-videooff' : '#i-video');
+  if (cs.camOn) {
+    cs.local.getVideoTracks().forEach(t => { t.stop(); cs.local.removeTrack(t); });
+    cs.camOn = false;
+  } else {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: camC(cs.facing) });
+      cs.local.getVideoTracks().forEach(t => { t.stop(); cs.local.removeTrack(t); });
+      cs.local.addTrack(s.getVideoTracks()[0]); cs.camOn = true;
+    } catch { return withMedia(true, s2 => { s2.getAudioTracks().forEach(t => t.stop()); if (!cs) return s2.getTracks().forEach(t => t.stop()); cs.local.addTrack(s2.getVideoTracks()[0]); cs.camOn = true; afterCam(); }); }
+  }
+  afterCam();
 };
+function afterCam() {
+  if (!cs) return;
+  if (cs.stage === 'active') attachMedia();
+  sendTo(cs.key, { t: 'cam', id: cs.id, on: !!cs.camOn });
+  showLocalVideo();
+}
 $('#flipBtn').onclick = async () => {
-  if (!cs || !cs.video) return;
+  if (!cs || !cs.camOn) return;
   const facing = cs.facing === 'user' ? 'environment' : 'user';
   try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: facing }, width: { ideal: 1280 }, height: { ideal: 720 } } });
-    const nt = s.getVideoTracks()[0], old = cs.local.getVideoTracks()[0];
-    await replaceTrack('video', nt);
-    if (old) { nt.enabled = old.enabled; cs.local.removeTrack(old); old.stop(); }
-    cs.local.addTrack(nt); cs.facing = facing;
-    $('#lv').srcObject = cs.local; $('#lv').classList.toggle('mirror', facing === 'user');
+    const s = await navigator.mediaDevices.getUserMedia({ video: { ...camC(facing), facingMode: { exact: facing } } });
+    cs.local.getVideoTracks().forEach(t => { t.stop(); cs.local.removeTrack(t); });
+    cs.local.addTrack(s.getVideoTracks()[0]); cs.facing = facing;
+    if (cs.stage === 'active') attachMedia();
+    showLocalVideo();
   } catch { toast('No other camera found'); }
 };
-async function replaceTrack(kind, track) {
-  const pc = cs && cs.c && cs.c.peerConnection; if (!pc) return;
-  const s = pc.getSenders().find(x => x.track && x.track.kind === kind) || pc.getSenders().find(x => !x.track);
-  if (s) await s.replaceTrack(track);
-}
-// Phones can stop the mic/camera while the screen is off: get them back when we return
+// phones can stop the mic/camera while the screen is off: get them back when we return
 async function fixLocalTracks() {
   if (!cs) return;
   const a = cs.local.getAudioTracks()[0];
   if (!a || a.readyState === 'ended') {
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: AUDIO }), t = s.getAudioTracks()[0];
-      t.enabled = !cs.muted; await replaceTrack('audio', t);
-      if (a) cs.local.removeTrack(a); cs.local.addTrack(t);
+      const s = await navigator.mediaDevices.getUserMedia({ audio: cs.micId ? { ...AUDIO, deviceId: { exact: cs.micId } } : AUDIO }), t = s.getAudioTracks()[0];
+      t.enabled = !cs.muted; if (a) cs.local.removeTrack(a); cs.local.addTrack(t);
     } catch {}
   }
   const v = cs.local.getVideoTracks()[0];
-  if (cs.video && v && v.readyState === 'ended') {
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: cs.facing } }), t = s.getVideoTracks()[0];
-      t.enabled = !cs.camOff; await replaceTrack('video', t);
-      cs.local.removeTrack(v); cs.local.addTrack(t); $('#lv').srcObject = cs.local;
-    } catch {}
+  if (cs.camOn && v && v.readyState === 'ended') {
+    try { const s = await navigator.mediaDevices.getUserMedia({ video: camC(cs.facing) }); cs.local.removeTrack(v); cs.local.addTrack(s.getVideoTracks()[0]); showLocalVideo(); } catch {}
   }
+  if (cs.stage === 'active') attachMedia();
 }
 
-/* ---------- audio devices ---------- */
+/* ---------- where the sound goes: phone (earpiece), speaker, headphones ---------- */
+// Android Chrome exposes its audio routes as microphones ("Headset earpiece", "Speakerphone",
+// "Bluetooth headset"…); choosing one moves the sound there too. Desktop browsers can pick a
+// speaker directly. iPhones choose for themselves (earpiece while the mic is on).
 const canSink = 'setSinkId' in HTMLMediaElement.prototype;
-$('#spkBtn').onclick = async () => {
-  const list = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-  const fill = (sel, kind, cur) => {
-    sel.innerHTML = '';
-    list.filter(d => d.kind === kind).forEach((d, i) => { const o = el('option', null, d.label || (kind === 'audioinput' ? 'Microphone ' : 'Speaker ') + (i + 1)); o.value = d.deviceId; sel.append(o); });
-    if (cur) sel.value = cur;
-  };
-  fill($('#micSel'), 'audioinput', cs && cs.local.getAudioTracks()[0]?.getSettings().deviceId);
-  if (canSink) fill($('#outSel'), 'audiooutput', cs && cs.out);
-  $('#outWrap').classList.toggle('hide', !canSink || !$('#outSel').options.length);
-  $('#outNote').classList.toggle('hide', canSink && $('#outSel').options.length > 0);
-  $('#devOv').classList.remove('hide');
-};
-$('#micSel').onchange = async e => {
+const isEar = l => /earpiece|receiver|handset/i.test(l);
+const isSpk = l => /speaker/i.test(l);
+const isHead = l => /wired|bluetooth|usb|headphone|headset|airpods|buds/i.test(l) && !isEar(l);
+async function audioDevices() {
+  const d = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  const ins = d.filter(x => x.kind === 'audioinput' && x.deviceId && !['default', 'communications'].includes(x.deviceId));
+  const outs = canSink ? d.filter(x => x.kind === 'audiooutput' && x.deviceId && x.deviceId !== 'communications') : [];
+  return { ins, outs, routes: ins.some(i => isEar(i.label) || isSpk(i.label)) };
+}
+const routeName = l => isEar(l) ? 'Phone' : isSpk(l) ? 'Speaker' : l.replace(/\s*\(.*?\)\s*/g, ' ').trim() || 'Headphones';
+const routeIcon = l => isSpk(l) ? 'speaker' : isEar(l) ? 'ear' : 'head';
+async function defaultRoute() {
   if (!cs) return;
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({ audio: { ...AUDIO, deviceId: { exact: e.target.value } } });
-    const nt = s.getAudioTracks()[0], old = cs.local.getAudioTracks()[0];
-    nt.enabled = !cs.muted; await replaceTrack('audio', nt);
-    if (old) { cs.local.removeTrack(old); old.stop(); }
-    cs.local.addTrack(nt); cs.micId = e.target.value;
-  } catch { toast('Couldn\'t switch microphone'); }
+  const { ins, routes } = await audioDevices();
+  if (!routes) { cs.route = isIOS || isAndroid ? 'Phone' : 'Speaker'; cs.routeIcon = isIOS || isAndroid ? 'ear' : 'speaker'; updRouteBtn(); return; }
+  // calls start on the earpiece, like a normal phone call, unless headphones are connected
+  const pick = ins.find(i => isHead(i.label)) || ins.find(i => isEar(i.label));
+  if (pick) await switchMic(pick.deviceId, pick.label);
+}
+async function switchMic(deviceId, label) {
+  if (!cs) return;
+  const cur = cs.local.getAudioTracks()[0];
+  if (cur && cur.getSettings().deviceId === deviceId) { cs.micId = deviceId; setRoute(label); return; }
+  let s;
+  try { s = await navigator.mediaDevices.getUserMedia({ audio: { ...AUDIO, deviceId: { exact: deviceId } } }); }
+  catch { try { cur && cur.stop(); s = await navigator.mediaDevices.getUserMedia({ audio: { ...AUDIO, deviceId: { exact: deviceId } } }); } catch { toast('Couldn\'t switch audio'); return; } }
+  if (!cs) return s.getTracks().forEach(t => t.stop());
+  const nt = s.getAudioTracks()[0]; nt.enabled = !cs.muted;
+  if (cur) { cs.local.removeTrack(cur); cur.stop(); }
+  cs.local.addTrack(nt); cs.micId = deviceId;
+  nt.addEventListener('ended', () => { if (!document.hidden) fixLocalTracks(); });
+  if (cs.stage === 'active') attachMedia();
+  setRoute(label);
+}
+function setRoute(label) { if (!cs) return; cs.route = routeName(label || ''); cs.routeIcon = routeIcon(label || ''); updRouteBtn(); }
+function updRouteBtn() {
+  const name = (cs && cs.route) || 'Audio', icon = (cs && cs.routeIcon) || 'speaker';
+  $('#spkIcon').setAttribute('href', '#i-' + icon);
+  $('#spkL').textContent = name;
+  $('#spkBtn').classList.toggle('on', icon === 'speaker' && (isAndroid || isIOS));
+}
+$('#spkBtn').onclick = async e => {
+  e.stopPropagation();
+  if (!cs) return;
+  const pop = $('#routePop');
+  if (!pop.classList.contains('hide')) return pop.classList.add('hide');
+  const { ins, outs, routes } = await audioDevices();
+  if (routes) {
+    const opts = ins.filter(i => isEar(i.label) || isSpk(i.label) || isHead(i.label));
+    // just phone + speaker: one tap flips between them, like a phone's speaker button
+    if (opts.length === 2 && !opts.some(o => isHead(o.label))) {
+      const next = opts.find(o => o.deviceId !== cs.micId) || opts[0];
+      return switchMic(next.deviceId, next.label);
+    }
+    return showPop([{ title: 'Sound', items: opts.map(o => ({ label: routeName(o.label), sel: o.deviceId === cs.micId, run: () => switchMic(o.deviceId, o.label) })) }]);
+  }
+  const groups = [];
+  if (outs.length > 1) {
+    const cur = $('#ra').sinkId || 'default';
+    groups.push({ title: 'Play sound on', items: outs.map(o => ({ label: o.label || 'Speaker', sel: o.deviceId === cur, run: () => $('#ra').setSinkId(o.deviceId).then(() => { cs.route = o.label; cs.routeIcon = isHead(o.label) ? 'head' : 'speaker'; updRouteBtn(); }).catch(() => toast('Couldn\'t switch output')) })) });
+  }
+  if (ins.length > 1) groups.push({ title: 'Microphone', items: ins.map(i => ({ label: i.label || 'Microphone', sel: i.deviceId === (cs.local.getAudioTracks()[0]?.getSettings().deviceId), run: () => switchMic(i.deviceId, cs.route || '').then(() => updRouteBtn()) })) });
+  if (!groups.length) groups.push({ note: isIOS ? 'Your iPhone chooses where the sound plays: earpiece by default, or the speaker/AirPods from Control Centre.' : 'No other speakers or headphones found. Connect headphones and tap again.' });
+  showPop(groups);
 };
-$('#outSel').onchange = e => { if (cs) { cs.sink = e.target.value; applySink(); } };
-function applySink() { if (canSink && cs && cs.sink) $('#ra').setSinkId(cs.sink).catch(() => toast('Couldn\'t switch output')); }
-$('#devDone').onclick = () => $('#devOv').classList.add('hide');
-navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (!$('#devOv').classList.contains('hide')) $('#spkBtn').click(); });
+function showPop(groups) {
+  const pop = $('#routePop'); pop.innerHTML = '';
+  groups.forEach(g => {
+    if (g.note) { pop.append(el('p', null, g.note)); return; }
+    pop.append(el('h4', null, g.title));
+    g.items.forEach(it => { const b = el('button', it.sel ? 'sel' : ''); b.innerHTML = svg('check'); b.append(document.createTextNode(it.label)); b.onclick = () => { pop.classList.add('hide'); it.run(); }; pop.append(b); });
+  });
+  pop.classList.remove('hide');
+}
+navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
+  if (!cs) return;
+  // headphones plugged in or out mid-call: follow them
+  const { ins, routes } = await audioDevices();
+  if (routes) { const h = ins.find(i => isHead(i.label)); const curGone = !ins.some(i => i.deviceId === cs.micId); if (h && h.deviceId !== cs.micId) switchMic(h.deviceId, h.label); else if (curGone) defaultRoute(); }
+});
 
 /* ---------- tones, wake lock, media session ---------- */
 let actx = null, toneT = null;
@@ -1772,7 +2015,7 @@ function mediaSession(on) {
   if (!('mediaSession' in navigator)) return;
   try {
     if (on && cs) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: (cs.video ? 'Video call' : 'Voice call') + ' with ' + dname(contacts.get(cs.key)), artist: 'P2P Chat' });
+      navigator.mediaSession.metadata = new MediaMetadata({ title: 'Call with ' + dname(contacts.get(cs.key)), artist: 'P2P Chat' });
       navigator.mediaSession.playbackState = 'playing';
       try { navigator.mediaSession.setActionHandler('hangup', () => endCall(true)); } catch {}
       try { navigator.mediaSession.setActionHandler('togglemicrophone', () => $('#muteBtn').click()); } catch {}
@@ -1784,19 +2027,25 @@ function mediaSession(on) {
 }
 
 /* ======================= BACKGROUND / RESUME ======================= */
+let lastResume = 0;
 function resumeApp() {
-  if (!active) return;
-  if (peer && peer.disconnected && !peer.destroyed) try { peer.reconnect(); } catch {}
+  if (!active || Date.now() - lastResume < 1500) return;
+  lastResume = Date.now();
+  if (sigc) sigc.kick();
   setMeStat();
-  connectAll(true);
+  // a phone waking up often has a new network path: refresh every connection that isn't healthy
+  links.forEach(L => { if (L.pc && !iceOk(L.pc)) restartIce(L); else if (L.open) send(L, { t: 'ping' }); });
+  if (sigc && sigc.open) knockAll();
   if (cs) { wakeLock(); $('#ra').play().catch(() => {}); fixLocalTracks(); }
   markRead(activeKey);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeApp(); });
-window.addEventListener('online', () => { setMeStat(); resumeApp(); });
+window.addEventListener('focus', resumeApp);
+window.addEventListener('online', () => { setMeStat(); lastResume = 0; resumeApp(); });
 window.addEventListener('offline', setMeStat);
-window.addEventListener('pageshow', e => { if (e.persisted) resumeApp(); });
-window.addEventListener('pagehide', e => { if (!e.persisted) contacts.forEach(c => c.live && send(c.live, { t: 'bye' })); });
+window.addEventListener('pageshow', e => { if (e.persisted) { lastResume = 0; resumeApp(); } });
+navigator.connection?.addEventListener?.('change', () => { lastResume = 0; resumeApp(); });
+window.addEventListener('pagehide', e => { if (!e.persisted) links.forEach(L => { if (L.pc) { send(L, { t: 'sig', p: { k: 'bye', sid: L.sid } }); } }); });
 window.addEventListener('beforeunload', e => { if (cs || xfers.size) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ======================= ONE TAB AT A TIME ======================= */
@@ -1811,16 +2060,16 @@ async function otherTabRunning() { if (!bc) return false; otherActive = false; b
 function deactivate() {
   active = false;
   if (cs) endCall(true, 'Call moved to another tab');
-  try { peer && peer.destroy(); } catch {}
-  peer = null; peerReady = false;
+  links.forEach(L => dropLink(L, false));
+  if (sigc) sigc.stop();
   contacts.forEach(c => { c.live = null; });
-  dialT.forEach(d => clearTimeout(d.t)); dialT.clear(); dialing.clear(); pendSess.clear();
   $('#tabT').textContent = 'Opened in another tab';
   $('#tabOv').classList.remove('hide');
   renderList(); if (activeKey) refresh(activeKey);
 }
-$('#useHere').onclick = async () => { bc && bc.postMessage('takeover'); $('#tabOv').classList.add('hide'); await sleep(1200); activate(); };
-function activate() { active = true; startPeer(); }
+$('#useHere').onclick = async () => { bc && bc.postMessage('takeover'); $('#tabOv').classList.add('hide'); await sleep(800); activate(); };
+let sigToken = '';
+function activate() { active = true; startSignal(sigToken); }
 
 /* ======================= MOBILE VIEWPORT ======================= */
 const root = document.documentElement, vv = window.visualViewport;
@@ -1830,7 +2079,7 @@ text.addEventListener('focus', () => setTimeout(() => { fitViewport(); scrollDow
 ['gesturestart', 'gesturechange'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
 document.addEventListener('touchmove', e => {
   if (e.touches.length > 1) return e.preventDefault();
-  if (!e.target.closest('#msgs,#clist,.sheet,.menu,textarea')) e.preventDefault();
+  if (!e.target.closest('#msgs,#clist,.sheet,.menu,.pop,textarea')) e.preventDefault();
 }, { passive: false });
 let lastTouch = 0;
 document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouch < 300 && !e.target.closest('textarea,input,select,button,video,audio,a')) e.preventDefault(); lastTouch = n; }, { passive: false });
@@ -1838,9 +2087,12 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
 /* ======================= START ======================= */
 async function boot() {
   if (!window.isSecureContext) { $('#meStat').textContent = 'open this page over https'; return; }
+  if (!window.RTCPeerConnection) { $('#meStat').textContent = 'this browser can\'t make direct connections'; return; }
   try { DB = await openDB(); } catch { $('#meStat').textContent = 'storage is blocked (private mode?)'; toast('This browser blocks storage here. Try a normal (non-private) window.'); return; }
   me.key = await db.get('kv', 'key');
-  if (!parseKey(me.key)) { me.key = genKey(KEY_LEN); await db.put('kv', me.key, 'key'); }
+  if (!isKey(me.key)) { me.key = genKey(KEY_LEN); await db.put('kv', me.key, 'key'); }
+  sigToken = await db.get('kv', 'sigtoken');
+  if (!sigToken || !/^[A-Za-z0-9]{16,40}$/.test(sigToken)) { sigToken = genKey(24); await db.put('kv', sigToken, 'sigtoken'); }
   me.name = (await db.get('kv', 'name')) || '';
   (await db.all('contacts')).forEach(c => contacts.set(c.key, c));
   renderList();
@@ -1848,12 +2100,11 @@ async function boot() {
   if (!me.name) { await new Promise(r => { afterName = r; askName(false); }); }
   paintAv($('#meAv'), me.name, me.key);
   await loadIdentity();
-  if (!window.Peer) { $('#meStat').textContent = 'couldn\'t load — check your internet and reload'; return; }
-  const linkKey = parseKey(location.hash);
+  const link = location.hash ? parseLink(location.hash) : null;
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   if (await otherTabRunning()) { $('#tabT').textContent = 'Open in another tab'; $('#tabOv').classList.remove('hide'); }
   else activate();
-  if (linkKey) handleLink(linkKey);
+  if (link) handleLink(link);
   else if (wide() && contacts.size) { const first = [...contacts.values()].sort((a, b) => ((b.last && b.last.ts) || 0) - ((a.last && a.last.ts) || 0))[0]; if (first) openChat(first.key, true); }
   setInterval(() => contacts.forEach(c => { if (c.live && c.typingUntil && c.typingUntil < Date.now()) { c.typingUntil = 0; refresh(c.key); } }), 4000);
 }
