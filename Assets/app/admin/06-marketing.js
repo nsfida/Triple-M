@@ -207,20 +207,35 @@
     return data;
   }
   // Map cells fetched over this computer's own connection (when the servers refuse the cloud address).
-  async function browserCellFetch(plan, signal){
+  // A server that answered last is asked first; one that said it is busy (429/502/503/504) is left
+  // alone for a while, so the other servers take the load instead of the same one being asked again.
+  const OSM_EXTRA = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+  const osmHealth = { good: "", busyUntil: new Map() };
+  function osmOrder(endpoints){
+    const list = [...new Set([...(endpoints || []), ...OSM_EXTRA])];
+    const now = Date.now(), free = list.filter(u => !(osmHealth.busyUntil.get(u) > now)), busy = list.filter(u => osmHealth.busyUntil.get(u) > now);
+    free.sort((a, b) => (b === osmHealth.good) - (a === osmHealth.good));
+    return [...free, ...busy];
+  }
+  async function browserCellFetch(plan, signal, { max = 401, timeoutMs = 30000 } = {}){
     const tried = [];
-    for (const url of plan.endpoints || []) {
+    for (const url of osmOrder(plan.endpoints)) {
       if (signal?.aborted) break;
       const host = new URL(url).hostname;
       try {
-        const r = await withTimeout(fetch(url, { method: "POST", body: new URLSearchParams({ data: plan.query }), headers: { Accept: "application/json" }, signal }), 30000);
-        if (!r.ok) { tried.push(`${host} ${r.status}`); continue; }
+        const r = await withTimeout(fetch(url, { method: "POST", body: new URLSearchParams({ data: plan.query }), headers: { Accept: "application/json" }, signal }), timeoutMs);
+        if (!r.ok) { tried.push(`${host} ${r.status}`); if ([429, 502, 503, 504].includes(r.status)) osmHealth.busyUntil.set(url, Date.now() + 45000); continue; }
         const d = await r.json();
         if (Array.isArray(d?.elements) && !(d.elements.length === 0 && /timed out|runtime error/i.test(String(d.remark || "")))) {
-          return d.elements.slice(0, 401).map(x => ({ type: x.type, id: x.id, lat: x.lat, lon: x.lon, center: x.center, tags: x.tags }));
+          osmHealth.good = url; osmHealth.busyUntil.delete(url);
+          return d.elements.slice(0, max).map(x => ({ type: x.type, id: x.id, lat: x.lat, lon: x.lon, center: x.center, tags: x.tags }));
         }
         tried.push(`${host} ${/timed out/i.test(String(d?.remark || "")) ? "timeout" : "bad answer"}`);
-      } catch (err) { tried.push(`${host} ${err?.message === "timeout" ? "timeout" : "unreachable"}`); }
+      } catch (err) {
+        if (signal?.aborted) break;
+        tried.push(`${host} ${err?.message === "timeout" ? "timeout" : "unreachable"}`);
+        if (err?.message === "timeout") osmHealth.busyUntil.set(url, Date.now() + 45000);
+      }
     }
     const err = new Error(`The map servers did not answer from this computer (${tried.join(", ")}).`); err.code = "osm_busy"; throw err;
   }
@@ -1583,8 +1598,15 @@
         planCache.set(key, plan);
       }
       const c = base.cell, f5 = v => Number(v.toFixed(5));
-      const query = plan.query_small.replace(/\[bbox:[^\]]+\]/, `[bbox:${f5(c.s)},${f5(c.w)},${f5(c.n)},${f5(c.e)}]`).replace(/out center tags qt \d+;\s*$/, "out center tags qt 201;");
-      const raw = await browserCellFetch({ query, endpoints: plan.endpoints }, signal);
+      // One request for the whole selected area first (most business types are well under 2,000
+      // places in a city-sized area); every area is then answered from it. Only when that request
+      // fails or the area has too many places is each small area asked for on its own.
+      const whole = await wholeArea(base, plan);
+      let raw = whole;
+      if (!raw) {
+        const query = plan.query_small.replace(/\[bbox:[^\]]+\]/, `[bbox:${f5(c.s)},${f5(c.w)},${f5(c.n)},${f5(c.e)}]`).replace(/out center tags qt \d+;\s*$/, "out center tags qt 201;");
+        raw = await browserCellFetch({ query, endpoints: plan.endpoints }, signal);
+      }
       const area = st.finder.job?.params?.area;
       const pt = e => [Number(e?.lat ?? e?.center?.lat), Number(e?.lon ?? e?.center?.lon)];
       const inside = raw.filter(e => { const [la, lo] = pt(e); return la >= c.s && la <= c.n && lo >= c.w && lo <= c.e && (!area || MD()._test.inside(la, lo, area)); });
@@ -1593,7 +1615,33 @@
         const d = await finderCall({ action: "enrich", category: base.category, keyword: base.keyword, must: base.must, skip_known: base.skip_known, elements: inside.slice(i, i + 100), place: base.place, city: base.place, country: "", limit: 100, scan: false }, { signal });
         items.push(...(d.items || [])); skipped += Number(d.skipped || 0); template = d.template || template; attribution = d.attribution || attribution;
       }
-      return { items, skipped, truncated: raw.length > 200, template, attribution, via: "compat" };
+      return { items, skipped, truncated: !whole && raw.length > 200, template, attribution, via: "compat" };
+    }
+    const WHOLE_MAX = 2000;
+    let whole = { key: "", promise: null };
+    function wholeArea(base, plan){
+      const job = st.finder.job;
+      const key = `${job?.id}|${base.category}|${base.keyword}`;
+      if (whole.key !== key) {
+        const cells = (job?.cells || []).filter(c => c.status !== "split");
+        if (!cells.length) return Promise.resolve(null);
+        const f5 = v => Number(v.toFixed(5));
+        const b = cells.reduce((a, c) => ({ s: Math.min(a.s, c.s), w: Math.min(a.w, c.w), n: Math.max(a.n, c.n), e: Math.max(a.e, c.e) }), { s: 90, w: 180, n: -90, e: -180 });
+        const query = plan.query_small.replace(/\[bbox:[^\]]+\]/, `[bbox:${f5(b.s)},${f5(b.w)},${f5(b.n)},${f5(b.e)}]`)
+          .replace(/\[timeout:\d+\]/, "[timeout:25]").replace(/out center tags qt \d+;\s*$/, `out center tags qt ${WHOLE_MAX + 1};`);
+        // not tied to one area's cancel signal: the areas share it; a cancelled search ignores the answer
+        // up to three tries, with a pause, before each small area is asked for on its own
+        const ask = async () => {
+          for (let i = 0; i < 3; i++) {
+            if (whole.key !== key || st.finder.job !== job || !st.finder.runner?.running && i) return null;
+            try { const els = await browserCellFetch({ query, endpoints: plan.endpoints }, null, { max: WHOLE_MAX + 1, timeoutMs: 40000 }); return els.length > WHOLE_MAX ? null : els; }
+            catch (_) { if (i < 2) await new Promise(r => setTimeout(r, [4000, 10000][i])); }
+          }
+          return null;
+        };
+        whole = { key, promise: null }; whole.promise = ask();
+      }
+      return whole.promise;
     }
     // Website contacts are read in the background, 12 sites per request, 2 requests at a time.
     async function scanWebsites(searchId){

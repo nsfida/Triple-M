@@ -181,3 +181,17 @@ test("brand spelling", () => {
   const bad = "TRIPLE" + "m";
   assert.ok(!src.includes(bad));
 });
+
+test("older server: the whole selected area is asked for at once, and busy map servers are rested (2026-12-02)", () => {
+  const ui = read("Assets/app/admin/06-marketing.js");
+  assert.match(ui, /const whole = await wholeArea\(base, plan\);/);
+  assert.match(ui, /const WHOLE_MAX = 2000;/);
+  assert.match(ui, /els\.length > WHOLE_MAX \? null : els/, "an area with too many places falls back to small areas");
+  assert.match(ui, /truncated: !whole && raw\.length > 200/);
+  assert.match(ui, /\[429, 502, 503, 504\]\.includes\(r\.status\)\) osmHealth\.busyUntil\.set\(url, Date\.now\(\) \+ 45000\)/);
+  assert.match(ui, /const OSM_EXTRA = \["https:\/\/maps\.mail\.ru\/osm\/tools\/overpass\/api\/interpreter"\];/);
+  for (const html of ["index.html", "ar/index.html", "ur/index.html"]) {
+    const csp = /connect-src[^;"]*/.exec(read(html))[0];
+    assert.ok(csp.includes("https://maps.mail.ru"), `${html}: the extra map server is allowed by the page's security policy`);
+  }
+});
