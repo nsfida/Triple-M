@@ -287,7 +287,7 @@ footer{display:flex;align-items:flex-end;gap:6px;padding:6px 8px;padding-bottom:
 <div class="ov hide" id="inviteOv">
   <div class="sheet">
     <h2>Your link</h2>
-    <p>Anyone who opens it can send you a chat request. You decide who to accept. The link is permanently yours on this device and proves it's really you.</p>
+    <p>Anyone who opens your link connects with you automatically. No chat requests or approvals. Your identity is verified during the encrypted connection.</p>
     <div class="linkrow"><input readonly id="myLink" aria-label="Your link"></div>
     <div class="linkrow" style="margin-top:10px"><button class="btn" id="copyMy">Copy</button><button class="btn ghost" id="shareMy">Share</button></div>
     <label for="addIn" style="margin-top:22px">Got someone's link? Paste it to add them</label>
@@ -541,7 +541,7 @@ let sigc = null, active = false, activeKey = null, cs = null, pendingCall = null
 const CF = ['key', 'name', 'alias', 'pub', 'ph', 'status', 'added', 'seen', 'last', 'unread', 'warn'];
 function saveContact(c) { const o = {}; CF.forEach(f => { if (c[f] !== undefined) o[f] = c[f]; }); return db.put('contacts', o); }
 const dname = c => (c && (c.alias || c.name)) || 'New contact';
-const dialable = c => c && (c.status === 'accepted' || c.status === 'outgoing') && !c.warn;
+const dialable = c => c && c.status !== 'blocked' && !c.warn;
 
 /* ======================= INTRODUCTION SERVICE CLIENT ======================= */
 // A tiny client for the PeerJS server protocol. We keep a permanent token so a reconnect
@@ -584,7 +584,14 @@ class Signal {
 function startSignal(token) {
   if (sigc) sigc.stop();
   sigc = new Signal(PREFIX + me.key, token);
-  sigc.on('open', () => { setMeStat(); knockAll(true); });
+  sigc.on('open', () => {
+    setMeStat();
+    knockAll(true);
+    // If this page was opened from an invite link, start the owner's connection immediately
+    // as soon as the signalling socket is ready (do not wait for the background retry timer).
+    const current = activeKey && contacts.get(activeKey);
+    if (current && dialable(current) && !(current.live && current.live.open)) connectTo(current.key);
+  });
   sigc.on('close', taken => { setMeStat(taken); });
   sigc.on('expire', src => { const k = keyFrom(src); if (k) onAway(k); });
   sigc.on('leave', src => { const k = keyFrom(src); if (k) onAway(k); });
@@ -602,7 +609,7 @@ function getLink(key) {
   return L;
 }
 const strangerCount = () => [...links.values()].filter(L => L.pc && !contacts.has(L.key)).length;
-function canTalk(key) { const c = contacts.get(key); if (c) return c.status !== 'blocked'; return strangerCount() < 8; }
+function canTalk(key) { const c = contacts.get(key); if (c) return c.status !== 'blocked' && !c.warn; return strangerCount() < 8; }
 
 // "I'm here": sent through the introduction service when we come online or need a connection.
 // If they're online they connect back at once; if not, the service tells us (EXPIRE).
@@ -806,48 +813,34 @@ async function onCtl(L, m) {
     default: return onCallMsg(c, L, m);
   }
 }
-function myStatusFor(key) {
-  const c = contacts.get(key);
-  if (!c) return 'none';
-  return c.status === 'accepted' ? 'accepted' : c.status === 'outgoing' || c.status === 'declined' ? 'outgoing' : 'none';
-}
 function onAuthed(L) {
-  const c = contacts.get(L.key);
-  if (c) {
-    if (!c.pub) c.pub = L.hi.pub;          // first contact: remember their identity
-    if (L.hi.name) c.name = L.hi.name;
-    saveContact(c);
-  }
-  send(L, { t: 'st', s: myStatusFor(L.key) });
-}
-function onSt(L, theirS) {
+  // A shared personal link is an invitation to connect, not a chat request.
+  // The signed identity/DTLS-fingerprint handshake has already succeeded here.
   let c = contacts.get(L.key);
   if (c && c.status === 'blocked') return dropLink(L, false);
-  if (theirS === 'declined') {
-    if (c && c.status !== 'declined') { c.status = 'declined'; saveContact(c); addMsg({ id: uid(), c: c.key, k: 'sys', ts: Date.now(), text: dname(c) + ' declined your request' }); }
-    dropLink(L, false); refresh(L.key); return;
-  }
-  if (theirS === 'none') {
-    if (!c) return dropLink(L, false);
-    if (c.status === 'accepted') { c.waiting = true; refresh(c.key); }
-    return;                                  // keep the line open: they'll see our request
-  }
-  if (theirS !== 'outgoing' && theirS !== 'accepted') return;
+  if (c && c.warn) return dropLink(L, false); // retain the explicit identity-change safety gate
   if (!c) {
-    c = { key: L.key, name: L.hi.name, pub: L.hi.pub, status: 'incoming', added: Date.now(), unread: 0 };
-    contacts.set(c.key, c); saveContact(c);
-    notify('Chat request', dname(c) + ' wants to chat with you', c.key);
-    if (!document.hidden) toast(dname(c) + ' wants to chat with you');
-    blip(); refresh(c.key); return;
-  }
-  if (c.status === 'incoming') { refresh(c.key); return; }
-  if (c.status === 'outgoing' || c.status === 'declined') { c.status = 'accepted'; saveContact(c); }
-  if (c.status === 'accepted') {
+    c = { key: L.key, name: L.hi.name || 'New contact', pub: L.hi.pub,
+      status: 'accepted', added: Date.now(), unread: 0 };
+    contacts.set(c.key, c);
+  } else {
+    if (!c.pub) c.pub = L.hi.pub;
+    if (L.hi.name) c.name = L.hi.name;
+    c.status = 'accepted';
     c.waiting = false;
-    if (theirS === 'accepted') { if (!L.open) { send(L, { t: 'st', s: 'accepted' }); openSession(L); } }
-    else send(L, { t: 'st', s: 'accepted' });
   }
+  saveContact(c);
+  openSession(L);
 }
+function onSt(L, theirS) {
+  // Compatibility with older tabs/builds: a valid authenticated peer is auto-accepted.
+  if (!L || !L.authed) return;
+  const c = contacts.get(L.key);
+  if (!c || c.status === 'blocked' || c.warn) return dropLink(L, false);
+  c.status = 'accepted'; c.waiting = false; saveContact(c);
+  if (!L.open) openSession(L);
+}
+
 function openSession(L) {
   const c = contacts.get(L.key); if (!c) return;
   L.open = true; c.live = L; c.waiting = false; L.away = false;
@@ -1021,7 +1014,7 @@ function requestCard(c) {
 }
 function welcomeCard() {
   const c = el('div', 'banner');
-  c.innerHTML = '<h3>Start your first chat</h3><p>Share your personal link. When someone opens it, they send you a request, and you choose who to accept.</p><div class="linkrow"><button class="btn" data-c>Copy my link</button><button class="btn ghost" data-s>Share</button></div>';
+  c.innerHTML = '<h3>Start your first chat</h3><p>Share your personal link. When someone opens it, the chat connects automatically.</p><div class="linkrow"><button class="btn" data-c>Copy my link</button><button class="btn ghost" data-s>Share</button></div>';
   c.querySelector('[data-c]').onclick = copyMyLink; c.querySelector('[data-s]').onclick = shareMyLink;
   return c;
 }
@@ -1079,7 +1072,7 @@ function chatHeader(c) {
   $('#cNameH').textContent = dname(c);
   $('#cStatH').textContent = chatStatus(c);
   // calling is allowed even when they're offline: it rings as soon as they're reachable
-  const can = c.status === 'accepted' && !c.warn && !cs && !pendingCall;
+  const can = c.status !== 'blocked' && !c.warn && !cs && !pendingCall;
   $('#callBtn').disabled = $('#videoBtn').disabled = !can;
 }
 function chatStatus(c) {
@@ -1126,7 +1119,7 @@ function chatBanner(c) {
   return null;
 }
 function composerState(c) {
-  const can = (c.status === 'accepted' || c.status === 'outgoing') && !c.warn;
+  const can = c.status !== 'blocked' && !c.warn;
   const recording = rec && rec.state === 'recording';
   $('#composer').classList.toggle('hide', !can || recording);
   $('#recBar').classList.toggle('hide', !can || !recording);
@@ -1395,14 +1388,19 @@ function handleLink(link) {
   const k = link.key;
   if (k === me.key) return toast('That\'s your own link. Share it with others.');
   let c = contacts.get(k);
-  if (!c) { c = { key: k, name: '', status: 'outgoing', added: Date.now(), unread: 0, ph: link.ph || undefined }; contacts.set(k, c); saveContact(c); }
-  else {
-    if (!c.ph && !c.pub && link.ph) { c.ph = link.ph; saveContact(c); }
-    if (c.status === 'declined') { c.status = 'outgoing'; saveContact(c); }
-    else if (c.status === 'incoming') acceptRequest(k);
+  if (!c) {
+    c = { key: k, name: '', status: 'accepted', added: Date.now(), unread: 0, ph: link.ph || undefined };
+    contacts.set(k, c); saveContact(c);
+  } else {
+    if (!c.ph && !c.pub && link.ph) c.ph = link.ph;
+    if (c.status !== 'blocked') c.status = 'accepted';
+    c.waiting = false;
+    saveContact(c);
   }
   renderList(); openChat(k);
-  knock(k); connectTo(k);
+  // Keep trying while the peer is unavailable; the reconnect scheduler handles retries.
+  knock(k);
+  connectTo(k);
 }
 function acceptRequest(key) {
   const c = contacts.get(key); if (!c) return;
@@ -1728,7 +1726,7 @@ function callTick() {
 }
 function startCall(video) {
   const c = contacts.get(activeKey);
-  if (!c || c.status !== 'accepted' || cs || pendingCall) return;
+  if (!c || c.status === 'blocked' || c.warn || cs || pendingCall) return;
   const key = c.key;
   withMedia(video, s => placeCall(key, video, s), null, video ? () => startCall(false) : null);
 }
@@ -2094,7 +2092,7 @@ async function boot() {
   sigToken = await db.get('kv', 'sigtoken');
   if (!sigToken || !/^[A-Za-z0-9]{16,40}$/.test(sigToken)) { sigToken = genKey(24); await db.put('kv', sigToken, 'sigtoken'); }
   me.name = (await db.get('kv', 'name')) || '';
-  (await db.all('contacts')).forEach(c => contacts.set(c.key, c));
+  (await db.all('contacts')).forEach(c => { if (c.status !== 'blocked' && !c.warn) c.status = 'accepted'; contacts.set(c.key, c); });
   renderList();
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
   if (!me.name) { await new Promise(r => { afterName = r; askName(false); }); }
