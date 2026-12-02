@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P2P File Share</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#121212,#eef1f5);--mut:light-dark(#5b6470,#9aa4b2);--line:light-dark(#e3e7ec,#232a33);--panel:light-dark(#f5f7f9,#161b22);--blue:#0a5cff;--green:#00a05a;--red:#e6261f;--amber:#ffb400}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif}
+main{max-width:820px;margin:0 auto;padding:clamp(24px,4vw,56px) max(4vw,16px)}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 6px;font-weight:800}
+h2{font-size:20px;margin:0 0 10px}
+.sub{color:var(--mut);margin:0 0 28px}
+.drop{display:block;border:2px dashed var(--line);border-radius:14px;padding:44px 20px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
+.drop.over,.drop:hover{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 6%,transparent)}
+.drop b{display:block;font-size:20px;margin-bottom:4px}
+.drop span{color:var(--mut)}
+.or{display:flex;align-items:center;gap:12px;color:var(--mut);margin:22px 0}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+input[type=text]{flex:1 1 280px;font:inherit;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);min-height:44px}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--blue);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.card{border:1px solid var(--line);border-radius:14px;padding:20px;background:var(--panel)}
+.fname{font-weight:800;font-size:20px;overflow-wrap:anywhere}
+.meta{color:var(--mut);font-size:14px;font-variant-numeric:tabular-nums}
+.pill{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;margin:12px 0}
+.pill::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--amber)}
+.pill.ok::before{background:var(--green)}.pill.bad::before{background:var(--red)}
+.link{font-family:ui-monospace,monospace;font-size:14px}
+.bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin:10px 0 6px}
+.bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .3s}
+.bar.done i{background:var(--green)}
+.peers{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
+.peers li{border-top:1px solid var(--line);padding-top:10px}
+.warn{border-left:4px solid var(--amber);padding:10px 14px;background:color-mix(in srgb,var(--amber) 10%,transparent);border-radius:6px;font-size:15px;margin-top:14px}
+.err{color:var(--red);font-weight:600;min-height:1em;margin-top:12px}
+.hide{display:none!important}
+details{margin-top:36px;color:var(--mut);font-size:15px}
+summary{cursor:pointer;font-weight:600;color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Peer-to-peer file share</h1>
+  <p class="sub">Pick a file and share the link. The file goes straight from your computer to theirs. Nothing is uploaded, and sharing stops when you close this tab.</p>
+
+  <!-- START: choose send or receive -->
+  <section id="start">
+    <label class="drop" id="drop" tabindex="0">
+      <b>Drop a file here to share it</b>
+      <span>or click to choose one — any size</span>
+      <input type="file" id="file" hidden>
+    </label>
+    <div class="or">or receive a file</div>
+    <form class="row" id="recvForm">
+      <input type="text" id="code" placeholder="Paste a share link or code" autocomplete="off" spellcheck="false">
+      <button type="submit">Open</button>
+    </form>
+  </section>
+
+  <!-- SENDER -->
+  <section id="send" class="hide">
+    <div class="card">
+      <div class="fname" id="sName"></div>
+      <div class="meta" id="sSize"></div>
+      <div class="pill" id="sStatus">Connecting to the network…</div>
+      <div id="sShare" class="hide">
+        <div class="row">
+          <input type="text" id="sLink" class="link" readonly>
+          <button type="button" id="copyLink">Copy link</button>
+        </div>
+        <p class="meta" style="margin:10px 0 0">Share code: <b class="link" id="sCode"></b> <button type="button" class="ghost" id="copyCode" style="min-height:32px;padding:0 10px;margin-left:6px">Copy</button></p>
+        <div class="warn hide" id="localWarn">You opened this page as a file on your computer, so the link only works for someone who also has this HTML file. Send them the file and the share code above, or put this page on a free static host (see the notes at the bottom). The file itself still goes directly from you to them.</div>
+      </div>
+      <ul class="peers" id="peers"></ul>
+    </div>
+    <p class="meta">Keep this tab open while people download. <button type="button" class="ghost" id="stop" style="margin-left:8px">Stop sharing</button></p>
+  </section>
+
+  <!-- RECEIVER -->
+  <section id="recv" class="hide">
+    <div class="card">
+      <div class="fname" id="rName">Looking for the sender…</div>
+      <div class="meta" id="rSize"></div>
+      <div class="pill" id="rStatus">Connecting…</div>
+      <div class="bar hide" id="rBar"><i></i></div>
+      <div class="meta" id="rProg"></div>
+      <div class="row" style="margin-top:14px">
+        <button type="button" id="rDl" class="hide">Download</button>
+        <button type="button" id="rRetry" class="ghost hide">Try again</button>
+      </div>
+      <p class="meta hide" id="rMemNote">Your browser can't save straight to disk, so the file is kept in memory until it finishes. Very large files work best in Chrome or Edge on a computer.</p>
+    </div>
+  </section>
+
+  <p class="err" id="err" role="alert"></p>
+
+  <details>
+    <summary>How it works and its limits</summary>
+    <p>Browsers connect directly using WebRTC. To find each other, they first exchange a short "hello" through the free PeerJS matchmaking service and Google's public STUN servers. These only pass connection details, never your file. After that, every byte goes directly from the sender's browser to the receiver's, encrypted.</p>
+    <p>Some strict networks (certain office, mobile and university networks) block direct connections. Without a relay (TURN) server, those people won't be able to connect.</p>
+    <p>For a link anyone can open, host this one HTML file on a free static site such as GitHub Pages, Netlify Drop or Cloudflare Pages. The host only serves the page; files never touch it.</p>
+  </details>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = b => { if (!b) return '0 B'; const u=['B','KB','MB','GB','TB']; const i=Math.min(4,Math.floor(Math.log(b)/Math.log(1024))); return (b/1024**i).toFixed(i?1:0)+' '+u[i]; };
+const showErr = m => { $('#err').textContent = m || ''; };
+const pill = (el, text, cls) => { el.textContent = text; el.className = 'pill ' + (cls || ''); };
+const PREFIX = 'p2pshare-';
+const CHUNK = 64 * 1024;          // bytes per message
+const READ = 1024 * 1024;         // bytes read from disk at a time
+const HIGH = 8 * 1024 * 1024;     // pause sending above this buffered amount
+const PEER_OPTS = { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] } };
+
+if (!window.Peer) showErr('Could not load the connection library. Check your internet connection and reload.');
+
+const baseUrl = location.href.split('#')[0];
+
+/* ---------------- SENDER ---------------- */
+let sendPeer = null;
+function startSending(file) {
+  showErr('');
+  $('#start').classList.add('hide');
+  $('#send').classList.remove('hide');
+  $('#sName').textContent = file.name;
+  $('#sSize').textContent = fmt(file.size) + (file.type ? ' · ' + file.type : '');
+
+  const id = PREFIX + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  sendPeer = new Peer(id, PEER_OPTS);
+
+  sendPeer.on('open', pid => {
+    const code = pid.slice(PREFIX.length);
+    $('#sCode').textContent = code;
+    $('#sLink').value = baseUrl + '#' + code;
+    $('#sShare').classList.remove('hide');
+    if (location.protocol === 'file:') $('#localWarn').classList.remove('hide');
+    pill($('#sStatus'), 'Sharing — waiting for someone to open the link', 'ok');
+  });
+  sendPeer.on('disconnected', () => {
+    pill($('#sStatus'), 'Lost contact with the network, reconnecting…');
+    setTimeout(() => { if (sendPeer && !sendPeer.destroyed) sendPeer.reconnect(); }, 1500);
+  });
+  sendPeer.on('error', e => {
+    if (e.type === 'unavailable-id') return showErr('Share code clash — reload the page and try again.');
+    if (e.type === 'network' || e.type === 'server-error') return pill($('#sStatus'), 'Network trouble, retrying…', 'bad');
+    showErr(e.message || String(e));
+  });
+  sendPeer.on('connection', conn => handleReceiver(conn, file));
+
+  window.addEventListener('beforeunload', e => { if (sendPeer && !sendPeer.destroyed) { e.preventDefault(); e.returnValue = ''; } });
+}
+
+let peerCount = 0;
+function handleReceiver(conn, file) {
+  const n = ++peerCount;
+  const li = document.createElement('li');
+  li.innerHTML = `<div><b>Receiver ${n}</b> <span class="meta" data-s>connecting…</span></div><div class="bar"><i></i></div>`;
+  $('#peers').prepend(li);
+  const s = li.querySelector('[data-s]'), bar = li.querySelector('.bar'), fill = bar.querySelector('i');
+  let cancelled = false;
+
+  conn.on('open', () => {
+    s.textContent = 'connected — waiting for them to press Download';
+    conn.send(JSON.stringify({ t: 'meta', name: file.name, size: file.size, type: file.type }));
+  });
+  conn.on('data', async msg => {
+    if (typeof msg !== 'string') return;
+    let m; try { m = JSON.parse(msg); } catch { return; }
+    if (m.t === 'get') {
+      cancelled = false;
+      await streamFile(conn, file, Number(m.offset) || 0, (sent, rate) => {
+        fill.style.width = (sent / file.size * 100).toFixed(1) + '%';
+        s.textContent = `sending ${fmt(sent)} / ${fmt(file.size)} · ${fmt(rate)}/s`;
+      }, () => cancelled);
+    } else if (m.t === 'done') {
+      bar.classList.add('done'); fill.style.width = '100%';
+      s.textContent = 'finished downloading';
+    }
+  });
+  conn.on('close', () => { cancelled = true; if (!bar.classList.contains('done')) s.textContent = 'disconnected'; });
+  conn.on('error', () => { cancelled = true; s.textContent = 'connection error'; });
+}
+
+async function streamFile(conn, file, offset, onProgress, isCancelled) {
+  const dc = conn.dataChannel;
+  dc.bufferedAmountLowThreshold = 1024 * 1024;
+  const waitDrain = () => new Promise(res => {
+    const h = () => { dc.removeEventListener('bufferedamountlow', h); res(); };
+    dc.addEventListener('bufferedamountlow', h);
+  });
+  let sent = offset, t0 = performance.now(), last = 0;
+  if (file.size === 0) onProgress(0, 0);
+  while (sent < file.size) {
+    if (isCancelled() || dc.readyState !== 'open') return;
+    const buf = await file.slice(sent, Math.min(sent + READ, file.size)).arrayBuffer();
+    for (let o = 0; o < buf.byteLength; o += CHUNK) {
+      if (dc.bufferedAmount > HIGH) await waitDrain();
+      if (dc.readyState !== 'open') return;
+      dc.send(buf.slice(o, o + CHUNK));
+    }
+    sent += buf.byteLength;
+    const now = performance.now();
+    if (now - last > 250 || sent >= file.size) { last = now; onProgress(sent, (sent - offset) / ((now - t0) / 1000)); }
+  }
+}
+
+$('#stop').addEventListener('click', () => {
+  if (sendPeer) sendPeer.destroy();
+  sendPeer = null;
+  pill($('#sStatus'), 'Stopped — the link no longer works', 'bad');
+  $('#sShare').classList.add('hide');
+});
+
+/* ---------------- RECEIVER ---------------- */
+let recvPeer = null, rConn = null, meta = null;
+function startReceiving(code) {
+  showErr('');
+  $('#start').classList.add('hide');
+  $('#recv').classList.remove('hide');
+  pill($('#rStatus'), 'Connecting to the sender…');
+  $('#rRetry').classList.add('hide');
+  if (recvPeer) recvPeer.destroy();
+  recvPeer = new Peer(PEER_OPTS);
+  recvPeer.on('open', () => {
+    rConn = recvPeer.connect(PREFIX + code, { reliable: true, serialization: 'raw' });
+    const timeout = setTimeout(() => { if (!rConn.open) fail('Couldn\'t reach the sender. Their tab may be closed, or a network is blocking direct connections.'); }, 20000);
+    rConn.on('open', () => { clearTimeout(timeout); pill($('#rStatus'), 'Connected to the sender', 'ok'); });
+    rConn.on('data', onData);
+    rConn.on('close', () => { if (!finished) fail('The sender went offline.'); });
+    rConn.on('error', e => fail(e.message || 'Connection error.'));
+  });
+  recvPeer.on('error', e => {
+    if (e.type === 'peer-unavailable') fail('The sender is offline, or this link has stopped working.');
+    else if (e.type === 'network' || e.type === 'server-error') fail('Couldn\'t reach the network. Check your connection.');
+    else fail(e.message || String(e));
+  });
+}
+function fail(msg) {
+  pill($('#rStatus'), msg, 'bad');
+  $('#rRetry').classList.remove('hide');
+  $('#rDl').classList.add('hide');
+}
+
+let received = 0, writer = null, chunks = null, writeQ = Promise.resolve(), finished = false, rt0 = 0, rLast = 0;
+function onData(d) {
+  if (typeof d === 'string') {
+    let m; try { m = JSON.parse(d); } catch { return; }
+    if (m.t === 'meta') {
+      meta = { name: String(m.name || 'download'), size: Number(m.size) || 0, type: String(m.type || '') };
+      $('#rName').textContent = meta.name;
+      $('#rSize').textContent = fmt(meta.size) + (meta.type ? ' · ' + meta.type : '');
+      $('#rDl').classList.remove('hide');
+      $('#rDl').disabled = false;
+      document.title = meta.name + ' · P2P File Share';
+    }
+    return;
+  }
+  const buf = d instanceof ArrayBuffer ? d : d.buffer ? d.buffer : d;
+  received += buf.byteLength;
+  if (writer) { const w = writer; writeQ = writeQ.then(() => w.write(buf)); }
+  else chunks.push(buf);
+  const now = performance.now();
+  if (now - rLast > 250 || received >= meta.size) {
+    rLast = now;
+    $('#rBar i').style.width = (received / meta.size * 100).toFixed(1) + '%';
+    $('#rProg').textContent = `${fmt(received)} / ${fmt(meta.size)} · ${fmt(received / ((now - rt0) / 1000))}/s`;
+  }
+  if (received >= meta.size) finish();
+}
+
+async function finish() {
+  if (finished) return;
+  finished = true;
+  if (writer) { await writeQ; await writer.close(); }
+  else {
+    const url = URL.createObjectURL(new Blob(chunks, { type: meta.type || 'application/octet-stream' }));
+    chunks = null;
+    const a = document.createElement('a');
+    a.href = url; a.download = meta.name; document.body.append(a); a.click(); a.remove();
+    $('#rDl').textContent = 'Save again';
+    $('#rDl').classList.remove('hide');
+    $('#rDl').disabled = false;
+    $('#rDl').onclick = () => { const b = document.createElement('a'); b.href = url; b.download = meta.name; b.click(); };
+  }
+  $('#rBar').classList.add('done');
+  pill($('#rStatus'), 'Download complete', 'ok');
+  try { rConn.send(JSON.stringify({ t: 'done' })); } catch {}
+}
+
+$('#rDl').onclick = async () => {
+  if (!meta || !rConn || !rConn.open) return;
+  showErr('');
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await showSaveFilePicker({ suggestedName: meta.name });
+      writer = await h.createWritable();
+    } catch (e) { if (e.name === 'AbortError') return; writer = null; }
+  }
+  if (!writer) { chunks = []; $('#rMemNote').classList.remove('hide'); }
+  received = 0; finished = false; rt0 = performance.now();
+  $('#rDl').classList.add('hide');
+  $('#rBar').classList.remove('hide');
+  pill($('#rStatus'), 'Downloading directly from the sender…', 'ok');
+  rConn.send(JSON.stringify({ t: 'get', offset: 0 }));
+  if (meta.size === 0) finish();
+};
+$('#rRetry').addEventListener('click', () => startReceiving(currentCode));
+
+/* ---------------- ENTRY ---------------- */
+const drop = $('#drop'), fileIn = $('#file');
+fileIn.addEventListener('change', () => { if (fileIn.files[0]) startSending(fileIn.files[0]); });
+drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } });
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) startSending(f); });
+
+const parseCode = v => { v = v.trim(); const h = v.includes('#') ? v.split('#').pop() : v; return /^[a-f0-9]{16}$/i.test(h) ? h.toLowerCase() : null; };
+let currentCode = null;
+$('#recvForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const c = parseCode($('#code').value);
+  if (!c) return showErr('That isn\'t a valid share link or code.');
+  currentCode = c; startReceiving(c);
+});
+
+const copy = (text, btn) => {
+  navigator.clipboard.writeText(text).then(() => { const o = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => btn.textContent = o, 1500); })
+    .catch(() => showErr('Couldn\'t copy — select the text and copy it manually.'));
+};
+$('#copyLink').addEventListener('click', e => copy($('#sLink').value, e.target));
+$('#copyCode').addEventListener('click', e => copy($('#sCode').textContent, e.target));
+
+const hashCode = parseCode(location.hash.slice(1));
+if (hashCode && window.Peer) { currentCode = hashCode; startReceiving(hashCode); }
+}
+</script>
+</body>
+</html>
