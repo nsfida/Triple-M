@@ -654,6 +654,7 @@ async function onSessData(s, m) {
     case 'ping': send(s, { t: 'pong' }); return;
     case 'pong': return;
     case 'st': return onSt(s, str(m.s, 12));
+    case 'bye': try { s.conn.close(); } catch {} return;   // they closed the page
   }
   if (!s.open || !c || c.live !== s) return;
   switch (m.t) {
@@ -708,7 +709,7 @@ function onSt(s, theirS) {
   if (c.status === 'outgoing' || c.status === 'declined') { c.status = 'accepted'; saveContact(c); }
   if (c.status === 'accepted') {
     c.waiting = false;
-    if (theirS === 'accepted') { if (!s.open) { openSession(s); send(s, { t: 'st', s: 'accepted' }); } }
+    if (theirS === 'accepted') { if (!s.open) { send(s, { t: 'st', s: 'accepted' }); openSession(s); } }
     else send(s, { t: 'st', s: 'accepted' });
   }
 }
@@ -791,11 +792,13 @@ async function markStatus(c, ids, st) {
   for (const id of ids.slice(0, 500)) { const m = await getMsg(str(id, 30)); if (m && m.c === c.key && m.k === 'me') setStatus(m, st); }
 }
 const ridOf = (key, rid) => 'r:' + key + ':' + rid;
+const seenIds = new Set();   // guards against the same message arriving twice at once
+async function isDup(id) { if (seenIds.has(id)) return true; seenIds.add(id); return !!(await getMsg(id)); }
 async function gotMsg(c, m) {
   const rid = str(m.id, 30); if (!rid) return;
   send(c.live, { t: 'ack', ids: [rid] });
   const id = ridOf(c.key, rid);
-  if (await getMsg(id)) return;
+  if (await isDup(id)) return;
   addMsg({ id, rid, c: c.key, k: 'them', ts: Math.min(Number(m.ts) || Date.now(), Date.now()), text: str(m.text, 20000) });
   received(c, str(m.text, 100));
 }
@@ -803,7 +806,7 @@ async function gotFile(c, m) {
   const rid = str(m.id, 30); if (!rid) return;
   send(c.live, { t: 'ack', ids: [rid] });
   const id = ridOf(c.key, rid);
-  if (await getMsg(id)) return;
+  if (await isDup(id)) return;
   const thumb = typeof m.thumb === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(m.thumb) && m.thumb.length < 300000 ? m.thumb : undefined;
   const msg = { id, rid, c: c.key, k: 'them', ts: Math.min(Number(m.ts) || Date.now(), Date.now()), text: m.text ? str(m.text, 5000) : undefined,
     file: { name: str(m.name || 'file', 200), size: Math.max(0, Number(m.size) || 0), type: str(m.mime, 100), voice: !!m.voice, dur: Number(m.dur) || 0, thumb } };
@@ -923,6 +926,7 @@ function renderChat() {
   const b = chatBanner(c); if (b) msgs.append(b);
   (msgCache.get(c.key) || []).forEach(m => msgs.append(...nodesFor(m)));
   composerState(c);
+  autosize();
   scrollDown(true);
 }
 function chatHeader(c) {
@@ -1093,7 +1097,7 @@ function sendText() {
   text.value = ''; drafts.delete(c.key); autosize(); updSendBtn();
   if (!isTouch) text.focus();
 }
-function autosize() { text.style.height = ''; text.style.height = Math.min(text.scrollHeight, 140) + 'px'; }
+function autosize() { text.style.height = ''; if (text.scrollHeight) text.style.height = Math.min(text.scrollHeight, 140) + 'px'; }
 function updSendBtn() { const has = !!text.value.trim(); $('#sendIcon').setAttribute('href', has ? '#i-send' : '#i-mic'); $('#sendBtn').setAttribute('aria-label', has ? 'Send' : 'Record voice message'); }
 let lastTyping = 0;
 text.addEventListener('input', () => {
@@ -1792,6 +1796,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) resu
 window.addEventListener('online', () => { setMeStat(); resumeApp(); });
 window.addEventListener('offline', setMeStat);
 window.addEventListener('pageshow', e => { if (e.persisted) resumeApp(); });
+window.addEventListener('pagehide', e => { if (!e.persisted) contacts.forEach(c => c.live && send(c.live, { t: 'bye' })); });
 window.addEventListener('beforeunload', e => { if (cs || xfers.size) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ======================= ONE TAB AT A TIME ======================= */
