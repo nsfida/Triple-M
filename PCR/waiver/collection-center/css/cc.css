@@ -1746,3 +1746,20 @@ th.cf-active { color: var(--brand-ink, var(--brand)) !important; }
 
 /* v30.1: 5 key figures a row; 3 on medium screens */
 @media (min-width: 1201px) and (max-width: 1350px) { .cc-root .rp-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* v32 · unmatched payments: one instruction per item, pairs found across both reports */
+.dp-why .st-pairs { padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, #16a34a 10%, transparent); color: #15803d; font-weight: 600; }
+.dp-why .st-fix { padding: 8px 0 8px 10px; border-bottom: 1px dashed var(--border, #e2e8f0); border-left: 3px solid var(--border-2, #cbd5e1); margin-left: -2px; }
+.dp-why .st-fix:last-child { border-bottom: 0; }
+.dp-why .st-fix.pair { border-left-color: #16a34a; }
+.dp-why .st-fix.small { border-left-color: #d97706; }
+.dp-why .st-fix.bank, .dp-why .st-fix.caryaati { border-left-color: #e11d48; }
+.dp-why .st-fix-h { display: flex; align-items: baseline; gap: 8px; }
+.dp-why .st-fix-h i { flex: none; padding: 1px 6px; border-radius: 999px; font: 700 9px var(--font, sans-serif); letter-spacing: .04em; text-transform: uppercase; font-style: normal; background: var(--surface-3, #f1f5f9); color: var(--muted, #64748b); }
+.dp-why .st-fix.pair .st-fix-h i { background: color-mix(in srgb, #16a34a 14%, transparent); color: #15803d; }
+.dp-why .st-fix.small .st-fix-h i { background: color-mix(in srgb, #d97706 14%, transparent); color: #b45309; }
+.dp-why .st-fix.bank .st-fix-h i, .dp-why .st-fix.caryaati .st-fix-h i { background: color-mix(in srgb, #e11d48 12%, transparent); color: #be123c; }
+.dp-why .st-fix-h b { flex: 1; min-width: 0; font-size: 11.5px; }
+.dp-why .st-fix-h em { font: 700 11.5px var(--mono, monospace); font-style: normal; color: var(--text); }
+.dp-why .st-fix.bank .st-fix-h em, .dp-why .st-fix.caryaati .st-fix-h em { color: #e11d48; }
+.dp-why .st-fix > span { display: block; margin-top: 2px; color: var(--muted, #64748b); font-size: 10.5px; }
+.dp-why .st-fix > p { margin: 4px 0 0; color: var(--text-2, #334155); font-size: 11.5px; font-weight: 500; }

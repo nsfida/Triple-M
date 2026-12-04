@@ -1194,7 +1194,7 @@ export function createReports(app) {
         <span class="dp-spacer"></span>
         ${app.perm('cc.reports', 'export') ? '<button type="button" class="sp-btn sp-btn-primary" data-dp-pdf>⬇ Day PDF</button>' : ''}`;
       const ex = dayBody.querySelector('#dpWhy [data-ex]');
-      if (ex) smDetails(g.date).then(list => { if (this.date === g.date && dayBody.contains(ex)) ex.innerHTML = exceptionsHtml(list); });
+      if (ex) smDetails(g.date).then(list => { if (this.date === g.date && dayBody.contains(ex)) ex.innerHTML = exceptionsHtml(list, sRow); });
     },
     reviewHtml(g, canReview) {
       const c = g.cash, r = g.review || {};
@@ -1534,10 +1534,105 @@ export function createReports(app) {
     }
     return h + '<p class="st-foot">Click a day to see its details.</p>';
   }
-  function exceptionsHtml(list) {
+  // ---- Unmatched payments → "what to fix" (v32) ------------------------------------------
+  // The saved reconciliation keeps each unmatched payment as text (title / detail / key). Read them
+  // back into facts, then go through both sides together: a Caryaati card receipt and a bank / link
+  // payment of the same amount (same card, or the customer's known card) are most likely ONE payment
+  // that could not be matched automatically. Every item gets one plain instruction.
+  const amt = text => { const m = String(text || '').match(/AED\s*(-?[\d,]+\.\d{2})/); return m ? Math.round(Number(m[1].replace(/,/g, '')) * 100) : null; };
+  function parseException(item) {
+    const key = String(item.key || ''), detail = String(item.detail || ''), title = String(item.title || '');
+    const parts = key.split(':');
+    const last4 = (detail.match(/(?:\*{4}|…)(\d{4})/) || [])[1] || null;
+    const base = { item, cents: Math.abs(item.cents || 0), last4, ack: Boolean(item.ack) };
+    if (parts[0] === 'pos') return { ...base, side: 'bank', auth: parts[1] || (detail.match(/auth\s+(\S+)/) || [])[1] || '', card: (detail.match(/card\s+([\d*]+…\d{4})/) || [])[1] || '', cents: Number(parts[2]) || amt(detail) || base.cents };
+    if (parts[0] === 'link') return { ...base, side: 'link', ref: (title.match(/Payment link\s+(\S+)/) || [])[1] || parts[1] || '', cents: Number(parts[2]) || amt(detail) || base.cents, contract: (detail.match(/contract\s+(\d+)/) || [])[1] || '' };
+    if (parts[0] === 'car') {
+      const m = detail.match(/^(.*?)\s·\sCN\s(\S*)/) || [];
+      return { ...base, side: 'caryaati', name: (m[1] || '').trim(), contract: m[2] || '', cents: amt(detail) || base.cents, viaLink: /link report$/.test(title) && !/bank/.test(title) };
+    }
+    if (parts[0] === 'small') {
+      const name = title.replace(/^Small difference\s+\S+\s+·\s+/, '');
+      const m = detail.match(/Caryaati AED\s*([\d,.]+)\s+vs\s+(bank POS|payment link) AED\s*([\d,.]+)/) || [];
+      return { ...base, side: 'small', name, contract: (detail.match(/CN\s(\S+)/) || [])[1] || '', caryaati: m[1] ? Math.round(Number(m[1].replace(/,/g, '')) * 100) : null, report: m[3] ? Math.round(Number(m[3].replace(/,/g, '')) * 100) : null, source: m[2] || 'bank POS', diff: item.cents || 0 };
+    }
+    if (parts[0] === 'unknown') return { ...base, side: 'unknown', name: (detail.split(' · ')[0] || '').trim() };
+    return { ...base, side: 'other' };
+  }
+  function adviseExceptions(list, row) {
+    const facts = list.map(parseException);
+    const caryaati = facts.filter(f => f.side === 'caryaati');
+    const reports = facts.filter(f => f.side === 'bank' || f.side === 'link');
+    // cards we know a customer used (from any line of the day: small differences, other receipts)
+    const knownCards = new Map();
+    facts.forEach(f => { if (f.last4 && (f.contract || f.name)) [f.contract, f.name].filter(Boolean).forEach(k => { if (!knownCards.has(k)) knownCards.set(k, new Set()); knownCards.get(k).add(f.last4); }); });
+    const cardsOf = f => new Set([...(knownCards.get(f.contract) || []), ...(knownCards.get(f.name) || [])]);
+    // best pairs first: exact amount + same card > exact amount + customer's known card > exact amount > within AED 1.00
+    const options = [];
+    caryaati.forEach(c => reports.forEach(r => {
+      if (c.viaLink && r.side === 'bank') return;
+      const gap = Math.abs(c.cents - r.cents);
+      if (gap > 100) return;
+      let score = gap === 0 ? 10 : 4;
+      let why = gap === 0 ? 'same amount' : `amount ${money(gap)} apart`;
+      if (c.last4 && r.last4 && c.last4 === r.last4) { score += 6; why += ', same card'; }
+      else if (!c.last4 && r.last4 && cardsOf(c).has(r.last4)) { score += 5; why += `, ${c.name.split(' ')[0] || 'customer'}'s card …${r.last4} is on another payment of this day`; }
+      else if (c.last4 && r.last4 && c.last4 !== r.last4) score -= 3;
+      if (r.side === 'link' && r.contract && r.contract === c.contract) { score += 6; why += ', same contract'; }
+      options.push({ c, r, score, why, gap });
+    }));
+    options.sort((a, b) => b.score - a.score);
+    const used = new Set(), pairs = [];
+    options.forEach(o => { if (o.score >= 7 && !used.has(o.c) && !used.has(o.r)) { used.add(o.c); used.add(o.r); pairs.push(o); } });
+    // Received rows of the day before / the day / the day after with the same amount (wrong type or day)
+    const near = cents => {
+      if (!app.canViewReceived() || !row) return [];
+      const fields = app.receivedColumns().map(([, f]) => f);
+      const days = [addDays(row.date, -1), row.date, addDays(row.date, 1)];
+      return app.receivedRows().filter(r => days.includes(r.entry_date) && Math.abs(rowCents(r, fields) - cents) <= 1).slice(0, 3)
+        .map(r => `${escapeHtml(r.name || '—')} · ${escapeHtml(r.transaction_type || 'Cash')} · ${dmy(r.entry_date)}`);
+    };
+    const t = row?._t || {}, day = row?._day || {};
+    const sheetCard = t.pos != null && t.pos !== day.card ? day.card - t.pos : 0;
+    const sheetLink = t.link != null && t.link !== day.link ? day.link - t.link : 0;
+    const out = [];
+    pairs.forEach(o => {
+      const twin = !/card/.test(o.why) && reports.filter(x => x !== o.r && Math.abs(x.cents - o.r.cents) <= 1).length > 0;
+      if (twin) o.why += ' — another payment has the same amount: confirm with the card number';
+    });
+    pairs.forEach(({ c, r, why, gap }) => out.push({ tone: 'pair', cents: c.cents, title: `Same payment, not linked — ${c.name || 'customer'}${c.contract ? ` · CN ${c.contract}` : ''}`,
+      facts: `Caryaati AED ${num(c.cents)}${c.last4 ? ` · ****${c.last4}` : ' · no card number'} ↔ ${r.side === 'bank' ? `bank POS AED ${num(r.cents)} · card …${r.last4 || '----'} · auth ${escapeHtml(r.auth || '—')}` : `payment link ${escapeHtml(r.ref || '')} AED ${num(r.cents)} · ****${r.last4 || '----'}`} (${why})`,
+      fix: gap ? `Correct the amount in Caryaati / Received to AED ${num(r.cents)} (what the ${r.side === 'bank' ? 'card machine' : 'link'} charged), then enter the card number …${r.last4 || ''}.`
+        : !c.last4 ? `Nothing is missing: enter card ****${r.last4 || ''}${r.auth ? ` / auth ${escapeHtml(r.auth)}` : ''} on this receipt in Caryaati, or mark both as matched in Received → Import → Collections.`
+        : `Nothing is missing: the card number differs (Caryaati ****${c.last4}, ${r.side === 'bank' ? 'bank' : 'link'} …${r.last4}). Fix the card number in Caryaati, or mark both as matched.` }));
+    facts.filter(f => f.side === 'small').forEach(f => out.push({ tone: 'small', cents: f.diff, title: `Amount differs by ${num(Math.abs(f.diff))} — ${escapeHtml(f.name)}${f.contract ? ` · CN ${f.contract}` : ''}`,
+      facts: `Caryaati AED ${f.caryaati != null ? num(f.caryaati) : '—'} vs ${f.source} AED ${f.report != null ? num(f.report) : '—'}${f.last4 ? ` · ****${f.last4}` : ''}`,
+      fix: `Change the receipt to AED ${f.report != null ? num(f.report) : 'the charged amount'} in Caryaati and Received (the ${f.source} amount is what the customer paid), usually the VAT / rounding decimals.` }));
+    reports.filter(r => !used.has(r)).forEach(r => {
+      const hits = near(r.cents);
+      out.push({ tone: 'bank', cents: r.cents, title: `${r.side === 'bank' ? 'Card machine' : 'Payment link'} payment with no Caryaati card receipt — AED ${num(r.cents)}`,
+        facts: r.side === 'bank' ? `card ${escapeHtml(r.card || '…' + (r.last4 || '----'))} · auth ${escapeHtml(r.auth || '—')}` : `${escapeHtml(r.ref || '')} · ****${r.last4 || '----'}${r.contract ? ` · contract ${r.contract}` : ''}`,
+        fix: hits.length ? `Received has the same amount: ${hits.join('; ')} — check its payment type (it should be ${r.side === 'bank' ? 'Card' : 'Link'}) and its date.`
+          : `Find the customer who paid AED ${num(r.cents)} by ${r.side === 'bank' ? `card …${r.last4 || ''} (auth ${escapeHtml(r.auth || '—')})` : 'payment link'}: the receipt is missing in Caryaati / Received, entered as another type, or on another day. Add it as ${r.side === 'bank' ? 'Card' : 'Link'}.` });
+    });
+    caryaati.filter(c => !used.has(c)).forEach(c => {
+      const hits = near(c.cents).filter(h => !/Card|Link/i.test(h.split(' · ')[1] || ''));
+      const changed = (sheetCard && Math.abs(sheetCard + c.cents) <= 100) || (sheetLink && Math.abs(sheetLink + c.cents) <= 100);
+      out.push({ tone: 'caryaati', cents: c.cents, title: `Caryaati card receipt not in the ${c.viaLink ? 'link' : 'bank'} report — ${escapeHtml(c.name || 'customer')}${c.contract ? ` · CN ${c.contract}` : ''}`,
+        facts: `AED ${num(c.cents)} · ****${c.last4 || '----'}`,
+        fix: changed ? `Received was already lowered by this amount after the reconciliation, so it was probably not a card payment. Change the payment method of this receipt in Caryaati too, then import the day again.`
+          : `No card payment of AED ${num(c.cents)} reached the bank. Check how it was really paid (cash, bank transfer, another day or another terminal) and correct the payment type in Caryaati and Received${hits.length ? ` — Received has the same amount as ${hits.join('; ')}` : ''}.` });
+    });
+    facts.filter(f => f.side === 'unknown').forEach(f => out.push({ tone: 'small', cents: f.cents, title: escapeHtml(f.item.title || 'Payment method unknown'), facts: escapeHtml(f.item.detail || ''), fix: 'Set the payment method of this receipt in Caryaati, then import the day again.' }));
+    facts.filter(f => f.side === 'other').forEach(f => out.push({ tone: 'small', cents: f.cents, title: escapeHtml(f.item.title || 'Difference'), facts: escapeHtml(f.item.detail || ''), fix: '' }));
+    return { out, pairs: pairs.length };
+  }
+  function exceptionsHtml(list, row) {
     if (!list.length) return '<div class="st-sec">Unmatched payments</div><p class="st-note">None recorded in the reconciliation — the difference comes from Received being changed later, or from rounding.</p>';
-    const kinds = { 'pos-unmatched': 'In the bank report, not in Caryaati', 'link-unmatched': 'In the link report, not in Caryaati', 'caryaati-unmatched': 'In Caryaati, not in the bank / link report', small: 'Small amount difference', 'unknown-method': 'Payment method unknown' };
-    return `<div class="st-sec">Unmatched payments (from the reconciliation)</div>${list.slice(0, 8).map(item => `<div class="st-exi"><b>${escapeHtml(item.title || kinds[item.kind] || 'Difference')}</b><span>${escapeHtml(item.detail || '')}</span><em>${num(item.cents)}${item.ack ? ' · reviewed' : ''}</em></div>`).join('')}${list.length > 8 ? `<p class="st-note">…and ${list.length - 8} more.</p>` : ''}`;
+    const { out, pairs } = adviseExceptions(list, row);
+    const label = { pair: 'Same payment', small: 'Amount', bank: 'Report only', caryaati: 'Caryaati only' };
+    const head = pairs ? `<p class="st-note st-pairs">${pairs} Caryaati receipt${pairs === 1 ? '' : 's'} match${pairs === 1 ? 'es' : ''} a payment of the same amount in the bank / link report — that money is not missing, the two sides are only not linked.</p>` : '';
+    return `<div class="st-sec">Unmatched payments · what to fix (${out.length})</div>${head}${out.map(x => `<div class="st-fix ${x.tone}"><div class="st-fix-h"><i>${label[x.tone] || ''}</i><b>${x.title}</b><em>${num(x.cents)}</em></div><span>${x.facts}</span>${x.fix ? `<p>→ ${x.fix}</p>` : ''}</div>`).join('')}`;
   }
   // Grand Total of any other column: the days with the largest amounts
   function tipColumnTotal(key) {
