@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>Direct P2P Voice</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121e30;--line:#26364d;--muted:#9aabc1;--accent:#58d6a4;--blue:#6da8ff;--danger:#ff7373}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#1b3150 0,transparent 55%),var(--bg);color:#eef5ff;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:grid;place-items:center;padding:22px}
+main{width:min(100%,620px)}.brand{display:flex;align-items:center;gap:12px;margin:0 0 20px}.logo{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#65e0b2,#438bff);display:grid;place-items:center;color:#071521;font-size:22px;font-weight:900}.brand h1{font-size:20px;margin:0}.brand p{margin:2px 0 0;color:var(--muted);font-size:12px}
+.card{background:linear-gradient(160deg,rgba(24,39,60,.98),rgba(15,25,41,.98));border:1px solid var(--line);border-radius:22px;padding:clamp(20px,5vw,32px);box-shadow:0 24px 80px #0006}
+.status{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;margin-bottom:22px}.dot{width:9px;height:9px;border-radius:50%;background:#8493a8;box-shadow:0 0 0 4px #8493a81c}.dot.live{background:var(--accent);box-shadow:0 0 0 4px #58d6a41c}.dot.warn{background:#ffbf69}
+h2{font-size:25px;line-height:1.2;margin:0 0 9px}p{color:var(--muted);margin:0 0 18px}.actions{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.btn{border:0;border-radius:12px;padding:13px 17px;font:600 14px system-ui;cursor:pointer;background:var(--accent);color:#071a17}.btn.secondary{background:#23364f;color:#eaf2ff;border:1px solid #354b68}.btn.danger{background:#572b35;color:#ffe8eb}.btn:disabled{opacity:.45;cursor:not-allowed}
+.field{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:12px;background:#0b1524;color:#eaf2ff;font:13px ui-monospace,monospace;overflow-wrap:anywhere}.label{display:block;color:#c4d1e1;font-size:12px;font-weight:700;margin:18px 0 7px}.hidden{display:none!important}.note{font-size:12px;line-height:1.55;border:1px solid #34445a;background:#0d1929;border-radius:12px;padding:12px;color:#aebdd0;margin-top:18px}.error{color:#ff9c9c;font-size:13px;margin-top:12px;white-space:pre-wrap}.meter{height:5px;border-radius:10px;background:#26364d;overflow:hidden;margin:14px 0}.meter span{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+.call{display:flex;align-items:center;justify-content:center;gap:16px;padding:22px 0}.avatar{width:76px;height:76px;border-radius:50%;background:#203b56;display:grid;place-items:center;font-size:30px}.callname{font-weight:700}.callsub{font-size:12px;color:var(--muted)}
+footer{text-align:center;color:#71839b;font-size:11px;margin:16px 0}
+</style>
+</head>
+<body>
+<main>
+ <header class="brand"><div class="logo">↗</div><div><h1>Direct P2P Voice</h1><p>Private browser-to-browser voice connection</p></div></header>
+ <section class="card">
+  <div class="status"><span id="dot" class="dot"></span><span id="status">Ready to create a private call</span></div>
+  <section id="home">
+   <h2>Your private voice room</h2>
+   <p>Create a one-time invitation link and share it with the person you want to call.</p>
+   <div class="actions"><button class="btn" id="create">Create call link</button></div>
+   <div class="note">No account, database, or call server is used. For a truly serverless connection, both people must exchange a small connection link: the invitation link, then the answer link. This is WebRTC peer-to-peer; network conditions may still prevent a direct connection.</div>
+  </section>
+  <section id="host" class="hidden">
+   <h2>Invitation ready</h2><p>Send this invitation link to the other person. Keep this page open while they join.</p>
+   <label class="label">Your invitation link</label><div id="invite" class="field"></div>
+   <div class="actions"><button class="btn" id="copyInvite">Copy invitation</button><button class="btn secondary" id="showAnswer">I received an answer link</button></div>
+   <div id="answerArea" class="hidden"><label class="label">Paste the answer link you received</label><input id="answerInput" class="field" placeholder="Paste the full answer link"><div class="actions"><button class="btn" id="acceptAnswer">Connect</button></div></div>
+   <div class="meter"><span id="meter"></span></div>
+  </section>
+  <section id="guest" class="hidden">
+   <h2>Join this voice call?</h2><p>You have received a private invitation. Allow microphone access to prepare your connection.</p>
+   <div class="actions"><button class="btn" id="join">Join call</button></div>
+   <div class="note">Your browser will request microphone access if permission has not already been granted. If access was previously blocked, change this site's microphone permission in your browser settings.</div>
+  </section>
+  <section id="guestAnswer" class="hidden">
+   <h2>You're nearly connected</h2><p>Send this answer link back to the person who invited you. Your call connects when they open it.</p>
+   <label class="label">Your answer link</label><div id="answerLink" class="field"></div>
+   <div class="actions"><button class="btn" id="copyAnswer">Copy answer link</button></div>
+  </section>
+  <section id="active" class="hidden">
+   <div class="call"><div class="avatar">♫</div><div><div class="callname">Peer connection</div><div class="callsub" id="callSub">Establishing secure audio…</div></div></div>
+   <div class="actions" style="justify-content:center"><button class="btn secondary" id="mute">Mute microphone</button><button class="btn danger" id="hangup">End call</button></div>
+   <audio id="remoteAudio" autoplay playsinline></audio>
+  </section>
+  <div id="error" class="error"></div>
+ </section>
+ <footer>Audio is exchanged directly when the network allows it. No service can guarantee zero interruptions.</footer>
+</main>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+let pc=null, localStream=null, role=null, room=null, muted=false;
+const rtcConfig={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+const sections=['home','host','guest','guestAnswer','active'];
+function show(which){sections.forEach(s=>$(s).classList.toggle('hidden',s!==which));}
+function status(msg,kind=''){ $('status').textContent=msg; $('dot').className='dot '+kind; }
+function fail(e){$('error').textContent=(e&&e.message)||String(e);status('Action needs attention','warn');}
+function clearError(){$('error').textContent='';}
+function encode(obj){const bytes=new TextEncoder().encode(JSON.stringify(obj));let bin='';bytes.forEach(b=>bin+=String.fromCharCode(b));return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function decode(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const bin=atob(s);const bytes=Uint8Array.from(bin,c=>c.charCodeAt(0));return JSON.parse(new TextDecoder().decode(bytes));}
+function makeLink(data){return location.href.split('#')[0]+'#'+encode(data);}
+function readLink(){if(!location.hash||location.hash.length<2)return null;try{return decode(location.hash.slice(1));}catch{return null;}}
+async function microphone(){if(!navigator.mediaDevices?.getUserMedia)throw new Error('Microphone access requires HTTPS or localhost, and a supported browser.');return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});}
+function newPeer(){
+ pc=new RTCPeerConnection(rtcConfig);
+ pc.ontrack=e=>{const audio=$('remoteAudio');audio.srcObject=e.streams[0];audio.play().catch(()=>{});};
+ pc.onconnectionstatechange=()=>{const s=pc.connectionState;status(s==='connected'?'Voice call connected':`Connection: ${s}`,s==='connected'?'live':'');$('callSub').textContent=s==='connected'?'Encrypted peer-to-peer audio':s; if(s==='connected')$('meter').style.width='100%';};
+ pc.oniceconnectionstatechange=()=>{if(pc.iceConnectionState==='failed')fail(new Error('A direct route could not be established. This network may require TURN relay support, which would not be fully serverless.'));};
+ return pc;
+}
+async function waitIce(){if(pc.iceGatheringState==='complete')return;await new Promise((resolve,reject)=>{const timer=setTimeout(resolve,12000);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timer);resolve();}});});}
+async function createCall(){
+ clearError();role='host';room=crypto.randomUUID();status('Preparing your invitation…','warn');
+ try{
+  localStream=await microphone();newPeer();localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  const offer=await pc.createOffer();await pc.setLocalDescription(offer);await waitIce();
+  const link=makeLink({type:'offer',room, sdp:pc.localDescription.sdp});
+  $('invite').textContent=link;show('host');status('Invitation ready — waiting for the other person','live');
+ }catch(e){fail(e);cleanup();}
+}
+async function joinCall(){
+ clearError();const data=readLink();if(!data||data.type!=='offer')return fail(new Error('This invitation link is invalid or incomplete.'));
+ role='guest';room=data.room;status('Requesting microphone access…','warn');
+ try{
+  localStream=await microphone();newPeer();localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  await pc.setRemoteDescription({type:'offer',sdp:data.sdp});
+  const answer=await pc.createAnswer();await pc.setLocalDescription(answer);await waitIce();
+  $('answerLink').textContent=makeLink({type:'answer',room,sdp:pc.localDescription.sdp});
+  show('guestAnswer');status('Answer created — send it to the caller','live');
+ }catch(e){fail(e);cleanup();}
+}
+async function acceptAnswer(){
+ clearError();try{
+  const raw=$('answerInput').value.trim();let data;
+  if(raw.includes('#')){const hash=raw.split('#').pop();data=decode(hash);}
+  else data=decode(raw);
+  if(data.type!=='answer'||data.room!==room)throw new Error('This answer link does not match your invitation.');
+  await pc.setRemoteDescription({type:'answer',sdp:data.sdp});show('active');status('Connecting to peer…','warn');
+ }catch(e){fail(e);}
+}
+function cleanup(){if(pc){pc.ontrack=null;pc.close();pc=null;}if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}}
+function endCall(){cleanup();$('remoteAudio').srcObject=null;muted=false;$('mute').textContent='Mute microphone';history.replaceState(null,'',location.pathname+location.search);show('home');status('Call ended');}
+$('create').onclick=createCall;
+$('copyInvite').onclick=()=>navigator.clipboard.writeText($('invite').textContent).then(()=>status('Invitation copied','live')).catch(()=>fail(new Error('Could not copy. Select and copy the link manually.')));
+$('showAnswer').onclick=()=> $('answerArea').classList.toggle('hidden');
+$('acceptAnswer').onclick=acceptAnswer;
+$('join').onclick=joinCall;
+$('copyAnswer').onclick=()=>navigator.clipboard.writeText($('answerLink').textContent).then(()=>status('Answer link copied','live')).catch(()=>fail(new Error('Could not copy. Select and copy the link manually.')));
+$('mute').onclick=()=>{if(!localStream)return;muted=!muted;localStream.getAudioTracks().forEach(t=>t.enabled=!muted);$('mute').textContent=muted?'Unmute microphone':'Mute microphone';};
+$('hangup').onclick=endCall;
+const incoming=readLink();
+if(incoming?.type==='offer'){show('guest');status('Private invitation received','live');}
+else if(incoming?.type==='answer'){show('home');status('Answer links must be opened by the caller on their invitation page','warn');}
+})();
+</script>
+</body>
+</html>
