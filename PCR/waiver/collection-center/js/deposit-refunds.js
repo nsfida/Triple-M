@@ -82,7 +82,7 @@ export function createDepositRefunds(app) {
   const panelTitle = document.getElementById('refundPanelTitle');
   const panelSub = document.getElementById('refundPanelSub');
   let rows = [], can = { add: false, edit: false, delete: false }, lastImport = null;
-  let loaded = false, loading = null, missing = false;
+  let loaded = false, loading = null, missing = false, loadError = '';
   let stage = 'due', table = null, sources = null, sourcesRange = '', cardRefunds = null, currentId = null, panelMode = 'refund', helperOnline = null;
   const settings = () => ({ refund_after_days: 30, merchant_id: '713585314000', from_name: 'Premium Car Rentals DMCC', from_email: 'contact@pcr.ae',
     cc: 'Premium Car Rentals (Accounts) <accounts@pcr.ae>; Premium Car Rentals (Billing Dept) <billing@pcr.ae>', signature: 'Accounts Department', ...(app.getRefundSettings() || {}) });
@@ -95,9 +95,10 @@ export function createDepositRefunds(app) {
     loading = (async () => {
       try {
         const data = await app.call('cc_refunds_list');
-        rows = (data.rows || []).map(enrich); can = data.can || can; lastImport = data.last_import || null; missing = false;
+        rows = (data.rows || []).map(enrich); can = data.can || can; lastImport = data.last_import || null; missing = false; loadError = '';
       } catch (e) {
-        if (e.missing) { missing = true; rows = []; } else app.showToast(`Refunds could not be loaded: ${e.message}`, true);
+        if (e.missing) { missing = true; rows = []; }
+        else loadError = /statement timeout|canceling statement/i.test(e.message) ? 'TIMEOUT' : e.message;
       }
       loaded = true; loading = null;
       render();
@@ -239,6 +240,12 @@ export function createDepositRefunds(app) {
     if (!loaded) { pane.innerHTML = '<div class="dpr-loading">Loading deposit refunds…</div>'; load(); return; }
     if (missing) {
       pane.innerHTML = `<div class="dpr-empty card"><h3>Deposit refunds are not set up yet</h3><p>Run <b>migrations/SQL_014.sql</b> in Supabase (SQL Editor → paste → Run), then refresh this page.</p></div>`;
+      return;
+    }
+    if (loadError) {
+      pane.innerHTML = `<div class="dpr-empty card"><h3>Deposit refunds could not be loaded</h3>
+        <p>${loadError === 'TIMEOUT' ? 'The database took too long to answer. Run <b>migrations/SQL_015.sql</b> in Supabase (SQL Editor → paste → Run) — it makes the refund list fast — then press Try again.' : esc(loadError)}</p>
+        <p style="margin-top:12px"><button type="button" class="sp-btn sp-btn-primary" data-rf="retry">Try again</button></p></div>`;
       return;
     }
     const counts = Object.fromEntries(STAGES.map(([k]) => [k, rows.filter(r => inStage(r, k)).length]));
@@ -930,6 +937,7 @@ export function createDepositRefunds(app) {
     if (a === 'bankfile') openBankFile();
     if (a === 'match') matchBank();
     if (a === 'helper') openHelper();
+    if (a === 'retry') { pane.innerHTML = '<div class="dpr-loading">Loading deposit refunds…</div>'; load(true); }
   });
   pane?.addEventListener('change', event => { if (event.target.id === 'rfFile' && event.target.files[0]) { importFile(event.target.files[0]); event.target.value = ''; } });
   panelFoot?.addEventListener('click', event => {
