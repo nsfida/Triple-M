@@ -1,4 +1,5 @@
-import { backend, hasSession, signOut as backendSignOut, LOGIN_URL } from './backend.js?v=cc-4';
+import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
+import { createDepositRefunds } from './deposit-refunds.js?v=33';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
 import { setupReceiptImport } from './receipt-import.js?v=20';
 import { createRefundMessenger } from './refunds.js?v=recon-8';
@@ -1163,16 +1164,30 @@ let companyManaged = false;
 const isMissingTable = error => /relation .* does not exist|schema cache|Could not find the table|42P01|PGRST205/i.test(`${error?.code || ''} ${error?.message || ''}`);
 
 let linkPayouts = {};
+let refundSettings = {};
+// Deposit refunds (v33): merchant ID, email Cc, refund-after days — stored like the company details
+async function saveRefundSettings(value) {
+  const next = { ...value };
+  if (companyManaged) {
+    const { error } = await supabase.from('app_settings').upsert({ key: 'deposit_refunds', value: next }, { onConflict: 'key' });
+    if (error) throw error;
+  } else {
+    localStorage.setItem('expense-vault:deposit-refunds', JSON.stringify(next));
+  }
+  refundSettings = next;
+}
 async function loadCompany() {
   try {
-    const { data, error } = await supabase.from('app_settings').select('key, value').in('key', ['company', 'link_payouts']);
+    const { data, error } = await supabase.from('app_settings').select('key, value').in('key', ['company', 'link_payouts', 'deposit_refunds']);
     if (error) throw error;
     companyManaged = true;
     companySettings = { ...DEFAULT_COMPANY, ...((data || []).find(row => row.key === 'company')?.value || {}) };
     linkPayouts = (data || []).find(row => row.key === 'link_payouts')?.value || {};
+    refundSettings = (data || []).find(row => row.key === 'deposit_refunds')?.value || {};
   } catch (_) {
     try { linkPayouts = JSON.parse(localStorage.getItem('expense-vault:link-payouts') || '{}') || {}; } catch (__) { linkPayouts = {}; }
     companyManaged = false;
+    try { refundSettings = JSON.parse(localStorage.getItem('expense-vault:deposit-refunds') || '{}') || {}; } catch (__) { refundSettings = {}; }
     try { companySettings = { ...DEFAULT_COMPANY, ...JSON.parse(localStorage.getItem('expense-vault:company') || '{}') }; } catch (__) { companySettings = { ...DEFAULT_COMPANY }; }
   }
 }
@@ -1457,12 +1472,13 @@ function makeEmptyReceivedRow() {
   return row;
 }
 
-const TAB_SECTION = { 'cash-vault': 'cash_vault', expenses: 'expenses', received: 'received', reports: 'reports' };
+const TAB_SECTION = { 'cash-vault': 'cash_vault', expenses: 'expenses', received: 'received', reports: 'reports', refunds: 'refunds' };
 // Reports needs view access to Expenses or Received (each part shows what the user may see).
-const canViewTab = tab => (tab === 'reports' ? (canView('received') || canView('expenses') || canView('cash_vault')) && perm('cc.reports', 'view') : canView(TAB_SECTION[tab]));
+const canViewTab = tab => (tab === 'reports' ? (canView('received') || canView('expenses') || canView('cash_vault')) && perm('cc.reports', 'view')
+  : tab === 'refunds' ? perm('cc.refunds', 'view') : canView(TAB_SECTION[tab]));
 
 function firstVisibleTab() {
-  return ['cash-vault', 'expenses', 'received', 'reports'].find(canViewTab) || 'cash-vault';
+  return ['cash-vault', 'expenses', 'received', 'reports', 'refunds'].find(canViewTab) || 'cash-vault';
 }
 
 // Hides the tabs (and buttons) the signed-in user has no access to.
@@ -1485,8 +1501,11 @@ function setActiveTab(tabName) {
   el('expensesPane').classList.toggle('hidden', tabName !== 'expenses');
   el('receivedPane').classList.toggle('hidden', tabName !== 'received');
   el('reportsPane').classList.toggle('hidden', tabName !== 'reports');
+  el('depositRefundsPane').classList.toggle('hidden', tabName !== 'refunds');
   document.body.classList.toggle('reports-active', tabName === 'reports');
+  document.body.classList.toggle('refunds-active', tabName === 'refunds');
   if (tabName === 'reports') reports.show(); else reports.hide?.();
+  if (tabName === 'refunds') depositRefunds.show();
   if (tabName === 'cash-vault') {
     if (!cashVaultLoaded && !cashVaultLoading) loadCashVault();
     else if (cashVaultLoaded) { renderCashPosition(); refreshCashSummary(); }
@@ -4374,6 +4393,24 @@ reports = createReports({
   getCompany: () => ({ ...companySettings }),
   messenger: refundMessenger,
   showToast
+});
+
+// Deposit refunds (v33) — Caryaati "To Refund" report → bank refund file → customer email
+const depositRefunds = createDepositRefunds({
+  call: callApi,
+  today: () => localDateString(),
+  showToast,
+  loadRefunds,
+  loadXLSX: () => import(new URL('./vendor/sheetjs/xlsx.js', import.meta.url).href),
+  receivedRows: () => (canView('received') ? receivedRows : []),
+  expenseRows: () => (canView('expenses') ? rows : []),
+  rowTotal: row => calculateTotal(row, RECEIVING_AMOUNT_FIELDS),
+  ensureReceivedLoaded: async () => { if (canView('received')) await ensureReceivedLoaded(); },
+  ensureExpensesLoaded: async () => { if (canView('expenses')) await ensureExpensesLoaded(); },
+  userName: () => currentUser?.name || currentUser?.label || '',
+  canSettings: () => canSettings(),
+  getRefundSettings: () => ({ ...refundSettings }),
+  saveRefundSettings
 });
 
 

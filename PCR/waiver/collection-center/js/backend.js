@@ -176,6 +176,18 @@ export async function signOut() {
 
 export function hasSession() { return Boolean(token()); }
 
+/** v33: any token-checked RPC (the session token is added) — returns the data or throws */
+export async function callApi(fn, params) {
+  const { data, error } = await api().rpc(fn, Object.assign({ p_token: token() }, params || {}));
+  if (error) {
+    const message = error.message || String(error);
+    if (/SESSION_EXPIRED/.test(message)) { setTimeout(() => expiredHandler(), 0); throw new Error('Your session has expired. Please sign in again.'); }
+    if (/Could not find the function|schema cache|does not exist/i.test(message)) { const e = new Error('MISSING_FUNCTION'); e.missing = true; throw e; }
+    throw new Error(message);
+  }
+  return data;
+}
+
 export const backend = {
   from: table => new Query(table),
   rpc,

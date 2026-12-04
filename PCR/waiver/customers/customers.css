@@ -249,3 +249,29 @@ a.cu-kpi { color: inherit; text-decoration: none; }
 .spacer { flex: 1; }
 .mini-item .grow { display: grid; }
 .mini-item .grow small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ===== v33 · side panels (profile drawer + form drawer on top) ===== */
+.cu-drawer { width: min(1060px, calc(100vw - 48px)); }
+.cu-drawer.cu-side-profile { width: min(1060px, calc(100vw - 48px)); }
+.cu-drawer.cu-side-wide { width: min(760px, 100vw); }
+.cu-drawer.cu-side-mid { width: min(620px, 100vw); }
+.cu-drawer.cu-side-narrow { width: min(460px, 100vw); }
+.cu-scrim-form { z-index: 70; }
+.cu-drawer-form { z-index: 71; box-shadow: -24px 0 60px rgba(8, 12, 24, .28); }
+.cu-dr-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 56px 14px 20px; }
+.cu-dr-title { min-width: 0; }
+.cu-dr-title h3 { font-size: 15.5px; font-weight: 650; letter-spacing: -.01em; }
+.cu-dr-title p { margin-top: 3px; color: var(--muted); font-size: 12px; }
+.cu-dr-body { padding: 16px 20px 28px; }
+.cu-drawer-form .cu-dr-body { display: grid; gap: 14px; align-content: start; }
+.cu-dr-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 20px 14px; border-top: 1px solid var(--border); background: var(--surface); box-shadow: 0 -8px 20px rgba(8, 12, 24, .05); }
+.cu-dr-foot .spacer { flex: 1; }
+.cu-drawer .cu-head { box-shadow: none; }
+.cu-drawer .cu-prof { grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); }
+.cu-drawer .cu-pk-list { max-height: calc(100vh - 300px); }
+body.cu-side-open { overflow: hidden; }
+.cu-drawer .cu-dr-body > .cu-back { margin-bottom: 2px; }
+@media (max-width: 980px) { .cu-drawer .cu-prof, .cu-drawer .cu-cols { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .cu-drawer, .cu-drawer.cu-side-profile { width: 100vw; } .cu-dr-body { padding: 12px 12px 24px; } }
+.cu-dr-foot > .muted.small { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cu-dr-foot > .muted.small + .spacer { display: none; }

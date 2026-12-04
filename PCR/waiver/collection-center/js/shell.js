@@ -10,6 +10,7 @@
     expenses: ['Expenses', 'Excel-style expenses register · every change saves automatically'],
     received: ['Received', 'Incoming collections register · every change saves automatically'],
     reports: ['Reports', 'Collections, refunds, link payouts, cash book and expenses'],
+    refunds: ['Refunds', 'Deposit refunds: Caryaati report → bank refund file → customer email'],
     summary: ['Summary', 'Day by day, like the summary sheet: cash, collections, bank settlements and charges']
   };
 

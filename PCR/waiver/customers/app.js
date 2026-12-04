@@ -261,7 +261,7 @@ const App = {
     $('#addCompanyBtn').addEventListener('click', () => Form.company(null));
     Search.bind();
     document.addEventListener('keydown', e => {
-      if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && $('#modalWrap').hidden) { e.preventDefault(); $('#gsInput').focus(); }
+      if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && $('#modalWrap').hidden && !Side.top()) { e.preventDefault(); $('#gsInput').focus(); }
     });
     // any element with data-open-customer / data-open-company opens it (Ctrl+click = new tab)
     document.addEventListener('click', e => {
@@ -279,20 +279,47 @@ const App = {
     if (v === 'import' && !canC('import')) v = 'dashboard';
     if (v === 'activity' && !can('cu.activity')) v = 'dashboard';
     if ((v === 'companies' || v === 'company') && !canCo('view')) v = 'dashboard';
-    S.view = v;
-    const navKey = v === 'customers' ? (parts[1] || 'all') : v === 'company' ? 'companies' : v === 'customer' ? '' : v;
+    // v33: a customer / company profile opens in a side panel over the list
+    if (v === 'customer' || v === 'company') {
+      if (S.missingSql) { this.showView('dashboard', [], force); return; }
+      if (!S.underView) { S.underHash = v === 'company' ? '#/companies' : '#/customers/all'; this.showView(v === 'company' ? 'companies' : 'customers', v === 'company' ? [] : ['all']); }
+      else if (force) this.showView(S.underView, S.underParts, 'keep');
+      this.openProfile(v, parts.slice(1), force);
+      return;
+    }
+    if (Side.isOpen('view')) Side.close('view', true);
+    S.drawer = null;
+    S.underHash = location.hash || '#/dashboard';
+    this.showView(v, parts.slice(1), force);
+  },
+  showView(v, rest, force) {
+    S.view = v; S.underView = v; S.underParts = rest;
+    const navKey = v === 'customers' ? (rest[0] || 'all') : v;
     $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === navKey));
     $$('.view').forEach(sec => sec.classList.toggle('active', sec.id === 'view-' + v));
     let meta = VIEW_META[v];
-    if (v === 'customers') { const t = LIST_TABS[parts[1]] || LIST_TABS.all; meta = [t[0], t[1]]; }
+    if (v === 'customers') { const t = LIST_TABS[rest[0]] || LIST_TABS.all; meta = [t[0], t[1]]; }
     $('#pageTitle').textContent = meta[0]; $('#pageSub').textContent = meta[1];
     Shell.title(meta[0]);
     const el = $('#view-' + v);
     if (S.missingSql) { el.innerHTML = missingHtml(); return; }
-    Views[v](el, parts.slice(1), force);
-    if (!['customer', 'company'].includes(v) || force !== 'keep') { $('.views').scrollTop = 0; window.scrollTo(0, 0); }
+    Views[v](el, rest, force);
+    if (force !== 'keep') { $('.views').scrollTop = 0; window.scrollTo(0, 0); }
   },
-  refreshView() { if (S.view && Views[S.view]) this.route('keep'); }
+  openProfile(v, rest, force) {
+    const id = +rest[0];
+    const fresh = !Side.isOpen('view') || S.drawer !== v || S.drawerId !== id;
+    S.drawer = v; S.drawerId = id;
+    if (!Side.isOpen('view')) {
+      Side.open('view', { size: 'cu-side-profile', title: v === 'company' ? 'Company' : 'Customer profile', sub: '',
+        body: '<div class="skeleton" style="height:140px"></div><div class="skeleton" style="height:320px"></div>',
+        onClose: () => { S.drawer = null; S.drawerId = null; if (/^#\/(customer|company)\//.test(location.hash)) location.hash = S.underHash || '#/customers/all'; } });
+    }
+    const body = Side.body('view');
+    if (fresh && force !== 'keep') body.scrollTop = 0;
+    Views[v](body, rest, force);
+  },
+  refreshView() { if (S.drawer) this.route('keep'); else if (S.view && Views[S.view]) this.route('keep'); }
 };
 function missingHtml() {
   return `<div class="card empty-state"><div class="dz-ico">${icon('database')}</div><h3>Run the new database update first</h3>
@@ -455,6 +482,60 @@ function fmtEidTyping(v) {
 const eidOk = v => /^784\d{12}$/.test(String(v || '').replace(/\D/g, ''));
 
 /* ------------------------------ forms ------------------------------ */
+
+/* ------------------------------ side panels (v33) ------------------------------
+   Two stacked drawers from the right, like the Deposit Waiver contract drawer:
+   level "view" shows a customer or company profile over the list (the list stays
+   underneath), level "form" opens on top of it for new / edit / add-driver /
+   pick forms. Modal.confirm still opens above both. Esc closes the top one.     */
+const Side = {
+  lv: {},
+  el(level) {
+    if (this.lv[level]) return this.lv[level];
+    const scrim = document.createElement('div'); scrim.className = `scrim cu-scrim cu-scrim-${level}`; scrim.hidden = true;
+    const dr = document.createElement('aside'); dr.className = `drawer cu-drawer cu-drawer-${level}`; dr.setAttribute('role', 'dialog'); dr.setAttribute('aria-modal', 'true');
+    document.body.append(scrim, dr);
+    scrim.addEventListener('mousedown', () => this.close(level));
+    this.lv[level] = { scrim, dr, onClose: null };
+    return this.lv[level];
+  },
+  isOpen(level) { const x = this.lv[level]; return !!(x && x.dr.classList.contains('open')); },
+  /** same options as Modal.open; returns the drawer element */
+  open(level, { title = '', sub = '', body = '', foot = '', size = '', onOpen, onClose, head = '' }) {
+    const x = this.el(level);
+    x.onClose = onClose || null;
+    x.dr.className = `drawer cu-drawer cu-drawer-${level} ${size}`;
+    x.dr.innerHTML = `<div class="dr-head cu-dr-head">${head || `<div class="cu-dr-title"><h3>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div>`}<button class="icon-btn ghost close" data-side-close title="Close (Esc)">${icon('x')}</button></div>
+      <div class="dr-body cu-dr-body">${body}</div>${foot ? `<div class="cu-dr-foot">${foot}</div>` : ''}`;
+    x.scrim.hidden = false;
+    requestAnimationFrame(() => x.dr.classList.add('open'));
+    $$('[data-side-close]', x.dr).forEach(b => b.addEventListener('click', () => this.close(level)));
+    $$('[data-close]', x.dr).forEach(b => b.addEventListener('click', () => this.close(level)));
+    document.body.classList.add('cu-side-open');
+    if (onOpen) onOpen(x.dr);
+    if (level === 'form') { const f = x.dr.querySelector('.cu-dr-body input:not([type=hidden]):not([disabled]),.cu-dr-body textarea,.cu-dr-body select'); if (f) setTimeout(() => f.focus(), 120); }
+    return x.dr;
+  },
+  body(level) { return $('.cu-dr-body', this.el(level).dr); },
+  title(level, title, sub) { const x = this.lv[level]; if (!x) return; const h = $('.cu-dr-title h3', x.dr), p = $('.cu-dr-title p', x.dr); if (h) h.innerHTML = title; if (p) p.innerHTML = sub || ''; else if (sub) $('.cu-dr-title', x.dr).insertAdjacentHTML('beforeend', `<p>${sub}</p>`); },
+  close(level, silent) {
+    const x = this.lv[level];
+    if (!x || !x.dr.classList.contains('open')) return;
+    x.dr.classList.remove('open'); x.scrim.hidden = true;
+    setTimeout(() => { if (!x.dr.classList.contains('open')) x.dr.innerHTML = ''; }, 340);
+    if (!this.isOpen('view') && !this.isOpen('form')) document.body.classList.remove('cu-side-open');
+    const f = x.onClose; x.onClose = null;
+    if (f && !silent) f();
+  },
+  top() { return this.isOpen('form') ? 'form' : this.isOpen('view') ? 'view' : null; }
+};
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !$('#modalWrap').hidden) return;
+  const t = Side.top(); if (!t) return;
+  if (document.querySelector('.cu-pick') || (e.target.closest && e.target.closest('.dd.open, #globalSearch'))) return;
+  e.preventDefault(); Side.close(t);
+});
+
 const Form = {
   /** Customer / additional driver form. main = main customer (for a new additional driver). focus = missing keys to highlight. */
   async customer(id, { main = null, focus = null, tab = null } = {}) {
@@ -522,10 +603,10 @@ const Form = {
       <div class="cu-pane" data-pane="notes"><label class="field"><span>Notes</span><textarea class="input" name="notes" rows="6" maxlength="4000" placeholder="Anything worth knowing about this customer">${esc(v('notes'))}</textarea></label>
         ${c.mobile_raw ? `<div class="notice amber mt">${icon('alert')}<span>Mobile as imported: <b class="mono">${esc(c.mobile_raw)}</b> — it could not be read as a phone number. Enter the correct number on the General tab.</span></div>` : ''}</div>
     </div>`;
-    Modal.open({
+    Side.open('form', {
       title: isNew ? (driver ? 'Add additional driver' : 'New customer') : `Edit ${driver ? 'driver' : 'customer'} · ${esc(c.name)}`,
       sub: isNew ? 'Name, mobile and nationality are needed; documents can be completed later.' : `Last updated ${esc(ago(c.updated_at))}${c.updated_by ? ' by ' + esc(c.updated_by) : ''}`,
-      size: 'wide cu-modal', body,
+      size: 'cu-side-wide', body,
       foot: `<span class="muted small" id="cuFootNote"></span><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="cuSave">${icon('check')}${isNew ? (driver ? 'Add driver' : 'Create customer') : 'Save changes'}</button>`,
       onOpen: m => this.bindCustomer(m, c, { isNew, main, focus, tab, cat })
     });
@@ -624,13 +705,13 @@ const Form = {
         patch = {};
         Object.keys(d).forEach(k => { const a = c[k] == null ? '' : String(c[k]), b = d[k] == null ? '' : String(d[k]); if (k === 'eid_no' ? a.replace(/\D/g, '') !== b.replace(/\D/g, '') || (!eidOk(b) && a !== b) : a !== b) patch[k] = d[k]; });
         if (d.whatsapp_same === false) { patch.whatsapp_cc = d.whatsapp_cc; patch.whatsapp_no = d.whatsapp_no; }
-        if (!Object.keys(patch).length) { Modal.close(); return Toast.info ? Toast.info('No changes') : Toast.ok('No changes'); }
+        if (!Object.keys(patch).length) { Side.close('form'); return Toast.info ? Toast.info('No changes') : Toast.ok('No changes'); }
       }
       const btn = $('#cuSave', m); btn.disabled = true;
       try {
         const r = await API.call('cu_save', { p_id: isNew ? null : c.id, p_data: patch, p_driver_of: main ? main.id : null });
         Data.upsert(r);
-        Modal.close();
+        Side.close('form');
         Toast.ok(isNew ? (main ? 'Additional driver added' : 'Customer created') : 'Saved', r.complete ? `${r.name} · profile complete` : `${r.name} · ${r.missing.length} item${r.missing.length === 1 ? '' : 's'} still missing`);
         if (isNew && !main) location.hash = '#/customer/' + r.id;
         else App.refreshView();
@@ -647,8 +728,8 @@ const Form = {
     const v = k => full[k] == null ? '' : full[k];
     const mobileCc = full.mobile_cc || (full.mobile ? (C.splitDial(full.mobile) || {}).cc : '') || '971';
     const mobileNo = full.mobile_no || (full.mobile ? (C.splitDial(full.mobile) || {}).no : '') || '';
-    Modal.open({
-      title: id ? `Edit company · ${esc(full.name)}` : 'New company', sub: 'Only the company name is required.', size: 'cu-modal',
+    Side.open('form', {
+      title: id ? `Edit company · ${esc(full.name)}` : 'New company', sub: 'Only the company name is required.', size: 'cu-side-mid',
       body: `<div class="form-grid cu-g2" id="coForm">
         <label class="field cu-span2"><span>Company name <i class="req">*</i></span><input class="input" name="name" value="${esc(v('name'))}" maxlength="200" autocomplete="off"></label>
         <label class="field"><span>Company TRN</span><input class="input mono" name="trn" value="${esc(v('trn'))}" maxlength="20" inputmode="numeric" placeholder="15 digits"></label>
@@ -668,7 +749,7 @@ const Form = {
           if (d.trn && !/^\d{15}$/.test(d.trn.replace(/\s/g, '')) && !(await Modal.confirm('TRN is not 15 digits', 'A UAE TRN has 15 digits. Save it anyway?', 'Save anyway'))) return;
           try {
             const r = await API.call('cu_save_company', { p_id: id || null, p_data: d });
-            await Data.load(); Modal.close();
+            await Data.load(); Side.close('form');
             Toast.ok(id ? 'Company saved' : 'Company created', r.name);
             if (!id) location.hash = '#/company/' + r.id; else App.refreshView();
           } catch (e) { Toast.err('Not saved', errMsg(e)); }
@@ -680,8 +761,8 @@ const Form = {
   /** choose customers (multi) — used to assign customers to a company */
   pickCustomers({ title, sub, exclude = new Set(), okLabel = 'Assign', onOk, withRole = false }) {
     let q = '', chosen = new Set();
-    Modal.open({
-      title, sub, size: 'wide cu-modal',
+    Side.open('form', {
+      title, sub, size: 'cu-side-mid',
       body: `<div class="cu-pk"><div class="dt-search cu-pk-s">${icon('search')}<input type="search" id="pkQ" placeholder="Name, mobile, email, Emirates ID, passport…" autocomplete="off"></div>
         <div class="cu-pk-list" id="pkList"></div>${withRole ? `<label class="field mt-sm"><span>Role in the company (optional)</span><input class="input" id="pkRole" placeholder="e.g. Employee, Director, Driver" maxlength="60"></label>` : ''}</div>`,
       foot: `<span class="muted small" id="pkN">Nothing selected</span><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="pkOk" disabled>${icon('check')}${okLabel}</button>`,
@@ -697,7 +778,7 @@ const Form = {
         };
         $('#pkQ', m).addEventListener('input', U.debounce(e => { q = e.target.value.trim(); paint(); }, 120));
         $('#pkList', m).addEventListener('change', e => { const cb = e.target.closest('[data-id]'); if (!cb) return; const id = +cb.dataset.id; cb.checked ? chosen.add(id) : chosen.delete(id); cb.closest('.cu-pk-i').classList.toggle('on', cb.checked); $('#pkN', m).textContent = chosen.size ? `${chosen.size} selected` : 'Nothing selected'; $('#pkOk', m).disabled = !chosen.size; });
-        $('#pkOk', m).addEventListener('click', async () => { const role = withRole ? $('#pkRole', m).value.trim() : null; const ok = await onOk([...chosen], role); if (ok !== false) Modal.close(); });
+        $('#pkOk', m).addEventListener('click', async () => { const role = withRole ? $('#pkRole', m).value.trim() : null; const ok = await onOk([...chosen], role); if (ok !== false) Side.close('form'); });
         paint();
       }
     });
@@ -706,8 +787,8 @@ const Form = {
   pickCompany({ title, sub, exclude = new Set(), okLabel = 'Choose', onOk }) {
     const list = S.companies.filter(co => !exclude.has(co.id));
     if (!list.length) return Toast.warn('No other company', canCo('add') ? 'Create the company first.' : 'Ask someone to create the company first.');
-    Modal.open({
-      title, sub, size: 'narrow',
+    Side.open('form', {
+      title, sub, size: 'cu-side-narrow',
       body: `<div class="dt-search cu-pk-s">${icon('search')}<input type="search" id="pcQ" placeholder="Search companies…" autocomplete="off"></div><div class="cu-pk-list" id="pcList" style="max-height:320px"></div>`,
       foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="pcOk" disabled>${okLabel}</button>`,
       onOpen: m => {
@@ -715,7 +796,7 @@ const Form = {
         const paint = q => { $('#pcList', m).innerHTML = list.filter(co => !q || co.name.toLowerCase().includes(q)).map(co => `<label class="cu-pk-i ${sel === co.id ? 'on' : ''}"><input type="radio" name="pc" value="${co.id}" ${sel === co.id ? 'checked' : ''} hidden><span class="cu-av t-violet">${icon('building')}</span><span class="grow"><b>${esc(co.name)}</b><small>${U.plural(co.members || 0, 'customer')}${co.trn ? ' · TRN ' + esc(co.trn) : ''}</small></span></label>`).join('') || '<div class="muted small cu-pk-e">No company matches.</div>'; };
         $('#pcQ', m).addEventListener('input', e => paint(e.target.value.trim().toLowerCase()));
         $('#pcList', m).addEventListener('change', e => { sel = +e.target.value; $$('.cu-pk-i', m).forEach(x => x.classList.toggle('on', +$('input', x).value === sel)); $('#pcOk', m).disabled = false; });
-        $('#pcOk', m).addEventListener('click', async () => { const ok = await onOk(sel); if (ok !== false) Modal.close(); });
+        $('#pcOk', m).addEventListener('click', async () => { const ok = await onOk(sel); if (ok !== false) Side.close('form'); });
         paint('');
       }
     });
@@ -919,11 +1000,12 @@ const Views = {
     if (!S.company || S.company.company.id !== id) el.innerHTML = '<div class="skeleton" style="height:160px"></div>';
     let d;
     try { d = await API.call('cu_company_get', { p_id: id }); } catch (e) { el.innerHTML = `<div class="card empty-state"><h3>Company not found</h3><p>${esc(errMsg(e))}</p><a class="btn" href="#/companies">Back to companies</a></div>`; return; }
+    if (S.drawer !== 'company' || S.drawerId !== id) return;
+    Side.title('view', 'Company', `${U.plural(d.members.filter(x => !x.archived).length, 'customer')}`);
     S.company = d;
     const co = d.company, members = d.members.filter(x => !x.archived);
     const mob = co.mobile_no ? (co.mobile_cc || '') + co.mobile_no : '';
     el.innerHTML = `
-      <a class="cu-back" href="#/companies">${icon('arrow-right')}All companies</a>
       <div class="card cu-head">
         <span class="cu-av lg t-violet">${icon('building')}</span>
         <div class="grow"><h2>${esc(co.name)}${co.archived ? ' <span class="chip t-slate">Archived</span>' : ''}</h2>
@@ -1026,13 +1108,12 @@ const Views = {
     let d;
     try { d = await API.call('cu_get', { p_id: id }); }
     catch (e) { el.innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('people')}</div><h3>Customer not found</h3><p>${esc(errMsg(e))}</p><a class="btn" href="#/customers/all">All customers</a></div>`; return; }
-    if (S.view !== 'customer') return;
+    if (S.drawer !== 'customer' || S.drawerId !== id) return;
     S.profile = d;
     const c = d.customer, isDriver = !!c.driver_of;
     if (!c.archived) Data.upsert(c);
     const row = S.byId.get(c.id) || Data.enrich(Object.assign({ companies: [], missing: c.missing }, c, { mobile: c.mobile_no ? c.mobile_cc + c.mobile_no : '', residence: c.residence_country, verified: c.category_verified }));
-    $('#pageTitle').textContent = c.name; Shell.title(c.name);
-    $('#pageSub').textContent = isDriver ? `Additional driver of ${(d.main || {}).name || ''}` : 'Customer profile';
+    Side.title('view', isDriver ? 'Additional driver' : 'Customer profile', isDriver ? `of ${esc((d.main || {}).name || '')}` : (c.caryaati_id ? `Caryaati #${esc(c.caryaati_id)}` : ''));
     const pct = completion(c), missing = missingList(c), opt = optionalMissing(row);
     const mob = c.mobile_no ? c.mobile_cc + c.mobile_no : '';
     const wa = c.whatsapp_same === false ? (c.whatsapp_no ? (c.whatsapp_cc || '') + c.whatsapp_no : '') : mob;
@@ -1053,7 +1134,7 @@ const Views = {
     const idDocs = ['eid', 'passport', 'id2'].map(k => docCard(k) || (reqDocs(cat).includes(k) ? emptyDoc(k) : '')).join('');
     const dlDocs = ['dl', 'idl'].map(k => docCard(k) || (reqDocs(cat).includes(k) ? emptyDoc(k) : '')).join('');
     el.innerHTML = `
-      ${isDriver ? `<a class="cu-back" href="#/customer/${c.driver_of}">${icon('arrow-right')}${esc((d.main || {}).name || 'Main customer')}</a>` : `<a class="cu-back" href="#/customers/all">${icon('arrow-right')}All customers</a>`}
+      ${isDriver ? `<a class="cu-back" href="#/customer/${c.driver_of}">${icon('arrow-right')}${esc((d.main || {}).name || 'Main customer')}</a>` : ''}
       ${c.archived ? `<div class="notice amber">${icon('archive')}<span>This ${isDriver ? 'additional driver' : 'customer'} is <b>archived</b> (${esc(U.fmtTS(c.archived_at))}${c.archived_by ? ' by ' + esc(c.archived_by) : ''}). The profile is kept; restore it to use it again.</span></div>` : ''}
       <div class="card cu-head">
         ${avatar(row, 'lg')}
