@@ -1032,7 +1032,7 @@ body.reordering-rows, body.reordering-rows * { cursor: grabbing !important; user
 .cc-root .rp-loading { display: flex; align-items: center; gap: 10px; padding: 40px; justify-content: center; color: var(--muted); font-size: 13px}
 .cc-root .rp-spinner { width: 18px; height: 18px; border: 2px solid color-mix(in srgb, var(--green) 30%, var(--surface)); border-top-color: var(--accent); border-radius: 50%; animation: rp-spin .8s linear infinite}
 @keyframes rp-spin{ to { transform: rotate(360deg); } }
-.cc-root .rp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px}
+.cc-root .rp-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px}
 .cc-root .rp-kpi { display: grid; gap: 4px; padding: 14px 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); box-shadow: 0 1px 2px color-mix(in srgb, var(--brand) 4%, transparent); min-width: 0}
 .cc-root .rp-kpi span { font: 600 9.5px var(--mono); letter-spacing: .6px; text-transform: uppercase; color: var(--muted)}
 .cc-root .rp-kpi strong { font: 700 clamp(17px, 1.6vw, 23px) var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis}
@@ -1743,3 +1743,6 @@ th.cf-active { color: var(--brand-ink, var(--brand)) !important; }
 .cc-root .fit-table .cf-btn { right: 1px; bottom: 1px; transform: none; width: 11px; height: 11px; opacity: 0; }
 .cc-root .fit-table .cf-btn svg { width: 8px; height: 8px; }
 .cc-root .fit-table th:hover > .cf-btn, .cc-root .fit-table .cf-open > .cf-btn, .cc-root .fit-table .cf-btn.on { opacity: 1; }
+
+/* v30.1: 5 key figures a row; 3 on medium screens */
+@media (min-width: 1201px) and (max-width: 1350px) { .cc-root .rp-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

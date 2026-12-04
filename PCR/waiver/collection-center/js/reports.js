@@ -367,15 +367,19 @@ export function createReports(app) {
     for (let i = 0; i < 7; i += 1) {
       const date = addDays(weekStart, i);
       const rowsOfDay = app.canViewReceived() ? app.receivedRows().filter(row => row.entry_date === date && channelOf(row.transaction_type) === 'link') : [];
-      const gross = rowsOfDay.reduce((sum, row) => sum + rowCents(row, receivedFields), 0);
+      const received = rowsOfDay.reduce((sum, row) => sum + rowCents(row, receivedFields), 0);
       const t = byDate.get(date);
-      const actual = t && t.linkReport != null && t.linkFees != null;
-      const fees = actual ? Math.round(gross * (t.linkReport ? t.linkFees / t.linkReport : 0)) : rate != null ? Math.round(gross * rate) : 0;
-      days.push({ date, count: rowsOfDay.length, gross, fees, net: gross - fees, actual, reportGross: t?.linkReport ?? null, future: date > app.today() });
+      // v30.1: a day with a saved link report uses the provider's own figures (what is really paid out —
+      // the same as the Summary's "Received in bank → Link"); other days are estimated from Received.
+      const actual = Boolean(t && t.linkReport != null);
+      const gross = actual ? t.linkReport : received;
+      const net = actual ? (t.linkNet != null ? t.linkNet : t.linkReport - (t.linkFees || 0)) : received - (rate != null ? Math.round(received * rate) : 0);
+      days.push({ date, count: rowsOfDay.length, gross, fees: gross - net, net, actual, received, future: date > app.today() });
     }
     const gross = days.reduce((sum, d) => sum + d.gross, 0);
     const fees = days.reduce((sum, d) => sum + d.fees, 0);
-    return { weekStart, weekEnd: addDays(weekStart, 6), payout: payoutDate(weekStart), days, gross, fees, net: gross - fees, count: days.reduce((sum, d) => sum + d.count, 0), estimated: days.some(d => d.gross && !d.actual), rate };
+    const net = days.reduce((sum, d) => sum + d.net, 0);
+    return { weekStart, weekEnd: addDays(weekStart, 6), payout: payoutDate(weekStart), days, gross, fees, net, count: days.reduce((sum, d) => sum + d.count, 0), estimated: days.some(d => d.gross && !d.actual), rate };
   }
 
   function linkPayoutHtml() {
@@ -433,7 +437,7 @@ export function createReports(app) {
         </div>
         <table class="rp-table">
           <thead><tr><th>Day</th><th class="num">Payments</th><th class="num">Gross</th><th class="num">Charges</th><th class="num">Net</th><th>Source</th></tr></thead>
-          <tbody>${shown.days.map(day => `<tr class="${day.future ? 'rp-future' : ''}"><td>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][shown.days.indexOf(day)]} ${dmy(day.date)}</td><td class="num">${day.count || ''}</td><td class="num">${day.gross ? money(day.gross) : ''}</td><td class="num">${day.fees ? `−${money(day.fees)}` : ''}</td><td class="num">${day.gross ? money(day.net) : ''}</td><td>${day.gross ? (day.actual ? '<span class="rp-pill ok">from link report</span>' : '<span class="rp-pill warn">charges estimated</span>') : ''}${day.actual && day.reportGross != null && day.reportGross !== day.gross ? ` <small>report ${money(day.reportGross)}</small>` : ''}</td></tr>`).join('')}</tbody>
+          <tbody>${shown.days.map(day => `<tr class="${day.future ? 'rp-future' : ''}"><td>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][shown.days.indexOf(day)]} ${dmy(day.date)}</td><td class="num">${day.count || ''}</td><td class="num">${day.gross ? money(day.gross) : ''}</td><td class="num">${day.fees ? `−${money(day.fees)}` : ''}</td><td class="num">${day.gross ? money(day.net) : ''}</td><td>${day.gross ? (day.actual ? '<span class="rp-pill ok">from link report</span>' : '<span class="rp-pill warn">charges estimated</span>') : ''}${day.actual && day.received !== day.gross ? ` <small title="Link payments entered in Received for this day">Received ${money(day.received)}</small>` : ''}</td></tr>`).join('')}</tbody>
           <tfoot><tr><td>Expected payout ${dmy(shown.payout)}</td><td class="num">${shown.count}</td><td class="num">${money(shown.gross)}</td><td class="num">−${money(shown.fees)}</td><td class="num">${money(shown.net)}</td><td>${status(shown)}</td></tr></tfoot>
         </table>
         <details class="rp-history"><summary>Last 8 weeks</summary>
@@ -509,14 +513,15 @@ export function createReports(app) {
     const actual = d.receivedTotal - d.charges - (d.refundsCents - d.refundFees);
     if (showReceived) {
       out.push(['Total collection', d.receivedTotal, `${d.received.length} entries · without withdraw & sold cars`]);
-      out.push(['Received in bank', d.channels.card.cents + d.channels.bank.cents + d.channels.other.cents, `card machine ${money(d.channels.card.cents)} · bank transfer ${money(d.channels.bank.cents + d.channels.other.cents)}`]);
+      out.push(['Card payments', d.channels.card.cents, `${d.channels.card.count} entries · card machine (POS)`]);
+      out.push(['Bank transfer', d.channels.bank.cents + d.channels.other.cents, `${d.channels.bank.count + d.channels.other.count} entries`]);
       out.push(['Link payment', d.channels.link.cents, `${d.channels.link.count} entries`]);
       out.push(['Cash received', d.channels.cash.cents, `${d.channels.cash.count} entries · without withdraw & sold cars`]);
       out.push(['Bank & link charges', -d.charges, `${pct(d.charges, d.channels.card.cents + d.channels.link.cents)} of card + link`]);
       if (d.refundsCents) out.push(['Card refunds (net of fees back)', -(d.refundsCents - d.refundFees), `${d.refunds.length} refunds · fees back ${money(d.refundFees)}`]);
       out.push(['Actual received', actual, 'total collection − charges − card refunds']);
       if (showExpenses) out.push(['Expenses', -d.expensesTotal, `${d.expenses.length} entries · cash ${money(d.expensesCash)}`], ['Net received', actual - d.expensesTotal, 'actual received − expenses']);
-      out.push(['Withdraw & sold cars (not revenue)', d.nonRevenue.cents, NON_REVENUE.map(([label, field]) => `${label} ${money(d.nonRevenue.byField[field] || 0)}`).join(' · ') + ' · counted in Cash Vault']);
+      NON_REVENUE.forEach(([label, field]) => out.push([`${label} (not revenue)`, d.nonRevenue.byField[field] || 0, 'counted in Cash Vault']));
     } else {
       out.push(['Card refunds', -d.refundsCents, `${d.refunds.length} refunds`]);
       if (showExpenses) out.push(['Expenses', -d.expensesTotal, `${d.expenses.length} entries · cash ${money(d.expensesCash)}`]);
@@ -691,8 +696,6 @@ export function createReports(app) {
     const vat = d.byReceivedColumn.vat || 0;
     const channelRows = CHANNELS.filter(channel => d.channels[channel.key].count || channel.key !== 'other');
     const charges = { card: d.recon.posFees, link: d.recon.linkFees };
-    const bankIn = d.channels.card.cents + d.channels.bank.cents + d.channels.other.cents;
-    const bankInPrev = p.channels.card.cents + p.channels.bank.cents + p.channels.other.cents;
     const actual = d.receivedTotal - d.charges - (d.refundsCents - d.refundFees);
     const actualPrev = p.receivedTotal - p.charges - (p.refundsCents - p.refundFees);
     const showReceived = app.canViewReceived();
@@ -718,13 +721,15 @@ export function createReports(app) {
       <div class="rp-kpis">
         ${showReceived ? `
         ${kpi('Total collection', d.receivedTotal, `${d.received.length} entries · without withdraw &amp; sold cars`, { prev: p.receivedTotal, tone: 'green' })}
-        ${kpi('Received in bank', bankIn, `card machine ${short(d.channels.card.cents)} · bank transfer ${short(d.channels.bank.cents + d.channels.other.cents)}`, { prev: bankInPrev })}
+        ${kpi('Card payments', d.channels.card.cents, `${d.channels.card.count} entries · card machine (POS)`, { prev: p.channels.card.cents })}
+        ${kpi('Bank transfer', d.channels.bank.cents + d.channels.other.cents, `${d.channels.bank.count + d.channels.other.count} entries${d.channels.other.count ? ` · incl. other types ${short(d.channels.other.cents)}` : ''}`, { prev: p.channels.bank.cents + p.channels.other.cents })}
         ${kpi('Link payment', d.channels.link.cents, `${d.channels.link.count} entries · paid out weekly`, { prev: p.channels.link.cents })}
         ${kpi('Cash received', d.channels.cash.cents, `${d.channels.cash.count} entries · without withdraw &amp; sold cars`, { prev: p.channels.cash.cents })}
         ${kpi('Bank &amp; link charges', d.charges, `${pct(d.charges, d.channels.card.cents + d.channels.link.cents)} of card + link · ${d.recon.days} reconciled day${d.recon.days === 1 ? '' : 's'}${d.refundsCents ? ` · card refunds ${short(d.refundsCents)}` : ''}`, { tone: 'red', prev: p.charges, invert: true })}
         ${kpi('Actual received', actual, 'total collection − charges − card refunds', { tone: 'blue', prev: actualPrev })}
         ${showExpenses ? kpi('Net received', actual - d.expensesTotal, `actual received − expenses ${short(d.expensesTotal)} (cash ${short(d.expensesCash)})`, { tone: actual - d.expensesTotal < 0 ? 'red' : 'green', prev: actualPrev - p.expensesTotal }) : ''}
-        ${kpi('Withdraw &amp; sold cars', d.nonRevenue.cents, d.nonRevenue.cents ? `${NON_REVENUE.map(([label, field]) => `${label.toLowerCase()} ${short(d.nonRevenue.byField[field] || 0)}`).join(' · ')} · not revenue, counted in Cash Vault` : 'none in this period · not revenue', { tone: 'amber', prev: p.nonRevenue.cents })}`
+        ${kpi('Withdraw', d.nonRevenue.byField.withdraw || 0, 'not revenue · counted in Cash Vault', { tone: 'amber', prev: p.nonRevenue.byField.withdraw || 0 })}
+        ${kpi('Sold cars', d.nonRevenue.byField.sold_cars || 0, 'not revenue · counted in Cash Vault', { tone: 'amber', prev: p.nonRevenue.byField.sold_cars || 0 })}`
         : `${kpi('Card refunds', d.refundsCents, `${d.refunds.length || '—'} refund${d.refunds.length === 1 ? '' : 's'}`, { tone: 'red', prev: p.refundsCents, invert: true })}
         ${showExpenses ? kpi('Expenses', d.expensesTotal, `${d.expenses.length} entries · cash ${short(d.expensesCash)}`, { prev: p.expensesTotal, invert: true }) : ''}`}
       </div>

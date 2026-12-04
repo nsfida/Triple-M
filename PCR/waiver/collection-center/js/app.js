@@ -2,7 +2,7 @@ import { backend, hasSession, signOut as backendSignOut, LOGIN_URL } from './bac
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
 import { setupReceiptImport } from './receipt-import.js?v=20';
 import { createRefundMessenger } from './refunds.js?v=recon-8';
-import { createReports } from './reports.js?v=30';
+import { createReports } from './reports.js?v=31';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
 import { createAccountPanel } from './account-panel.js?v=20';
 import { createRestore } from './restore.js?v=cc-3';
