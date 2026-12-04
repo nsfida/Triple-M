@@ -791,7 +791,25 @@ html { overflow-x: hidden; }
 .hm-actions { display: flex; align-items: center; gap: 8px; }
 .hm-round { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 16px; box-shadow: var(--shadow-xs); transition: background .15s, transform .15s; }
 .hm-round:hover { background: var(--surface-3); transform: translateY(-1px); }
-.hm-user { display: flex; align-items: center; gap: 10px; padding: 4px 14px 4px 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-xs); margin-left: 4px; }
+.hm-user { display: flex; align-items: center; gap: 10px; padding: 4px 14px 4px 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-xs); margin-left: 4px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.hm-user:hover, .hm-um.open .hm-user { border-color: var(--border-2); background: var(--surface-2); }
+.hm-um { position: relative; }
+.hm-um-caret { width: 14px; height: 14px; color: var(--muted); margin-left: 2px; transition: transform .15s; }
+.hm-um.open .hm-um-caret { transform: rotate(180deg); }
+.hm-um-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 40; width: 280px; padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-lg); animation: pop .14s var(--ease); }
+.hm-um-menu[hidden] { display: none; }
+.hm-um-head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+.hm-um-head img, .hm-um-head > span { width: 36px; height: 36px; flex: none; border-radius: 50%; object-fit: cover; display: grid; place-items: center; font-weight: 700; font-size: 12.5px; color: #fff; background: linear-gradient(135deg, #6366f1, #14b8a6); }
+.hm-um-head b { display: block; font-size: 13px; font-weight: 600; }
+.hm-um-head small { display: block; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.hm-um-menu [role="menuitem"] { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 9px; border: 0; border-radius: 9px; background: none; color: var(--text); font: inherit; font-size: 12.5px; font-weight: 500; text-align: left; cursor: pointer; text-decoration: none; }
+.hm-um-menu [role="menuitem"] > svg { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--muted); }
+.hm-um-menu [role="menuitem"] span { display: grid; gap: 1px; }
+.hm-um-menu [role="menuitem"] small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.hm-um-menu [role="menuitem"]:hover, .hm-um-menu [role="menuitem"]:focus-visible { background: var(--surface-3); outline: none; }
+.hm-um-menu [role="menuitem"].danger, .hm-um-menu [role="menuitem"].danger > svg { color: var(--rose); }
+.hm-um-sep { margin: 5px 4px; padding-top: 7px; border-top: 1px solid var(--border); font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.hm-um-sep:empty { padding-top: 0; }
 .hm-user img, .hm-user > span { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; font-weight: 700; font-size: 12px; color: #fff; background: linear-gradient(135deg, #6366f1, #14b8a6); }
 .hm-user b { display: block; font-size: 12.5px; font-weight: 600; }
 .hm-user small { display: block; font-size: 11px; color: var(--muted); text-transform: capitalize; }
@@ -808,11 +826,13 @@ html { overflow-x: hidden; }
 .hm-search input { flex: 1; border: 0; outline: 0; background: transparent; font-size: 13px; color: var(--text); }
 .hm-search kbd { font: 500 10px var(--mono); padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); background: var(--surface-2); }
 
-.hm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; margin: 44px 0 40px; }
-.hm-app { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 26px 18px 20px;
-  border: 1px solid transparent; border-radius: 20px; color: var(--text); background: transparent;
-  transition: transform .2s var(--ease), box-shadow .2s, border-color .2s, background .2s; }
-.hm-app:hover, .hm-app:focus-visible { transform: translateY(-4px); border-color: var(--border); background: var(--surface); box-shadow: 0 18px 40px -18px rgba(15, 23, 42, .28); outline: none; }
+/* v30: plain icons (no card behind them), tiles centred with even spacing */
+.hm-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 8px; margin: 48px 0 40px; }
+.hm-app { position: relative; flex: 0 0 236px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 14px 12px 12px;
+  border: 0; border-radius: 0; color: var(--text); background: transparent; transition: transform .2s var(--ease); }
+.hm-app:hover, .hm-app:focus-visible { outline: none; }
+.hm-app:focus-visible .hm-icon { outline: 2px solid var(--brand); outline-offset: 6px; border-radius: 22px; }
+.hm-app:hover b, .hm-app:focus-visible b { color: var(--brand); }
 .hm-app[hidden] { display: none; }
 .hm-icon { width: 96px; height: 96px; display: grid; place-items: center; margin-bottom: 8px; transition: transform .25s var(--ease); }
 .hm-app:hover .hm-icon { transform: scale(1.06) rotate(-2deg); }
@@ -1162,3 +1182,13 @@ a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
 .hm-cu-all { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 4px; padding: 8px; border-top: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--brand); }
 .hm-stat { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 .hm-stat b { color: var(--text-2); font-weight: 600; }
+
+/* =====================================================================
+   v30 · Deposit Waiver: delete from "Missing in Cardoo" (new classes only)
+   ===================================================================== */
+.mt-del-list { display: grid; gap: 4px; max-height: 260px; overflow: auto; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.mt-del-list > div { display: grid; grid-template-columns: 90px 1fr auto; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 7px; background: var(--surface); font-size: 12.5px; }
+.mt-del-list b { font-family: var(--mono); font-weight: 600; }
+.mt-del-list small { color: var(--muted); font-size: 11px; }
+.icon-btn.mt-del:hover { color: var(--rose); background: var(--rose-bg); }
+

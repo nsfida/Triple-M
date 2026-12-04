@@ -2,7 +2,8 @@ import { backend, hasSession, signOut as backendSignOut, LOGIN_URL } from './bac
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
 import { setupReceiptImport } from './receipt-import.js?v=20';
 import { createRefundMessenger } from './refunds.js?v=recon-8';
-import { createReports } from './reports.js?v=29';
+import { createReports } from './reports.js?v=30';
+import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
 import { createAccountPanel } from './account-panel.js?v=20';
 import { createRestore } from './restore.js?v=cc-3';
 import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
@@ -319,13 +320,106 @@ function dateFilterLabel(kind, long = false) {
 
 function buildDateView(kind) {
   const range = dateFilterRange(kind);
-  if (!range) return null;
+  const filters = colFilters[kind];
+  if (!range && !filters.size) return null;
   const list = kind === 'expenses' ? rows : receivedRows;
   const blank = kind === 'expenses' ? isBlankExpenseRow : isBlankReceivedRow;
   const last = list.length - 1;
   return list.filter((row, index) => {
+    if (index === last && blank(row)) return true;   // the empty row to type a new entry stays visible
     const date = String(row.entry_date || '').slice(0, 10);
-    return (date >= range.from && date <= range.to) || (index === last && blank(row));
+    if (range && !(date >= range.from && date <= range.to)) return false;
+    return passesColumnFilters(kind, row);
+  });
+}
+
+// ---- Excel-style column filters (v30) -----------------------------------------------------
+// Click a column heading (or its ▾ button) → tick the values to show. Like Excel's AutoFilter:
+// only what is shown changes, the data and its order stay the same. Works with the date button.
+const colFilters = { expenses: new Map(), received: new Map() };
+const sheetColumns = kind => (kind === 'expenses' ? COLUMNS : RECEIVING_COLUMNS);
+function sheetCellValue(kind, row, colIndex) {
+  const column = sheetColumns(kind)[colIndex];
+  if (!column) return BLANK;
+  const value = row[column.field];
+  let text;
+  switch (column.kind) {
+    case 'date': text = formatDmy(String(value || '').slice(0, 10)); break;
+    case 'total': text = formatBlankIfZero(calculateTotal(row, kind === 'expenses' ? AMOUNT_FIELDS : RECEIVING_AMOUNT_FIELDS)); break;
+    case 'select': text = String(value || 'Cash'); break;
+    case 'amount': text = value === '' || value == null || Number(value) === 0 ? '' : String(Number(value)); break;
+    default: text = value == null ? '' : String(value).trim();
+  }
+  return text === '' ? BLANK : text;
+}
+function passesColumnFilters(kind, row, except = -1) {
+  for (const [col, set] of colFilters[kind]) if (col !== except && !set.has(sheetCellValue(kind, row, col))) return false;
+  return true;
+}
+function openSheetFilter(kind, colIndex, anchor) {
+  const column = sheetColumns(kind)[colIndex];
+  const list = kind === 'expenses' ? rows : receivedRows;
+  const blank = kind === 'expenses' ? isBlankExpenseRow : isBlankReceivedRow;
+  const range = dateFilterRange(kind);
+  const counts = new Map();
+  for (const row of list) {
+    if (blank(row)) continue;
+    const date = String(row.entry_date || '').slice(0, 10);
+    if (range && !(date >= range.from && date <= range.to)) continue;
+    if (!passesColumnFilters(kind, row, colIndex)) continue;
+    const value = sheetCellValue(kind, row, colIndex);
+    const entry = counts.get(value) || { value, count: 0, sort: column.kind === 'date' ? date : null };
+    entry.count += 1;
+    counts.set(value, entry);
+  }
+  openFilterMenu({
+    anchor,
+    title: column.label,
+    values: [...counts.values()],
+    selected: colFilters[kind].get(colIndex) || null,
+    onApply: set => setColumnFilter(kind, colIndex, set)
+  });
+}
+function setColumnFilter(kind, colIndex, set) {
+  if (set) colFilters[kind].set(colIndex, set); else colFilters[kind].delete(colIndex);
+  if (kind === 'expenses') { selectedClientId = null; renderTable(); scrollSheetToBottom(table); }
+  else { selectedReceivedClientId = null; renderReceivedTable(); scrollSheetToBottom(el('receivedTable')); }
+}
+function clearColumnFilters(kind) { colFilters[kind].clear(); setColumnFilter(kind, -1, null); }
+// ▾ buttons in the headings + the "Clear filters" chip next to the date button
+function paintColumnFilters(kind) {
+  const head = kind === 'expenses' ? headerRow : receivedHeaderRow;
+  [...head.cells].forEach((th, index) => {
+    let button = th.querySelector('[data-cf]');
+    if (!button) { th.insertAdjacentHTML('beforeend', filterButton(false, sheetColumns(kind)[index]?.label)); button = th.querySelector('[data-cf]'); th.classList.add('cf-th'); }
+    const on = colFilters[kind].has(index);
+    button.classList.toggle('on', on);
+    button.innerHTML = on ? FILTER_ON_SVG : FILTER_SVG;
+    th.classList.toggle('cf-active', on);
+    th.title = on ? `${sheetColumns(kind)[index]?.label}: filtered — click to change` : `Filter by ${sheetColumns(kind)[index]?.label}`;
+  });
+  const host = el(DF_HOSTS[kind]);
+  if (!host) return;
+  let chip = host.parentElement.querySelector(`[data-colf-clear="${kind}"]`);
+  if (!chip) {
+    host.insertAdjacentHTML('beforebegin', `<button type="button" class="df-colf" data-colf-clear="${kind}" data-keeps-selection hidden title="Show every row again"></button>`);
+    chip = host.parentElement.querySelector(`[data-colf-clear="${kind}"]`);
+    chip.addEventListener('click', () => clearColumnFilters(kind));
+  }
+  const n = colFilters[kind].size;
+  chip.hidden = !n;
+  chip.innerHTML = `${FILTER_ON_SVG}${n} column filter${n === 1 ? '' : 's'} · Clear`;
+}
+function bindColumnFilters(kind) {
+  const head = kind === 'expenses' ? headerRow : receivedHeaderRow;
+  if (head.dataset.cfBound) return;
+  head.dataset.cfBound = '1';
+  head.addEventListener('click', event => {
+    const th = event.target.closest('th');
+    if (!th || !head.contains(th)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openSheetFilter(kind, th.cellIndex, th);
   });
 }
 
@@ -478,6 +572,8 @@ document.addEventListener('pointerdown', event => {
 document.addEventListener('click', event => {
   const clear = event.target.closest?.('[data-df-clear]');
   if (clear) setDateFilter(clear.dataset.dfClear, { mode: 'all' });
+  const colClear = event.target.closest?.('[data-colf-clear-inline]');
+  if (colClear) clearColumnFilters(colClear.dataset.colfClearInline);
 });
 
 function localDateString(date = new Date()) {
@@ -1408,6 +1504,8 @@ function buildTableHeader() {
     if (column.kind === 'date') th.classList.add('date-cell');
     headerRow.appendChild(th);
   });
+  paintColumnFilters('expenses');
+  bindColumnFilters('expenses');
 }
 
 function recentDateOptions() {
@@ -1463,6 +1561,8 @@ function buildReceivingTableHeader() {
     if (column.kind === 'date') th.classList.add('date-cell');
     receivedHeaderRow.appendChild(th);
   });
+  paintColumnFilters('received');
+  bindColumnFilters('received');
 }
 
 function renderCashCountCell(row, column) {
@@ -2211,6 +2311,7 @@ function renderTable() {
   expenseSheet.refresh();
   setText(el('recordCount'), filteredCountText('expenses'));
   paintDateFilter('expenses');
+  paintColumnFilters('expenses');
   updateToolbar();
 }
 
@@ -2402,6 +2503,7 @@ function renderReceivedTable() {
   receivedSheet.refresh();
   setText(el('receivedRecordCount'), filteredCountText('received'));
   paintDateFilter('received');
+  paintColumnFilters('received');
   updateReceivedToolbar();
 }
 
@@ -3623,7 +3725,7 @@ const expenseSheet = registerSpreadsheet(table, {
   getRows: () => expView || rows,
   buildRow: createExpenseRowElement,
   rowHeight: 32,
-  emptyHtml: () => (expView ? `No expense entries for ${escapeHtml(dateFilterLabel('expenses', true))}. <button type="button" class="df-clear-inline" data-df-clear="expenses">Show all dates</button>` : 'No expense entries yet. Select “Add row” to create your first entry.'),
+  emptyHtml: () => (colFilters.expenses.size ? 'No expense entries match the column filters. <button type="button" class="df-clear-inline" data-colf-clear-inline="expenses">Clear filters</button>' : expView ? `No expense entries for ${escapeHtml(dateFilterLabel('expenses', true))}. <button type="button" class="df-clear-inline" data-df-clear="expenses">Show all dates</button>` : 'No expense entries yet. Select “Add row” to create your first entry.'),
   makeRow: () => viewRow('expenses', makeEmptyRow()),
   autosaveKey: 'expenses',
   sumElementId: 'expensesSelectionSum',
@@ -3638,7 +3740,7 @@ const receivedSheet = registerSpreadsheet(el('receivedTable'), {
   getRows: () => recView || receivedRows,
   buildRow: createReceivedRowElement,
   rowHeight: 36,
-  emptyHtml: () => (recView ? `No received entries for ${escapeHtml(dateFilterLabel('received', true))}. <button type="button" class="df-clear-inline" data-df-clear="received">Show all dates</button>` : 'No received entries yet. Select “Add row” to create your first entry.'),
+  emptyHtml: () => (colFilters.received.size ? 'No received entries match the column filters. <button type="button" class="df-clear-inline" data-colf-clear-inline="received">Clear filters</button>' : recView ? `No received entries for ${escapeHtml(dateFilterLabel('received', true))}. <button type="button" class="df-clear-inline" data-df-clear="received">Show all dates</button>` : 'No received entries yet. Select “Add row” to create your first entry.'),
   makeRow: () => viewRow('received', makeEmptyReceivedRow()),
   autosaveKey: 'received',
   sumElementId: 'receivedSelectionSum',

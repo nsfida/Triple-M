@@ -127,6 +127,30 @@ function art(kind, fallback) {
   return `<span class="hm-generic">${icon(fallback || 'grid')}</span>`;
 }
 
+function avatarHtml(u) { return u.avatar ? `<img src="${U.esc(u.avatar)}" alt="">` : `<span>${U.esc(U.initials(u.full_name || u.username))}</span>`; }
+/** Top-right account menu: my account, password, theme, Users & Access (admins), sign out */
+function bindUserMenu(toggleTheme) {
+  const box = $('#hmUm'), btn = $('#hmUserBtn'), menu = box.querySelector('.hm-um-menu');
+  const items = () => $$('[role="menuitem"]', menu);
+  const close = () => { if (menu.hidden) return; menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); box.classList.remove('open'); };
+  const open = () => { menu.hidden = false; btn.setAttribute('aria-expanded', 'true'); box.classList.add('open'); };
+  btn.addEventListener('click', e => { e.stopPropagation(); if (menu.hidden) { open(); items()[0].focus(); } else close(); });
+  btn.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); open(); items()[0].focus(); } });
+  menu.addEventListener('keydown', e => {
+    const list = items(), i = list.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+    if (e.key === 'Escape') { e.preventDefault(); close(); btn.focus(); }
+    if (e.key === 'Tab') close();
+  });
+  menu.addEventListener('click', async e => {
+    const b = e.target.closest('[data-um]'); if (!b) return;
+    if (b.dataset.um === 'theme') { toggleTheme(); return; }
+    if (b.dataset.um === 'logout') { close(); if (await Modal.confirm('Sign out?', 'You will need your user ID and password to sign in again.', 'Sign out')) logout(); }
+  });
+  document.addEventListener('click', e => { if (!box.contains(e.target)) close(); });
+}
+
 function showHome() {
   const u = user || {};
   $('#login').hidden = true;
@@ -145,11 +169,26 @@ function showHome() {
       </div>
       <div class="hm-actions">
         <button class="hm-round" id="hmTheme" title="Toggle dark mode">${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}</button>
-        <button class="hm-round" id="hmLogout" title="Sign out">${icon('logout')}</button>
-        <a class="hm-user" href="${ROOT}users/#/me" title="My account · @${U.esc(u.username || '')}">
-          ${u.avatar ? `<img src="${U.esc(u.avatar)}" alt="">` : `<span>${U.esc(U.initials(u.full_name || u.username))}</span>`}
-          <div><b>${U.esc(u.full_name || u.username || '')}</b><small>${U.esc(Perms.isAdmin(u) ? 'Administrator' : (u.job_title || 'User'))}</small></div>
-        </a>
+        <div class="hm-um" id="hmUm">
+          <button type="button" class="hm-user" id="hmUserBtn" aria-haspopup="menu" aria-expanded="false" title="@${U.esc(u.username || '')} · account menu">
+            ${avatarHtml(u)}
+            <div><b>${U.esc(u.full_name || u.username || '')}</b><small>${U.esc(Perms.isAdmin(u) ? 'Administrator' : (u.job_title || 'User'))}</small></div>
+            <svg viewBox="0 0 24 24" class="hm-um-caret" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="hm-um-menu" role="menu" hidden>
+            <div class="hm-um-head">${avatarHtml(u)}<div><b>${U.esc(u.full_name || u.username || '')}</b><small>@${U.esc(u.username || '')}${u.email ? ' · ' + U.esc(u.email) : ''}</small></div></div>
+            <a role="menuitem" href="${ROOT}users/#/me">${icon('user')}<span>My account<small>Profile, photo and what I can do</small></span></a>
+            <a role="menuitem" href="${ROOT}users/#/password">${icon('key')}<span>Password &amp; sign-ins<small>Change password, sign out other devices</small></span></a>
+            <button type="button" role="menuitem" data-um="theme">${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}<span>${Theme.get() === 'dark' ? 'Light mode' : 'Dark mode'}<small>Switch the colour theme</small></span></button>
+            ${Apps.canOpen('users', u) ? `<div class="hm-um-sep">Administration</div>
+            <a role="menuitem" href="${ROOT}users/#/users">${icon('users')}<span>Users &amp; Access<small>Create users and set their access</small></span></a>
+            <a role="menuitem" href="${ROOT}users/#/matrix">${icon('grid')}<span>Access overview<small>Every user × every area</small></span></a>
+            <a role="menuitem" href="${ROOT}users/#/activity">${icon('history')}<span>Sign-in activity<small>Sign-ins and access changes</small></span></a>` : ''}
+            <div class="hm-um-sep"></div>
+            <a role="menuitem" href="${ROOT}users/#/guide">${icon('info')}<span>Help: how access works</span></a>
+            <button type="button" role="menuitem" class="danger" data-um="logout">${icon('logout')}<span>Sign out</span></button>
+          </div>
+        </div>
       </div>
     </header>
     <main class="hm-main">
@@ -163,7 +202,7 @@ function showHome() {
           <div class="hm-cu-res" id="hmCuRes" hidden></div></div>
       </div>
       <div class="hm-grid" id="hmGrid">
-        ${apps.map(a => `<a class="hm-app" href="${Apps.href(a)}" data-app="${a.id}" data-keys="${U.esc(a.keys)}">
+        ${apps.filter(a => !a.system).map(a => `<a class="hm-app" href="${Apps.href(a)}" data-app="${a.id}" data-keys="${U.esc(a.keys)}">
             <span class="hm-icon hm-${a.art}">${art(a.art, a.icon)}</span>
             <b>${U.esc(a.full)}</b><small>${U.esc(a.desc)}</small>
             <span class="hm-open">Open ${icon('arrow-right')}</span>
@@ -171,8 +210,9 @@ function showHome() {
       </div>
     </main>
     <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · <span class="hm-prs"><img class="hm-foot-prs" src="${Brand.prsMark}" alt="PRS"> Premium Rental Solution ${PCR.VERSION}</span> · <kbd>Ctrl</kbd>+click a module to open it in a new tab</footer>`;
-  $('#hmLogout').addEventListener('click', async () => { if (await Modal.confirm('Sign out?', 'You will need your user ID and password to sign in again.', 'Sign out')) logout(); });
-  $('#hmTheme').addEventListener('click', () => { Theme.toggle(); $('#hmTheme').innerHTML = icon(Theme.get() === 'dark' ? 'sun' : 'moon'); });
+  const themeBtn = () => { Theme.toggle(); $('#hmTheme').innerHTML = icon(Theme.get() === 'dark' ? 'sun' : 'moon'); const t = $('#hmUm [data-um="theme"]'); if (t) t.innerHTML = `${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}<span>${Theme.get() === 'dark' ? 'Light mode' : 'Dark mode'}<small>Switch the colour theme</small></span>`; };
+  $('#hmTheme').addEventListener('click', themeBtn);
+  bindUserMenu(themeBtn);
   const s = $('#hmSearch');
   s.addEventListener('input', () => {
     const q = s.value.trim().toLowerCase();
@@ -182,12 +222,12 @@ function showHome() {
     if (e.key === 'Escape') { $('#hmCuRes').hidden = true; return; }
     if (e.key === 'Enter') { const a = $$('#hmGrid .hm-app').find(x => !x.hidden) || $('#hmCuRes .hm-cu-i'); if (a) a.click(); }
   });
-  if (Apps.canOpen('cu', u)) { bindCustomerSearch(s); loadCustomerStats(); }
+  if (Apps.canOpen('cu', u)) bindCustomerSearch(s);
   document.title = 'Home · PRS · Premium Rental Solution';
   prefetch(apps);
   loadCompany();
 }
-// Customers Base on the home page: search customers / companies and a short figure line on its card
+// Customers Base on the home page: search customers / companies from the home search box
 function bindCustomerSearch(s) {
   const box = $('#hmCuRes'); let seq = 0;
   const run = U.debounce(async () => {
@@ -207,13 +247,6 @@ function bindCustomerSearch(s) {
   }, 220);
   s.addEventListener('input', run);
   document.addEventListener('click', e => { if (!e.target.closest('.hm-search-w')) box.hidden = true; });
-}
-async function loadCustomerStats() {
-  try {
-    const r = await API.call('cu_stats');
-    const card = $('#hmGrid .hm-app[data-app="cu"]'); if (!card || !r) return;
-    card.querySelector('small').insertAdjacentHTML('afterend', `<span class="hm-stat"><b>${U.int(r.total)}</b> customers${r.incomplete ? ` · <b>${U.int(r.incomplete)}</b> incomplete` : ''}${r.expiring ? ` · <b>${U.int(r.expiring)}</b> expiring` : ''}</span>`);
-  } catch (e) { /* SQL_012 not run yet: keep the card as it is */ }
 }
 // Warm the browser cache for the modules this person can open → instant module switch
 function prefetch(apps) {

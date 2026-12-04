@@ -524,7 +524,16 @@ const Engine = {
     const book = U.groupBy(ds.bookings || [], b => +b.contract_no);
     const clm = U.groupBy(ds.claims || [], c => +c.contract_no);
     const cases = new Map((ds.cases || []).map(k => [+k.contract_no, k]));
-    const waiverSet = new Set((ds.waivers || []).map(w => +w.contract_no));
+    // v30: contracts removed from "Missing in Cardoo" (wrongly marked as waiver in Caryaati) are left out everywhere
+    const removedNos = new Set((ds.cases || []).filter(k => k.waiver_removed_at).map(k => +k.contract_no));
+    const liveWaivers = (ds.waivers || []).filter(w => !removedNos.has(+w.contract_no));
+    const removedWaivers = (ds.waivers || []).filter(w => removedNos.has(+w.contract_no)).map(w => {
+      const k = cases.get(+w.contract_no) || {}, c = contracts.get(+w.contract_no) || {};
+      return { contract_no: +w.contract_no, contract_raw: w.raw_contract || w.contract_no, name: w.customer_name || c.customer_name || '', status: w.status, open_date: w.open_date, close_date: w.close_date,
+        waiver_amount: +w.waiver_amount || 0, removed_at: k.waiver_removed_at, removed_by: k.waiver_removed_by || '', removed_reason: k.waiver_removed_reason || '',
+        search: [w.contract_no, w.customer_name].filter(Boolean).join(' ').toLowerCase() };
+    }).sort((a, b) => String(b.removed_at).localeCompare(String(a.removed_at)));
+    const waiverSet = new Set(liveWaivers.map(w => +w.contract_no));
     const cidx = Engine.customerIndex ? Engine.customerIndex(ds.customers || []) : null;
 
     const records = [], extra = [];
@@ -540,7 +549,7 @@ const Engine = {
         open_date: c.pickup_at ? U.isoDate(c.pickup_at) : null, close_date: closed && c.dropoff_at ? U.isoDate(c.dropoff_at) : null,
         waiver_amount: 0, ledger_balance: +c.balance || 0, vehicle: c.vehicle, plate: c.plate, source_tag: c.source_tag || '' });
     }
-    for (const w of [...(ds.waivers || []), ...synth]) {
+    for (const w of [...liveWaivers, ...synth]) {
       const no = +w.contract_no;
       const c = contracts.get(no) || null;
       const k = cases.get(no) || {};
@@ -687,7 +696,7 @@ const Engine = {
         cancelled: !act.length, booked_at: bs[0].booked_at,
         search: [no, c && c.customer_name, c && c.mobile].filter(Boolean).join(' ').toLowerCase() };
     }).sort((a, b) => b.contract_no - a.contract_no);
-    const model = { records, extra, closings: records.concat(extra), byNo, extraByNo, settings, orphanBookings, claimRows, bookingRows, paymentRows, contracts, cardooOnly,
+    const model = { records, extra, closings: records.concat(extra), byNo, extraByNo, settings, orphanBookings, claimRows, bookingRows, paymentRows, contracts, cardooOnly, removedWaivers,
       missingInCaryaati: cardooOnly.filter(x => !x.in_caryaati), bookedNoWaiver: cardooOnly.filter(x => x.in_caryaati),
       lastBatch: ds.last_batch || null, user: ds.user || null };
     model.checks = Engine.reconcile(model, ds);
@@ -2886,6 +2895,8 @@ Views.activity = {
     if (a.action === 'link_batch') return `${d.order_id || ''} · ${d.amount != null ? U.money(d.amount) : ''}`;
     if (a.action === 'sync' && d.merge) return Object.entries(d.merge).map(([k, v]) => `${k}: +${v.inserted} new, ${v.updated} updated`).join(' · ');
     if (a.action === 'settings') return d.key || '';
+    if (a.action === 'waiver_removed') return `Deleted from Missing in Cardoo${d.reason ? ' · ' + d.reason : ''}`;
+    if (a.action === 'waiver_restored') return 'Restored as waiver contract';
     return Object.keys(d).length ? JSON.stringify(d) : '';
   },
   async fetch() {
@@ -4034,8 +4045,62 @@ Views.matching = {
     ['close_cardoo', 'Not closed in Cardoo', 'rose', 'Long-term bookings closed in Caryaati but NOT closed in Cardoo — the booking keeps running. Close each one in Cardoo with the Caryaati closing date (oldest first). Short-term bookings are left out: Cardoo closes them automatically at their end date.'],
     ['close_mismatch', 'Closing date mismatch', 'orange', 'Closed in both systems but on different dates.'],
     ['cardoo_only', 'Closed in Cardoo only', 'rose', 'Cardoo booking is closed while the Caryaati contract is still open — the deposit is no longer covered.'],
-    ['matched', 'Fully matched', 'green', 'Closed in both systems on the same date.']
+    ['matched', 'Fully matched', 'green', 'Closed in both systems on the same date.'],
+    ['removed', 'Removed', 'slate', 'Contracts deleted from “Missing in Cardoo” because they were marked as waiver / Cardoo in Caryaati by mistake. They are left out of every Deposit Waiver list. Select one and press Restore if it was removed by mistake.']
   ],
+  canRemove() { return App.can('dw.import', 'import'); },
+  removedCols() {
+    const cur = App.model.settings.general.currency;
+    return [
+      { key: 'contract_no', label: 'Contract', numeric: true, get: r => r.contract_raw || r.contract_no, sortGet: r => r.contract_no, html: r => R.cno(r.contract_raw || r.contract_no) },
+      { key: 'name', label: 'Customer', get: r => r.name, html: r => `<span class="cell-main">${U.esc(r.name || '—')}</span>` },
+      { key: 'status', label: 'Caryaati', get: r => r.status, html: r => R.status(r.status) },
+      { key: 'open_date', label: 'Opened', type: 'date', get: r => r.open_date, sortGet: r => U.dayNum(r.open_date), html: r => R.date(r.open_date) },
+      { key: 'waiver_amount', label: 'Waiver fee', plain: `Waiver fee (${cur})`, align: 'right', type: 'num', numeric: true, get: r => r.waiver_amount, html: r => R.amt(r.waiver_amount) },
+      { key: 'removed_at', label: 'Removed', type: 'date', dt: true, get: r => r.removed_at, sortGet: r => U.dayFrac(r.removed_at), html: r => `<div class="dates2">${U.fmtDT(r.removed_at)}<span>${U.esc(r.removed_by)}</span></div>` },
+      { key: 'removed_reason', label: 'Reason', get: r => r.removed_reason, html: r => r.removed_reason ? `<span class="cell-sub" style="white-space:normal;color:var(--text-2)">${U.esc(r.removed_reason)}</span>` : '<span class="zero">—</span>' }
+    ];
+  },
+  /** Delete (remove) contracts that were wrongly marked as waiver / Cardoo in Caryaati */
+  remove(rows, after) {
+    if (!rows.length) return;
+    if (!this.canRemove()) return Toast.warn('No permission', 'Only users who can import Deposit Waiver reports can delete contracts here.');
+    const reasons = ['Marked as Cardoo / waiver by mistake — corrected in Caryaati', 'Not in the latest Deposit Waivers report', 'Duplicate / test contract', 'Other'];
+    Modal.open({
+      title: `Delete ${rows.length === 1 ? `contract #${rows[0].contract_no}` : `${rows.length} contracts`} from Missing in Cardoo?`,
+      sub: 'Use this when the contract was marked as waiver / Cardoo in Caryaati by mistake and is no longer in the Deposit Waivers report.',
+      body: `<div class="mt-del-list">${rows.slice(0, 12).map(r => `<div><b>#${r.contract_no}</b><span>${U.esc(r.name || r.customer_name || '')}</span><small>${U.esc(r.status || '')}${r.waiver_amount ? ' · waiver ' + U.money(r.waiver_amount) : ''}</small></div>`).join('')}${rows.length > 12 ? `<div><span class="muted">…and ${rows.length - 12} more</span></div>` : ''}</div>
+        <label class="field mt"><span>Reason</span><select class="select" id="mtDelWhy">${reasons.map(x => `<option>${U.esc(x)}</option>`).join('')}</select></label>
+        <label class="field mt-sm"><span>Note (optional)</span><input class="input" id="mtDelNote" maxlength="200" placeholder="e.g. corrected by Ahmed on 04/12"></label>
+        <div class="notice mt">${icon('info')}<span>The contract leaves every Deposit Waiver list (Collections, Claims, Matching, Records). Its history stays in the Activity Log, and it can be restored any time from <b>Matching → Removed</b>.</span></div>`,
+      foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-danger" id="mtDelOk">${icon('trash')}Delete ${rows.length === 1 ? 'contract' : rows.length + ' contracts'}</button>`,
+      onOpen: m => {
+        $('#mtDelOk', m).addEventListener('click', async () => {
+          const why = $('#mtDelWhy', m).value, note = $('#mtDelNote', m).value.trim();
+          const b = $('#mtDelOk', m); b.disabled = true; b.classList.add('loading');
+          try {
+            const res = await API.call('dw_remove_waiver', { p_contracts: rows.map(r => +r.contract_no), p_reason: [why, note].filter(Boolean).join(' — '), p_restore: false });
+            this.applyCases(res); Modal.close();
+            Toast.ok(`${res.changed} contract${res.changed === 1 ? '' : 's'} deleted from Missing in Cardoo`, 'Restore them from Matching → Removed if needed.');
+            if (after) after();
+          } catch (e) { b.disabled = false; b.classList.remove('loading'); Toast.err('Not deleted', /dw_remove_waiver|function|schema cache/i.test(e.message) ? 'Run migrations/SQL_013.sql in Supabase first.' : e.message); }
+        });
+      }
+    });
+  },
+  async restore(rows, after) {
+    if (!rows.length) return;
+    if (!(await Modal.confirm(`Restore ${rows.length === 1 ? `contract #${rows[0].contract_no}` : `${rows.length} contracts`}?`, 'They come back as waiver contracts in every Deposit Waiver list.', 'Restore'))) return;
+    try {
+      const res = await API.call('dw_remove_waiver', { p_contracts: rows.map(r => +r.contract_no), p_reason: null, p_restore: true });
+      this.applyCases(res); Toast.ok(`${res.changed} contract${res.changed === 1 ? '' : 's'} restored`); if (after) after();
+    } catch (e) { Toast.err('Not restored', e.message); }
+  },
+  applyCases(res) {
+    const list = State.ds.cases || (State.ds.cases = []);
+    (res.cases || []).forEach(k => { const i = list.findIndex(x => +x.contract_no === +k.contract_no); if (i >= 0) list[i] = k; else list.push(k); });
+    App.rebuild(true);
+  },
   rows(tab) {
     const m = App.model, R = m.records, RC = m.closings || R;
     return {
@@ -4045,7 +4110,8 @@ Views.matching = {
       close_cardoo: () => RC.filter(r => r.close_sync === 'caryaati_only'),
       close_mismatch: () => RC.filter(r => r.close_diff_days),
       cardoo_only: () => RC.filter(r => r.close_sync === 'cardoo_only'),
-      matched: () => RC.filter(r => r.close_sync === 'both_closed' && !r.close_diff_days)
+      matched: () => RC.filter(r => r.close_sync === 'both_closed' && !r.close_diff_days),
+      removed: () => m.removedWaivers || []
     }[tab]();
   },
   cardooCols() {
@@ -4081,8 +4147,9 @@ Views.matching = {
     const bstate = { key: 'booking_state', label: 'Cardoo', get: r => r.booking_state, html: R.booking };
     // contracts booked in Cardoo without a waiver fee are listed too, marked here
     const wtag = { key: 'waiver_tag', label: 'Waiver', get: r => r.no_waiver ? 'No waiver fee' : 'Waiver', html: r => r.no_waiver ? '<span class="chip t-amber">No waiver fee</span>' : `<span class="cell-sub">${U.money(r.waiver_amount)}</span>` };
+    const del = { key: 'del', label: '', sortable: false, export: false, html: r => `<button class="icon-btn sm ghost mt-del" data-wremove="${r.contract_no}" title="Delete from Missing in Cardoo (marked as waiver by mistake)">${icon('trash')}</button>` };
     return {
-      missing_cardoo: [...base, status, opened, car, drop, wf, out, bstate, stage],
+      missing_cardoo: [...base, status, opened, car, drop, wf, out, bstate, stage, ...(this.canRemove() ? [del] : [])],
       close_cardoo: [...base, type, car, per, notc, wtag, fee, out, stage],
       close_mismatch: [...base, type, car, cdc, diff, wtag, out],
       cardoo_only: [...base, opened, drop, per, cdc, wtag, wf],
@@ -4099,15 +4166,27 @@ Views.matching = {
     $('#mtStatus', el).value = State.ui.matchStatus || '';
     $('#mtStatus', el).addEventListener('change', e => { State.ui.matchStatus = e.target.value; this.update(el); });
     this.tabs.forEach(([id, label]) => {
-      const cardoo = id === 'missing_caryaati' || id === 'no_waiver';
-      State.tables['mt_' + id] = new DataTable($('#mt_' + id, el), {
+      const cardoo = id === 'missing_caryaati' || id === 'no_waiver', removed = id === 'removed';
+      const bulk = removed ? (this.canRemove() ? `<button class="btn btn-xs" data-bulk="restore">${icon('refresh')}Restore</button>` : '')
+        : cardoo ? '' : `<button class="btn btn-xs" data-bulk="remark">${icon('note')}Remark</button>${id === 'missing_cardoo' && this.canRemove() ? `<button class="btn btn-xs btn-danger" data-bulk="wremove">${icon('trash')}Delete</button>` : ''}`;
+      const t = State.tables['mt_' + id] = new DataTable($('#mt_' + id, el), {
         title: 'Cardoo matching - ' + label, exportName: 'cardoo_matching_' + id, rowKey: r => r.row_key || r.contract_no,
-        columns: cardoo ? this.cardooCols() : this.recCols(id), selectable: !cardoo,
-        bulk: cardoo ? '' : `<button class="btn btn-xs" data-bulk="remark">${icon('note')}Remark</button>`,
-        sort: id === 'close_mismatch' ? { key: 'close_diff_days', dir: 'desc' } : id === 'close_cardoo' ? { key: 'close_date', dir: 'asc' } : { key: 'contract_no', dir: 'desc' },
-        onRowClick: r => App.openContract(r.contract_no)
+        columns: removed ? this.removedCols() : cardoo ? this.cardooCols() : this.recCols(id), selectable: !cardoo && (!removed || this.canRemove()),
+        bulk,
+        sort: removed ? { key: 'removed_at', dir: 'desc' } : id === 'close_mismatch' ? { key: 'close_diff_days', dir: 'desc' } : id === 'close_cardoo' ? { key: 'close_date', dir: 'asc' } : { key: 'contract_no', dir: 'desc' },
+        onRowClick: r => (removed ? null : App.openContract(r.contract_no)),
+        ...(removed ? { emptyText: 'No contract has been deleted from Missing in Cardoo.' } : {})
       });
-      Views.bindRowActions(State.tables['mt_' + id].el);
+      Views.bindRowActions(t.el);
+      t.el.addEventListener('click', e => {
+        const one = e.target.closest('[data-wremove]');
+        if (one) { e.stopPropagation(); const r = App.model.byNo.get(+one.dataset.wremove); if (r) this.remove([r], () => t.clearSel && t.clearSel()); return; }
+        const b = e.target.closest('[data-bulk]'); if (!b) return;
+        const rows = t.selectedRows(); if (!rows.length) return Toast.warn('Select contracts first');
+        if (b.dataset.bulk === 'wremove') this.remove(rows, () => t.clearSel && t.clearSel());
+        if (b.dataset.bulk === 'restore') this.restore(rows, () => t.clearSel && t.clearSel());
+        if (b.dataset.bulk === 'remark') { if (rows.length === 1) Actions.remark(rows[0]); else Toast.warn('Select one contract to add a remark'); }
+      }, true);
     });
   },
   update(el) {
