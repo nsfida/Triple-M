@@ -179,6 +179,112 @@ function ask(title, fields, okLabel = 'OK', sub = '') {
     const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(null); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
   });
 }
+/* =============================== handover · payments · documents (v40) =============================== */
+const HO_CHECKS = [['id', 'Emirates ID / passport verified'], ['licence', 'Driving licence verified'], ['agreement', 'Agreement printed and signed'], ['invoice', 'Invoice printed / given'],
+  ['payment', 'Payment received or arranged'], ['registration', 'Vehicle registration (Mulkiya) verified'], ['km_fuel', 'Opening km and fuel recorded'], ['condition', 'Vehicle condition checked'],
+  ['photos', 'Photos taken'], ['keys', 'Keys and documents handed over'], ['delivered', 'Delivery completed']];
+const hoDone = h => HO_CHECKS.filter(([k]) => h && h.checks && h.checks[k]).length;
+// planned dates (agreed opening / closing) are shown beside the actual handover; they are never overwritten
+function handoverPanel(x, editable) {
+  const h = x.handover || {}, ch = h.checks || {}, dis = editable ? '' : 'disabled';
+  return `<div class="panel ra-ho" data-ho><h4>${icon('check')}Handover &amp; delivery <span class="spacer"></span><small class="muted">${hoDone(h)} of ${HO_CHECKS.length} done${h.updated_by ? ` · ${esc(h.updated_by)} ${when(h.updated_at)}` : ''}</small></h4>
+    <dl class="kv ra-plan"><dt>Planned opening</dt><dd>${dmyhm(x.open_at)}</dd><dt>Planned closing</dt><dd>${dmyhm(x.close_at)}</dd>
+      <dt>Actual handover</dt><dd>${x.handover_at ? dmyhm(x.handover_at) : '<span class="muted">not recorded</span>'}</dd><dt>Actual return</dt><dd>${x.returned_at ? dmyhm(x.returned_at) : '<span class="muted">—</span>'}</dd></dl>
+    <div class="ra-checks">${HO_CHECKS.map(([k, l]) => `<label class="ra-chk"><input type="checkbox" data-hock="${k}" ${ch[k] ? 'checked' : ''} ${dis}>${l}</label>`).join('')}</div>
+    <div class="ra-grid2"><label class="field"><span>Actual handover date &amp; time</span><input class="input" type="datetime-local" data-hof="handover_at" value="${x.handover_at ? String(x.handover_at).slice(0, 16) : ''}" ${dis}></label>
+      <label class="field"><span>Handed over / delivered by (staff or driver)</span><input class="input" data-hof="delivered_by" value="${esc(h.delivered_by || '')}" ${dis}></label>
+      <label class="field"><span>Delivery address / location</span><input class="input" data-hof="delivery_place" value="${esc(h.delivery_place || '')}" ${dis}></label>
+      <label class="field"><span>Driver mobile</span><input class="input" data-hof="driver_mobile" value="${esc(h.driver_mobile || '')}" ${dis}></label>
+      <label class="field ra-wide"><span>Handover notes</span><input class="input" data-hof="notes" value="${esc(h.notes || '')}" ${dis}></label></div>
+    ${editable ? '<div class="ra-row-end"><button class="btn btn-sm btn-primary" data-hosave>Save handover</button></div>' : ''}</div>`;
+}
+async function saveHandover(root, kind, id) {
+  const box = $('[data-ho]', root), checks = {}, data = {};
+  $$('[data-hock]', box).forEach(i => { checks[i.dataset.hock] = i.checked; });
+  $$('[data-hof]', box).forEach(i => { data[i.dataset.hof] = i.value.trim(); });
+  data.checks = checks;
+  await API.call('ra_handover_save', { p_kind: kind, p_id: id, p_data: data });
+  Toast.ok('Handover saved');
+}
+
+const CARD_NETS = ['VISA', 'Mastercard', 'American Express', 'UnionPay', 'Other'];
+const methodText = p => ({ card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other' })[p.method] || p.method;
+const payLine = p => [methodText(p), p.card_last4 ? `${p.card_network || 'card'} ****${p.card_last4}` : '', p.reference, p.gateway_ref ? 'gateway ' + p.gateway_ref : '', p.link_ref ? 'link ' + p.link_ref : '', p.method === 'cash' && p.received_by ? 'received by ' + p.received_by : ''].filter(Boolean).join(' · ');
+// one payment form for reservations and rentals; returns the values or null. Card numbers: last 4 only, never the CVV.
+function payDialog(title, opts, due) {
+  return new Promise(resolve => {
+    let done = false;
+    const me = (S.me && (S.me.full_name || S.me.username)) || '';
+    Modal.open({ title, sub: due != null ? `Outstanding AED ${money(Math.max(due, 0))}` : '', size: 'narrow',
+      body: `<div class="ra-form ra-payf">
+        <label class="field"><span>For</span><select class="select" name="for">${opts.map(o => `<option value="${o[0]}">${esc(o[1])}</option>`).join('')}</select></label>
+        <div class="ra-grid2"><label class="field"><span>Amount (AED)</span><input class="input" type="number" step="0.01" min="0.01" name="amount" value="${due > 0.005 ? due.toFixed(2) : ''}"></label><label class="field"><span>Payment date</span><input class="input" type="date" name="paid_at" value="${today()}"></label></div>
+        <label class="field"><span>Method</span><select class="select" name="method"><option value="card">Card (POS)</option><option value="cash">Cash</option><option value="bank">Bank transfer</option><option value="link">Payment link (paid)</option><option value="other">Other</option></select></label>
+        <div class="ra-grid2" data-m="card link"><label class="field"><span>Card</span><select class="select" name="card_network">${CARD_NETS.map(n => `<option>${n}</option>`).join('')}</select></label><label class="field"><span>Last 4 digits</span><input class="input mono" name="card_last4" maxlength="4" inputmode="numeric" placeholder="1234" autocomplete="off"></label></div>
+        <label class="field" data-m="card"><span>Auth code / POS reference</span><input class="input" name="reference" autocomplete="off"></label>
+        <div class="ra-grid2" data-m="link"><label class="field"><span>Gateway reference</span><input class="input" name="gateway_ref"></label><label class="field"><span>Link reference</span><input class="input" name="link_ref"></label></div>
+        <p class="muted" data-m="link" style="margin:0">Record the link only after the customer has paid it — a link that was sent is not a payment.</p>
+        <div class="ra-grid2" data-m="cash"><label class="field"><span>Received by</span><input class="input" name="received_by" value="${esc(me)}"></label><label class="field"><span>Confirmation / receipt book no.</span><input class="input" name="cash_ref"></label></div>
+        <label class="field" data-m="bank other"><span>Reference (optional)</span><input class="input" name="ref2"></label>
+        <label class="field"><span>Notes</span><input class="input" name="note"></label>
+        <small class="muted">Never enter a full card number or CVV. Posted payments are not edited; a wrong one is reversed with a reason.</small></div>`,
+      foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="raPayOk">Post payment</button>',
+      onOpen: m => {
+        const nm = n => m.querySelector(`[name="${n}"]`);
+        const show = () => { const mt = nm('method').value; $$('[data-m]', m).forEach(x => { x.hidden = !x.dataset.m.split(' ').includes(mt); }); };
+        nm('method').onchange = show; show(); nm('amount').focus();
+        nm('card_last4').oninput = e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); };
+        $('#raPayOk', m).onclick = () => {
+          const mt = nm('method').value, amt = Number(nm('amount').value), l4 = nm('card_last4').value.trim();
+          if (!(amt > 0)) return Toast.err('Enter the amount.');
+          if ((mt === 'card' || mt === 'link') && l4 && !/^\d{4}$/.test(l4)) return Toast.err('Enter only the last 4 digits of the card.');
+          const v = { for: nm('for').value, amount: amt, paid_at: nm('paid_at').value, method: mt, note: nm('note').value.trim() };
+          if (mt === 'card' || mt === 'link') Object.assign(v, { card_network: nm('card_network').value, card_last4: l4 });
+          if (mt === 'card') v.reference = nm('reference').value.trim();
+          if (mt === 'link') Object.assign(v, { gateway_ref: nm('gateway_ref').value.trim(), link_ref: nm('link_ref').value.trim() });
+          if (mt === 'cash') Object.assign(v, { received_by: nm('received_by').value.trim(), reference: nm('cash_ref').value.trim() });
+          if (mt === 'bank' || mt === 'other') v.reference = nm('ref2').value.trim();
+          done = true; Modal.close(); resolve(v);
+        };
+      } });
+    const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(null); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
+  });
+}
+const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item ${p.status === 'reversed' ? 'ra-void' : ''}"><div class="grow"><b>${esc(({ rent: 'Payment', deposit: 'Deposit received', deposit_refund: 'Deposit refunded' })[p.kind] || p.kind)}</b> · ${dmy(p.paid_at)}${p.receipt_no ? ` · <span class="mono">${esc(p.receipt_no)}</span>` : ''}
+  <small class="muted" style="display:block">${esc(payLine(p))}${p.note ? ' · ' + esc(p.note) : ''} · ${esc(p.created_by || '')} ${when(p.created_at)}${p.renewal_id ? ' · renewal' : ''}${p.status === 'reversed' ? ' · REVERSED: ' + esc(p.reverse_reason) : ''}</small></div><b>${money(p.amount)}</b>
+  <button class="btn btn-xs" data-rcpt="${p.id}">Receipt</button>${p.status === 'posted' && revAttr ? `<button class="btn btn-xs ghost" ${revAttr}="${p.id}">Reverse</button>` : ''}</div>`).join('') || '<small class="muted">No payments posted.</small>';
+
+// the Arabic font for the agreement (self-hosted, loaded once)
+let fontPromise = null;
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=40', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+  .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
+// a PDF shown in a pop-up with Print and Download
+function pdfModal(title, sub, make, file, extra = '') {
+  let url = null;
+  const build = () => { const doc = make(); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(new Blob([doc.output('arraybuffer')], { type: 'application/pdf' })); return doc; };
+  Modal.open({ title, sub, size: 'wide ra-print', body: `${extra}<iframe id="raPdf" title="${esc(title)}"></iframe>`,
+    foot: '<button class="btn" data-close>Close</button><button class="btn" id="raDl">Download PDF</button><button class="btn btn-primary" id="raPrint">Print</button>',
+    onOpen: m => {
+      const show = () => { build(); $('#raPdf', m).src = url; };
+      m.addEventListener('change', e => { if (e.target.matches('[data-rebuild]')) show(); }); show();
+      $('#raPrint', m).onclick = () => { const f = $('#raPdf', m); try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(url, '_blank'); } };
+      $('#raDl', m).onclick = () => saveBlob(new Blob([build().output('arraybuffer')], { type: 'application/pdf' }), file);
+    } });
+}
+async function showInvoice(inv, x, paid) {
+  const J = await pdfLib(), lg = await logo();
+  const ref = [x.agreement_no, x.res_no].filter(Boolean).join(' / ');
+  pdfModal(`Invoice ${esc(inv.invoice_no)}`, 'A5', () => D().invoicePdf(J, inv, x, { logo: lg, paid, ref }), `${inv.invoice_no} ${x.agreement_no || x.res_no}.pdf`);
+}
+async function showReceipt(p, x, balance) {
+  const J = await pdfLib(), lg = await logo();
+  pdfModal(`Receipt ${esc(p.receipt_no || p.id)}`, 'A5', () => D().receiptPdf(J, p, x, { logo: lg, balance, ref: [x.agreement_no, x.res_no].filter(Boolean).join(' / ') }), `${p.receipt_no || 'receipt-' + p.id} ${x.agreement_no || x.res_no}.pdf`);
+}
+async function showSettlement(a) {
+  const J = await pdfLib(), lg = await logo();
+  pdfModal(`Final settlement ${esc(a.agreement_no)}`, 'A4', () => D().settlementPdf(J, a, { logo: lg }), `${a.agreement_no} final settlement.pdf`);
+}
+
 const fuelOpts = v => Array.from({ length: 21 }, (_, i) => i * 5).map(n => `<option value="${n}" ${Number(v) === n ? 'selected' : ''}>${n}%</option>`).join('');
 
 /* =============================== reservation form =============================== */
@@ -465,8 +571,9 @@ const country = code => code && global.PCRCountries ? global.PCRCountries.name(c
 /* =============================== reservation panel =============================== */
 async function openRes(id) {
   S.openId = 'r' + id;
-  let r; try { r = await API.call('ra_get', { p_kind: 'reservation', p_id: id }); } catch (e) { return Toast.err(e.message); }
+  let r, mo; try { [r, mo] = await Promise.all([API.call('ra_get', { p_kind: 'reservation', p_id: id }), API.call('ra_res_money', { p_id: id }).catch(() => null)]); } catch (e) { return Toast.err(e.message); }
   const c = r.calc, active = ['pending', 'confirmed'].includes(r.status);
+  mo = mo || { invoices: [], payments: [], paid: 0, deposit_held: 0 };
   const extras = (r.extras || []).filter(x => Number(x.amount));
   const sub = Number(c.rent) + extras.reduce((s, x) => s + Number(x.amount), 0), v = vat(c.rent) + extras.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
   const dr = Panel.open(Panel.head(`Reservation ${esc(r.res_no)}`, `${esc(r.customer.name)} · <span class="ra-plate">${esc(r.vehicle.plate)}</span>${esc([r.vehicle.make, r.vehicle.model].join(' '))}`,
@@ -480,27 +587,57 @@ async function openRes(id) {
         ${extras.map(x => `<dt>${esc(x.label)}</dt><dd>AED ${money(x.amount)}${x.vat === false ? ' (no VAT)' : ''}</dd>`).join('')}
         <dt>Opening</dt><dd>${r.km_out != null ? Number(r.km_out).toLocaleString() + ' km' : '—'} · fuel ${r.fuel_out != null ? r.fuel_out + '%' : '—'}</dd>
         <dt>Allowance</dt><dd>${allowedKm(r, r.open_at, r.close_at).toLocaleString()} km for this period · ${Number(r.km_limit_daily || 200)} km / 24 h · ${Number(r.km_limit_month || 4500).toLocaleString()} km / 30 days · excess AED ${money(r.extra_km_rate ?? 0.5)}/km · fuel AED ${money(r.fuel_rate ?? 18.25)} per 5 %</dd>${r.notes ? `<dt>Notes</dt><dd>${esc(r.notes)}</dd>` : ''}</dl></div>
+      ${resMoneyPanel(r, mo, sub + v, active)}
+      ${active || (r.handover && r.handover.updated_at) ? handoverPanel(r, active && can('ra.reservations', 'edit')) : ''}
       ${partyPanel(r)}
       <div class="panel"><h4>${icon('history')}History</h4>${timeline(r.events)}</div>
     </div>`,
     `${active && can('ra.reservations', 'delete') ? '<button class="btn btn-sm ghost" data-a="cancel">Cancel</button><button class="btn btn-sm ghost" data-a="noshow">No-show</button>' : ''}<span class="spacer"></span>
      <button class="btn btn-sm" data-a="print">${icon('print')}Print agreement</button>
+     ${active ? `<button class="btn btn-sm" data-a="invoice">${icon('receipt')}Print invoice</button>` : ''}
+     ${active && can('ra.payments', 'add') ? `<button class="btn btn-sm" data-a="pay">${icon('cash')}Payment</button>` : ''}
      ${active && can('ra.reservations', 'edit') ? `<button class="btn btn-sm" data-a="edit">${icon('edit')}Edit</button>` : ''}
      ${active && can('ra.agreements', 'add') ? `<button class="btn btn-sm btn-primary" data-a="finalize">${icon('check')}Finalise</button>` : ''}
      ${r.agreement_id ? `<button class="btn btn-sm btn-primary" data-a="agr">Open ${esc(r.agreement_no)}</button>` : ''}`);
   dr.onclick = async e => {
-    const d = { stage: e.target.closest('[data-stage]')?.dataset.stage };
-    const a = e.target.closest('[data-a]')?.dataset.a; if (!a && !d.stage) return;
+    const d = { stage: e.target.closest('[data-stage]')?.dataset.stage, rcpt: e.target.closest('[data-rcpt]')?.dataset.rcpt, rev: e.target.closest('[data-resrev]')?.dataset.resrev,
+      inv: e.target.closest('[data-resinv]')?.dataset.resinv, ho: e.target.closest('[data-hosave]') };
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a && !d.stage && !d.rcpt && !d.rev && !d.inv && !d.ho) return;
+    const due = () => { const inv = mo.invoices.find(i => i.status === 'issued'); return (inv ? Number(inv.total) : sub + v) - Number(mo.paid); };
     try {
+      if (d.ho) { await saveHandover(dr, 'reservation', r.id); return openRes(r.id); }
+      if (d.rcpt) { const p = mo.payments.find(x => String(x.id) === d.rcpt); return showReceipt(p, r, due()); }
+      if (d.inv) { const inv = mo.invoices.find(x => String(x.id) === d.inv); return showInvoice(inv, r, inv.status === 'issued' ? Number(mo.paid) : null); }
+      if (d.rev) { const x = await ask('Reverse payment', '<p class="muted">The payment stays in the history as reversed.</p><label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Reverse'); if (!x) return; await API.call('ra_pay_reverse', { p_payment: Number(d.rev), p_reason: x.reason }); Toast.ok('Payment reversed'); return openRes(r.id); }
+      if (a === 'invoice') { const inv = await API.call('ra_res_invoice', { p_id: r.id }); const m2 = await API.call('ra_res_money', { p_id: r.id }); showInvoice(inv, r, Number(m2.paid)); return openRes(r.id); }
+      if (a === 'pay') {
+        const inv = mo.invoices.find(i => i.status === 'issued');
+        const v2 = await payDialog(`Payment · ${r.res_no}`, [['rent', inv ? `Rent — invoice ${inv.invoice_no}` : 'Rent (advance payment)'], ['deposit', 'Security deposit received']], due());
+        if (!v2) return;
+        const data = Object.assign({}, v2, { idem_key: uid(), kind: v2.for, invoice_id: v2.for === 'rent' && inv ? inv.id : null }); delete data.for;
+        const res = await API.call('ra_pay', { p_kind: 'reservation', p_id: r.id, p_data: data });
+        Toast.ok(res.duplicate ? 'This payment was already posted' : `Payment posted · receipt ${res.payment.receipt_no}`);
+        return openRes(r.id);
+      }
       if (a === 'edit') return resForm(r.id);
       if (a === 'finalize') return finalizeRes(r);
       if (a === 'agr') return openAgr(r.agreement_id);
-      if (a === 'print') return printAgreement(r, null, true);
+      if (a === 'print') return printAgreement(r);
       if (a === 'noshow') { const v = await ask(`${r.res_no}: customer did not show up?`, '<label class="field"><span>Note</span><input class="input" name="reason" placeholder="e.g. no answer on the phone at delivery time"></label><p class="muted">The vehicle becomes free again for this period. No refund or charge is made automatically.</p>', 'Mark no-show'); if (!v) return; await API.call('ra_reservation_noshow', { p_id: r.id, p_reason: v.reason }); S.res = null; Toast.ok('Marked as no-show'); Panel.close(); route(true); return; }
       if (d.stage) { await API.call('ra_reservation_stage', { p_id: r.id, p_stage: d.stage, p_note: '' }); S.res = null; Toast.ok(RES_STAGE[d.stage][1]); openRes(r.id); if (location.hash.startsWith('#/reservations')) { await loadRes(); renderRes($('#view-reservations')); } return; }
       if (a === 'cancel') { const v = await ask(`Cancel ${r.res_no}?`, '<label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Cancel reservation'); if (!v) return; await API.call('ra_reservation_cancel', { p_id: r.id, p_reason: v.reason }); S.res = null; Toast.ok('Reservation cancelled'); Panel.close(); route(true); }
     } catch (err) { Toast.err(err.message); }
   };
+}
+function resMoneyPanel(r, mo, total, active) {
+  const inv = (mo.invoices || []).find(i => i.status === 'issued'), t = inv ? Number(inv.total) : total, paid = Number(mo.paid || 0), bal = t - paid;
+  return `<div class="panel"><h4>${icon('cash')}Payments &amp; invoice</h4>
+    <div class="money-grid ra-money"><div class="money"><small>Total incl. VAT</small><b>${money(t)}</b></div><div class="money ok"><small>Received</small><b>${money(paid)}</b></div>
+      <div class="money ${bal > 0.005 ? 'hl' : 'ok'}"><small>${bal < -0.005 ? 'Overpaid' : 'Outstanding'}</small><b>${money(Math.abs(bal))}</b></div><div class="money"><small>Deposit held</small><b>${money(mo.deposit_held)}</b></div></div>
+    ${(mo.invoices || []).map(i => `<div class="mini-item ${i.status === 'void' ? 'ra-void' : ''}"><div class="grow"><b class="mono">${esc(i.invoice_no)}</b> · ${dmy(i.invoice_date)}<small class="muted" style="display:block">${i.status === 'void' ? 'VOID: ' + esc(i.void_reason) : 'Reservation invoice — becomes the rental invoice when finalised'}</small></div><b>${money(i.total)}</b><button class="btn btn-xs" data-resinv="${i.id}">PDF</button></div>`).join('')
+      || `<small class="muted">${active ? 'No invoice yet — “Print invoice” makes it.' : 'No invoice.'}</small>`}
+    <h5 class="ra-sub-h">Payments</h5>${payRows(mo.payments, active && can('ra.payments', 'edit') ? 'data-resrev' : '')}
+    ${bal < -0.005 ? '<div class="ra-warnbox">Overpaid — the difference is kept on the rental and settled at closing.</div>' : ''}</div>`;
 }
 function partyPanel(x) {
   const c = x.customer || {};
@@ -514,8 +651,11 @@ const fmtVal = v => v == null || v === '' ? '—' : typeof v === 'object' ? JSON
 
 async function finalizeRes(r) {
   const v = await ask(`Finalise ${r.res_no}`, `<p class="muted" style="margin:0 0 10px">The agreement number is given now, the first rental invoice is made and the vehicle is marked rented. Check the handover details:</p>
-    <div class="ra-grid2"><label class="field"><span>Mileage at handover (km)</span><input class="input" type="number" name="km_out" value="${r.km_out ?? ''}"></label><label class="field"><span>Fuel at handover</span><select class="select" name="fuel_out">${fuelOpts(r.fuel_out ?? 100)}</select></label></div>`, 'Finalise → agreement');
+    <div class="ra-grid2"><label class="field"><span>Mileage at handover (km)</span><input class="input" type="number" name="km_out" value="${r.km_out ?? ''}"></label><label class="field"><span>Fuel at handover</span><select class="select" name="fuel_out">${fuelOpts(r.fuel_out ?? 100)}</select></label></div>
+    <label class="field"><span>Actual handover date &amp; time</span><input class="input" type="datetime-local" name="handover_at" value="${String(r.handover_at || localIso(new Date())).slice(0, 16)}"></label>
+    <small class="muted">The agreed opening (${dmyhm(r.open_at)}) and closing (${dmyhm(r.close_at)}) stay as they are.${hoDone(r.handover) < HO_CHECKS.length ? ` Handover checklist: ${hoDone(r.handover)} of ${HO_CHECKS.length} done.` : ''}</small>`, 'Finalise → agreement');
   if (!v) return;
+  if (v.handover_at) { try { await API.call('ra_handover_save', { p_kind: 'reservation', p_id: r.id, p_data: { handover_at: v.handover_at } }); } catch (e) { Toast.warn('Handover time not saved: ' + e.message); } }
   const a = await API.call('ra_reservation_finalize', { p_id: r.id, p_data: { km_out: v.km_out === '' ? null : Number(v.km_out), fuel_out: Number(v.fuel_out) } });
   S.res = null; S.agr = null;
   Toast.ok(`Agreement ${a.agreement_no} created`, 'Print it for the customer to sign.');
@@ -595,7 +735,7 @@ async function openAgr(id, tab = 'overview') {
   if (S.can.edit === undefined) { try { await loadAgr(); } catch (e) { /* the panel still opens */ } }
   let a; try { a = await API.call('ra_get', { p_kind: 'agreement', p_id: id }); } catch (e) { return Toast.err(e.message); }
   const bal = Number(a.invoiced) - Number(a.paid), open = a.status === 'open', ren = a.pending_renewal;
-  const tabs = [['overview', 'Overview'], ['money', 'Payments & invoices', (a.invoices || []).filter(i => i.status === 'issued').length], ['renewals', 'Renewals', (a.renewals || []).length], ['fines', 'Fines & Salik', (a.fines || []).length + (a.salik || []).length], ['history', 'History', (a.versions || []).length]];
+  const tabs = [['overview', 'Overview'], ['money', 'Payments & invoices', (a.invoices || []).filter(i => i.status === 'issued').length], ['handover', 'Handover', hoDone(a.handover) ? `${hoDone(a.handover)}/${HO_CHECKS.length}` : 0], ['renewals', 'Renewals', (a.renewals || []).length], ['fines', 'Fines & Salik', (a.fines || []).length + (a.salik || []).length], ['history', 'History', (a.versions || []).length]];
   const dr = Panel.open(Panel.head(`${esc(a.agreement_no)} <small class="muted">v${a.version}</small>`, `${esc(a.customer.name)}${a.company ? ' · ' + esc(a.company.name) : ''} · <span class="ra-plate">${esc(a.vehicle.plate)}</span>${esc([a.vehicle.make, a.vehicle.model, a.vehicle.model_year].filter(Boolean).join(' '))}`,
     `<span class="chip ${({ open: 't-teal', closed: 't-slate', cancelled: 't-rose' })[a.status]}">${a.status}</span>${catChip(a.category)}${open && parseTs(a.close_at) < new Date() ? '<span class="chip t-rose">overdue</span>' : ''}${ren ? '<span class="chip t-amber">renewal waiting for payment</span>' : ''}${bal > 0.005 ? `<span class="chip t-rose">balance AED ${money(bal)}</span>` : '<span class="chip t-green">settled</span>'}`) +
     `<div class="dr-tabs">${tabs.map(([k, l, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<i>${n}</i>` : ''}</button>`).join('')}</div><div class="dr-body" id="agBody"></div>`,
@@ -610,9 +750,11 @@ async function openAgr(id, tab = 'overview') {
   paint(tab);
   dr.onclick = async e => {
     const tb = e.target.closest('[data-tab]'); if (tb) return paint(tb.dataset.tab);
-    const el = e.target.closest('[data-a],[data-inv],[data-invvoid],[data-payrev],[data-ver],[data-renmail],[data-rencancel],[data-renpay]'); if (!el) return;
+    const el = e.target.closest('[data-a],[data-inv],[data-invvoid],[data-payrev],[data-ver],[data-renmail],[data-rencancel],[data-renpay],[data-rcpt],[data-hosave]'); if (!el) return;
     try {
       const d = el.dataset;
+      if (el.matches('[data-hosave]')) { await saveHandover(dr, 'agreement', a.id); return reopen(id, 'handover'); }
+      if (d.rcpt) { const p = a.payments.find(x => String(x.id) === d.rcpt); return showReceipt(p, a, bal); }
       if (d.inv) { const inv = a.invoices.find(i => String(i.id) === d.inv); return downloadInvoice(inv, a); }
       if (d.invvoid) { const v = await ask('Void invoice', '<label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Void'); if (!v) return; await API.call('ra_invoice_void', { p_invoice: Number(d.invvoid), p_reason: v.reason }); Toast.ok('Invoice void'); return reopen(id, 'money'); }
       if (d.payrev) { const v = await ask('Reverse payment', '<p class="muted">The payment stays in the history as reversed.</p><label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Reverse'); if (!v) return; await API.call('ra_payment_reverse', { p_payment: Number(d.payrev), p_reason: v.reason }); Toast.ok('Payment reversed'); return reopen(id, 'money'); }
@@ -622,6 +764,7 @@ async function openAgr(id, tab = 'overview') {
       if (d.rencancel) { const v = await ask('Cancel the renewal', '<label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Cancel renewal'); if (!v) return; await API.call('ra_renewal_cancel', { p_renewal: Number(d.rencancel), p_reason: v.reason }); Toast.ok('Renewal cancelled'); return reopen(id, 'renewals'); }
       const act = d.a;
       if (act === 'print') return printAgreement(a, null);
+      if (act === 'settle') return showSettlement(a);
       if (act === 'edit') return correctForm(a);
       if (act === 'pay') return payment(a, ren);
       if (act === 'renew') return renewForm(a);
@@ -655,11 +798,14 @@ function agTab(a, k) {
         ${a.notes ? `<dt>Notes</dt><dd>${esc(a.notes)}</dd>` : ''}${a.cancel_reason ? `<dt>Cancelled</dt><dd>${esc(a.cancel_reason)}</dd>` : ''}</dl></div>
       ${partyPanel(a)}`;
   }
+  if (k === 'handover') return handoverPanel(a, a.status !== 'cancelled' && S.can.edit);
   if (k === 'money') {
     const paidOf = inv => (a.payments || []).filter(p => p.invoice_id === inv.id && p.status === 'posted').reduce((s, p) => s + Number(p.amount), 0);
     return `<div class="panel"><h4>${icon('receipt')}Invoices${S.can.edit && a.status !== 'cancelled' ? '<span class="spacer"></span><button class="btn btn-xs" data-a="addinv">+ Extra charge invoice</button>' : ''}</h4>${(a.invoices || []).map(i => `<div class="mini-item ${i.status === 'void' ? 'ra-void' : ''}"><div class="grow"><b class="mono">${esc(i.invoice_no)}</b> · ${esc(i.kind)} · ${dmy(i.invoice_date)}<small class="muted" style="display:block">${i.period_from ? `${dmyhm(i.period_from)} – ${dmyhm(i.period_to)}` : esc((i.lines || []).map(l => l.label).join(', '))}${i.status === 'void' ? ' · VOID: ' + esc(i.void_reason) : ` · paid ${money(paidOf(i))}`}</small></div><b>${money(i.total)}</b>
         <button class="btn btn-xs" data-inv="${i.id}">PDF</button>${i.status === 'issued' && S.can.edit && !i.renewal_id ? `<button class="btn btn-xs ghost" data-invvoid="${i.id}">Void</button>` : ''}</div>`).join('') || '<small class="muted">No invoices.</small>'}</div>
-      <div class="panel"><h4>${icon('cash')}Payments${S.can.pay && a.status !== 'cancelled' ? '<span class="spacer"></span><button class="btn btn-xs btn-primary" data-a="pay">+ Post payment</button>' : ''}</h4>${(a.payments || []).map(p => `<div class="mini-item ${p.status === 'reversed' ? 'ra-void' : ''}"><div class="grow"><b>${esc(({ rent: 'Payment', deposit: 'Deposit received', deposit_refund: 'Deposit refunded' })[p.kind])}</b> · ${esc(p.method)} · ${dmy(p.paid_at)}${p.reference ? ' · ' + esc(p.reference) : ''}<small class="muted" style="display:block">${esc(p.created_by || '')} ${when(p.created_at)}${p.renewal_id ? ' · renewal' : ''}${p.status === 'reversed' ? ' · REVERSED: ' + esc(p.reverse_reason) : ''}</small></div><b>${money(p.amount)}</b>${p.status === 'posted' && S.can.reverse ? `<button class="btn btn-xs ghost" data-payrev="${p.id}">Reverse</button>` : ''}</div>`).join('') || '<small class="muted">No payments posted.</small>'}</div>
+      <div class="panel"><h4>${icon('cash')}Payments${S.can.pay && a.status !== 'cancelled' ? '<span class="spacer"></span><button class="btn btn-xs btn-primary" data-a="pay">+ Post payment</button>' : ''}</h4>${payRows(a.payments, S.can.reverse ? 'data-payrev' : '')}</div>
+      <div class="panel"><h4>${icon('lock')}Settlement <span class="spacer"></span><button class="btn btn-xs" data-a="settle">${icon('print')}Final settlement statement</button></h4><dl class="kv"><dt>Invoiced</dt><dd>AED ${money(a.invoiced)}</dd><dt>Received</dt><dd>AED ${money(a.paid)}</dd><dt>${bal < -0.005 ? 'Overpaid' : 'Balance'}</dt><dd><b>AED ${money(Math.abs(bal))}</b></dd><dt>Deposit held</dt><dd>AED ${money(a.deposit_held)}</dd>
+        <dt>Status</dt><dd>${a.status === 'closed' ? (Math.abs(bal) <= 0.005 ? 'Closed and settled' : 'Closed — not yet settled') : a.status === 'open' ? 'Open' : a.status}</dd></dl><small class="muted">Closing the rental (vehicle returned) and settling the money are separate: a closed rental can still have a balance or a refund due.</small></div>
       <p class="muted ra-note">Posted payments and issued invoices are never changed: corrections are a reversal / void with a reason, kept in the history.</p>`;
   }
   if (k === 'renewals') {
@@ -687,20 +833,15 @@ async function payment(a, ren) {
   const opts = [...(ren ? [[`ren:${ren.id}`, `Renewal to ${dmyhm(ren.to_at)} — AED ${money(ren.total - (a.payments || []).filter(p => p.renewal_id === ren.id && p.status === 'posted').reduce((s, p) => s + Number(p.amount), 0))} due (activates it)`]] : []),
     ...invs.filter(i => !i.renewal_id && Number(i.total) - paidOf(i) > 0.005).map(i => [`inv:${i.id}`, `${i.invoice_no} (${i.kind}) — AED ${money(Number(i.total) - paidOf(i))} due`]),
     ['rent', 'Payment on account (no specific invoice)'], ['deposit', 'Security deposit received'], ['deposit_refund', 'Security deposit refunded']];
-  const key = uid();
-  const v = await ask(`Post payment · ${a.agreement_no}`, `<label class="field"><span>For</span><select class="select" name="for">${opts.map(o => `<option value="${o[0]}">${esc(o[1])}</option>`).join('')}</select></label>
-    <div class="ra-grid2"><label class="field"><span>Amount (AED)</span><input class="input" type="number" step="0.01" min="0.01" name="amount"></label><label class="field"><span>Date</span><input class="input" type="date" name="paid_at" value="${today()}"></label></div>
-    <div class="ra-grid2"><label class="field"><span>Method</span><select class="select" name="method"><option value="card">Card (POS)</option><option value="link">Payment link</option><option value="cash">Cash</option><option value="bank">Bank transfer</option><option value="other">Other</option></select></label>
-    <label class="field"><span>Reference (auth code, receipt, transfer…)</span><input class="input" name="reference"></label></div>
-    <small class="muted">Posted payments cannot be edited; a wrong one is reversed with a reason.</small>`, 'Post payment');
+  const bal = Number(a.invoiced) - Number(a.paid);
+  const v = await payDialog(`Post payment · ${a.agreement_no}`, opts, bal);
   if (!v) return;
   const [kind, idv] = v.for.split(':');
-  const data = { amount: Number(v.amount), paid_at: v.paid_at, method: v.method, reference: v.reference.trim(), idem_key: key, kind: ['deposit', 'deposit_refund'].includes(kind) ? kind : 'rent' };
+  const data = Object.assign({}, v, { idem_key: uid(), kind: ['deposit', 'deposit_refund'].includes(kind) ? kind : 'rent' }); delete data.for;
   if (kind === 'ren') data.renewal_id = Number(idv);
   if (kind === 'inv') data.invoice_id = Number(idv);
-  if (!(data.amount > 0)) return Toast.err('Enter the amount.');
-  const r = await API.call('ra_payment_post', { p_id: a.id, p_data: data });
-  Toast.ok(r.duplicate ? 'This payment was already posted' : 'Payment posted', r.activated ? `The renewal is active — the agreement now closes ${dmyhm(r.agreement.close_at)}.` : '');
+  const r = await API.call('ra_pay', { p_kind: 'agreement', p_id: a.id, p_data: data });
+  Toast.ok(r.duplicate ? 'This payment was already posted' : `Payment posted · receipt ${r.payment.receipt_no}`, r.activated ? `The renewal is active — the agreement now closes ${dmyhm(r.agreement.close_at)}.` : '');
   reopen(a.id, r.activated ? 'overview' : 'money');
 }
 
@@ -755,13 +896,13 @@ async function mailRenewals(sel) {
 }
 async function mailRenewal(a, ren, quiet) {
   if (!ren) return false;
-  const s = settings(), J = await pdfLib(), lg = await logo();
+  const s = settings(), J = await pdfLib(), lg = await logo(), ar = await arabicFont();
   const inv = (a.invoices || []).find(i => i.id === ren.invoice_id);
   const to = a.customer.email || (a.company && a.company.email) || '';
   const m = D().renewalEmail(a, ren, inv, s);
   const files = [];
-  if (inv) files.push({ name: `${inv.invoice_no} renewal invoice.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().invoicePdf(J, inv, a, { logo: lg }).output('arraybuffer')) });
-  files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer }).doc.output('arraybuffer')) });
+  if (inv) files.push({ name: `${inv.invoice_no} renewal invoice.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().invoicePdf(J, inv, a, { logo: lg, arabic: ar }).output('arraybuffer')) });
+  files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar }).doc.output('arraybuffer')) });
   const inline = lg ? [{ cid: 'pcrlogo', mime: 'image/png', b64: lg.split(',')[1] }] : [];
   const eml = D().eml({ from: s.from, to, cc: String(s.cc || '').split(/[;,]/).map(x => x.trim()).filter(Boolean), subject: m.subject, html: m.html, text: m.text }, inline, files);
   const name = `Renewal ${a.agreement_no} ${a.customer.name}`.replace(/[\\/:*?"<>|]/g, '_').slice(0, 90) + '.eml';
@@ -913,7 +1054,7 @@ async function closeForm(a) {
           detail: (l.detail || '') + (l.calc != null && Math.abs(Number(l.amount) - l.calc) > 0.005 ? ` · calculated AED ${money(l.calc)}, changed: ${reason}` : '') }));
         const notes = [nm('damage_notes').value.trim(), removed.length ? `Calculated charges removed (${removed.map(l => `${l.label} AED ${money(l.calc)}`).join(', ')}): ${reason}` : ''].filter(Boolean).join('\n');
         await API.call('ra_agreement_close', { p_id: a.id, p_data: { returned_at: nm('returned_at').value, km_in: nm('km_in').value === '' ? null : Number(nm('km_in').value), fuel_in: Number(nm('fuel_in').value), damage_notes: notes, charges } });
-        Toast.ok(`${a.agreement_no} closed`, charges.length ? 'A closing invoice was made — post the payment when received.' : '');
+        Toast.ok(`${a.agreement_no} closed`, charges.length ? 'A closing invoice was made — post the payment when received. The final settlement statement is on the Payments tab.' : 'The final settlement statement is on the Payments tab.');
         reopen(a.id, 'money');
       } catch (err) { Toast.err(err.message); }
     }
@@ -930,24 +1071,20 @@ async function extraInvoice(a) {
 /* ---------- documents ---------- */
 function saveBlob(blob, name) { const x = document.createElement('a'); x.href = URL.createObjectURL(blob); x.download = name; document.body.appendChild(x); x.click(); x.remove(); setTimeout(() => URL.revokeObjectURL(x.href), 60000); }
 async function downloadInvoice(inv, a) {
-  const J = await pdfLib(), lg = await logo();
   const paid = (a.payments || []).filter(p => p.invoice_id === inv.id && p.status === 'posted').reduce((s, p) => s + Number(p.amount), 0);
-  saveBlob(new Blob([D().invoicePdf(J, inv, a, { logo: lg, paid }).output('arraybuffer')], { type: 'application/pdf' }), `${inv.invoice_no} ${a.agreement_no}.pdf`);
+  return showInvoice(inv, a, inv.status === 'issued' ? paid : null);
 }
 // one-page agreement in a pop-up: "Include logo and footer" (default off = company letterhead), print / download
-async function printAgreement(a, _, draft) {
-  const J = await pdfLib(), lg = await logo();
-  let url = null;
-  const build = brand => { const { doc, overflow } = D().agreementPdf(J, a, { brand, logo: lg, money: a.invoiced != null ? { invoiced: a.invoiced, paid: a.paid } : null, officer: settings().officer || (S.me && (S.me.full_name || S.me.username)) || '' }); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(new Blob([doc.output('arraybuffer')], { type: 'application/pdf' })); return { url, overflow, doc }; };
-  Modal.open({ title: `${draft ? 'Draft agreement' : 'Rental agreement'} ${esc(a.agreement_no || a.res_no || '')}${a.version ? ` · v${a.version}` : ''}`, sub: 'One A4 page', size: 'wide ra-print',
-    body: `<label class="ra-chk ra-brand"><input type="checkbox" id="raBrand">Include logo and footer in print <small class="muted">(leave off when printing on the company letterhead)</small></label><iframe id="raPdf" title="Agreement"></iframe>`,
-    foot: '<button class="btn" data-close>Close</button><button class="btn" id="raDl">Download PDF</button><button class="btn btn-primary" id="raPrint">Print</button>',
-    onOpen: m => {
-      const show = () => { const r = build($('#raBrand', m).checked); $('#raPdf', m).src = r.url; };
-      $('#raBrand', m).onchange = show; show();
-      $('#raPrint', m).onclick = () => { const f = $('#raPdf', m); try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(url, '_blank'); } };
-      $('#raDl', m).onclick = () => { const r = build($('#raBrand', m).checked); saveBlob(new Blob([r.doc.output('arraybuffer')], { type: 'application/pdf' }), `${a.agreement_no || a.res_no} rental agreement${a.version ? ' v' + a.version : ''}.pdf`); };
-    } });
+// the same document for a reservation and its rental (no "reservation" wording): one A4 page, English + Arabic terms
+async function printAgreement(a) {
+  const [J, lg, ar] = await Promise.all([pdfLib(), logo(), arabicFont()]);
+  let last = null;
+  const officer = settings().officer || (S.me && (S.me.full_name || S.me.username)) || '';
+  const make = () => { last = D().agreementPdf(J, a, { brand: !!(document.getElementById('raBrand') || {}).checked, logo: lg, arabic: ar, officer }); 
+    const w = document.getElementById('raOverflow'); if (w) { w.hidden = !last.overflow && last.arabic; w.textContent = !last.arabic ? 'The Arabic font could not be loaded — the Arabic text is missing from this print.' : 'The full terms do not fit legibly on one page with this content (e.g. long remarks or many drivers). Nothing was left out; please shorten the remarks or report this.'; }
+    return last.doc; };
+  pdfModal(`Rental agreement ${esc(a.agreement_no || a.res_no || '')}${a.version ? ` · v${a.version}` : ''}`, 'One A4 page · English and Arabic', make, `${a.agreement_no || a.res_no} rental agreement${a.version ? ' v' + a.version : ''}.pdf`,
+    `<label class="ra-chk ra-brand"><input type="checkbox" id="raBrand" data-rebuild>Include logo and footer in print <small class="muted">(leave off when printing on the company letterhead)</small></label><div class="ra-warnbox" id="raOverflow" hidden></div>`);
 }
 
 /* =============================== settings =============================== */
