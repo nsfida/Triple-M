@@ -342,8 +342,8 @@ function renderList(el, kind) {
   };
 }
 function custCell(r) {
-  if (!r.customer_name && !r.contract_no) return `<span class="chip ${MATCH[r.match_kind] ? MATCH[r.match_kind][1] : 't-slate'}">${MATCH[r.match_kind] ? MATCH[r.match_kind][0] : '—'}</span><span class="tr-sub tr-clip" title="${esc(r.match_note)}">${esc(r.match_note)}</span>`;
-  return `<span class="tr-name">${esc(r.customer_name)}</span><span class="tr-sub">${r.contract_no ? `CN ${r.contract_no}` : ''}${r.company_name ? ` · ${esc(r.company_name)}` : ''}${r.match_kind === 'manual' ? ' · by hand' : ''}</span>`;
+  if (!r.customer_name && !r.contract_no && !r.agreement_id) return `<span class="chip ${MATCH[r.match_kind] ? MATCH[r.match_kind][1] : 't-slate'}">${MATCH[r.match_kind] ? MATCH[r.match_kind][0] : '—'}</span><span class="tr-sub tr-clip" title="${esc(r.match_note)}">${esc(r.match_note)}</span>`;
+  return `<span class="tr-name">${esc(r.customer_name)}</span><span class="tr-sub">${r.contract_no ? `CN ${r.contract_no}` : r.agreement_no ? esc(r.agreement_no) : ''}${r.company_name ? ` · ${esc(r.company_name)}` : ''}${r.match_kind === 'manual' ? ' · by hand' : ''}</span>`;
 }
 function statusCell(r) {
   const s = STATUS[r.status] || ['?', 't-slate'];
@@ -400,13 +400,13 @@ function renderRecord(kind, r) {
       ${!fines && r.amount_latest != null && Number(r.amount_latest) !== Number(r.amount) ? `<div class="tr-warn">The latest Salik report shows AED ${money(r.amount_latest)} for this trip (invoiced with AED ${money(r.amount)}).</div>` : ''}
       <div class="panel"><h4>${icon('people')}Rental at that moment</h4>
         <p class="tr-note ${r.match_kind === 'auto' || r.match_kind === 'manual' ? '' : 'warn'}">${esc(r.match_note || '—')}</p>
-        ${r.contract_no ? `<dl class="kv"><dt>Contract</dt><dd><b>CN ${r.contract_no}</b>${k ? ` · ${esc(k.status || '')}` : ''}</dd>
+        ${r.contract_no || r.agreement_id ? `<dl class="kv"><dt>${r.agreement_id ? 'Agreement' : 'Contract'}</dt><dd><b>${r.agreement_id ? `<a href="../rentals/#/agreements/all" target="_blank" rel="noopener">${esc(r.agreement_no)}</a>` : 'CN ' + r.contract_no}</b>${k ? ` · ${esc(k.status || '')}` : ''}</dd>
           <dt>Customer</dt><dd>${esc(r.customer_name)}${r.company_name ? ` · ${esc(r.company_name)}` : ''}</dd>
           ${k ? `<dt>Rental</dt><dd>${dmyhm(k.pickup_at)} → ${k.dropoff_at ? dmyhm(k.dropoff_at) : 'open'}</dd>` : ''}
           <dt>E-mail</dt><dd>${edit ? `<input class="input input-sm" id="trEmail" type="email" value="${esc(r.email || '')}" placeholder="${esc(cu && cu.email || 'customer@example.com')}">` : esc(email || '—')}${cu && cu.email && cu.email !== r.email ? `<small class="muted">Customers Base: ${esc(cu.email)}</small>` : ''}</dd>
           <dt>Mobile</dt><dd>${esc(r.mobile || (cu && cu.mobile) || '—')}</dd>
           ${cu ? `<dt>Customers Base</dt><dd><a href="../customers/#/customer/${cu.id}" target="_blank" rel="noopener">${esc(cu.name)} ↗</a></dd>` : ''}</dl>` : ''}
-        ${cands.length && !locked && edit ? `<div class="tr-cands"><small class="muted">${r.match_kind === 'auto' ? 'Contract found' : 'Contracts of this vehicle around that time'} — click to assign:</small>${cands.map(c => `<button class="tr-cand ${Number(c.contract_no) === Number(r.contract_no) ? 'on' : ''}" data-assign="${c.contract_no}"><b>CN ${c.contract_no}</b> ${esc(c.customer_name || '')}<small>${c.pickup_at ? 'out ' + dmyhm(c.pickup_at) : ''}${c.dropoff_at ? ' · in ' + dmyhm(c.dropoff_at) : c.when === 'before' ? '' : ' · open'}${c.when ? ` · ${c.when === 'before' ? 'rental before' : 'rental after'}` : ''}</small></button>`).join('')}</div>` : ''}
+        ${cands.length && !locked && edit ? `<div class="tr-cands"><small class="muted">${r.match_kind === 'auto' ? 'Contract found' : 'Contracts of this vehicle around that time'} — click to assign:</small>${cands.map(c => `<button class="tr-cand ${(c.agreement_id ? Number(c.agreement_id) === Number(r.agreement_id) : Number(c.contract_no) === Number(r.contract_no)) ? 'on' : ''}" ${c.agreement_id ? `data-assign-ra="${c.agreement_id}"` : `data-assign="${c.contract_no}"`}><b>${c.agreement_id ? esc(c.agreement_no) : 'CN ' + c.contract_no}</b> ${esc(c.customer_name || '')}<small>${c.pickup_at ? 'out ' + dmyhm(c.pickup_at) : ''}${c.dropoff_at ? ' · in ' + dmyhm(c.dropoff_at) : c.when === 'before' ? '' : ' · open'}${c.when ? ` · ${c.when === 'before' ? 'rental before' : 'rental after'}` : ''}</small></button>`).join('')}</div>` : ''}
         ${!locked && edit ? `<div class="tr-assign"><input class="input input-sm" id="trCno" type="number" placeholder="Contract no." value=""><button class="btn btn-sm" data-act="assign-no">Assign to contract</button>
           <button class="btn btn-sm ghost" data-act="near">Show contracts of this plate</button>${r.match_kind === 'manual' ? '<button class="btn btn-sm ghost" data-act="auto">Match automatically again</button>' : ''}</div><div id="trNear"></div>` : ''}
       </div>
@@ -432,10 +432,11 @@ function renderRecord(kind, r) {
   const dr = Panel.open(html, foot);
   if (fines) { try { const cv = global.TrTicket.render(ticketOf(r), 1, { emirate: settings().emirate }); const c = $('#trTicket', dr); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); } catch (e) { /* preview only */ } }
   dr.onclick = async e => {
-    const as = e.target.closest('[data-assign]');
+    const as = e.target.closest('[data-assign]'), asr = e.target.closest('[data-assign-ra]');
     const a = e.target.closest('[data-act]')?.dataset.act;
     try {
       if (as) return assign(kind, [r.id], Number(as.dataset.assign));
+      if (asr) { if (!(await Modal.confirm('Assign to this rental agreement?', 'It will not be re-matched automatically.', 'Assign'))) return; const res = await API.call('tr_assign_agreement', { p_kind: kind, p_ids: [r.id], p_agreement: Number(asr.dataset.assignRa) }); replaceRows(kind, res.rows); if (S.view === kind) renderList($('#view-' + kind), kind); Toast.ok('Assigned'); return openRecord(kind, r.id); }
       if (!a) return;
       if (a === 'assign-no') { const n = Number($('#trCno', dr).value); if (!n) return Toast.warn('Enter the contract number.'); return assign(kind, [r.id], n); }
       if (a === 'near') { const list = await API.call('tr_contracts_near', { p_plate_key: `${r.plate_code}${r.plate_no}`, p_at: fines ? r.fine_at : r.trip_at }); $('#trNear', dr).innerHTML = list.length ? `<div class="tr-cands">${list.map(c => `<button class="tr-cand" data-assign="${c.contract_no}"><b>CN ${c.contract_no}</b> ${esc(c.customer_name)}<small>out ${dmyhm(c.pickup_at)} · ${c.dropoff_at ? 'in ' + dmyhm(c.dropoff_at) : 'open'} · ${esc(c.status || '')}</small></button>`).join('')}</div>` : '<p class="tr-note warn">No Caryaati contract of this plate was found.</p>'; return; }
@@ -512,7 +513,7 @@ async function makeInvoices(kind, sel) {
   const ready = sel.filter(r => r.status === 'assigned' && !r.invoice_id);
   if (!ready.length) return Toast.warn('Only records in “To invoice” can be invoiced (matched to a rental, not invoiced yet).');
   const groups = new Map();
-  ready.forEach(r => { const k = r.contract_no ? 'C' + r.contract_no : 'N' + String(r.customer_name).toUpperCase(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+  ready.forEach(r => { const k = r.contract_no ? 'C' + r.contract_no : r.agreement_id ? 'A' + r.agreement_id : 'N' + String(r.customer_name).toUpperCase(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
   const total = ready.reduce((s, r) => s + Number(r.total), 0);
   const ok = await Modal.confirm(`Make ${groups.size} invoice${groups.size === 1 ? '' : 's'}?`, `${ready.length} ${KIND_WORD[kind][ready.length === 1 ? 0 : 1]}, AED ${money(total)} — one invoice per contract.${sel.length > ready.length ? ` ${sel.length - ready.length} selected record(s) are skipped (not in “To invoice”).` : ''}`, 'Make invoices');
   if (!ok) return;
@@ -566,7 +567,7 @@ async function emailInvoices(kind, invs) {
       const items = (inv.lines || []).map(l => kind === 'fines'
         ? { ref: l.ref, when: whenText(l.date) || l.when || '', plate: l.plate, amount: l.total }
         : { ref: l.ref, when: dmyhm(l.date), plate: l.plate, label: `${l.gate}${l.plate ? ' · ' + l.plate : ''}`, amount: l.total });
-      const d = { kind, name: inv.customer_name, contract: inv.contract_no || '', total: inv.total, count: items.length, items, to: inv.email || '',
+      const d = { kind, name: inv.customer_name, contract: inv.contract_no || inv.agreement_no || '', total: inv.total, count: items.length, items, to: inv.email || '',
         from: s.from, cc: String(s.cc || '').split(/[;,]/).map(x => x.trim()).filter(Boolean), sign: { name: s.sign_name, title: s.sign_title }, web: s.web, phone: s.phone, address: s.address };
       const atts = [{ name: `${inv.invoice_no} ${safe(inv.customer_name)}.pdf`, mime: 'application/pdf', bytes: new Uint8Array(global.TrDocs.invoicePdf(J, inv).output('arraybuffer')) }];
       if (kind === 'fines') {
@@ -596,7 +597,7 @@ function renderInvoices(el, kind) {
     bulk: edit ? '<button class="btn btn-xs btn-primary" data-ibulk="email">E-mail selected</button><button class="btn btn-xs" data-ibulk="pdf">Download PDFs</button>' : '',
     sort: { key: 'created_at', dir: 'desc' }, columns: [
       { key: 'invoice_no', label: 'Invoice', html: r => `<b class="mono">${esc(r.invoice_no)}</b><span class="tr-sub">${dmy(r.invoice_date)}</span>` },
-      { key: 'customer_name', label: 'Customer', html: r => `${esc(r.customer_name)}<span class="tr-sub">${r.contract_no ? 'CN ' + r.contract_no : ''}${r.company_name ? ' · ' + esc(r.company_name) : ''}</span>` },
+      { key: 'customer_name', label: 'Customer', html: r => `${esc(r.customer_name)}<span class="tr-sub">${r.contract_no ? 'CN ' + r.contract_no : esc(r.agreement_no || '')}${r.company_name ? ' · ' + esc(r.company_name) : ''}</span>` },
       { key: 'vehicle', label: 'Vehicle', html: r => esc(r.vehicle) },
       { key: 'lines', label: kind === 'fines' ? 'Fines' : 'Trips', numeric: true, html: r => (r.lines || []).length, get: r => (r.lines || []).length },
       { key: 'total', label: 'Total', align: 'right', numeric: true, html: r => `<b>${money(r.total)}</b>`, get: r => Number(r.total) },

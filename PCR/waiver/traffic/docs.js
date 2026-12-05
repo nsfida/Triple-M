@@ -64,7 +64,7 @@ function invoicePdf(JsPDF, inv, assets) {
   y += 16;
   kv('Customer', inv.customer_name, L, y, 210); kv('Invoice No.', inv.invoice_no, 330, y, 150); y += 15;
   kv('Company', inv.company_name || '-', L, y, 210); kv('Date', dmy(inv.invoice_date), 330, y, 150); y += 15;
-  kv('Mobile', inv.mobile ? '+' + String(inv.mobile).replace(/^\+/, '') : '-', L, y, 210); kv('Contract No.', inv.contract_no || '-', 330, y, 150); y += 15;
+  kv('Mobile', inv.mobile ? '+' + String(inv.mobile).replace(/^\+/, '') : '-', L, y, 210); kv(inv.agreement_no && !inv.contract_no ? 'Agreement' : 'Contract No.', inv.contract_no || inv.agreement_no || '-', 330, y, 150); y += 15;
   kv('Email', inv.email, L, y, 210); kv('Vehicle', inv.vehicle, 330, y, 150); y += 24;
 
   // table

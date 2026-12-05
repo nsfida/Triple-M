@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '35';   // set by the build (cache-busting)
+const ASSET_V = '36';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -654,7 +654,13 @@ const PERM_MODULES = [
   { id: 'tr', name: 'Traffic Fines & Salik', icon: 'alert', color: '#ef4444', areas: [
     ['tr.fines', 'Traffic Fines', 'Dubai Police fines: import, match to the rental, invoice and e-mail the customer', ['view', 'edit', 'import', 'export']],
     ['tr.salik', 'Salik Trips', 'Salik toll trips: import, match to the rental, invoice and e-mail the customer', ['view', 'edit', 'import', 'export']],
-    ['tr.settings', 'Settings', 'E-mail sender, Cc and signature for fine and Salik e-mails', ['view', 'edit']]] }
+    ['tr.settings', 'Settings', 'E-mail sender, Cc and signature for fine and Salik e-mails', ['view', 'edit']]] },
+  { id: 'ra', name: 'Reservations & Rental Agreements', icon: 'key', color: '#0ea5e9', areas: [
+    ['ra.reservations', 'Reservations', 'Bookings before finalisation (delete = cancel a reservation)', ['view', 'add', 'edit', 'delete']],
+    ['ra.agreements', 'Rental agreements', 'Finalise (add), correct, extend / renew, close (edit), cancel (delete), print', ['view', 'add', 'edit', 'delete', 'export']],
+    ['ra.payments', 'Payments', 'Post payments (add) and reverse them (edit)', ['view', 'add', 'edit']],
+    ['ra.rates', 'Agreed rate', 'Agree a rate other than the vehicle rate, change it on renewal / correction', ['edit']],
+    ['ra.settings', 'Settings', 'Renewal reminders, e-mail sender, Cc and signature', ['view', 'edit']]] }
 ];
 const PERM_CATALOG = Object.fromEntries(PERM_MODULES.flatMap(m => m.areas.map(a => [a[0], a[3]])));
 
@@ -684,6 +690,9 @@ function legacyPerms(u) {
   // Traffic Fines & Salik (SQL_016): from the Received level
   if (cc.received === 'edit') Object.assign(o, { 'tr.fines': mgr ? ['view', 'edit', 'import', 'export'] : ['view', 'edit', 'export'], 'tr.salik': mgr ? ['view', 'edit', 'import', 'export'] : ['view', 'edit', 'export'], 'tr.settings': mgr ? ['view', 'edit'] : ['view'] });
   else if (cc.received === 'view') Object.assign(o, { 'tr.fines': ['view'], 'tr.salik': ['view'], 'tr.settings': ['view'] });
+  // Reservations & Rental Agreements (SQL_017): from the Vehicles Center / Received level
+  if (u.vc_access === 'edit' || cc.received === 'edit') Object.assign(o, { 'ra.reservations': mgr ? ['view', 'add', 'edit', 'delete'] : ['view', 'add', 'edit'], 'ra.agreements': mgr ? ['view', 'add', 'edit', 'delete', 'export'] : ['view', 'add', 'edit', 'export'], 'ra.payments': mgr ? ['view', 'add', 'edit'] : ['view', 'add'], 'ra.settings': mgr ? ['view', 'edit'] : ['view'] }, mgr ? { 'ra.rates': ['edit'] } : {});
+  else if (u.vc_access === 'view' || cc.received === 'view') Object.assign(o, { 'ra.reservations': ['view'], 'ra.agreements': ['view'], 'ra.payments': ['view'], 'ra.settings': ['view'] });
   if (Object.keys(o).length) Object.assign(o, { 'cu.customers': mgr ? ['view', 'add', 'edit', 'import', 'export'] : ['view', 'add', 'edit'], 'cu.companies': ['view', 'add', 'edit'], 'cu.activity': ['view'] });
   return o;
 }
@@ -742,6 +751,14 @@ const APPS = [
     desc: 'Customers, documents, companies & additional drivers', icon: 'people', art: 'cu', assets: ['app.js?v=' + ASSET_V, 'countries.js?v=' + ASSET_V, 'customers.css?v=' + ASSET_V],
     keys: 'customers base clients customer profiles emirates id passport driving licence license residents tourists companies corporate additional drivers import excel',
     access: n => Perms.module(n.user, 'cu') },
+  { id: 'rs', path: 'rentals/#/reservations', name: 'Reservations', full: 'Reservations', color: '#14b8a6', color2: '#0ea5e9',
+    desc: 'New bookings: vehicle, customer, dates & agreed rate, then finalise', icon: 'calendar', art: 'rs', assets: ['app.js?v=' + ASSET_V, 'rentals.css?v=' + ASSET_V],
+    keys: 'reservations booking book a car new rental vehicle availability customer rate',
+    access: n => Perms.can(n.user, 'ra.reservations') },
+  { id: 'ra', path: 'rentals/#/agreements', name: 'Rental Agreements', full: 'Rental Agreements', color: '#0ea5e9', color2: '#6366f1',
+    desc: 'Contracts due today, renewals, payments, extensions & closing', icon: 'key', art: 'ra', assets: ['app.js?v=' + ASSET_V, 'rentals.css?v=' + ASSET_V],
+    keys: 'rental agreements contracts open closed monthly daily renewal extension payment invoice return closing print agreement',
+    access: n => Perms.can(n.user, 'ra.agreements') },
   { id: 'tf', path: 'traffic/#/fines', name: 'Traffic Fines', full: 'Traffic Fines', color: '#ef4444', color2: '#f97316',
     desc: 'Dubai Police fines matched to the rental, invoices & customer e-mails', icon: 'alert', art: 'tf', assets: ['app.js?v=' + ASSET_V, 'traffic.css?v=' + ASSET_V],
     keys: 'traffic fines dubai police rta parking tickets violations invoice email customer',

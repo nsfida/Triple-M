@@ -124,6 +124,22 @@ function art(kind, fallback) {
     <path d="M48 38h20M48 46h14M48 54h17" stroke="#fdba74" stroke-width="3.5" stroke-linecap="round"/>
     <circle cx="58" cy="66" r="9" fill="#fb923c"/><path d="M44 88c2-9 7.5-13 14-13s12 4 14 13z" fill="#fb923c"/>
     <circle cx="74" cy="62" r="10" fill="url(#hmE1)"/><path d="M58 88c2.2-10.5 8.5-15 16-15s13.8 4.5 16 15z" fill="url(#hmE1)"/></svg>`;
+  if (kind === 'rs') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmH1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14b8a6"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient></defs>
+    <rect x="12" y="20" width="60" height="58" rx="10" fill="#ccfbf1" transform="rotate(-5 42 49)"/>
+    <rect x="16" y="18" width="60" height="58" rx="10" fill="#fff" stroke="#99f6e4"/>
+    <rect x="16" y="18" width="60" height="16" rx="10" fill="url(#hmH1)"/><rect x="16" y="28" width="60" height="6" fill="url(#hmH1)"/>
+    <path d="M30 12v12M62 12v12" stroke="#0f766e" stroke-width="5" stroke-linecap="round"/>
+    <rect x="27" y="44" width="10" height="9" rx="2" fill="#99f6e4"/><rect x="42" y="44" width="10" height="9" rx="2" fill="#99f6e4"/><rect x="57" y="44" width="10" height="9" rx="2" fill="url(#hmH1)"/>
+    <rect x="27" y="58" width="10" height="9" rx="2" fill="#99f6e4"/><rect x="42" y="58" width="10" height="9" rx="2" fill="#99f6e4"/>
+    <circle cx="72" cy="72" r="13" fill="url(#hmH1)"/><path d="M66 72.5l4 4 8-8" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  if (kind === 'ra') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmI1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0ea5e9"/><stop offset="1" stop-color="#6366f1"/></linearGradient></defs>
+    <rect x="14" y="16" width="50" height="64" rx="9" fill="#c7d2fe" transform="rotate(-6 39 48)"/>
+    <rect x="20" y="12" width="50" height="64" rx="9" fill="#fff" stroke="#c7d2fe"/>
+    <path d="M30 26h30M30 35h24M30 44h28M30 53h18" stroke="#a5b4fc" stroke-width="4" stroke-linecap="round"/>
+    <path d="M30 66c4-5 7 3 11-2s6 2 9-1" fill="none" stroke="#6366f1" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="70" cy="64" r="11" fill="none" stroke="url(#hmI1)" stroke-width="6"/><path d="M78 72l10 10M83 77l-4 4" stroke="url(#hmI1)" stroke-width="6" stroke-linecap="round"/></svg>`;
   if (kind === 'tf') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
     <defs><linearGradient id="hmF1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ef4444"/><stop offset="1" stop-color="#f97316"/></linearGradient>
     <linearGradient id="hmF2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fee2e2"/></linearGradient></defs>
