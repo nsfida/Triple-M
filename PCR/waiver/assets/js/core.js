@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '34';   // set by the build (cache-busting)
+const ASSET_V = '35';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -650,7 +650,11 @@ const PERM_MODULES = [
   { id: 'cu', name: 'Customers Base', icon: 'people', color: '#f97316', areas: [
     ['cu.customers', 'Customers & drivers', 'Customer profiles, documents, additional drivers (import = Excel customer list, delete = archive)', ['view', 'add', 'edit', 'delete', 'import', 'export']],
     ['cu.companies', 'Companies', 'Company profiles and which customers belong to them', ['view', 'add', 'edit', 'delete']],
-    ['cu.activity', 'Activity', 'History of every customer and company change', ['view']]] }
+    ['cu.activity', 'Activity', 'History of every customer and company change', ['view']]] },
+  { id: 'tr', name: 'Traffic Fines & Salik', icon: 'alert', color: '#ef4444', areas: [
+    ['tr.fines', 'Traffic Fines', 'Dubai Police fines: import, match to the rental, invoice and e-mail the customer', ['view', 'edit', 'import', 'export']],
+    ['tr.salik', 'Salik Trips', 'Salik toll trips: import, match to the rental, invoice and e-mail the customer', ['view', 'edit', 'import', 'export']],
+    ['tr.settings', 'Settings', 'E-mail sender, Cc and signature for fine and Salik e-mails', ['view', 'edit']]] }
 ];
 const PERM_CATALOG = Object.fromEntries(PERM_MODULES.flatMap(m => m.areas.map(a => [a[0], a[3]])));
 
@@ -677,6 +681,9 @@ function legacyPerms(u) {
     if (e) o['vc.import'] = ['import'];
   }
   // Customers Base (SQL_012): anyone who can work in a module may look up / maintain customers
+  // Traffic Fines & Salik (SQL_016): from the Received level
+  if (cc.received === 'edit') Object.assign(o, { 'tr.fines': mgr ? ['view', 'edit', 'import', 'export'] : ['view', 'edit', 'export'], 'tr.salik': mgr ? ['view', 'edit', 'import', 'export'] : ['view', 'edit', 'export'], 'tr.settings': mgr ? ['view', 'edit'] : ['view'] });
+  else if (cc.received === 'view') Object.assign(o, { 'tr.fines': ['view'], 'tr.salik': ['view'], 'tr.settings': ['view'] });
   if (Object.keys(o).length) Object.assign(o, { 'cu.customers': mgr ? ['view', 'add', 'edit', 'import', 'export'] : ['view', 'add', 'edit'], 'cu.companies': ['view', 'add', 'edit'], 'cu.activity': ['view'] });
   return o;
 }
@@ -735,6 +742,14 @@ const APPS = [
     desc: 'Customers, documents, companies & additional drivers', icon: 'people', art: 'cu', assets: ['app.js?v=' + ASSET_V, 'countries.js?v=' + ASSET_V, 'customers.css?v=' + ASSET_V],
     keys: 'customers base clients customer profiles emirates id passport driving licence license residents tourists companies corporate additional drivers import excel',
     access: n => Perms.module(n.user, 'cu') },
+  { id: 'tf', path: 'traffic/#/fines', name: 'Traffic Fines', full: 'Traffic Fines', color: '#ef4444', color2: '#f97316',
+    desc: 'Dubai Police fines matched to the rental, invoices & customer e-mails', icon: 'alert', art: 'tf', assets: ['app.js?v=' + ASSET_V, 'traffic.css?v=' + ASSET_V],
+    keys: 'traffic fines dubai police rta parking tickets violations invoice email customer',
+    access: n => Perms.can(n.user, 'tr.fines') },
+  { id: 'sl', path: 'traffic/#/salik', name: 'Salik Trips', full: 'Salik Trips', color: '#8b5cf6', color2: '#0ea5e9',
+    desc: 'Salik toll trips matched to the rental, invoices & customer e-mails', icon: 'tag', art: 'sl', assets: ['app.js?v=' + ASSET_V, 'traffic.css?v=' + ASSET_V],
+    keys: 'salik toll gate trips rta invoice email customer',
+    access: n => Perms.can(n.user, 'tr.salik') },
   { id: 'users', path: 'users/', name: 'Users & Access', full: 'Users & Access', color: '#a855f7', color2: '#6366f1', system: true,
     desc: 'Create users, sign-ins and detailed access for every module', icon: 'users', art: 'users', assets: ['app.js?v=' + ASSET_V],
     keys: 'users access permissions roles administrator password sign in sessions team staff',

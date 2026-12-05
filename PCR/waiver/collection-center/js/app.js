@@ -1,7 +1,7 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=34';
+import { createDepositRefunds } from './deposit-refunds.js?v=35';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=20';
+import { setupReceiptImport } from './receipt-import.js?v=35';
 import { createRefundMessenger } from './refunds.js?v=recon-8';
 import { createReports } from './reports.js?v=32';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
@@ -1369,6 +1369,29 @@ function receivedCashOn(date) {
 
 // Adds imported entries above the empty row at the bottom of Received; they save
 // automatically like typed rows. The type must be one offered for Received.
+// v35: auth codes of the bank POS report for Received rows that were added before the bank report.
+// Finds the row by its Caryaati voucher numbers (RCV-…) and appends " · Auth-123456" to MERCHANT
+// when the row has no auth yet. Nothing else in the row changes. Returns the number of rows updated.
+function addAuthToReceived(items, dryRun = false) {
+  if (!canEdit('received') || !items?.length) return 0;
+  let changed = 0;
+  items.forEach(item => {
+    const row = receivedRows.find(r => item.vouchers.some(voucher => new RegExp(`\\b${voucher}\\b`).test(String(r.merchant || ''))));
+    if (!row || /\bAuth-/i.test(String(row.merchant || ''))) return;
+    if (dryRun) { changed += 1; return; }
+    row.merchant = `${String(row.merchant || '').trim()} · Auth-${item.auths.join(', Auth-')}`;
+    row._dirty = true;
+    changed += 1;
+  });
+  if (changed && !dryRun) {
+    renderReceivedTable();
+    setText(receivedSheetStatus, UNSYNCED_TEXT);
+    receivedSheetStatus.classList.add('dirty');
+    scheduleAutosave('received');
+  }
+  return changed;
+}
+
 function addReceivedEntries(entries) {
   if (!canEdit('received') || !entries.length) return 0;
   const prepared = entries.map(entry => {
@@ -4344,6 +4367,7 @@ setupReceiptImport({
     canAdd: () => canEdit('received') && permissions.import,
     ensureReceivedLoaded,
     existingReceivedVouchers,
+    addAuthToReceived,
     receivedCashOn,
     addReceivedEntries,
     receivedTypes: () => typesForLedger('received'),

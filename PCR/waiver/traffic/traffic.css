@@ -1,0 +1,38 @@
+/* PRS · Traffic Fines & Salik Trips (v35) — on top of core.css */
+.tr-mark { background: linear-gradient(135deg, #ef4444, #f97316); }
+.tr-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tr-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.tr-bar .spacer, .tr-foot .spacer { flex: 1; }
+.tr-scope { display: inline-flex; gap: 6px; align-items: center; }
+.tr-scope .input-sm { height: 32px; width: 140px; }
+.tr-scope .select { height: 32px; min-width: 190px; }
+.tr-hint { margin: 2px 2px 12px; color: var(--muted); font-size: 12px; }
+.tr-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.tr-name { font-weight: 600; }
+.tr-clip { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-plate { display: inline-flex; align-items: center; height: 21px; padding: 0 7px; border: 1.5px solid var(--text); border-radius: 5px; font: 700 11.5px var(--mono); letter-spacing: .04em; background: var(--surface); color: var(--text); white-space: nowrap; margin-right: 6px; }
+#trTable .tbl tbody tr { cursor: pointer; }
+.tr-drawer { width: min(720px, 100vw); }
+.tr-drawer .dr-head .tr-plate { margin-right: 4px; }
+.tr-money { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.tr-note { margin: 0 0 10px; font-size: 12px; color: var(--text-2); }
+.tr-note.warn { padding: 9px 11px; border-radius: 10px; background: var(--amber-bg); color: var(--amber); font-weight: 500; }
+.tr-warn { padding: 10px 12px; border-radius: 12px; background: var(--rose-bg); color: var(--rose); font-size: 12px; font-weight: 500; }
+.tr-cands { display: grid; gap: 6px; margin-top: 10px; }
+.tr-cand { display: grid; gap: 2px; text-align: left; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 12px; cursor: pointer; }
+.tr-cand:hover { border-color: var(--brand); }
+.tr-cand.on { border-color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
+.tr-cand small { color: var(--muted); font-size: 11px; }
+.tr-assign { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.tr-assign .input-sm { width: 140px; height: 32px; }
+.tr-ticket { margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; overflow: auto; background: #fff; }
+.tr-ticket canvas { display: block; width: 100%; height: auto; min-width: 560px; }
+.tr-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--border); background: var(--surface); }
+.tr-settings { padding: 20px; max-width: 900px; }
+.tr-settings h3 { font-size: 15px; margin-bottom: 4px; }
+.tr-settings .muted { font-size: 12px; line-height: 1.55; }
+.tr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.tr-grid .tr-wide { grid-column: 1 / -1; }
+#trDrawer textarea.input { min-height: 60px; padding: 8px 10px; resize: vertical; }
+@media (max-width: 1100px) { .tr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .tr-kpis, .tr-grid { grid-template-columns: 1fr; } .tr-scope { width: 100%; } .tr-scope .select { flex: 1; } }

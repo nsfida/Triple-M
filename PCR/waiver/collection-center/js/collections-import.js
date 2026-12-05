@@ -113,6 +113,11 @@ export function createCollectionsImport(app, { section, footer }) {
     });
   }
 
+  // entries already in Received whose bank POS match has an auth code
+  const authItems = () => (result ? result.entries : []).filter(entry => entry.uiStatus === 'imported').map(entry => ({
+    vouchers: entry.vouchers,
+    auths: [...new Set((entry.matches?.length ? entry.matches : entry.match ? [entry.match] : []).map(match => String(match?.auth || '').trim()).filter(Boolean))]
+  })).filter(item => item.auths.length);
   const ticked = () => result ? result.entries.filter(entry => include.get(entry.key) && !['imported', 'old'].includes(entry.uiStatus) && entry.channel !== 'unknown') : [];
 
   // Received payment type for each channel: remembered choice, else a sensible guess.
@@ -418,7 +423,8 @@ export function createCollectionsImport(app, { section, footer }) {
     const problems = typeProblems();
     message.textContent = busy ? 'Adding entries…' : (!app.canAddReceived() ? 'Your access does not include editing Received.' : problems[0] || '');
     const disabled = busy || !chosen.length || problems.length || !app.canAddReceived();
-    actions.innerHTML = `<button class="sp-btn" type="button" data-action="download">⬇ Excel</button><button class="sp-btn" type="button" data-action="save-recon" title="Save this reconciliation for Reports without adding entries">Save</button><button class="sp-btn sp-btn-primary" type="button" data-action="add" ${disabled ? 'disabled' : ''}>Add ${chosen.length} entr${chosen.length === 1 ? 'y' : 'ies'} to Received</button>`;
+    const authMissing = app.addAuthToReceived ? app.addAuthToReceived(authItems(), true) : 0;
+    actions.innerHTML = `${authMissing && !busy ? `<button class="sp-btn" type="button" data-action="add-auth" title="These entries were added to Received before the bank report: add the bank auth code to their MERCHANT text">+ Auth codes (${authMissing})</button>` : ''}<button class="sp-btn" type="button" data-action="download">⬇ Excel</button><button class="sp-btn" type="button" data-action="save-recon" title="Save this reconciliation for Reports without adding entries">Save</button><button class="sp-btn sp-btn-primary" type="button" data-action="add" ${disabled ? 'disabled' : ''}>Add ${chosen.length} entr${chosen.length === 1 ? 'y' : 'ies'} to Received</button>`;
   }
 
   // ---- Actions --------------------------------------------------------------------
@@ -434,7 +440,13 @@ export function createCollectionsImport(app, { section, footer }) {
       await app.ensureReceivedLoaded();
       refreshStatuses();
       const chosen = ticked();
-      if (!chosen.length) { app.showToast('Nothing to add: the ticked entries are already in Received.', true); return; }
+      // Rows already in Received (e.g. added before the bank report came in) get the bank auth code
+      // and card digits added to their MERCHANT text. Amounts are never touched.
+      const enriched = app.addAuthToReceived ? app.addAuthToReceived(authItems()) : 0;
+      if (!chosen.length) {
+        app.showToast(enriched ? `Nothing new to add. Auth codes were added to ${enriched} Received entr${enriched === 1 ? 'y' : 'ies'} already there.` : 'Nothing to add: the ticked entries are already in Received.', !enriched);
+        return;
+      }
       if (typeProblems().length) return;
       // Make sure each chosen type is offered in the Received TYPE list.
       for (const channel of channelsInUse()) {
@@ -455,7 +467,7 @@ export function createCollectionsImport(app, { section, footer }) {
       storeReconciliation(snapshot, added);
       storedAdded = added;
       phase = 'done';
-      app.showToast(`Added ${added} Received entr${added === 1 ? 'y' : 'ies'} (AED ${money(chosen.reduce((sum, entry) => sum + entry.cents, 0))}). Saving automatically.`);
+      app.showToast(`Added ${added} Received entr${added === 1 ? 'y' : 'ies'} (AED ${money(chosen.reduce((sum, entry) => sum + entry.cents, 0))})${enriched ? ` and auth codes to ${enriched} already there` : ''}. Saving automatically.`);
     } catch (error) {
       app.showToast(error?.message || 'The entries could not be added.', true);
     } finally {
@@ -522,6 +534,11 @@ export function createCollectionsImport(app, { section, footer }) {
     if (target.dataset.filter) { filter = target.dataset.filter; render(); return; }
     const action = target.dataset.action;
     if (action === 'add') addEntries();
+    if (action === 'add-auth') {
+      const n = app.addAuthToReceived(authItems());
+      app.showToast(n ? `Auth code added to ${n} Received entr${n === 1 ? 'y' : 'ies'}. Saving automatically.` : 'Every entry already has its auth code.', !n);
+      renderFooter();
+    }
     else if (action === 'download') download();
     else if (action === 'save-recon') {
       const snap = buildSnapshot(0);

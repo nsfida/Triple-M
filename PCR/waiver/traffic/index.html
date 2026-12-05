@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Traffic Fines & Salik · PRS</title>
+  <meta name="theme-color" content="#ef4444">
+  <meta name="description" content="PRS · Premium Rental Solution — traffic fines and Salik trips: import, match to the rental, invoice and e-mail">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=35">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://vvkyhhnoezbafqsjdejp.supabase.co" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/core.css?v=35">
+  <link rel="stylesheet" href="traffic.css?v=35">
+  <script>try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+</head>
+<body>
+  <div id="boot" class="boot">
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=35" alt="PRS"></div>
+    <div class="boot-bar"><span></span></div>
+  </div>
+
+  <div id="app" class="app tr-app" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head">
+        <a class="brand" href="../" title="Home">
+          <span class="brand-mark tr-mark"><svg viewBox="0 0 24 24"><use href="#i-alert"/></svg></span>
+          <span class="brand-text"><b>Traffic Fines</b><small>PRS</small></span>
+        </a>
+        <button class="icon-btn ghost side-collapse" id="sideCollapse" title="Collapse sidebar"><svg viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
+      </div>
+      <nav class="nav" id="nav">
+        <div class="nav-group" data-need="fines">Traffic Fines</div>
+        <a href="#/fines" data-view="fines" data-need="fines"><svg viewBox="0 0 24 24"><use href="#i-alert"/></svg><span>Fines</span><em class="badge amber" data-badge="fines"></em></a>
+        <a href="#/fines/invoices" data-view="fines-invoices" data-need="fines"><svg viewBox="0 0 24 24"><use href="#i-receipt"/></svg><span>Fine invoices</span></a>
+        <div class="nav-group" data-need="salik">Salik Trips</div>
+        <a href="#/salik" data-view="salik" data-need="salik"><svg viewBox="0 0 24 24"><use href="#i-tag"/></svg><span>Salik trips</span><em class="badge amber" data-badge="salik"></em></a>
+        <a href="#/salik/invoices" data-view="salik-invoices" data-need="salik"><svg viewBox="0 0 24 24"><use href="#i-receipt"/></svg><span>Salik invoices</span></a>
+        <div class="nav-group">Data</div>
+        <a href="#/imports" data-view="imports"><svg viewBox="0 0 24 24"><use href="#i-history"/></svg><span>Import history</span></a>
+        <a href="#/settings" data-view="settings"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg><span>Settings</span></a>
+        <div id="navApps" class="nav-apps"></div>
+      </nav>
+      <div class="side-foot">
+        <div class="user-card">
+          <span class="avatar" id="userAvatar">?</span>
+          <div class="user-meta"><b id="userName">—</b><small id="userRole">—</small></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn ghost only-mobile" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button>
+        <a class="icon-btn home-btn" id="homeBtn" href="../" title="Home — all modules"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg></a>
+        <div class="page-title">
+          <h1 id="pageTitle">Traffic Fines</h1>
+          <p id="pageSub" class="muted">PRS</p>
+        </div>
+        <span class="spacer"></span>
+        <div class="top-actions">
+          <button class="btn btn-sm btn-primary" id="importBtn" hidden><svg viewBox="0 0 24 24"><use href="#i-upload"/></svg><span>Import report</span></button>
+          <button class="icon-btn" id="refreshBtn" title="Reload from database"><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" id="themeBtn" title="Toggle dark mode"><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg></button>
+        </div>
+        <input type="file" id="fileIn" accept=".xls,.xlsx,.csv" hidden>
+      </header>
+
+      <div class="views" id="views">
+        <section class="view" id="view-fines"></section>
+        <section class="view" id="view-salik"></section>
+        <section class="view" id="view-invoices"></section>
+        <section class="view" id="view-imports"></section>
+        <section class="view" id="view-settings"></section>
+      </div>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="../assets/js/core.js?v=35" defer></script>
+  <script src="invoice-assets.js?v=35" defer></script>
+  <script src="email-assets.js?v=35" defer></script>
+  <script src="ticket.js?v=35" defer></script>
+  <script src="docs.js?v=35" defer></script>
+  <script src="app.js?v=35" defer></script>
+</body>
+</html>

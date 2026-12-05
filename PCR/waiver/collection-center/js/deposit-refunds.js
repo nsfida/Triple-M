@@ -20,6 +20,7 @@
 import { fillBankRefundWorkbook } from './xlsx-template.js?v=33';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+const neg = value => (Number(value) > 0 ? '−' : '') + money(value);
 const money = value => (Math.round(Number(value || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = value => { const n = Number(String(value ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -82,7 +83,7 @@ export function createDepositRefunds(app) {
   const panelTitle = document.getElementById('refundPanelTitle');
   const panelSub = document.getElementById('refundPanelSub');
   let rows = [], can = { add: false, edit: false, delete: false }, lastImport = null;
-  let loaded = false, loading = null, missing = false, loadError = '';
+  let autoRan = false, loaded = false, loading = null, missing = false, loadError = '';
   let stage = 'due', table = null, sources = null, sourcesRange = '', cardRefunds = null, currentId = null, panelMode = 'refund', helperOnline = null;
   const settings = () => ({ refund_after_days: 30, merchant_id: '713585314000', from_name: 'Premium Car Rentals DMCC', from_email: 'contact@pcr.ae',
     cc: 'Premium Car Rentals (Accounts) <accounts@pcr.ae>; Premium Car Rentals (Billing Dept) <billing@pcr.ae>', signature: 'Accounts Department', ...(app.getRefundSettings() || {}) });
@@ -158,21 +159,52 @@ export function createDepositRefunds(app) {
   }
 
   // ---- where was the deposit paid? ---------------------------------------------------------
+  // bank POS lines of the saved reconciliations, by card last 4 + amount (to give a Received
+  // payment its auth code and full card number when the Received row has none)
+  let bankIdx = null, bankIdxOf = null;
+  function bankIndex() {
+    if (bankIdx && bankIdxOf === sources) return bankIdx;
+    bankIdx = new Map(); bankIdxOf = sources;
+    (sources || []).forEach(day => (day.bank || []).forEach(t => {
+      if (t.status === 'voided' || !(Number(t.cents) > 0)) return;
+      const k = `${last4Of(t.card)}|${Math.round(Number(t.cents))}`;
+      if (!bankIdx.has(k)) bankIdx.set(k, []);
+      bankIdx.get(k).push({ ...t, date: t.date || day.date });
+    }));
+    return bankIdx;
+  }
+  // exactly one bank POS line with the same card + amount within a day of the payment
+  function bankLineFor(date, last4, cents, auth = '') {
+    if (!last4 || !date) return null;
+    const hits = (bankIndex().get(`${last4}|${Math.round(cents)}`) || [])
+      .filter(t => Math.abs(diffDays(String(t.date).slice(0, 10), String(date).slice(0, 10))) <= 1 && (!auth || String(t.auth) === String(auth)));
+    return hits.length === 1 ? hits[0] : null;
+  }
   function findPayments(r) {
     const out = [];
     const cno = String(r.contract_no);
     const open = r.open_date ? String(r.open_date).slice(0, 10) : null;
-    // 1) saved reconciliations: bank POS / payment link lines of this contract
+    const ofContract = text => String(text || '').split(/[\/,\s]+/).includes(cno);
+    // 1) saved reconciliations: bank POS / payment link lines and Caryaati receipts of this contract
     (sources || []).forEach(day => {
       (day.bank || []).forEach(t => {
-        if (String(t.contract || '').split('/').includes(cno) && t.status !== 'voided' && Number(t.cents) > 0) {
+        if (ofContract(t.contract) && t.status !== 'voided' && Number(t.cents) > 0) {
           out.push({ how: 'card', from: 'Bank POS report', date: t.date || day.date, card: formCard(t.card), cardRaw: t.card, auth: t.auth || '', amount: Number(t.cents) / 100, name: t.name, score: 10 });
         }
       });
       (day.link || []).forEach(t => {
-        if (String(t.contract || '').split('/').includes(cno) && Number(t.cents) > 0) {
-          out.push({ how: 'link', from: 'Payment-link report', date: t.date || day.date, card: t.card || '', auth: t.rrn || '', ref: t.order || '', amount: Number(t.cents) / 100, name: t.name, score: 8 });
+        if (ofContract(t.contract) && Number(t.cents) > 0) {
+          out.push({ how: 'link', from: 'Payment-link report', date: t.date || day.date, card: t.card || '', auth: t.auth || t.rrn || '', ref: t.order || '', amount: Number(t.cents) / 100, name: t.name, score: 8 });
         }
+      });
+      // Caryaati receipts with a deposit: matched to a bank line by the importer ("POS auth 123456")
+      (day.entries || []).forEach(e => {
+        const dep = Number((e.columns || {}).fine_deposit || 0);
+        if (!ofContract(e.contract) || !(dep > 0)) return;
+        const auth = (/POS auth\s+(\S+)/i.exec(e.matchRef || '') || [])[1] || '';
+        const line = e.channel === 'card' ? bankLineFor(e.date || day.date, e.last4, Number(e.cents), auth) : null;
+        out.push({ how: e.channel === 'link' ? 'link' : e.channel === 'card' ? 'card' : e.channel === 'bank' ? 'bank' : 'cash', from: 'Caryaati receipt', date: e.date || day.date,
+          card: line ? formCard(line.card) : e.last4 ? `******${e.last4}` : '', auth: auth || (line && line.auth) || '', amount: Number(e.cents) / 100, deposit: dep / 100, name: e.name, score: 9 });
       });
     });
     // 2) Received: Fine Deposit of this customer / contract
@@ -188,15 +220,28 @@ export function createDepositRefunds(app) {
       const type = String(row.transaction_type || 'Cash');
       const how = /link/i.test(type) || /\bLink\b/.test(merchant) ? 'link' : /card|pos|visa|master/i.test(type) || /\bPOS\b/.test(merchant) ? 'card' : /bank|transfer/i.test(type) ? 'bank' : 'cash';
       const last4 = (/\*{4}(\d{4})/.exec(merchant) || [])[1] || '';
-      const auth = (/Auth-(\w+)/.exec(merchant) || [])[1] || '';
-      out.push({ how, from: 'Received', date: row.entry_date, card: last4 ? `******${last4}` : '', last4, auth, amount: total, deposit: dep, name: row.name, merchant, score: byContract ? 9 : 5 + nameHit });
+      let auth = (/Auth-(\w+)/.exec(merchant) || [])[1] || '';
+      // no auth in Received (e.g. added before the bank report): take it from the bank POS line
+      // of the same card, amount and day — only when exactly one line fits
+      const line = how === 'card' ? bankLineFor(row.entry_date, last4, Math.round(total * 100), auth) : null;
+      if (!auth && line) auth = line.auth || '';
+      out.push({ how, from: 'Received', date: row.entry_date, card: line ? formCard(line.card) : last4 ? `******${last4}` : '', last4, auth, amount: total, deposit: dep, name: row.name, merchant,
+        authFrom: line && !(/Auth-/.test(merchant)) ? 'bank POS report' : '', score: byContract ? 9 : 5 + nameHit });
     });
-    // the same payment found twice (report + Received): keep the richest one
+    // the same payment found in several places (bank report, Caryaati receipt, Received): one entry, the details combined
     const seen = new Map();
     out.forEach(p => {
-      const k = `${p.date}|${Math.round(p.amount * 100)}|${last4Of(p.card) || p.how}`;
+      const k = `${String(p.date).slice(0, 10)}|${Math.round(p.amount * 100)}|${last4Of(p.card) || p.how}`;
       const old = seen.get(k);
-      if (!old || (cardOk(p.card) && !cardOk(old.card))) seen.set(k, { ...p, also: old ? old.from : null });
+      if (!old) { seen.set(k, { ...p }); return; }
+      const newer = p.score > old.score;
+      const best = newer ? { ...p } : { ...old };
+      const other = newer ? old : p;
+      if (!cardOk(best.card) && cardOk(other.card)) best.card = other.card;
+      if (!best.auth && other.auth) best.auth = other.auth;
+      if (!best.deposit && other.deposit) best.deposit = other.deposit;
+      best.also = [old.also, old.from === best.from ? p.from : old.from].filter(x => x && x !== best.from).join(' + ') || null;
+      seen.set(k, best);
     });
     return [...seen.values()].sort((a, b) => b.score - a.score || String(a.date).localeCompare(String(b.date)));
   }
@@ -289,6 +334,7 @@ export function createDepositRefunds(app) {
     const cols = [
       { key: 'contract_no', label: 'Contract', numeric: true, html: r => `<b class="dpr-mono">${r.contract_no}</b>${r.batch_no ? `<span class="dpr-sub">file ${esc(r.batch_no)}</span>` : ''}` },
       { key: 'customer_name', label: 'Customer', html: r => `<span class="dpr-name">${esc(r.customer_name)}</span><span class="dpr-sub">${esc(r.vehicle)}</span>` },
+      { key: 'open_date', label: 'Opened', type: 'date', html: r => r.open_date ? dmy(r.open_date) : '<span class="dpr-muted">—</span>', sortGet: r => r.open_date || '' },
       { key: 'close_date', label: 'Closed', type: 'date', html: r => r.close_date ? dmy(r.close_date) : '<span class="dpr-chip blue">open</span>', sortGet: r => r.close_date || '9999' },
       { key: 'due_date', label: 'Refund due', html: dueCell, sortGet: r => r.due_date || '9999', get: r => r.due_date || '' },
       { key: 'deposit_amount', label: 'Deposit', align: 'right', numeric: true, html: r => money(r.deposit_amount), get: r => Number(r.deposit_amount) },
@@ -384,15 +430,29 @@ export function createDepositRefunds(app) {
   async function autoFillPayments() {
     if (!can.edit) return;
     await Promise.all([quiet(app.ensureReceivedLoaded), ensureSources()]);
-    const todo = rows.filter(r => !r.source_kind && ['due', 'waiting', 'held'].includes(r.stage));
+    const open = ['due', 'waiting', 'held', 'approved'];
+    const todo = rows.filter(r => open.includes(r.stage) && (!r.source_kind || (r.pay_channel === 'card' && (!r.auth_code || !cardOk(r.card_no)))));
     let n = 0;
     for (const r of todo) {
-      const found = findPayments(r).filter(p => p.score >= 8);
-      if (found.length !== 1) continue;
-      const p = found[0];
+      const all = findPayments(r);
       try {
-        await save(r.id, { pay_channel: p.how, txn_date: p.date, card_no: p.how === 'card' ? p.card : '', auth_code: p.how === 'card' ? p.auth : '', original_amount: p.amount, source_kind: 'auto', source_note: `${p.from}${p.also ? ` + ${p.also}` : ''}` }, 'payment', `Deposit payment found in ${p.from}`);
-        n += 1;
+        if (!r.source_kind) {
+          const found = all.filter(p => p.score >= 8);
+          if (found.length !== 1) continue;
+          const p = found[0];
+          await save(r.id, { pay_channel: p.how, txn_date: p.date, card_no: p.how === 'card' ? p.card : '', auth_code: p.how === 'card' ? p.auth : '', original_amount: p.amount, source_kind: 'auto', source_note: `${p.from}${p.also ? ` + ${p.also}` : ''}${p.authFrom ? ` (auth from the ${p.authFrom})` : ''}` }, 'payment', `Deposit payment found in ${p.from}${p.authFrom ? `, auth code from the ${p.authFrom}` : ''}`);
+          n += 1;
+        } else {
+          // card already chosen: add the missing auth code / first 6 digits from the same payment (same last 4, date, amount)
+          const same = all.filter(p => p.how === 'card' && last4Of(p.card) === last4Of(r.card_no) && (!r.txn_date || String(p.date).slice(0, 10) === String(r.txn_date).slice(0, 10)));
+          if (same.length !== 1) continue;
+          const patch = {};
+          if (!r.auth_code && same[0].auth) patch.auth_code = same[0].auth;
+          if (!cardOk(r.card_no) && cardOk(same[0].card)) patch.card_no = same[0].card;
+          if (!Object.keys(patch).length) continue;
+          await save(r.id, patch, 'payment', `${patch.auth_code ? 'Auth code' : 'Card number'} added from ${same[0].from}${same[0].also ? ` + ${same[0].also}` : ''}`);
+          n += 1;
+        }
       } catch (e) { break; }
     }
     if (n) { app.showToast(`The deposit payment was found for ${n} contract${n === 1 ? '' : 's'}.`); render(); }
@@ -403,7 +463,7 @@ export function createDepositRefunds(app) {
     currentId = Number(id); panelMode = 'refund';
     const r = byId(id); if (!r) return;
     panelTitle.textContent = `${titleCase(r.customer_name)} · CN ${r.contract_no}`;
-    panelSub.textContent = `${r.vehicle || ''}${r.close_date ? ` · closed ${dmy(r.close_date)}` : ' · contract open'}`;
+    panelSub.textContent = [r.vehicle, r.open_date ? `opened ${dmy(r.open_date)}` : '', r.close_date ? `closed ${dmy(r.close_date)}` : 'contract still open'].filter(Boolean).join(' · ');
     panelBody.innerHTML = '<div class="dpr-loading">Looking for the deposit payment…</div>';
     panelFoot.innerHTML = '';
     if (!panel.open) panel.showModal();
@@ -417,6 +477,9 @@ export function createDepositRefunds(app) {
     draft = { deductions: (Array.isArray(r.deductions) ? r.deductions : []).map(d => ({ ...d })) };
     const s = settings();
     const pays = findPayments(r), paid = findPaidRefunds(r), bank = ['sent', 'refunded', 'done', 'approved'].includes(r.stage) ? findBankRefunds(r) : [];
+    // card known but no auth code: the auth of the same payment (same last 4 digits) when exactly one fits
+    const sameCard = r.card_no && !r.auth_code ? pays.filter(p => p.how === 'card' && p.auth && last4Of(p.card) === last4Of(r.card_no)) : [];
+    const authHint = sameCard.length === 1 ? sameCard[0] : null;
     const k = r.contract || {}, cu = r.customer;
     const editable = can.edit && !['done', 'cancelled'].includes(r.stage);
     const suggestBalance = Number(k.balance) > 0 && !draft.deductions.some(d => /balance|outstanding/i.test(d.label));
@@ -435,7 +498,7 @@ export function createDepositRefunds(app) {
     panelBody.innerHTML = `
       <div class="dpr-top">
         <div class="dpr-money"><span>Deposit</span><strong>${money(r.deposit_amount)}</strong><small>received ${money(r.deposit_received)}${Number(r.deposit_used) ? ` · used ${money(r.deposit_used)}` : ''}</small></div>
-        <div class="dpr-money neg"><span>Deductions</span><strong id="rfDedTotal">−${money(r.deductions_total)}</strong><small>${draft.deductions.length} item${draft.deductions.length === 1 ? '' : 's'}</small></div>
+        <div class="dpr-money neg"><span>Deductions</span><strong id="rfDedTotal">${neg(r.deductions_total)}</strong><small>${draft.deductions.length} item${draft.deductions.length === 1 ? '' : 's'}</small></div>
         <div class="dpr-money pos"><span>Refund</span><strong id="rfRefundTotal">${money(r.refund_amount)}</strong><small>${r.pay_channel === 'link' ? 'via payment link' : r.pay_channel === 'cash' ? 'in cash' : 'to the card'}</small></div>
       </div>
       <div class="dpr-stagebar"><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage]}</span><span>${esc(stageNote)}</span></div>
@@ -451,7 +514,7 @@ export function createDepositRefunds(app) {
           <label class="sp-field"><span>Paid by</span><select id="rfChannel" ${editable ? '' : 'disabled'}>${[['card', 'Card (POS)'], ['link', 'Payment link'], ['cash', 'Cash'], ['bank', 'Bank transfer']].map(([v, l]) => `<option value="${v}" ${(r.pay_channel || 'card') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label class="sp-field"><span>Date of transaction</span><input id="rfTxnDate" type="date" value="${esc(r.txn_date ? String(r.txn_date).slice(0, 10) : '')}" ${editable ? '' : 'disabled'}></label>
           <label class="sp-field dpr-wide"><span>Card number <small>first 6 + last 4 digits</small></span><input id="rfCard" class="dpr-mono" maxlength="20" placeholder="441363XXXXXX1691" value="${esc(r.card_no)}" ${editable ? '' : 'disabled'}><small id="rfCardMsg" class="dpr-fieldmsg"></small></label>
-          <label class="sp-field"><span>Auth code</span><input id="rfAuth" class="dpr-mono" maxlength="6" value="${esc(r.auth_code)}" ${editable ? '' : 'disabled'}></label>
+          <label class="sp-field"><span>Auth code</span><input id="rfAuth" class="dpr-mono" maxlength="12" value="${esc(r.auth_code || authHint?.auth || '')}" ${editable ? '' : 'disabled'}>${!r.auth_code && authHint ? `<small class="dpr-fieldmsg bad">Found in ${esc(authHint.from)}${authHint.also ? ` + ${esc(authHint.also)}` : ''} — press Save to keep it</small>` : ''}</label>
           <label class="sp-field"><span>Original transaction amount</span><input id="rfOrig" type="number" step="0.01" min="0" value="${r.original_amount != null ? esc(r.original_amount) : ''}" ${editable ? '' : 'disabled'}></label>
         </div>
         ${paid.length ? `<div class="dpr-warn">Expenses already has an FD REFUND for this customer: ${paid.map(p => `AED ${money(p.amount)} on ${dmy(p.date)}`).join(', ')}. It may have been refunded already (e.g. in cash).</div>` : ''}
@@ -508,7 +571,7 @@ export function createDepositRefunds(app) {
       + `<div class="dpr-ded total"><span>Total deductions</span><b>AED ${money(total)}</b></div>`
       : '<p class="dpr-help">No deductions — the full deposit is refunded.</p>';
     const refund = Math.max(num(r.deposit_amount) - total, 0);
-    panelBody.querySelector('#rfDedTotal').textContent = `−${money(total)}`;
+    panelBody.querySelector('#rfDedTotal').textContent = neg(total);
     panelBody.querySelector('#rfRefundTotal').textContent = money(refund);
     if (total > num(r.deposit_amount)) box.insertAdjacentHTML('beforeend', `<div class="dpr-warn">The deductions (${money(total)}) are more than the deposit — the refund is 0 and AED ${money(total - num(r.deposit_amount))} is still to be collected from the customer.</div>`);
   }
@@ -561,7 +624,7 @@ export function createDepositRefunds(app) {
       const t = event.target;
       if (t.dataset.dl != null) draft.deductions[+t.dataset.dl].label = t.value;
       if (t.dataset.dn != null) draft.deductions[+t.dataset.dn].note = t.value;
-      if (t.dataset.da != null) { draft.deductions[+t.dataset.da].amount = t.value; const total = draft.deductions.reduce((s, d) => s + num(d.amount), 0); panelBody.querySelector('#rfDedTotal').textContent = `−${money(total)}`; panelBody.querySelector('#rfRefundTotal').textContent = money(Math.max(num(r.deposit_amount) - total, 0)); const tot = panelBody.querySelector('.dpr-ded.total b'); if (tot) tot.textContent = `AED ${money(total)}`; }
+      if (t.dataset.da != null) { draft.deductions[+t.dataset.da].amount = t.value; const total = draft.deductions.reduce((s, d) => s + num(d.amount), 0); panelBody.querySelector('#rfDedTotal').textContent = neg(total); panelBody.querySelector('#rfRefundTotal').textContent = money(Math.max(num(r.deposit_amount) - total, 0)); const tot = panelBody.querySelector('.dpr-ded.total b'); if (tot) tot.textContent = `AED ${money(total)}`; }
     });
     panelBody.onclick = async event => {
       const pay = event.target.closest('[data-pay]');
@@ -957,7 +1020,7 @@ export function createDepositRefunds(app) {
   panel?.addEventListener('close', () => { currentId = null; panelBody.onclick = null; panelBody.onchange = null; });
 
   return {
-    show() { render(); if (loaded) load(true); },
+    show() { render(); (loaded ? load(true) : loading || Promise.resolve()).then(() => { if (!autoRan && rows.length) { autoRan = true; autoFillPayments(); } }); },
     hide() {},
     refresh: () => load(true),
     open,

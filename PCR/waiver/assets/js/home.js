@@ -124,6 +124,20 @@ function art(kind, fallback) {
     <path d="M48 38h20M48 46h14M48 54h17" stroke="#fdba74" stroke-width="3.5" stroke-linecap="round"/>
     <circle cx="58" cy="66" r="9" fill="#fb923c"/><path d="M44 88c2-9 7.5-13 14-13s12 4 14 13z" fill="#fb923c"/>
     <circle cx="74" cy="62" r="10" fill="url(#hmE1)"/><path d="M58 88c2.2-10.5 8.5-15 16-15s13.8 4.5 16 15z" fill="url(#hmE1)"/></svg>`;
+  if (kind === 'tf') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmF1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ef4444"/><stop offset="1" stop-color="#f97316"/></linearGradient>
+    <linearGradient id="hmF2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fee2e2"/></linearGradient></defs>
+    <rect x="12" y="20" width="50" height="62" rx="9" fill="#fecaca" transform="rotate(-6 37 51)"/>
+    <rect x="18" y="16" width="50" height="62" rx="9" fill="url(#hmF2)" stroke="#fecaca"/>
+    <path d="M28 30h30M28 39h22M28 48h26M28 57h16" stroke="#fca5a5" stroke-width="4" stroke-linecap="round"/>
+    <path d="M70 42l18 31H52z" fill="url(#hmF1)" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M70 53v8M70 66.5v.5" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>`;
+  if (kind === 'sl') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmG1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient></defs>
+    <rect x="10" y="18" width="76" height="12" rx="4" fill="url(#hmG1)"/>
+    <rect x="16" y="30" width="7" height="50" rx="2" fill="#c4b5fd"/><rect x="73" y="30" width="7" height="50" rx="2" fill="#c4b5fd"/>
+    <path d="M30 80l8-36h20l8 36" fill="#e0e7ff"/><path d="M48 50v6M48 62v6M48 74v6" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="48" cy="24" r="3" fill="#fff"/><circle cx="34" cy="24" r="3" fill="#fff" opacity=".7"/><circle cx="62" cy="24" r="3" fill="#fff" opacity=".7"/></svg>`;
   return `<span class="hm-generic">${icon(fallback || 'grid')}</span>`;
 }
 
