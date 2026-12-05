@@ -1,7 +1,7 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=42';
+import { createDepositRefunds } from './deposit-refunds.js?v=43';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=42';
+import { setupReceiptImport } from './receipt-import.js?v=43';
 import { createRefundMessenger } from './refunds.js?v=37';
 import { createReports } from './reports.js?v=32';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
@@ -1409,6 +1409,13 @@ function enrichReceived(items, dryRun = false) {
       merchant += ` · ${missing.map(value => `${token}-${value}`).join(', ')}`;
       added.push(`${token} ${missing.join(', ')}`);
     });
+    // card digits: a POS / link row saved without them (****----) gets the bank's digits
+    const l4 = [...new Set((item.last4s || []).filter(v => /^\d{4}$/.test(String(v))))];
+    if (l4.length && /\*{4}-{4}/.test(merchant)) {
+      merchant = merchant.replace(/\*{4}-{4}/, l4.map(v => `****${v}`).join(' '));
+      added.push(`card ${l4.map(v => '****' + v).join(' ')}`);
+    }
+    if (item.cardConflict) out.conflicts.push({ ref: label, date: row.entry_date, name: row.name, field: 'Card digits', saved: item.cardConflict.saved, report: item.cardConflict.report });
     if (item.cents != null && Math.abs(receivedCents(row) - item.cents) > 1 && !item.partOfRow) {
       out.conflicts.push({ ref: label, date: row.entry_date, name: row.name, field: 'Amount', saved: (receivedCents(row) / 100).toFixed(2), report: (item.cents / 100).toFixed(2) });
     }
@@ -1428,12 +1435,51 @@ function enrichReceived(items, dryRun = false) {
 async function enrichReceivedFromBank(report, dryRun = false) {
   await ensureReceivedLoaded();
   const day = iso => new Date(`${iso}T00:00:00Z`).getTime() / 86400000;
-  const items = (report.txns || []).filter(txn => !txn.voided && !txn.refund && txn.cents > 0 && txn.last4).map(txn => {
-    const rows = receivedRows.filter(row => row.entry_date && Math.abs(day(String(row.entry_date).slice(0, 10)) - day(txn.date)) <= 1
-      && String(row.merchant || '').includes(`****${txn.last4}`) && (receivedCents(row) === txn.cents || merchantTokens(row.merchant, 'Auth').includes(txn.auth)));
-    return { row: rows.length === 1 ? rows[0] : null, label: `${txn.date} ****${txn.last4} ${(txn.cents / 100).toFixed(2)}`, date: txn.date, cents: txn.cents,
-             auths: [txn.auth], arns: [txn.arn], partOfRow: rows.length === 1 && receivedCents(rows[0]) !== txn.cents };
+  const near = (row, date) => row.entry_date && Math.abs(day(String(row.entry_date).slice(0, 10)) - day(date)) <= 1;
+  const sales = (report.txns || []).filter(txn => !txn.voided && !txn.refund && txn.cents > 0 && txn.last4);
+  const items = [], doneTxn = new Set(), doneRow = new Set();
+  const take = (row, txns, how) => {
+    txns.forEach(txn => doneTxn.add(txn)); if (row) doneRow.add(row);
+    const cents = txns.reduce((sum, txn) => sum + txn.cents, 0);
+    items.push({ row, label: `${txns[0].date} ****${txns[0].last4} ${(cents / 100).toFixed(2)}${how ? ' · ' + how : ''}`, date: txns[0].date, cents,
+                 auths: txns.map(txn => txn.auth), arns: txns.map(txn => txn.arn), last4s: [txns[0].last4], partOfRow: !!row && receivedCents(row) !== cents });
+  };
+  // 1) same card digits, same amount (or the same auth code already on the row)
+  sales.forEach(txn => {
+    const rows = receivedRows.filter(row => near(row, txn.date) && String(row.merchant || '').includes(`****${txn.last4}`)
+      && (receivedCents(row) === txn.cents || merchantTokens(row.merchant, 'Auth').includes(txn.auth)));
+    if (rows.length === 1) take(rows[0], [txn]);
   });
+  // 2) one row paid with several swipes of the same card (e.g. 1,000.00 + 514.50 = 1,514.50)
+  const left = () => sales.filter(txn => !doneTxn.has(txn));
+  const subsetSum = (list, target) => { let best = null; const n = Math.min(list.length, 14);
+    const go = (i, sum, pick) => { if (best) return; if (sum === target && pick.length > 1) { best = pick.slice(); return; } if (i >= n || sum > target) return; pick.push(list[i]); go(i + 1, sum + list[i].cents, pick); pick.pop(); go(i + 1, sum, pick); };
+    go(0, 0, []); return best; };
+  receivedRows.filter(row => !doneRow.has(row) && /\*{4}\d{4}/.test(String(row.merchant || ''))).forEach(row => {
+    const digits = [...String(row.merchant).matchAll(/\*{4}(\d{4})/g)].map(m => m[1]);
+    const cand = left().filter(txn => digits.includes(txn.last4) && near(row, txn.date));
+    if (cand.length < 2) return;
+    const swipes = subsetSum(cand, receivedCents(row));
+    if (swipes) take(row, swipes, `${swipes.length} swipes`);
+  });
+  // 3) row saved without card digits (****----): same day, same amount, nothing else fits
+  const noDigits = receivedRows.filter(row => !doneRow.has(row) && /\*{4}-{4}/.test(String(row.merchant || '')) && !merchantTokens(row.merchant, 'Auth').length);
+  left().forEach(txn => {
+    const rows = noDigits.filter(row => !doneRow.has(row) && near(row, txn.date) && receivedCents(row) === txn.cents);
+    const twins = left().filter(other => other.cents === txn.cents && Math.abs(day(other.date) - day(txn.date)) <= 1);
+    if (rows.length === 1 && twins.length === 1) take(rows[0], [txn], 'card digits from the bank');
+  });
+  // 4) row with OTHER card digits (mistyped in Caryaati) and no auth yet: same day, same amount, unique both ways.
+  //    Auth / ARN are added; the digits are not overwritten but listed as a conflict to check.
+  const typo = receivedRows.filter(row => !doneRow.has(row) && /POS \*{4}\d{4}/.test(String(row.merchant || '')) && !merchantTokens(row.merchant, 'Auth').length);
+  left().forEach(txn => {
+    const rows = typo.filter(row => !doneRow.has(row) && near(row, txn.date) && receivedCents(row) === txn.cents);
+    const twins = left().filter(other => other.cents === txn.cents && Math.abs(day(other.date) - day(txn.date)) <= 1);
+    if (rows.length !== 1 || twins.length !== 1) return;
+    take(rows[0], [txn], 'card digits differ');
+    items[items.length - 1].cardConflict = { saved: (String(rows[0].merchant).match(/\*{4}\d{4}/) || [''])[0], report: `****${txn.last4}` };
+  });
+  left().forEach(txn => items.push({ row: null, label: `${txn.date} ****${txn.last4} ${(txn.cents / 100).toFixed(2)}`, date: txn.date, cents: txn.cents, auths: [txn.auth], arns: [txn.arn], last4s: [txn.last4] }));
   return enrichReceived(items, dryRun || !canEdit('received'));
 }
 function addAuthToReceived(items, dryRun = false) {      // kept for older callers

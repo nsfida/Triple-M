@@ -8,7 +8,7 @@
  * and can be downloaded as Excel.
  */
 
-import { reconcile, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-8';
+import { reconcile, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-9';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -122,7 +122,8 @@ export function createCollectionsImport(app, { section, footer }) {
     cents: entry.cents,
     auths: [...new Set(matchesOf(entry).map(match => String(match?.auth || '').trim()).filter(Boolean))],
     arns: [...new Set(matchesOf(entry).map(match => String(match?.arn || '').trim()).filter(Boolean))],
-    rrns: [...new Set(matchesOf(entry).filter(match => match && !match.arn).map(match => String(match?.rrn || '').trim()).filter(Boolean))]
+    rrns: [...new Set(matchesOf(entry).filter(match => match && !match.arn).map(match => String(match?.rrn || '').trim()).filter(Boolean))],
+    last4s: [...new Set(matchesOf(entry).map(match => String(match?.last4 || '').trim()).filter(Boolean))]
   }));
   const reimport = () => app.enrichReceived ? app.enrichReceived(authItems(), true) : { enriched: [], unchanged: 0, conflicts: [], unmatched: [] };
   // what this import did, for the import history

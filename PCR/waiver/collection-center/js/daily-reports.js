@@ -549,14 +549,14 @@ export function mergeByCustomer(entries) {
   entries.forEach(entry => {
     if (entry.channel === 'unknown') { out.push(entry); return; }
     const key = `${entry.date}|${entry.channel}|${customerKey(entry.name) || entry.contract}`;
-    if (!groups.has(key)) { groups.set(key, entry); entry.matches = entry.match ? [entry.match] : []; out.push(entry); return; }
+    if (!groups.has(key)) { groups.set(key, entry); entry.matches = entry.matches?.length ? entry.matches.slice() : entry.match ? [entry.match] : []; out.push(entry); return; }
     const into = groups.get(key);
     into.vouchers = [...into.vouchers, ...entry.vouchers];
     Object.entries(entry.columns).forEach(([field, cents]) => { into.columns[field] = (into.columns[field] || 0) + cents; });
     into.cents += entry.cents;
     into.others = [...into.others, ...entry.others];
     into.notes = [...into.notes, ...entry.notes];
-    if (entry.match) into.matches.push(entry.match);
+    into.matches.push(...(entry.matches?.length ? entry.matches : entry.match ? [entry.match] : []));
     if (!into.match && entry.match) into.match = entry.match;
     if ((STATUS_RANK[entry.status] || 0) > (STATUS_RANK[into.status] || 0)) into.status = entry.status;
     into.split = into.split || entry.split;
@@ -674,6 +674,49 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
         const near = free(card).filter(voucher => voucher.last4 === txn.last4);
         result.exceptions.push({ key: `pos:${txn.auth}:${txn.cents}:${txn.last4}`, kind: 'pos-unmatched', severity: 'error', txn, cents: txn.cents, title: `Bank POS payment not found in Caryaati`, detail: `AED ${(txn.cents / 100).toFixed(2)} · card ${txn.bin}…${txn.last4} · auth ${txn.auth}${near.length ? ` · Caryaati has ****${txn.last4} for AED ${(sumCents(near) / 100).toFixed(2)}` : ''}` });
       }
+    });
+  }
+
+  // 2a) Bank POS sales still unmatched after card digits + amount:
+  //   - one Caryaati posting paid with SEVERAL swipes of the same card (e.g. 1,000.00 + 669.40 = 1,669.40);
+  //   - Caryaati posting WITHOUT card digits (****----) or with MISTYPED digits: matched by amount when exactly one
+  //     posting (per contract) fits and no other bank sale / link payment has the same amount. The card digits
+  //     are then taken from the bank report, so the Received row gets the card, the auth code and the ARN.
+  if (bank && result.pos.unmatched.length) {
+    const takePos = (txns, chosen, how, note) => {
+      chosen.forEach(voucher => used.add(voucher));
+      const entry = makeEntry('card', chosen, { status: 'matched', match: txns[0], matches: txns.slice(), matchedBy: how });
+      if (!entry.last4 || entry.last4 !== txns[0].last4) { if (entry.last4) entry.notes.push(`Card digits differ: Caryaati ****${entry.last4}, bank ****${txns[0].last4} — the bank digits are used.`); entry.last4 = txns[0].last4; entry.cards = [txns[0].last4]; }
+      if (note) entry.notes.push(note);
+      if (txns.length === 1) noteSmallDiff(entry, txns[0], 'pos');
+      result.entries.push(entry);
+      txns.forEach(txn => {
+        result.pos.matched.push({ txn });
+        result.pos.unmatched = result.pos.unmatched.filter(t => t !== txn);
+        result.exceptions = result.exceptions.filter(x => !(x.kind === 'pos-unmatched' && x.txn === txn));
+      });
+    };
+    // several swipes of one card for one posting
+    [...groupBy(result.pos.unmatched.slice(), txn => txn.last4).values()].filter(list => list.length > 1).forEach(list => {
+      const pool = free(card).filter(voucher => !voucher.viaLink && (!voucher.last4 || voucher.last4 === list[0].last4));
+      for (const group of groupBy(pool, voucher => voucher.contract).values()) {
+        const swipes = findSubset(list.filter(txn => result.pos.unmatched.includes(txn)), sumCents(group));
+        if (swipes && swipes.length > 1) {
+          takePos(swipes, group, ['card digits', 'several swipes', 'amount'], `Paid with ${swipes.length} swipes of card ****${list[0].last4}: ${swipes.map(t => (t.cents / 100).toFixed(2)).join(' + ')}.`);
+          break;
+        }
+      }
+    });
+    // no / mistyped card digits in Caryaati: amount only, unique
+    const sameAmount = cents => result.pos.unmatched.filter(t => t.cents === cents).length + pendingLinks.filter(t => t.cents === cents).length;
+    result.pos.unmatched.slice().sort((a, b) => b.cents - a.cents).forEach(txn => {
+      if (sameAmount(txn.cents) > 1) return;
+      const fits = pool => [...groupBy(pool, voucher => voucher.contract).values()].map(group => findSubset(group, txn.cents)).filter(Boolean);
+      const noDigits = fits(free(card).filter(voucher => !voucher.viaLink && !voucher.last4));
+      if (noDigits.length === 1) return takePos([txn], noDigits[0], ['amount', 'card digits from the bank'], `Caryaati has no card digits — matched by amount; card ****${txn.last4} from the bank report.`);
+      if (noDigits.length) return;
+      const otherDigits = fits(free(card).filter(voucher => !voucher.viaLink && voucher.last4 && voucher.last4 !== txn.last4));
+      if (otherDigits.length === 1) takePos([txn], otherDigits[0], ['amount', 'card digits differ'], 'Matched by amount: please check the card digits in Caryaati.');
     });
   }
 
