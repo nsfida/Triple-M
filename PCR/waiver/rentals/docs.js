@@ -47,6 +47,8 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const d8 = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[3]}-${MON[+m[2] - 1]}-${m[1]}` : ''; };
 const dt = v => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(v || '')); if (!m) return d8(v); const h = +m[4]; return `${m[3]}-${MON[+m[2] - 1]}-${m[1]} ${h % 12 || 12}:${m[5]} ${h >= 12 ? 'PM' : 'AM'}`; };
 const dts = v => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(v || '')); return m ? `${m[3]}-${MON[+m[2] - 1]}-${m[1].slice(2)} ${m[4]}:${m[5]}` : ''; };
+// a time stamp with a time zone (created_at) in the local time of the computer
+const ldt = v => { const d = new Date(v); if (isNaN(d)) return d8(v); const p = n => String(n).padStart(2, '0'); return dt(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`); };
 const hours = (a, b) => (Date.parse(String(b).replace(' ', 'T')) - Date.parse(String(a).replace(' ', 'T'))) / 3600000;
 const daysOf = (a, b) => Math.max(Math.ceil(hours(a, b) / 24 - 1e-9), 1);
 const per = b => ({ day: 'day', week: 'week', month: 'month' })[b] || b;
@@ -57,6 +59,14 @@ const TERMS = TERMS_EN({ fuel: 18.25, km: 0.5 });
 const vat5 = n => Math.round(Number(n || 0) * 5) / 100;
 const phone = s => s ? '+' + String(s).replace(/^\+/, '') : '';
 
+// the company logo drawn at its own proportions inside a box (never stretched or cut)
+function drawLogo(doc, src, x, y, maxW, maxH) {
+  if (!src) return 0;
+  let w = maxW, h = maxH;
+  try { const p = doc.getImageProperties(src); const r = p.width / p.height; if (maxW / maxH > r) { h = maxH; w = h * r; } else { w = maxW; h = w / r; } } catch (e) { h = maxW * 356 / 841; w = maxW; }
+  doc.addImage(src, 'PNG', x, y, w, h, undefined, 'FAST');
+  return h;
+}
 // one shared kit for every document: Latin (helvetica) + Arabic (embedded DejaVu subset, shaped by jsPDF)
 function kit(doc, o) {
   const INK = [22, 28, 45], SOFT = [100, 108, 124], LINE = [196, 202, 212], BRAND = [31, 73, 125];
@@ -105,9 +115,9 @@ function agreementLayout(J, a, o, S) {
   };
   let y = TOP;
   // header
-  if (brand && o.logo) doc.addImage(o.logo, 'PNG', L, y, 118, 118 * 356 / 841);
+  if (brand && o.logo) drawLogo(doc, o.logo, L, y + 2, 104, 40);
   T('RENTAL AGREEMENT', W / 2, y + fs(14), { bold: true, size: fs(12), align: 'center', color: BRAND }); AR('عقد إيجار سيارة', W / 2, y + fs(26), { size: fs(9), align: 'center', color: BRAND });
-  T('Contract No.', R, y + fs(9), { size: fs(6.5), align: 'right', color: SOFT }); T(a.agreement_no || a.res_no || '', R, y + fs(22), { bold: true, size: fs(12), align: 'right' });
+  T('Contract No.', R, y + fs(9), { size: fs(6.2), align: 'right', color: SOFT }); T(a.agreement_no || a.res_no || '', R, y + fs(19), { size: fs(8.6), align: 'right' });
   if (p) T(`Renewal to ${dt(p.to_at)}`, R, y + fs(31), { size: fs(6.5), align: 'right', color: [180, 83, 9] });
   y += brand ? fs(52) : fs(36);
   // hirer + billing
@@ -119,7 +129,7 @@ function agreementLayout(J, a, o, S) {
     [[tourist ? 'Passport No.' : 'Emirates ID', tourist ? 'رقم جواز السفر' : 'رقم الهوية الإماراتية', tourist ? c.passport_no : (c.eid_no || c.passport_no)], ['Issue Date', 'تاريخ الإصدار', d8(tourist ? '' : c.eid_issue)], ['Expiry Date', 'تاريخ الانتهاء', d8(tourist ? c.passport_expiry : c.eid_expiry)], ['Mobile No.', 'رقم الهاتف', phone(c.mobile)]],
     [['WhatsApp No.', 'رقم الواتساب', phone(c.whatsapp)], ['E-Mail', 'البريد الإلكتروني', c.email, 3]],
     [['Address', 'عنوان السكن', c.address, 4]],
-    [[tourist ? 'Int. Driving Licence No.' : 'Driving License No.', 'رقم رخصة القيادة', tourist ? (c.idl_no || c.dl_no) : (c.dl_no || c.idl_no)], ['Place of Issue', 'مكان الصدور', tourist ? (c.idl_country || c.dl_country) : (c.dl_country || 'UAE')], ['Date of Issue', 'تاريخ الإصدار', d8(tourist ? '' : c.dl_issue)], ['Date of Expiry', 'تاريخ الانتهاء', d8(tourist ? (c.idl_expiry || c.dl_expiry) : (c.dl_expiry || c.idl_expiry))]]
+    [[c.dl_no ? 'UAE Driving License No.' : 'Driving License No.', 'رقم رخصة القيادة', c.dl_no || c.idl_no], ['Place of Issue', 'مكان الصدور', c.dl_no ? 'UAE' : (c.idl_country || '')], ['Date of Issue', 'تاريخ الإصدار', d8(c.dl_no ? c.dl_issue : c.idl_issue)], ['Date of Expiry', 'تاريخ الانتهاء', d8(c.dl_no ? c.dl_expiry : c.idl_expiry)]]
   ]);
   const bill = co || {};
   let yb = bar('Billing Information', 'معلومات الفوترة', bx, y, bw);
@@ -221,11 +231,14 @@ function agreementLayout(J, a, o, S) {
   return { doc, overflow: y > BOTTOM, scale: S, arabic: K.ar };
 }
 
+const HEAD_NAME = { rent: 'Rent', delivery: 'Delivery', pickup: 'Pick-up / collection', insurance: 'CDW & waivers', extras: 'Extras', fuel: 'Fuel', mileage: 'Excess mileage', damages: 'Damages', other: 'Other charges', salik: 'Salik', fines: 'Traffic fines', vat: 'VAT 5%' };
+const METHOD_NAME = { card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other' };
+const payText = p => [METHOD_NAME[p.method] || p.method, p.card_last4 ? `${p.card_network || 'Card'} ****${p.card_last4}` : '', p.reference, p.gateway_ref ? 'gateway ' + p.gateway_ref : '', p.link_ref ? 'link ' + p.link_ref : ''].filter(Boolean).join(' · ');
 /* ------------------------------ A5 documents: invoice and receipt ------------------------------ */
 const A5 = { W: 419.53, H: 595.28 };
 function a5Head(doc, K, o, title, titleAr, no, date) {
   const L = 22, R = A5.W - 22, { T, AR, SOFT, BRAND } = K;
-  if (o.logo) doc.addImage(o.logo, 'PNG', L, 18, 92, 92 * 356 / 841);
+  drawLogo(doc, o.logo, L, 20, 74, 30);
   T(CO.name, L, 64, { bold: true, size: 8.6 }); T(`TRN ${CO.trn}`, L, 74, { size: 7, color: SOFT });
   T(CO.address, L, 83, { size: 6.6, color: SOFT, max: 230 }); T(`Tel ${CO.phone} · ${CO.email} · ${CO.web}`, L, 104, { size: 6.6, color: SOFT });
   T(title, R, 30, { bold: true, size: 12, align: 'right', color: title === 'VOID' ? [200, 30, 30] : BRAND }); AR(titleAr, R, 43, { size: 8, color: BRAND });
@@ -241,11 +254,12 @@ function a5Foot(doc, K, text) {
 function invoicePdf(J, inv, a, o = {}) {
   const doc = new J({ unit: 'pt', format: 'a5', compress: true });
   const K = kit(doc, o), { T, SOFT, BRAND } = K, L = 22, R = A5.W - 22;
-  let y = a5Head(doc, K, o, inv.status === 'void' ? 'VOID' : 'TAX INVOICE', 'فاتورة ضريبية', inv.invoice_no, d8(inv.invoice_date));
+  const credit = Number(inv.total) < 0;
+  let y = a5Head(doc, K, o, inv.status === 'void' ? 'VOID' : credit ? 'TAX CREDIT NOTE' : 'TAX INVOICE', credit ? 'إشعار دائن ضريبي' : 'فاتورة ضريبية', inv.invoice_no, inv.created_at ? ldt(inv.created_at) : d8(inv.invoice_date));
   const c = a.customer || {}, co = a.company, v = a.vehicle || {};
   T('BILL TO', L, y, { bold: true, size: 6.4, color: SOFT }); T('RENTAL', 222, y, { bold: true, size: 6.4, color: SOFT }); y += 11;
   const left = [co ? co.name : c.name, co ? `TRN ${co.trn || '-'}` : '', co ? `Attn. ${c.name}` : '', phone(c.mobile), co ? (co.email || c.email) : c.email].filter(Boolean);
-  const right = [o.ref || [a.agreement_no, a.res_no].filter(Boolean).join(' / '), [v.plate, v.make, v.model].filter(Boolean).join(' '),
+  const right = [`${o.ref || [a.agreement_no, a.res_no].filter(Boolean).join(' / ')}${inv.head ? ' · ' + (HEAD_NAME[inv.head] || inv.head) : ''}`, [v.plate, v.make, v.model].filter(Boolean).join(' '),
     inv.period_from ? `${dt(inv.period_from)} – ${dt(inv.period_to)}` : '', inv.period_from ? `${daysOf(inv.period_from, inv.period_to)} day(s) · ${({ rental: 'Rental', renewal: 'Renewal / extension', closing: 'Closing / final settlement', adjustment: 'Adjustment' })[inv.kind] || ''}` : (({ closing: 'Closing / final settlement', adjustment: 'Adjustment' })[inv.kind] || '')].filter(Boolean);
   for (let i = 0; i < Math.max(left.length, right.length); i += 1) { T(left[i] || '', L, y, { size: 7.4, max: 190 }); T(right[i] || '', 222, y, { size: 7.4, max: R - 222 }); y += 10.5; }
   y += 6;
@@ -270,9 +284,15 @@ function invoicePdf(J, inv, a, o = {}) {
     const st = inv.status === 'void' ? 'VOID' : bal <= 0.005 ? 'PAID' : paid > 0 ? 'PARTIALLY PAID' : 'UNPAID';
     T(`Payment status: ${st}`, L, y - 11, { bold: true, size: 7.6, color: st === 'PAID' ? [21, 128, 61] : st === 'UNPAID' ? [190, 24, 93] : [180, 83, 9] });
   }
+  // payments received against this invoice: date, receipt, method
+  const pl = (o.payments || []).filter(p => p.status === 'posted');
+  if (pl.length) {
+    y += 4; T('PAYMENTS RECEIVED', L, y, { bold: true, size: 6.4, color: SOFT }); y += 9;
+    pl.forEach(p => { T(`${d8(p.paid_at)} · ${p.receipt_no || ''} · ${payText(p)}`, L, y, { size: 6.8, max: 290 }); T(money(p.amount), R - 4, y, { size: 6.8, align: 'right' }); y += 9.5; });
+  }
   if (inv.kind === 'renewal') { y += 4; T('The renewal period becomes valid only when this invoice is paid.', L, y, { size: 6.8, bold: true, color: [133, 77, 14] }); }
   if (inv.status === 'void' && inv.void_reason) { y += 12; T(`Void: ${inv.void_reason}`, L, y, { size: 6.8, color: [200, 30, 30] }); }
-  a5Foot(doc, K);
+  a5Foot(doc, K, `Prices in AED. VAT 5% shown per line · TRN ${CO.trn} · This is a system generated document and does not require a signature.`);
   doc.setProperties({ title: `Invoice ${inv.invoice_no}`, author: CO.name });
   return doc;
 }
@@ -280,30 +300,41 @@ function invoicePdf(J, inv, a, o = {}) {
 function receiptPdf(J, pay, a, o = {}) {
   const doc = new J({ unit: 'pt', format: 'a5', compress: true });
   const K = kit(doc, o), { T, SOFT, BRAND } = K, L = 22, R = A5.W - 22;
-  let y = a5Head(doc, K, o, pay.status === 'reversed' ? 'VOID' : 'PAYMENT RECEIPT', 'إيصال دفع', pay.receipt_no || `P-${pay.id}`, d8(pay.paid_at));
+  // one receipt can hold several payments posted together (rent invoices, Salik, fines, deposit)
+  const rc = o.receipt, lines = rc ? rc.lines.filter(l => l.status === 'posted') : [{ kind: pay.kind, amount: pay.amount, invoice_no: '', status: pay.status }];
+  const src = rc || pay, total = lines.reduce((t, l) => t + (l.kind === 'deposit_refund' ? 0 : Number(l.amount)), 0), refund = lines.filter(l => l.kind === 'deposit_refund').reduce((t, l) => t + Number(l.amount), 0);
+  const allVoid = rc ? !lines.length : pay.status !== 'posted';
+  let y = a5Head(doc, K, o, allVoid ? 'VOID' : 'PAYMENT RECEIPT', 'إيصال دفع', src.receipt_no || pay.receipt_no || `P-${pay.id}`, d8(src.paid_at));
   const c = a.customer || {}, co = a.company;
-  const how = { card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other' }[pay.method] || pay.method;
-  const rows = [['Received from', co ? `${co.name} (${c.name})` : c.name], ['For', `${({ rent: 'Rental payment', deposit: 'Security deposit', deposit_refund: 'Security deposit refunded' })[pay.kind] || pay.kind} · ${o.ref || [a.agreement_no, a.res_no].filter(Boolean).join(' / ')}`],
-    ['Vehicle', [a.vehicle && a.vehicle.plate, a.vehicle && a.vehicle.make, a.vehicle && a.vehicle.model].filter(Boolean).join(' ')], ['Payment method', how + (pay.card_last4 ? ` · ${pay.card_network || 'Card'} ****${pay.card_last4}` : '')],
-    ['Reference', [pay.reference, pay.gateway_ref, pay.link_ref].filter(Boolean).join(' · ')], ['Received by', pay.received_by || pay.created_by || ''], ['Note', pay.note || '']].filter(r => r[1]);
-  rows.forEach(r => { T(r[0], L, y, { size: 7.2, color: SOFT }); T(r[1], 120, y, { size: 7.6, max: R - 120 }); y += 14; });
+  const rows = [['Received from', co ? `${co.name} (${c.name})` : c.name], ['Rental', `${o.ref || [a.agreement_no, a.res_no].filter(Boolean).join(' / ')} · ${[a.vehicle && a.vehicle.plate, a.vehicle && a.vehicle.make, a.vehicle && a.vehicle.model].filter(Boolean).join(' ')}`],
+    ['Payment method', payText(src)], ['Received by', src.received_by || src.created_by || ''], ['Notes', src.note || '']].filter(r => r[1]);
+  rows.forEach(r => { T(r[0], L, y, { size: 7.2, color: SOFT }); T(r[1], 112, y, { size: 7.6, max: R - 112 }); y += 13; });
+  y += 4;
+  doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, 14, 'F');
+  T('Payment for', L + 4, y + 9.8, { bold: true, size: 7, color: [255, 255, 255] }); T('Document', 250, y + 9.8, { bold: true, size: 7, color: [255, 255, 255] }); T('Amount (AED)', R - 4, y + 9.8, { bold: true, size: 7, color: [255, 255, 255], align: 'right' });
+  y += 14;
+  lines.forEach((l, i) => {
+    if (i % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, 13, 'F'); }
+    const what = l.item || ({ rent: l.invoice_no ? `${HEAD_NAME[l.head] || 'Rent'} invoice` : 'Advance / on account', deposit: 'Security deposit', deposit_refund: 'Security deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[l.kind] || l.kind;
+    T(what, L + 4, y + 9, { size: 7.2, max: 220 }); T(l.invoice_no || '', 250, y + 9, { size: 7.2 }); T((l.kind === 'deposit_refund' ? '-' : '') + money(l.amount), R - 4, y + 9, { size: 7.2, align: 'right' }); y += 13;
+  });
   y += 8;
-  doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, 30, 'F');
-  T(pay.kind === 'deposit_refund' ? 'AMOUNT REFUNDED (AED)' : 'AMOUNT RECEIVED (AED)', L + 8, y + 19, { bold: true, size: 8.4, color: [255, 255, 255] });
-  T(money(pay.amount), R - 8, y + 20, { bold: true, size: 13, align: 'right', color: [255, 255, 255] });
-  y += 44;
-  if (o.balance != null) T(`Balance still due on this ${a.agreement_no ? 'rental' : 'reservation'}: AED ${money(o.balance)}`, L, y, { size: 7.4, color: SOFT });
-  if (pay.status === 'reversed') T(`Reversed: ${pay.reverse_reason}`, L, y + 14, { size: 7.4, color: [200, 30, 30] });
+  doc.setFillColor(31, 42, 68); doc.rect(L, y, R - L, 26, 'F');
+  T(refund && !total ? 'AMOUNT REFUNDED (AED)' : 'TOTAL RECEIVED (AED)', L + 8, y + 17, { bold: true, size: 8.4, color: [255, 255, 255] });
+  T(money(refund && !total ? refund : total), R - 8, y + 18, { bold: true, size: 12, align: 'right', color: [255, 255, 255] });
+  y += 38;
+  if (o.balance != null) T(`Balance still due on this ${a.agreement_no ? 'rental' : 'reservation'}: AED ${money(Math.max(o.balance, 0))}`, L, y, { size: 7.4, color: SOFT });
+  if (!rc && pay.status === 'reversed') T(`Reversed: ${pay.reverse_reason}`, L, y + 14, { size: 7.4, color: [200, 30, 30] });
   a5Foot(doc, K);
-  doc.setProperties({ title: `Receipt ${pay.receipt_no || pay.id}`, author: CO.name });
+  doc.setProperties({ title: `Receipt ${src.receipt_no || pay.id}`, author: CO.name });
   return doc;
 }
 // final settlement statement of a rental, A4: every invoice and payment, the closing calculation, the balance
 function settlementPdf(J, a, o = {}) {
   const doc = new J({ unit: 'pt', format: 'a4', compress: true });
   const K = kit(doc, o), { T, AR, SOFT, BRAND } = K, W = 595.28, L = 32, R = W - 32;
-  if (o.logo) doc.addImage(o.logo, 'PNG', L, 24, 120, 120 * 356 / 841);
-  T('FINAL SETTLEMENT', R, 40, { bold: true, size: 14, align: 'right', color: BRAND }); AR('التسوية النهائية', R, 56, { size: 9, color: BRAND });
+  drawLogo(doc, o.logo, L, 26, 100, 40);
+  T(a.status === 'closed' ? 'FINAL SETTLEMENT' : 'STATEMENT OF ACCOUNT', R, 40, { bold: true, size: 14, align: 'right', color: BRAND }); AR(a.status === 'closed' ? 'التسوية النهائية' : 'كشف حساب', R, 56, { size: 9, color: BRAND });
   T(a.agreement_no, R, 72, { bold: true, size: 10, align: 'right' }); T(`${CO.name} · TRN ${CO.trn}`, L, 88, { size: 7.4, color: SOFT });
   doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, 96, R, 96);
   const c = a.customer || {}, v = a.vehicle || {};
@@ -317,18 +348,24 @@ function settlementPdf(J, a, o = {}) {
   const table = (title, head, rows, widths) => {
     doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, 15, 'F'); T(title, L + 5, y + 10.5, { bold: true, size: 8, color: [255, 255, 255] }); y += 15;
     let x = L; head.forEach((h, i) => { T(h, i === head.length - 1 ? R - 5 : x + 5, y + 10, { bold: true, size: 7.2, color: SOFT, align: i === head.length - 1 ? 'right' : 'left' }); x += widths[i]; }); y += 14;
-    rows.forEach(r => { let xx = L; r.forEach((cell, i) => { T(cell, i === r.length - 1 ? R - 5 : xx + 5, y + 9, { size: 7.6, align: i === r.length - 1 ? 'right' : 'left', max: widths[i] - 8 }); xx += widths[i]; }); y += 13; });
+    rows.forEach(r => { if (y > 770) { doc.addPage(); y = 40; } let xx = L; r.forEach((cell, i) => { T(cell, i === r.length - 1 ? R - 5 : xx + 5, y + 9, { size: 7.6, align: i === r.length - 1 ? 'right' : 'left', max: widths[i] - 8 }); xx += widths[i]; }); y += 13; });
     y += 8;
   };
-  const invs = (a.invoices || []);
-  table('Invoices', ['Invoice', 'Date', 'Kind', 'Status', 'Total (AED)'], invs.map(i => [i.invoice_no, d8(i.invoice_date), i.kind, i.status, money(i.total)]), [110, 80, 110, 80, 151]);
+  const G = o.ledger;
+  if (G) {
+    const hs = Object.values(G.heads).filter(h => h.rows.length);
+    table('Ledger by category', ['Category', 'Items', 'Charged', 'Paid', 'Balance (AED)'], hs.map(h => [HEAD_NAME[h.key] || h.key, String(h.rows.length), money(h.charged), money(h.paid), money(h.balance)]), [150, 60, 110, 110, 101]);
+  }
+  const invs = (a.invoices || []).filter(i => i.status !== 'deleted');
+  table('Invoices', ['Invoice', 'Date', 'Kind', 'Status', 'Total (AED)'], invs.map(i => [i.invoice_no, d8(i.invoice_date), HEAD_NAME[i.head] || i.kind, i.status, money(i.total)]), [110, 80, 110, 80, 151]);
   const closing = invs.find(i => i.kind === 'closing' && i.status === 'issued');
   if (closing) table('Closing charges', ['Charge', 'Calculation', 'Amount (AED)'], (closing.lines || []).map(l => [l.label, l.detail || '', money(l.amount)]), [110, 330, 91]);
-  const pays = (a.payments || []);
-  table('Payments', ['Receipt', 'Date', 'Method', 'Status', 'Amount (AED)'], pays.map(p => [p.receipt_no || '-', d8(p.paid_at), `${p.method}${p.card_last4 ? ' ****' + p.card_last4 : ''} · ${p.kind}`, p.status, money(p.amount)]), [90, 80, 170, 80, 111]);
-  const inv = Number(a.invoiced || 0), paid = Number(a.paid || 0), bal = inv - paid;
+  const pays = (a.payments || []).filter(p => p.status !== 'deleted');
+  table('Payments', ['Receipt', 'Date', 'Method', 'Status', 'Amount (AED)'], pays.map(p => [p.receipt_no || '-', d8(p.paid_at), `${payText(p)} · ${p.kind.replace('_', ' ')}`, p.status, money(p.amount)]), [90, 80, 170, 80, 111]);
+  const inv = G ? G.total : Number(a.invoiced || 0), paid = G ? G.paid : Number(a.paid || 0), bal = inv - paid;
+  if (y > 740) { doc.addPage(); y = 40; }
   doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(320, y, R, y); y += 14;
-  [['Total invoiced', inv], ['Total received (rent)', paid], ['Balance', bal], ['Security deposit held', Number(a.deposit_held || 0)]].forEach(r => { T(r[0], 330, y, { size: 8.4, color: SOFT, bold: r[0] === 'Balance' }); T(money(r[1]), R - 5, y, { size: 8.6, align: 'right', bold: r[0] === 'Balance' }); y += 14; });
+  [['Total charged (incl. VAT)', inv], ['Total received', paid], ['Balance', bal], ['Security deposit held', G ? G.deposit : Number(a.deposit_held || 0)]].forEach(r => { T(r[0], 330, y, { size: 8.4, color: SOFT, bold: r[0] === 'Balance' }); T(money(r[1]), R - 5, y, { size: 8.6, align: 'right', bold: r[0] === 'Balance' }); y += 14; });
   y += 6;
   T(a.status === 'closed' ? (bal > 0.005 ? 'Rental closed — balance still to be paid.' : bal < -0.005 ? 'Rental closed — overpaid: refund due to the customer.' : 'Rental closed and financially settled.') : 'Rental still open.', L, y, { bold: true, size: 8.6, color: bal > 0.005 ? [180, 83, 9] : [21, 128, 61] });
   doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, 806, R, 806); T(`${CO.name} · ${CO.address} · Tel ${CO.phone} · ${CO.web}`, W / 2, 818, { size: 6.6, align: 'center', color: SOFT });

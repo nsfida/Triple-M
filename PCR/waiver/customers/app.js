@@ -39,7 +39,8 @@ const MISSING = {
   eid_no: ['Emirates ID number', 'documents', 'eid_no'],
   eid_invalid: ['Emirates ID number is not valid', 'documents', 'eid_no'],
   eid_expiry: ['Emirates ID expiry date', 'documents', 'eid_expiry'],
-  dl_no: ['UAE driving licence number', 'documents', 'dl_no'],
+  dl_no: ['UAE driving licence (required with an Emirates ID)', 'documents', 'dl_no'],
+  licence: ['Driving licence (UAE, foreign or international)', 'documents', 'dl_no'],
   dl_expiry: ['UAE driving licence expiry date', 'documents', 'dl_expiry'],
   passport_no: ['Passport number', 'documents', 'passport_no'],
   passport_expiry: ['Passport expiry date', 'documents', 'passport_expiry'],
@@ -105,6 +106,18 @@ function avatar(c, cls = '') {
 }
 const countryText = code => code ? `${esc(C.name(code))}` : '';
 const countryCell = code => code ? `<span class="cu-cc">${esc(code)}</span>${esc(C.name(code))}` : '<span class="muted">—</span>';
+// documents rule (same as cu.doc_rules in the database): an Emirates ID makes a UAE resident, who needs a UAE driving
+// licence. Without an Emirates ID the customer is a tourist: passport + a UAE driving licence OR a foreign /
+// international licence (either is enough).
+function docRules(d, chosen) {
+  const k = d.eid_no ? 'resident' : (d.passport_no || d.idl_no) ? 'tourist' : d.dl_no ? (chosen || 'resident') : chosen;
+  const miss = [];
+  if (!k) miss.push('documents');
+  else if (k === 'resident') { if (!d.eid_no) miss.push('eid_no'); else if (!eidOk(d.eid_no)) miss.push('eid_invalid'); if (!d.eid_expiry) miss.push('eid_expiry'); if (!d.dl_no) miss.push('dl_no'); if (!d.dl_expiry) miss.push('dl_expiry'); }
+  else { if (!d.passport_no) miss.push('passport_no'); if (!d.passport_expiry) miss.push('passport_expiry');
+    if (d.dl_no) { if (!d.dl_expiry) miss.push('dl_expiry'); } else if (d.idl_no) { if (!d.idl_expiry) miss.push('idl_expiry'); } else miss.push('licence'); }
+  return { k: k || '', miss };
+}
 function missingList(c) { return (c.missing || []).map(k => (MISSING[k] || [k])[0]); }
 function requiredTotal(c) { return c.category ? 7 : 4; }
 function completion(c) { const t = requiredTotal(c); return Math.max(0, Math.round((1 - (c.missing || []).length / t) * 100)); }
@@ -550,7 +563,7 @@ const Form = {
     if (!isNew && !canC('edit')) return Toast.warn('No permission', 'You cannot change customers.');
     const v = k => c[k] == null ? '' : c[k];
     let cat = c.category || c.doc_type || (main ? '' : '') || '';
-    const hasRes = !!(c.eid_no || c.dl_no), hasTour = !!(c.passport_no || c.idl_no);
+    const hasRes = !!c.eid_no, hasTour = !!(c.passport_no || c.idl_no);
     const fld = (name, label, opt = {}) => `<label class="field ${opt.cls || ''} ${focus && focus.includes(name) ? 'cu-focus' : ''}"><span>${label}${opt.req ? ' <i class="req">*</i>' : ''}</span>
       <input class="input ${opt.mono ? 'mono' : ''}" name="${name}" type="${opt.type || 'text'}" value="${esc(opt.value != null ? opt.value : v(name))}" ${opt.ph ? `placeholder="${esc(opt.ph)}"` : ''} ${opt.max ? `max="${opt.max}"` : ''} ${opt.attrs || ''}>${opt.hint ? `<small>${opt.hint}</small>` : ''}</label>`;
     const docBox = (key, extraCls = '') => {
@@ -576,9 +589,9 @@ const Form = {
           ${fld('name', driver ? 'Full name' : 'Customer name', { req: true, cls: 'cu-span2', attrs: 'autocomplete="off" maxlength="160"' })}
           <div class="field cu-span2"><span>Customer category</span>
             <div class="cu-seg" id="cuCat">
-              <button type="button" data-cat="resident" class="${cat === 'resident' ? 'on' : ''}">${icon('idcard')}<b>UAE Resident</b><small>Emirates ID + UAE driving licence</small></button>
-              <button type="button" data-cat="tourist" class="${cat === 'tourist' ? 'on' : ''}">${icon('globe')}<b>Tourist</b><small>Passport + international driving licence</small></button>
-            </div><small id="cuCatHint">${c.category_verified ? 'Worked out from the documents.' : 'Choose one — the documents decide in the end (Emirates ID / UAE licence → resident; passport / international licence → tourist).'}</small></div>
+              <button type="button" data-cat="resident" class="${cat === 'resident' ? 'on' : ''}">${icon('idcard')}<b>UAE Resident</b><small>Emirates ID + UAE driving licence (required)</small></button>
+              <button type="button" data-cat="tourist" class="${cat === 'tourist' ? 'on' : ''}">${icon('globe')}<b>Tourist</b><small>Passport + UAE, foreign or international licence</small></button>
+            </div><small id="cuCatHint">${c.category_verified ? 'Worked out from the documents.' : 'Choose one — the documents decide in the end (Emirates ID → resident, who needs a UAE driving licence; no Emirates ID → tourist with passport + a UAE, foreign or international licence).'}</small></div>
           ${fld('email', 'Email address', { type: 'email', ph: 'name@example.com', attrs: 'autocomplete="off"' })}
           ${fld('dob', 'Date of birth', { type: 'date', max: today() })}
           ${phoneField('mobile', c.mobile_cc || '971', c.mobile_no, 'Mobile number', { req: true })}
@@ -593,10 +606,10 @@ const Form = {
       </div>
       <div class="cu-pane" data-pane="documents">
         <div class="cu-docs" data-for="resident" ${cat === 'tourist' ? 'hidden' : ''}>${docBox('eid')}${docBox('dl')}</div>
-        <div class="cu-docs" data-for="tourist" ${cat === 'tourist' ? '' : 'hidden'}>${docBox('passport')}${docBox('idl')}</div>
+        <div class="cu-docs" data-for="tourist" ${cat === 'tourist' ? '' : 'hidden'}>${docBox('passport')}<p class="muted small cu-lic-note">Driving licence: a <b>UAE driving licence</b> or a <b>foreign / international licence</b> — one of them is enough.</p>${docBox('dl')}${docBox('idl')}</div>
         <p class="cu-nocat muted small" ${cat ? 'hidden' : ''}>Choose the customer category on the General tab to see the right documents.</p>
-        <details class="cu-more" ${(cat === 'resident' && hasTour) || (cat === 'tourist' && hasRes) || c.id2_no ? 'open' : ''}><summary>Other documents on file <small class="muted">(${cat === 'tourist' ? 'Emirates ID / UAE licence' : 'passport / international licence'}, other ID)</small></summary>
-          <div class="cu-docs" data-for="resident" data-other ${cat === 'tourist' ? '' : 'hidden'}>${docBox('eid')}${docBox('dl')}</div>
+        <details class="cu-more" ${(cat === 'resident' && hasTour) || (cat === 'tourist' && hasRes) || c.id2_no ? 'open' : ''}><summary>Other documents on file <small class="muted">(${cat === 'tourist' ? 'Emirates ID' : 'passport / international licence'}, other ID)</small></summary>
+          <div class="cu-docs" data-for="resident" data-other ${cat === 'tourist' ? '' : 'hidden'}>${docBox('eid')}<p class="muted small">Adding an Emirates ID makes this customer a UAE resident — a UAE driving licence is then required.</p></div>
           <div class="cu-docs" data-for="tourist" data-other ${cat === 'tourist' ? 'hidden' : ''}>${docBox('passport')}${docBox('idl')}</div>
           ${docBox('id2')}
         </details>
@@ -677,10 +690,7 @@ const Form = {
       if (!d.name) miss.push('name');
       if (!d.mobile_no || (d.mobile_cc + d.mobile_no).length < 8) miss.push('mobile');
       if (!d.nationality) miss.push('nationality');
-      const k = d.eid_no || d.dl_no ? 'resident' : d.passport_no || d.idl_no ? 'tourist' : cat;
-      if (!k) miss.push('documents');
-      else if (k === 'resident') { if (!d.eid_no) miss.push('eid_no'); else if (!eidOk(d.eid_no)) miss.push('eid_invalid'); if (!d.eid_expiry) miss.push('eid_expiry'); if (!d.dl_no) miss.push('dl_no'); if (!d.dl_expiry) miss.push('dl_expiry'); }
-      else { if (!d.passport_no) miss.push('passport_no'); if (!d.passport_expiry) miss.push('passport_expiry'); if (!d.idl_no) miss.push('idl_no'); if (!d.idl_expiry) miss.push('idl_expiry'); }
+      const dr = docRules(d, cat), k = dr.k; miss.push(...dr.miss);
       const t = k ? 7 : 4, pct = Math.round((1 - miss.length / t) * 100);
       $('#cuLive', m).innerHTML = miss.length ? `<span class="chip sm t-amber" title="${esc(miss.map(x => MISSING[x][0]).join(', '))}">${pct}% · ${miss.length} missing</span>` : '<span class="chip sm t-green">Profile complete</span>';
       $('#cuFootNote', m).textContent = miss.length ? 'Missing: ' + miss.map(x => MISSING[x][0]).join(', ') + ' — you can still save.' : '';
@@ -1360,10 +1370,7 @@ function missingOf(d) {
   if (!d.mobile_no) miss.push('mobile');
   if (!d.nationality) miss.push('nationality');
   if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) miss.push('email_invalid');
-  const k = d.eid_no || d.dl_no ? 'resident' : d.passport_no || d.idl_no ? 'tourist' : d.doc_type;
-  if (!k) miss.push('documents');
-  else if (k === 'resident') { if (!d.eid_no) miss.push('eid_no'); else if (!eidOk(d.eid_no)) miss.push('eid_invalid'); if (!d.eid_expiry) miss.push('eid_expiry'); if (!d.dl_no) miss.push('dl_no'); if (!d.dl_expiry) miss.push('dl_expiry'); }
-  else { if (!d.passport_no) miss.push('passport_no'); if (!d.passport_expiry) miss.push('passport_expiry'); if (!d.idl_no) miss.push('idl_no'); if (!d.idl_expiry) miss.push('idl_expiry'); }
+  const dr = docRules(d, d.doc_type), k = dr.k; miss.push(...dr.miss);
   return { miss, cat: k || '' };
 }
 
