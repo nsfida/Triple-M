@@ -416,6 +416,7 @@ export function setupReceiptImport(app) {
     const refundCount = report.kind === 'bank' ? (report.refunds?.length || 0) : 0;
     // A bank report that only carries refunds can be used by someone who may post Expenses.
     if (!collectionsAllowed() && !(refundCount && rtaAllowed())) throw new Error('Your access does not include importing into Received.');
+    if (report.kind === 'bank' && app.ingestBankReport) app.ingestBankReport(report);
     if (refundCount && rtaAllowed()) refunds.setBank(report).then(() => { if (dialog.open) render(); });
     entry.kind = report.kind;
     const replaced = collections.addReport(report.kind, report);

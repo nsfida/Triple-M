@@ -408,7 +408,7 @@ export function createDepositRefunds(app) {
         ${pays.length ? `<div class="dpr-found">${pays.map((p, i) => `<button type="button" class="dpr-pay ${p.how === r.pay_channel && String(p.date).slice(0, 10) === String(r.txn_date || '').slice(0, 10) && Math.abs(p.amount - Number(r.original_amount || 0)) < 0.01 ? 'on' : ''}" data-pay="${i}" ${editable ? '' : 'disabled'}>
             <span class="dpr-chip ${p.how === 'card' ? 'indigo' : p.how === 'link' ? 'violet' : 'slate'}">${HOW[p.how] || p.how}</span>
             <b>AED ${money(p.amount)}</b><span>${dmy(p.date)}${p.card ? ` · ${esc(p.card)}` : ''}${p.auth ? ` · auth ${esc(p.auth)}` : ''}</span>
-            <small>${esc((p.sources || [p.src]).join(' + '))}${p.deposit ? ` · Fine Deposit ${money(p.deposit)}` : ' · no Fine Deposit'}${p.name ? ` · ${esc(p.name)}` : ''}${p.auth_from ? ' · auth from the bank POS report' : ''}</small>
+            <small>${esc((p.sources || [p.src]).join(' + '))}${p.exact ? ' · <b>exactly the deposit</b>' : p.deposit ? ` · Fine Deposit ${money(p.deposit)}` : ''}${p.split ? ` · paid in several card transactions: ${esc(p.split)}` : ''}${p.name ? ` · ${esc(p.name)}` : ''}${p.auth_from ? ' · auth from the bank POS report' : ''}</small>
             <small class="${p.score >= 8 ? '' : 'dpr-warn-t'}">${p.score >= 8 ? `Contract CN ${r.contract_no}` : p.basis === 'name' ? 'Same customer name, no contract number — check before using' : `Another payment of CN ${r.contract_no} (not the deposit)`}${p.ref ? ` · ${esc(String(p.ref).replace(/^CN\s*[\d/ ,]+·\s*/, '').slice(0, 70))}` : ''}</small></button>`).join('')}</div>
           <p class="dpr-help">${pays.length === 1 ? 'Click the payment to use it.' : `${pays.length} payments found — click the deposit payment.`} Searched in every imported Caryaati, bank POS and payment-link report and in Received, whatever their date.</p>`
           : r.card_no || (r.pay_channel && r.pay_channel !== 'card') ? `<p class="dpr-help">Entered by hand${r.source_note ? ` · ${esc(r.source_note)}` : ''}.</p>` : `<div class="dpr-warn">No payment of contract ${r.contract_no} was found in any imported report or in Received. Import the Caryaati and bank POS reports of the payment date (Received → Import) — they are matched automatically — or enter it below.</div>`}
@@ -439,8 +439,9 @@ export function createDepositRefunds(app) {
       </section>
 
       ${['sent', 'refunded', 'done', 'approved'].includes(r.stage) || r.refunded_at || bank.length ? `<section class="dpr-sec"><h4>4 · Bank refund <small>from the bank POS report (Received → Import → Refunds)</small></h4>
+        ${r.refunded_at && r.refund_amount_bank != null && Number(r.refund_amount_bank) < Number(r.refund_amount) - 0.005 ? `<div class="dpr-warn">The bank refunded <b>AED ${money(r.refund_amount_bank)}</b>, <b>AED ${money(Number(r.refund_amount) - Number(r.refund_amount_bank))}</b> less than the refund in this record (deposit ${money(r.deposit_amount)}${Number(r.deductions_total) ? ` − deductions ${money(r.deductions_total)}` : ''}). Add the deductions that explain it (section 2) and press Save before telling the customer — the email and WhatsApp list them.${editable ? ' <button type="button" class="sp-btn" data-rf="adddiff">+ Add the difference as a deduction</button>' : ''}</div>` : ''}
         ${r.refunded_at ? `<div class="dpr-okbox">Refunded <b>AED ${money(r.refund_amount_bank ?? r.refund_amount)}</b> on ${dmy(r.refunded_at)}${r.refund_card ? ` · ${esc(r.refund_card)}` : ''}${r.refund_auth ? ` · auth ${esc(r.refund_auth)}` : ''}${r.refund_arn ? ` · ARN ${esc(r.refund_arn)}` : ''} <small>(${r.refund_source === 'bank_report' ? 'bank report' : 'entered by hand'})</small></div>` : ''}
-        ${!r.refunded_at && bank.length ? `<div class="dpr-found">${bank.map(x => `<button type="button" class="dpr-pay" data-bankref="${esc(x.id)}" ${x.used_by || !editable ? `disabled title="${x.used_by ? `Already used for CN ${x.used_by}` : ''}"` : ''}><span class="dpr-chip green">Bank refund</span><b>AED ${money(x.amount)}</b><span>${dmy(x.refund_date)} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')}</span><small>${x.original_date ? `refunds the payment of ${dmy(x.original_date)} · ` : ''}ARN ${esc(x.arn || '—')}${x.customer_name ? ` · ${esc(x.customer_name)}` : ''}${x.used_by ? ` · already used for CN ${x.used_by}` : ''}</small><small>${esc(x.why || '')}</small></button>`).join('')}</div><p class="dpr-help">${['sent', 'approved', 'refunded', 'done'].includes(r.stage) ? 'Click the bank refund line to mark this refund as done.' : 'The bank already shows a refund that fits this deposit (e.g. refunded directly in the bank portal). Click it to mark this refund as done.'}</p>` : ''}
+        ${!r.refunded_at && bank.length ? `<div class="dpr-found">${bank.map(x => `<button type="button" class="dpr-pay" data-bankref="${esc(x.id || 'L' + x.line_id)}" ${x.used_by || !editable ? `disabled title="${x.used_by ? `Already used for CN ${x.used_by}` : ''}"` : ''}><span class="dpr-chip green">Bank refund</span><b>AED ${money(x.amount)}</b>${x.src ? `<small>${esc(x.src)}</small>` : ''}<span>${dmy(x.refund_date)} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')}</span><small>${x.original_date ? `refunds the payment of ${dmy(x.original_date)} · ` : ''}ARN ${esc(x.arn || '—')}${x.customer_name ? ` · ${esc(x.customer_name)}` : ''}${x.used_by ? ` · already used for CN ${x.used_by}` : ''}</small><small>${esc(x.why || '')}</small></button>`).join('')}</div><p class="dpr-help">${['sent', 'approved', 'refunded', 'done'].includes(r.stage) ? 'Click the bank refund line to mark this refund as done.' : 'The bank already shows a refund that fits this deposit (e.g. refunded directly in the bank portal). Click it to mark this refund as done.'}</p>` : ''}
         ${!r.refunded_at && !bank.length ? '<p class="dpr-help">Not in the imported bank reports yet. After the bank refunds it, import that day’s bank POS report in Received → Import, or enter it below.</p>' : ''}
         ${!r.refunded_at && editable ? `<div class="dpr-grid dpr-manual"><label class="sp-field"><span>Refunded on</span><input id="rfRefDate" type="date" value="${today()}"></label><label class="sp-field"><span>Refund auth code</span><input id="rfRefAuth" class="dpr-mono"></label><label class="sp-field"><span>ARN</span><input id="rfRefArn" class="dpr-mono"></label><button type="button" class="sp-btn" data-rf="manualref">Mark refunded</button></div>` : ''}
       </section>` : ''}
@@ -550,13 +551,19 @@ export function createDepositRefunds(app) {
       if (preset) { draft.deductions.push({ label: preset.dataset.ded === 'Other' ? '' : preset.dataset.ded, amount: '' }); paintDeductions(r, editable); panelBody.querySelector(`[data-da="${draft.deductions.length - 1}"]`)?.focus(); return; }
       const rm = event.target.closest('[data-drm]');
       if (rm) { draft.deductions.splice(+rm.dataset.drm, 1); paintDeductions(r, editable); return; }
+      if (event.target.closest('[data-rf="adddiff"]')) {
+        draft.deductions.push({ label: '', amount: Math.round((Number(r.refund_amount) - Number(r.refund_amount_bank)) * 100) / 100, note: '' });
+        paintDeductions(r, editable);
+        const lab = panelBody.querySelector(`[data-dl="${draft.deductions.length - 1}"]`); if (lab) { lab.scrollIntoView({ block: 'center' }); lab.focus(); lab.placeholder = 'What was deducted (e.g. Salik, fines, damage)'; }
+        return;
+      }
       if (event.target.closest('[data-rf="addbalance"]')) { draft.deductions.push({ label: 'Outstanding balance (Caryaati)', amount: Number(r.contract.balance) }); paintDeductions(r, editable); event.target.closest('.dpr-suggest')?.remove(); return; }
       const bankref = event.target.closest('[data-bankref]');
       if (bankref) {
-        const x = bankLines.find(c => String(c.id) === bankref.dataset.bankref);
+        const x = bankLines.find(c => String(c.id || 'L' + c.line_id) === bankref.dataset.bankref);
         if (!x) return;
         try {
-          const saved = await save(r.id, { status: 'refunded', refunded_at: x.refund_date, refund_arn: x.arn || '', refund_auth: x.auth_code || '', refund_card: x.card_number || '', refund_amount_bank: Number(x.amount), refund_source: 'bank_report', card_refund_id: x.id }, 'refunded', `Refunded by the bank on ${dmy(x.refund_date)}`);
+          const saved = await save(r.id, { status: 'refunded', refunded_at: x.refund_date, refund_arn: x.arn || '', refund_auth: x.auth_code || '', refund_card: x.card_number || '', refund_amount_bank: Number(x.amount), refund_source: 'bank_report', card_refund_id: x.id || '', refund_line_id: x.line_id || '' }, 'refunded', `Refunded by the bank on ${dmy(x.refund_date)}`);
           app.showToast('Matched with the bank refund.'); renderRefund(saved); loadHistory(r.id); render();
         } catch (e) { app.showToast(e.message, true); }
         return;
@@ -698,7 +705,7 @@ export function createDepositRefunds(app) {
     const chosen = [...panelBody.querySelectorAll('[data-mp]:checked')].map(i => pairs[+i.dataset.mp]);
     let n = 0;
     for (const [r, x] of chosen) {
-      try { await save(r.id, { status: 'refunded', refunded_at: x.refund_date, refund_arn: x.arn || '', refund_auth: x.auth_code || '', refund_card: x.card_number || '', refund_amount_bank: Number(x.amount), refund_source: 'bank_report', card_refund_id: x.id }, 'refunded', `Refunded by the bank on ${dmy(x.refund_date)}`); n += 1; }
+      try { await save(r.id, { status: 'refunded', refunded_at: x.refund_date, refund_arn: x.arn || '', refund_auth: x.auth_code || '', refund_card: x.card_number || '', refund_amount_bank: Number(x.amount), refund_source: 'bank_report', card_refund_id: x.id || '', refund_line_id: x.line_id || '' }, 'refunded', `Refunded by the bank on ${dmy(x.refund_date)}`); n += 1; }
       catch (e) { app.showToast(e.message, true); break; }
     }
     app.showToast(`${n} refund${n === 1 ? '' : 's'} marked as refunded — now tell the customers.`);
@@ -800,7 +807,16 @@ export function createDepositRefunds(app) {
     catch (e) { helperOnline = false; }
     return helperOnline;
   }
+  // before telling the customer: unsaved deductions are saved, and the deductions must explain the bank amount
+  async function readyToNotify(r) {
+    const patch = readForm(r);
+    if (patch.deductions) { try { r = await save(r.id, { deductions: patch.deductions }, 'updated', 'Deductions updated before telling the customer'); renderRefund(r); loadHistory(r.id); } catch (e) { app.showToast(e.message, true); return null; } }
+    if (r.refund_amount_bank != null && Math.abs(Number(r.refund_amount_bank) - Number(r.refund_amount)) > 0.005
+        && !(await confirmBox('The amounts do not agree', `The bank refunded AED ${money(r.refund_amount_bank)} but deposit ${money(r.deposit_amount)} − deductions ${money(r.deductions_total)} = AED ${money(r.refund_amount)}. Add the missing deduction first (section 2), or continue anyway.`, 'Continue anyway'))) return null;
+    return r;
+  }
   async function emailCustomer(r) {
+    r = await readyToNotify(r); if (!r) return;
     const to = (panelBody.querySelector('#rfEmail')?.value || '').trim() || r.c_email;
     if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { app.showToast('Enter the customer’s email address first.', true); panelBody.querySelector('#rfEmail')?.focus(); return; }
     if (to !== r.c_email && can.edit) { try { await save(r.id, { email: to }); } catch (e) { /* keep going */ } }
@@ -844,6 +860,7 @@ export function createDepositRefunds(app) {
     ].join('\n');
   }
   async function whatsappCustomer(r) {
+    r = await readyToNotify(r); if (!r) return;
     const number = waNumber((panelBody.querySelector('#rfMobile')?.value || '').trim() || r.c_mobile);
     window.open(`https://wa.me/${number}?text=${encodeURIComponent(whatsappText(r))}`, '_blank', 'noopener');
     try {

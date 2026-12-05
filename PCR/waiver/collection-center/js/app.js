@@ -1,7 +1,7 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=37';
+import { createDepositRefunds } from './deposit-refunds.js?v=38';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=37';
+import { setupReceiptImport } from './receipt-import.js?v=38';
 import { createRefundMessenger } from './refunds.js?v=37';
 import { createReports } from './reports.js?v=32';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
@@ -4346,6 +4346,18 @@ const refundMessenger = createRefundMessenger({
 
 setupReceiptImport({
   canWrite: () => canEdit('expenses') && permissions.import,
+  // every bank POS report read in the import is kept at once (sales + refund lines with ARN / auth),
+  // and refunds the bank made move to Refunded by themselves (SQL_019)
+  ingestBankReport: async report => {
+    try {
+      const res = await callApi('cc_bank_report_ingest', { p_report: { date: report.date, file: report.fileName || '',
+        txns: (report.txns || []).map(t => ({ date: t.date, card: t.cardNo, type: t.type, auth: t.auth, arn: t.arn, cents: t.cents, voided: !!t.voided, refund: !!t.refund })) } });
+      const moved = res.refunded || [];
+      if (moved.length) showToast(`${moved.length} deposit refund${moved.length === 1 ? '' : 's'} found in this bank report and moved to “Refunded”: ${moved.map(r => 'CN ' + r.contract_no).join(', ')}. Tell the customers from Refunds.`);
+      try { depositRefunds.invalidate(); if (moved.length) depositRefunds.refresh(); } catch (_) { /* not ready */ }
+      return res;
+    } catch (error) { if (!/cc_bank_report_ingest|Could not find/i.test(error?.message || '')) showToast(`The bank report could not be stored for refunds: ${error.message}`, true); return null; }
+  },
   refunds: {
     cardPaymentsFor,
     lookupBankRefunds: lines => (lines.length ? callApi('cc_bank_refund_lookup', { p_lines: lines }) : Promise.resolve([])),
