@@ -46,6 +46,7 @@ const money = n => (Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100).t
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const d8 = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[3]}-${MON[+m[2] - 1]}-${m[1]}` : ''; };
 const dt = v => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(v || '')); if (!m) return d8(v); const h = +m[4]; return `${m[3]}-${MON[+m[2] - 1]}-${m[1]} ${h % 12 || 12}:${m[5]} ${h >= 12 ? 'PM' : 'AM'}`; };
+const dts = v => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(v || '')); return m ? `${m[3]}-${MON[+m[2] - 1]}-${m[1].slice(2)} ${m[4]}:${m[5]}` : ''; };
 const hours = (a, b) => (Date.parse(String(b).replace(' ', 'T')) - Date.parse(String(a).replace(' ', 'T'))) / 3600000;
 const daysOf = (a, b) => Math.max(Math.ceil(hours(a, b) / 24 - 1e-9), 1);
 const per = b => ({ day: 'day', week: 'week', month: 'month' })[b] || b;
@@ -152,10 +153,11 @@ function agreementLayout(J, a, o, S) {
   const rentAmt = p ? rent(a.close_at, p.to_at, basis, rate) : rent(a.open_at, a.close_at, basis, rate);
   const ex = p ? [] : (a.extras || []).filter(e => Number(e.amount));
   const pick = re => ex.filter(e => re.test(e.label || '')).reduce((s, e) => s + Number(e.amount), 0);
-  const known = /deliver|pick|cdw|collision|deposit waiver|waiver/i;
+  const known = /deliver|pick|cdw|collision|deposit waiver|waiver|discount/i;
   const rows = [['Applied Rent', 'الإيجار المطبق', `${money(rate)} /per ${per(basis)}`, rentAmt], ['Delivery Charges', 'رسوم التوصيل', '', pick(/deliver/i)], ['Pickup Charges', 'رسوم الاستلام', '', pick(/pick/i)],
     ['Other Charges', 'رسوم الخدمات الإضافية', '', ex.filter(e => !known.test(e.label || '')).reduce((s, e) => s + Number(e.amount), 0)], ['CDW', 'ضرر المواجهة', '', pick(/cdw|collision/i)],
     ['Deposit Waiver', 'التنازل عن الودائع', '', pick(/waiver/i)]];
+  if (pick(/discount/i)) rows.push(['Discount', 'الخصم', '', pick(/discount/i)]);
   const taxable = rows.reduce((s, r) => s + r[3], 0), total = taxable + (p ? vat5(rentAmt) : vat5(rentAmt) + ex.reduce((s, e) => s + (e.vat === false ? 0 : vat5(e.amount)), 0));
   let yc = bar('Rental Charges Information', 'معلومات الرسوم', cx0, y, chw);
   const rh = fs(11.2);
@@ -169,7 +171,7 @@ function agreementLayout(J, a, o, S) {
   const exch = o.exchanges || a.exchanges || [];
   if (exch.length) {
     y = bar('Vehicle Replacement History', 'سجل استبدال السيارة', L, y, CW);
-    y = grid(L, y, CW, 7, exch.slice(0, 3).map(e => [['Plate', 'رقم السيارة', e.old_plate], ['Out Date', 'تاريخ الخروج', dt(e.old_from)], ['In Date', 'تاريخ الدخول', dt(e.at)],
+    y = grid(L, y, CW, 7, exch.slice(0, 3).map(e => [['Plate', 'رقم السيارة', e.old_plate], ['Out Date', 'تاريخ الخروج', dts(e.old_from)], ['In Date', 'تاريخ الدخول', dts(e.at)],
       ['KM Out', 'كم الخروج', e.old_km_out != null ? String(e.old_km_out) : ''], ['KM In', 'كم الدخول', e.old_km_in != null ? String(e.old_km_in) : ''], ['Fuel Out', 'وقود الخروج', e.old_fuel_out != null ? e.old_fuel_out + '%' : ''], ['Fuel In', 'وقود الدخول', e.old_fuel_in != null ? e.old_fuel_in + '%' : '']]));
     y += fs(5);
   }
