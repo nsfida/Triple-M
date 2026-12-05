@@ -65,7 +65,15 @@ async function route(force) {
   $('#pageTitle').textContent = t[0]; $('#pageSub').textContent = t[1]; Shell.title(t[0]);
   const el = $('#view-' + v);
   try {
-    if (v === 'reservations') { if (!S.res || force) { el.innerHTML = skel(); await loadRes(); } renderRes(el); }
+    if (v === 'reservations') {
+      if (!S.res || force) { el.innerHTML = skel(); await loadRes(); } renderRes(el);
+      // #/reservations/new[/vehicle/<id> | /customer/<id>] — from the Vehicles Center / Customers Base
+      if (parts[1] === 'new') {
+        history.replaceState(null, '', '#/reservations');
+        if (!can('ra.reservations', 'add')) Toast.warn('No permission', 'You cannot make reservations.');
+        else resForm(null, parts[2] === 'vehicle' ? { vehicle_id: parts[3] } : parts[2] === 'customer' ? { customer_id: parts[3] } : {}).catch(e => Toast.err(e.message));
+      }
+    }
     else if (v === 'agreements') { el.innerHTML = el.innerHTML || skel(); await loadAgr(); renderAgr(el); }
     else { if (!S.agr && can('ra.agreements')) await loadAgr(); renderSettings(el); }
   } catch (e) {
@@ -133,7 +141,7 @@ const Panel = {
       dr = document.createElement('aside'); dr.className = 'drawer ra-drawer'; dr.id = 'raDrawer';
       document.body.append(scrim, dr);
       scrim.addEventListener('mousedown', () => Panel.close());
-      document.addEventListener('keydown', e => { if (e.key === 'Escape' && dr.classList.contains('open') && $('#modalWrap').hidden && !document.querySelector('.ra-pick-pop')) Panel.close(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && dr.classList.contains('open') && $('#modalWrap').hidden && !document.body.classList.contains('cu-side-open') && !document.querySelector('.cu-pick')) Panel.close(); });
     }
     dr.classList.toggle('wide', !!wide);
     dr.innerHTML = html + (foot ? `<div class="ra-foot">${foot}</div>` : '');
@@ -155,7 +163,9 @@ function ask(title, fields, okLabel = 'OK', sub = '') {
 const fuelOpts = v => Array.from({ length: 11 }, (_, i) => i * 10).map(n => `<option value="${n}" ${Number(v) === n ? 'selected' : ''}>${n}%</option>`).join('');
 
 /* =============================== reservation form =============================== */
-async function resForm(id) {
+// one reservation form for every entry point: Reservations (nothing chosen), Vehicles Center
+// (preset.vehicle_id) and Customers Base (preset.customer_id) — same checks, same database function
+async function resForm(id, preset = {}) {
   let r = id ? await API.call('ra_get', { p_kind: 'reservation', p_id: id }) : null;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
   const F = r ? { vehicle: r.vehicle, customer: r.customer, company: r.company, drivers: r.drivers.slice(), open_at: String(r.open_at).slice(0, 16), close_at: String(r.close_at).slice(0, 16),
@@ -168,17 +178,17 @@ async function resForm(id) {
       <label class="field"><span>Closing date &amp; time</span><input class="input" type="datetime-local" name="close_at" value="${F.close_at}"></label>
       <div class="field"><span>Quick length</span><div class="ra-quick">${[1, 3, 7, 30].map(n => `<button type="button" class="btn btn-xs" data-len="${n}">${n === 30 ? '1 month' : n === 7 ? '1 week' : n + ' day' + (n > 1 ? 's' : '')}</button>`).join('')}</div></div></div>
       <div class="ra-durbar" id="raDur"></div></section>
-    <section class="panel"><h4>${icon('car')}Vehicle <span class="spacer"></span><small class="muted">from the Vehicles Center</small></h4>
+    <section class="panel"><h4>${icon('car')}Vehicle <span class="spacer"></span><small class="muted">Vehicles Center · only Available vehicles free for the period can be chosen</small></h4>
       <div id="raVehSel"></div>
-      <div class="ra-search">${icon('search')}<input id="raVehQ" type="search" placeholder="Search plate, make, model…"></div>
+      <div class="ra-search" id="raVehBox">${icon('search')}<input id="raVehQ" type="search" placeholder="Type the plate number, e.g. 43723 or V 43723…" autocomplete="off"></div>
       <div class="ra-pick" id="raVehList"></div></section>
-    <section class="panel"><h4>${icon('people')}Customer <span class="spacer"></span><button type="button" class="btn btn-xs" id="raNewCust">${icon('user-plus')}New customer</button></h4>
+    <section class="panel"><h4>${icon('people')}Customer <span class="spacer"></span>${cuForm() && cuForm().can('add') ? `<button type="button" class="btn btn-xs" id="raNewCust">${icon('user-plus')}New customer</button>` : ''}</h4>
       <div id="raCustSel"></div>
-      <div class="ra-search">${icon('search')}<input id="raCustQ" type="search" placeholder="Search name, mobile, e-mail, Emirates ID, passport, licence…"></div>
+      <div class="ra-search" id="raCustBox">${icon('search')}<input id="raCustQ" type="search" placeholder="Search name, mobile, e-mail, Emirates ID, passport, licence, company…" autocomplete="off"></div>
       <div class="ra-pick" id="raCustList"></div>
-      <div class="ra-sub2"><b>Company</b> (optional — the agreement is billed to it)</div><div id="raCompSel"></div>
-      <div class="ra-sub2"><b>Additional drivers</b></div><div id="raDrvSel"></div>
-      <div class="ra-search">${icon('search')}<input id="raDrvQ" type="search" placeholder="Add an additional driver: search the Customers Base…"></div><div class="ra-pick" id="raDrvList"></div></section>
+      <div class="ra-sub2"><b>Company</b> (optional — the agreement is billed to it)<span class="spacer"></span>${cuForm() && cuForm().canCompany('add') ? `<button type="button" class="btn btn-xs ghost" id="raNewComp">${icon('building')}New company</button>` : ''}</div><div id="raCompSel"></div>
+      <div class="ra-sub2"><b>Additional drivers</b><span class="spacer"></span>${cuForm() && cuForm().can('add') ? `<button type="button" class="btn btn-xs ghost" id="raNewDrv">${icon('user-plus')}New additional driver</button>` : ''}</div><div id="raDrvSel"></div>
+      <div class="ra-search">${icon('search')}<input id="raDrvQ" type="search" placeholder="Add an additional driver: search the Customers Base…" autocomplete="off"></div><div class="ra-pick" id="raDrvList"></div></section>
     <section class="panel"><h4>${icon('coins')}Rate &amp; charges</h4>
       <div class="ra-grid3"><label class="field"><span>Rate per</span><select class="select" name="rate_basis"><option value="day">day</option><option value="week">week</option><option value="month">month (30 days)</option></select></label>
       <label class="field"><span>Agreed rate (AED, excl. VAT)</span><input class="input" type="number" step="0.01" min="0" name="rate" ${rateOk ? '' : 'readonly'}><small id="raRateHint"></small></label>
@@ -207,14 +217,18 @@ async function resForm(id) {
   }
   function paintSel() {
     const v = F.vehicle, c = F.customer;
-    q('#raVehSel').innerHTML = v ? `<div class="ra-selected"><span class="ra-plate">${esc(v.plate)}</span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b><span class="muted">${esc([v.color, v.body_type].filter(Boolean).join(' · '))}</span>
-      <span class="muted">Day ${money(v.rate_daily)} · Week ${money(v.rate_weekly)} · Month ${money(v.rate_monthly)}</span><button type="button" class="icon-btn sm ghost" data-unset="vehicle">${icon('x')}</button></div>` : '';
-    q('#raCustSel').innerHTML = c ? `<div class="ra-selected"><b>${esc(c.name)}</b><span class="muted">${esc([c.mobile ? '+' + c.mobile : '', c.email, c.nationality].filter(Boolean).join(' · '))}</span>
-      ${!c.dl_no && !c.idl_no ? '<span class="chip t-amber">no driving licence on file</span>' : c.dl_expiry && c.dl_expiry < today() ? '<span class="chip t-rose">licence expired</span>' : ''}<button type="button" class="icon-btn sm ghost" data-unset="customer">${icon('x')}</button></div>` : '';
-    q('#raCompSel').innerHTML = F.company ? `<div class="ra-selected"><b>${esc(F.company.name)}</b><span class="muted">${esc(F.company.trn ? 'TRN ' + F.company.trn : '')}</span><button type="button" class="icon-btn sm ghost" data-unset="company">${icon('x')}</button></div>`
+    q('#raVehSel').innerHTML = v ? `<div class="ra-selected ${F.vehicleBad ? 'bad' : ''}"><span class="ra-plate">${esc(v.plate)}</span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b>${vehStatusChip(v.status)}<span class="muted">${esc([v.color, v.body_type].filter(Boolean).join(' · '))}</span>
+      <span class="muted">Day ${money(v.rate_daily)} · Week ${money(v.rate_weekly)} · Month ${money(v.rate_monthly)}</span>${id && r && r.vehicle && r.vehicle.id === v.id ? '' : `<button type="button" class="icon-btn sm ghost" data-unset="vehicle" title="Choose another vehicle">${icon('x')}</button>`}
+      ${F.vehicleBad ? `<span class="ra-selnote">${esc(F.vehicleBad)}</span>` : ''}</div>` : '';
+    q('#raVehBox').hidden = !!v; if (v) q('#raVehList').innerHTML = '';
+    q('#raCustSel').innerHTML = c ? custCard(c) : '';
+    q('#raCustBox').hidden = !!c; if (c) q('#raCustList').innerHTML = '';
+    q('#raCompSel').innerHTML = F.company ? `<div class="ra-selected"><b>${icon('building')} ${esc(F.company.name)}</b><span class="muted">${esc([F.company.trn ? 'TRN ' + F.company.trn : '', F.company.trade_licence ? 'licence ' + F.company.trade_licence : '', F.company.email].filter(Boolean).join(' · '))}</span>
+      ${c && F.companiesOfCustomer && !F.companiesOfCustomer.some(co => co.id === F.company.id) ? `<button type="button" class="btn btn-xs" data-linkco="1" title="Add the customer to this company in the Customers Base">Link ${esc(c.name.split(' ')[0])} to this company</button>` : c ? '<span class="chip sm t-green">customer belongs to it</span>' : ''}
+      <button type="button" class="icon-btn sm ghost" data-unset="company">${icon('x')}</button></div>`
       : (F.companiesOfCustomer || []).length ? `<div class="ra-quick">${F.companiesOfCustomer.map(co => `<button type="button" class="btn btn-xs" data-comp="${co.id}">${esc(co.name)}</button>`).join('')}</div>` : '<small class="muted">Search the company in the customer search above, or leave empty.</small>';
-    q('#raDrvSel').innerHTML = (F.drivers.length ? F.drivers.map((d, i) => `<span class="ra-tag">${esc(d.name)}<button type="button" data-rmdrv="${i}">×</button></span>`).join('') : '<small class="muted">None</small>')
-      + ((F.ownDrivers || []).filter(d => !F.drivers.some(x => x.id === d.id)).map(d => `<button type="button" class="btn btn-xs ghost" data-adddrv="${d.id}">+ ${esc(d.name)}</button>`).join(''));
+    q('#raDrvSel').innerHTML = (F.drivers.length ? F.drivers.map((d, i) => d.category !== undefined ? personCard(d, { driver: true, index: i }) : `<span class="ra-tag">${esc(d.name)}<button type="button" data-rmdrv="${i}">×</button></span>`).join('') : '<small class="muted">None yet.</small>')
+      + ((F.ownDrivers || []).filter(d => !F.drivers.some(x => x.id === d.id)).length ? `<div class="ra-quick"><small class="muted">Drivers of this customer:</small>${F.ownDrivers.filter(d => !F.drivers.some(x => x.id === d.id)).map(d => `<button type="button" class="btn btn-xs ghost" data-adddrv="${d.id}">+ ${esc(d.name)}</button>`).join('')}</div>` : '');
     q('#raExtras').innerHTML = F.extras.map((x, i) => `<div class="ra-extra"><input class="input input-sm" data-xl="${i}" value="${esc(x.label)}" placeholder="What for"><input class="input input-sm mono" type="number" step="0.01" data-xa="${i}" value="${x.amount ?? ''}" placeholder="0.00">
       <label class="ra-chk"><input type="checkbox" data-xv="${i}" ${x.vat === false ? '' : 'checked'}>VAT</label><button type="button" class="icon-btn sm ghost" data-xr="${i}">${icon('x')}</button></div>`).join('') || '<small class="muted">No extra charges.</small>';
     summary();
@@ -241,14 +255,33 @@ async function resForm(id) {
   }
   // vehicle list
   let vehTimer;
+  // nothing is listed until a plate is typed; each result shows its Vehicles Center status and,
+  // when it can not be booked for these dates, why (status, or the booking in the way)
+  let vehSeq = 0;
   async function loadVehicles() {
-    if (!q('#raVehList')) return;
-    const list = await API.call('ra_vehicles', { p_open: F.open_at || null, p_close: F.close_at || null, p_q: q('#raVehQ').value.trim() });
-    if (!q('#raVehList')) return;
-    q('#raVehList').innerHTML = list.slice(0, 60).map(v => `<button type="button" class="ra-item ${v.free === false ? 'busy' : ''}" data-veh="${v.id}"><span class="ra-plate">${esc(v.plate)}</span><span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b><small>${esc([v.color, v.status].filter(Boolean).join(' · '))} · day ${money(v.rate_daily)} · month ${money(v.rate_monthly)}</small></span>${v.free === false ? '<span class="chip t-rose">booked</span>' : v.free ? '<span class="chip t-green">free</span>' : ''}</button>`).join('') || '<small class="muted">No vehicle found.</small>';
-    q('#raVehList')._list = list;
+    const box = q('#raVehList'); if (!box) return;
+    const text = q('#raVehQ').value.trim();
+    if (!text) { box.innerHTML = ''; return; }
+    const seq = ++vehSeq;
+    box.innerHTML = '<div class="ra-loading">Searching…</div>';
+    const list = await API.call('ra_vehicle_search', { p_q: text, p_open: F.open_at || null, p_close: F.close_at || null });
+    if (seq !== vehSeq || !q('#raVehList')) return;
+    box.innerHTML = list.map(v => `<button type="button" class="ra-item ${v.selectable ? '' : 'busy'}" data-veh="${v.id}" ${v.selectable ? '' : 'aria-disabled="true"'}><span class="ra-plate">${esc(v.plate)}</span><span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b><small>${esc([v.color, v.fleet_no ? 'fleet ' + v.fleet_no : ''].filter(Boolean).join(' · '))}${v.rate_daily ? ` · day ${money(v.rate_daily)}` : ''}${v.rate_monthly ? ` · month ${money(v.rate_monthly)}` : ''}</small>${v.reason ? `<small class="ra-why">${esc(v.reason)}</small>` : ''}</span>
+      ${vehStatusChip(v.status)}${v.selectable ? '<span class="chip t-green">free for these dates</span>' : v.status === 'available' ? '<span class="chip t-rose">booked</span>' : ''}</button>`).join('')
+      || `<div class="ra-empty">No vehicle with “${esc(text)}” in the plate. Sold, stolen, written-off and inactive vehicles are not listed.</div>`;
+    box._list = list;
   }
-  q('#raVehQ').oninput = () => { clearTimeout(vehTimer); vehTimer = setTimeout(loadVehicles, 300); };
+  // the chosen vehicle is checked again whenever the dates change
+  async function recheckVehicle() {
+    if (!F.vehicle) return;
+    try {
+      const [v] = await API.call('ra_vehicle_search', { p_id: F.vehicle.id, p_open: F.open_at || null, p_close: F.close_at || null });
+      const own = id && r && r.vehicle && r.vehicle.id === F.vehicle.id;
+      F.vehicleBad = !v ? 'This vehicle can no longer be rented (Vehicles Center).' : v.selectable ? '' : own && v.status !== 'available' && !(v.conflicts || []).some(x => x.block) ? '' : v.reason;
+      paintSel();
+    } catch (e) { /* the save checks again */ }
+  }
+  q('#raVehQ').oninput = () => { clearTimeout(vehTimer); vehTimer = setTimeout(loadVehicles, 250); };
   // customer search (Customers Base)
   let custTimer;
   const custSearch = async (inp, out, drivers) => {
@@ -263,7 +296,7 @@ async function resForm(id) {
   async function pickCustomer(cid) {
     const g = await API.call('cu_get', { p_id: Number(cid) });
     const c = g.customer;
-    F.customer = { id: c.id, name: c.name, email: c.email, mobile: (c.mobile_cc || '') + (c.mobile_no || ''), nationality: c.nationality, dl_no: c.dl_no, idl_no: c.idl_no, dl_expiry: c.dl_expiry };
+    F.customer = c;
     F.companiesOfCustomer = g.companies || []; F.ownDrivers = (g.drivers || []).map(d => ({ id: d.id, name: d.name }));
     if (!F.company && F.companiesOfCustomer.length === 1) F.company = { id: F.companiesOfCustomer[0].id, name: F.companiesOfCustomer[0].name, trn: F.companiesOfCustomer[0].trn };
     q('#raCustList').innerHTML = ''; q('#raCustQ').value = '';
@@ -272,23 +305,32 @@ async function resForm(id) {
   dr.addEventListener('click', async e => {
     const t = e.target.closest('button'); if (!t) return;
     try {
-      if (t.dataset.len) { F.close_at = addDays(F.open_at, Number(t.dataset.len)); nm('close_at').value = F.close_at; syncRate(); summary(); loadVehicles(); }
-      else if (t.dataset.veh) { F.vehicle = q('#raVehList')._list.find(v => String(v.id) === t.dataset.veh); F.deposit = null; F.km_out = null; syncRate(); paintSel(); }
+      if (t.dataset.len) { F.close_at = addDays(F.open_at, Number(t.dataset.len)); nm('close_at').value = F.close_at; syncRate(); summary(); loadVehicles(); recheckVehicle(); }
+      else if (t.dataset.veh) {
+        const v = q('#raVehList')._list.find(x => String(x.id) === t.dataset.veh);
+        if (!v.selectable) return Toast.warn(`${v.plate} can not be reserved`, v.reason || 'Only Available vehicles free for these dates can be chosen.');
+        F.vehicle = v; F.vehicleBad = ''; F.deposit = null; F.km_out = null; q('#raVehQ').value = ''; syncRate(); paintSel();
+      }
       else if (t.dataset.cust) await pickCustomer(t.dataset.cust);
-      else if (t.dataset.company) { const co = await API.call('cu_company_get', { p_id: Number(t.dataset.company) }); F.company = { id: co.company.id, name: co.company.name, trn: co.company.trn }; q('#raCustList').innerHTML = ''; paintSel(); }
+      else if (t.dataset.company) { const co = await API.call('cu_company_get', { p_id: Number(t.dataset.company) }); F.company = co.company; q('#raCustList').innerHTML = ''; paintSel(); }
       else if (t.dataset.comp) { const co = F.companiesOfCustomer.find(x => String(x.id) === t.dataset.comp); F.company = { id: co.id, name: co.name, trn: co.trn }; paintSel(); }
-      else if (t.dataset.drv || t.dataset.adddrv) { const idd = Number(t.dataset.drv || t.dataset.adddrv); if (F.customer && idd === F.customer.id) return Toast.warn('That is the main customer.'); if (!F.drivers.some(d => d.id === idd)) { const g = t.dataset.drv ? (await API.call('cu_get', { p_id: idd })).customer : (F.ownDrivers || []).find(d => d.id === idd); F.drivers.push({ id: g.id, name: g.name }); } q('#raDrvList').innerHTML = ''; q('#raDrvQ').value = ''; paintSel(); }
+      else if (t.dataset.drv || t.dataset.adddrv) { const idd = Number(t.dataset.drv || t.dataset.adddrv); if (F.customer && idd === F.customer.id) return Toast.warn('That is the main customer.'); if (!F.drivers.some(d => d.id === idd)) F.drivers.push((await API.call('cu_get', { p_id: idd })).customer); q('#raDrvList').innerHTML = ''; q('#raDrvQ').value = ''; paintSel(); }
       else if (t.dataset.rmdrv) { F.drivers.splice(Number(t.dataset.rmdrv), 1); paintSel(); }
-      else if (t.dataset.unset) { F[t.dataset.unset] = null; if (t.dataset.unset === 'vehicle') syncRate(); paintSel(); }
+      else if (t.dataset.unset) { F[t.dataset.unset] = null; if (t.dataset.unset === 'vehicle') { F.vehicleBad = ''; syncRate(); } if (t.dataset.unset === 'customer') { F.companiesOfCustomer = []; F.ownDrivers = []; } paintSel(); const inp = q(t.dataset.unset === 'vehicle' ? '#raVehQ' : '#raCustQ'); if (inp && t.dataset.unset !== 'company') inp.focus(); }
+      else if (t.dataset.editcust) { const saved = await cuForm().customer(F.customer.id, t.dataset.focus ? { focus: F.customer.missing } : {}); if (saved) await pickCustomer(saved.id); }
+      else if (t.dataset.editdrv) { const d = F.drivers[Number(t.dataset.editdrv)]; const saved = await cuForm().customer(d.id, t.dataset.focus ? { focus: d.missing } : {}); if (saved) { F.drivers[Number(t.dataset.editdrv)] = (await API.call('cu_get', { p_id: saved.id })).customer; paintSel(); } }
+      else if (t.dataset.linkco) { await API.call('cu_assign', { p_company: F.company.id, p_customers: [F.customer.id] }); Toast.ok(`${F.customer.name} linked to ${F.company.name}`, 'Customers Base'); await pickCustomer(F.customer.id); }
+      else if (t.id === 'raNewComp') { const co = await cuForm().company(null, { preset: { name: q('#raCustQ').value.trim() } }); if (co) { F.company = co; if (F.customer) { const ok = await Modal.confirm('Link the customer to this company?', `${F.customer.name} becomes a member of ${co.name} in the Customers Base.`, 'Link'); if (ok) { await API.call('cu_assign', { p_company: co.id, p_customers: [F.customer.id] }); await pickCustomer(F.customer.id); } } paintSel(); } }
+      else if (t.id === 'raNewDrv') { if (!F.customer) return Toast.warn('Choose the customer first', 'An additional driver belongs to the main customer.'); const d = await cuForm().driver({ id: F.customer.id, name: F.customer.name }); if (d) { F.drivers.push((await API.call('cu_get', { p_id: d.id })).customer); await pickCustomer(F.customer.id); } }
       else if (t.dataset.extra) { F.extras.push({ label: t.dataset.extra === 'Other' ? '' : t.dataset.extra, amount: '', vat: true }); paintSel(); const i = dr.querySelector(`[data-xa="${F.extras.length - 1}"]`); if (i) i.focus(); }
       else if (t.dataset.xr) { F.extras.splice(Number(t.dataset.xr), 1); paintSel(); }
-      else if (t.id === 'raNewCust') { const c = await newCustomer(); if (c) await pickCustomer(c.id); }
+      else if (t.id === 'raNewCust') { const typed = q('#raCustQ').value.trim(); const c = await cuForm().customer(null, { preset: /\d{5,}|@/.test(typed) ? {} : { name: typed.toUpperCase() } }); if (c) await pickCustomer(c.id); }
       else if (t.id === 'raSave' || t.id === 'raSaveFin') await save(t.id === 'raSaveFin');
     } catch (err) { Toast.err(err.message); }
   });
   dr.addEventListener('input', e => {
     const t = e.target;
-    if (t.name === 'open_at' || t.name === 'close_at') { F[t.name] = t.value; syncRate(); summary(); clearTimeout(vehTimer); vehTimer = setTimeout(loadVehicles, 400); }
+    if (t.name === 'open_at' || t.name === 'close_at') { F[t.name] = t.value; syncRate(); summary(); clearTimeout(vehTimer); vehTimer = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400); }
     if (t.name === 'rate') { F.rate = t.value === '' ? null : Number(t.value); F.rateTouched = true; syncRate(); summary(); }
     if (t.name === 'deposit') { F.deposit = Number(t.value || 0); summary(); }
     if (t.name === 'km_out') F.km_out = t.value === '' ? null : Number(t.value);
@@ -318,24 +360,54 @@ async function resForm(id) {
     if (finalize) return finalizeRes(saved);
     openRes(saved.id);
   }
-  paintSel(); syncRate(); summary(); loadVehicles();
+  // preselected from the Vehicles Center / Customers Base
+  if (!id && preset.vehicle_id) {
+    try {
+      const [v] = await API.call('ra_vehicle_search', { p_id: Number(preset.vehicle_id), p_open: F.open_at, p_close: F.close_at });
+      if (!v) Toast.warn('This vehicle can not be rented', 'It is sold, stolen, written off or inactive in the Vehicles Center.');
+      else if (!v.selectable && v.status !== 'available') Toast.warn(`${v.plate} is not available`, v.reason);
+      else { F.vehicle = v; F.vehicleBad = v.selectable ? '' : v.reason; }
+    } catch (e) { Toast.err(e.message); }
+  }
+  if (!id && preset.customer_id) { try { await pickCustomer(preset.customer_id); } catch (e) { Toast.err(e.message); } }
+  if (id && F.customer && F.customer.id) { try { await pickCustomer(F.customer.id); } catch (e) { /* keep the saved snapshot */ } }
+  if (F.drivers.length) { F.drivers = await Promise.all(F.drivers.map(d => API.call('cu_get', { p_id: d.id }).then(x => x.customer).catch(() => d))); }
+  paintSel(); syncRate(); summary();
+  if (F.vehicle) recheckVehicle();
+  setTimeout(() => { const f = !F.vehicle ? q('#raVehQ') : !F.customer ? q('#raCustQ') : null; if (f) f.focus(); }, 150);
 }
-async function newCustomer() {
-  const v = await ask('New customer', `
-    <label class="field"><span>Full name (as on ID / passport) *</span><input class="input" name="name"></label>
-    <div class="ra-grid2"><label class="field"><span>Mobile country code</span><input class="input" name="mobile_cc" value="971"></label><label class="field"><span>Mobile number</span><input class="input" name="mobile_no" placeholder="501234567"></label></div>
-    <label class="field"><span>E-mail</span><input class="input" name="email" type="email"></label>
-    <div class="ra-grid2"><label class="field"><span>Nationality</span><input class="input" name="nationality"></label><label class="field"><span>Date of birth</span><input class="input" type="date" name="dob"></label></div>
-    <div class="ra-grid2"><label class="field"><span>Emirates ID</span><input class="input" name="eid_no" placeholder="784-XXXX-XXXXXXX-X"></label><label class="field"><span>Passport no.</span><input class="input" name="passport_no"></label></div>
-    <div class="ra-grid2"><label class="field"><span>Driving licence no.</span><input class="input" name="dl_no"></label><label class="field"><span>Licence expiry</span><input class="input" type="date" name="dl_expiry"></label></div>
-    <small class="muted">Saved in the Customers Base (the same duplicate checks apply). Complete the documents there later.</small>`, 'Create customer', 'Customers Base');
-  if (!v) return null;
-  if (!v.name.trim()) { Toast.err('The name is required.'); return null; }
-  const data = {}; Object.entries(v).forEach(([k, x]) => { if (String(x).trim()) data[k] = String(x).trim(); });
-  if (!data.mobile_no) delete data.mobile_cc;
-  try { const r = await API.call('cu_save', { p_id: null, p_data: data, p_driver_of: null }); Toast.ok('Customer created in the Customers Base'); return r.customer || r; }
-  catch (e) { Toast.err(e.message); return null; }
+const cuForm = () => global.PCRCustomerForm || null;
+const VEH_ST = { available: 't-green', rented: 't-indigo', reserved: 't-violet', maintenance: 't-amber', accident: 't-rose', confiscated: 't-rose' };
+const vehStatusChip = st => st ? `<span class="chip sm ${VEH_ST[st] || 't-slate'}">${esc(String(st).replace(/_/g, ' ').replace(/^./, x => x.toUpperCase()))}</span>` : '';
+const CU_CAT = { resident: ['t-teal', 'UAE Resident'], tourist: ['t-sky', 'Tourist'] };
+const MISS_LABEL = { name: 'name', mobile: 'mobile', nationality: 'nationality', email_invalid: 'valid e-mail', documents: 'category / documents', eid_no: 'Emirates ID no.', eid_invalid: 'valid Emirates ID',
+  eid_expiry: 'Emirates ID expiry', dl_no: 'UAE licence no.', dl_expiry: 'UAE licence expiry', passport_no: 'passport no.', passport_expiry: 'passport expiry', idl_no: 'int. licence no.', idl_expiry: 'int. licence expiry' };
+// a customer / additional driver as kept in the Customers Base: category, contact, address, documents
+// with expiry, what is missing — Edit opens the full Customers Base form and updates the profile
+function personCard(c, { driver = false, index = null } = {}) {
+  const cat = CU_CAT[c.category] || ['t-slate', 'Needs classification'];
+  const exp = d => d ? (d < today() ? `<span class="chip sm t-rose">expired ${dmy(d)}</span>` : `<small class="muted">exp. ${dmy(d)}</small>`) : '<span class="chip sm t-amber">no expiry</span>';
+  const tourist = c.category === 'tourist' || (!c.eid_no && !c.dl_no && (c.passport_no || c.idl_no));
+  const docs = (tourist ? [['Passport', c.passport_no, c.passport_expiry], ['Int. driving licence', c.idl_no, c.idl_expiry]] : [['Emirates ID', c.eid_no, c.eid_expiry], ['UAE driving licence', c.dl_no, c.dl_expiry]])
+    .concat(tourist ? (c.eid_no ? [['Emirates ID', c.eid_no, c.eid_expiry]] : []) : (c.passport_no ? [['Passport', c.passport_no, c.passport_expiry]] : []));
+  const mob = c.mobile_no ? `+${c.mobile_cc || ''} ${c.mobile_no}` : c.mobile ? '+' + c.mobile : '';
+  const wa = c.whatsapp_same === false && c.whatsapp_no ? `+${c.whatsapp_cc || ''} ${c.whatsapp_no}` : '';
+  const miss = c.missing || [];
+  const canEdit = cuForm() && cuForm().can('edit');
+  const attr = driver ? `data-editdrv="${index}"` : 'data-editcust="1"';
+  return `<div class="ra-selected ra-cust ${driver ? 'ra-drv' : ''}"><div class="ra-cust-h">${driver ? icon('steering') : ''}<b>${esc(c.name)}</b><span class="chip sm ${cat[0]}">${cat[1]}</span>${c.complete ? '<span class="chip sm t-green">profile complete</span>' : miss.length ? `<span class="chip sm t-amber">${miss.length} missing</span>` : ''}
+      <span class="spacer"></span>${canEdit ? `${miss.length ? `<button type="button" class="btn btn-xs btn-primary" ${attr} data-focus="1">Complete missing</button>` : ''}<button type="button" class="btn btn-xs" ${attr}>${icon('edit')}Edit profile</button>` : ''}
+      <button type="button" class="icon-btn sm ghost" ${driver ? `data-rmdrv="${index}"` : 'data-unset="customer"'} title="${driver ? 'Remove from this reservation' : 'Choose another customer'}">${icon('x')}</button></div>
+    <dl class="ra-pkv">
+      <dt>Contact</dt><dd>${esc([mob, c.email].filter(Boolean).join(' · ')) || '<span class="chip sm t-amber">no mobile / e-mail</span>'}${wa ? ` · WhatsApp ${esc(wa)}` : ''}</dd>
+      <dt>Nationality</dt><dd>${esc(country(c.nationality) || '—')}${c.residence_country ? ` · lives in ${esc(country(c.residence_country))}` : ''}${c.dob ? ` · born ${dmy(c.dob)}` : ''}</dd>
+      <dt>Address</dt><dd>${esc(c.address || '—')}</dd>
+      ${docs.map(([l, no, e]) => `<dt>${l}</dt><dd>${no ? `<b class="mono">${esc(no)}</b> ${exp(e)}` : '<span class="chip sm t-amber">not on file</span>'}</dd>`).join('')}
+      ${miss.length ? `<dt>Missing</dt><dd class="ra-missing">${esc(miss.map(k => MISS_LABEL[k] || k).join(', '))}</dd>` : ''}
+    </dl></div>`;
 }
+const custCard = c => personCard(c);
+const country = code => code && global.PCRCountries ? global.PCRCountries.name(code) || code : code || '';
 
 /* =============================== reservation panel =============================== */
 async function openRes(id) {
@@ -798,6 +870,7 @@ async function boot() {
   try { S.me = (await API.rpc('dw_session', { p_token: s.token })).user; } catch (e) { API.clearSession(); location.replace(ROOT + '?next=' + encodeURIComponent('rentals/' + location.hash)); return; }
   if (!can('ra.reservations') && !can('ra.agreements')) { location.replace(ROOT + '?denied=ra'); return; }
   $('#app').hidden = false;
+  if (global.PCRCustomerForm) global.PCRCustomerForm.init(S.me);   // the Customers Base forms, opened from here
   await Shell.mount(/reservations/.test(location.hash) ? 'rs' : 'ra', S.me);
   try { if (localStorage.getItem('dw_side') === 'collapsed') $('#app').classList.add('collapsed'); } catch (e) { /* */ }
   $$('[data-need="res"]').forEach(a => { a.hidden = !can('ra.reservations'); });

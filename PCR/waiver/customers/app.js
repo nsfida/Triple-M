@@ -538,12 +538,13 @@ document.addEventListener('keydown', e => {
 
 const Form = {
   /** Customer / additional driver form. main = main customer (for a new additional driver). focus = missing keys to highlight. */
-  async customer(id, { main = null, focus = null, tab = null } = {}) {
+  async customer(id, { main = null, focus = null, tab = null, onSaved = null, onCancel = null, preset = null } = {}) {
     let c = {};
     if (id) {
       try { c = (await API.call('cu_get', { p_id: id })).customer; }
       catch (e) { return Toast.err('Could not open the customer', errMsg(e)); }
     }
+    if (!id && preset) c = Object.assign({}, preset);     // e.g. the name typed in Reservations
     const isNew = !id, driver = !!(main || c.driver_of);
     if (isNew && !canC('add')) return Toast.warn('No permission', 'You cannot add customers.');
     if (!isNew && !canC('edit')) return Toast.warn('No permission', 'You cannot change customers.');
@@ -608,10 +609,11 @@ const Form = {
       sub: isNew ? 'Name, mobile and nationality are needed; documents can be completed later.' : `Last updated ${esc(ago(c.updated_at))}${c.updated_by ? ' by ' + esc(c.updated_by) : ''}`,
       size: 'cu-side-wide', body,
       foot: `<span class="muted small" id="cuFootNote"></span><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="cuSave">${icon('check')}${isNew ? (driver ? 'Add driver' : 'Create customer') : 'Save changes'}</button>`,
-      onOpen: m => this.bindCustomer(m, c, { isNew, main, focus, tab, cat })
+      onClose: onCancel || undefined,
+      onOpen: m => this.bindCustomer(m, c, { isNew, main, focus, tab, cat, onSaved })
     });
   },
-  bindCustomer(m, c, { isNew, main, focus, tab, cat }) {
+  bindCustomer(m, c, { isNew, main, focus, tab, cat, onSaved }) {
     const form = $('#cuForm', m);
     const tabTo = t => { $$('.cu-tabs [data-tab]', m).forEach(b => b.classList.toggle('on', b.dataset.tab === t)); $$('.cu-pane', m).forEach(p => p.classList.toggle('on', p.dataset.pane === t)); };
     $$('.cu-tabs [data-tab]', m).forEach(b => b.addEventListener('click', () => tabTo(b.dataset.tab)));
@@ -707,11 +709,30 @@ const Form = {
         if (d.whatsapp_same === false) { patch.whatsapp_cc = d.whatsapp_cc; patch.whatsapp_no = d.whatsapp_no; }
         if (!Object.keys(patch).length) { Side.close('form'); return Toast.info ? Toast.info('No changes') : Toast.ok('No changes'); }
       }
+      // a new profile: is this person already in the Customers Base? (same passport, licence, e-mail, or mobile + first name)
+      if (isNew) {
+        let dups = [];
+        try { dups = await API.call('cu_dup_check', { p_data: d }); } catch (e) { dups = []; }
+        if (dups.length) {
+          const x = dups[0];
+          const useOld = await Modal.confirm('Already in the Customers Base?', `${dups.map(z => `<b>${esc(z.name)}</b>${z.driver_of ? ' (additional driver)' : ''} — ${esc(z.why)}`).join('<br>')}<br><br>Use the existing profile instead of creating a second one?`, 'Use the existing profile');
+          if (useOld) {
+            Side.close('form', !!onSaved);
+            if (onSaved) { const full = (await API.call('cu_get', { p_id: x.id })).customer; Toast.ok('Existing customer used', full.name); return onSaved(full); }
+            location.hash = '#/customer/' + x.id; return;
+          }
+          if (!(await Modal.confirm('Create a new profile anyway?', 'Only when it is really a different person (e.g. two family members sharing one mobile).', 'Create new profile'))) return;
+        }
+      }
       const btn = $('#cuSave', m); btn.disabled = true;
       try {
         const r = await API.call('cu_save', { p_id: isNew ? null : c.id, p_data: patch, p_driver_of: main ? main.id : null });
         Data.upsert(r);
-        Side.close('form');
+        Side.close('form', !!onSaved);
+        if (onSaved) {             // opened from another section (Reservations): it continues there
+          Toast.ok(isNew ? (main ? 'Additional driver added' : 'Customer created in the Customers Base') : 'Customer saved in the Customers Base', r.complete ? `${r.name} · profile complete` : `${r.name} · ${r.missing.length} item${r.missing.length === 1 ? '' : 's'} still missing`);
+          return onSaved(r);
+        }
         Toast.ok(isNew ? (main ? 'Additional driver added' : 'Customer created') : 'Saved', r.complete ? `${r.name} · profile complete` : `${r.name} · ${r.missing.length} item${r.missing.length === 1 ? '' : 's'} still missing`);
         if (isNew && !main) location.hash = '#/customer/' + r.id;
         else App.refreshView();
@@ -721,15 +742,15 @@ const Form = {
     m.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
   },
 
-  company(id) {
-    const co = id ? S.compById.get(id) || (S.company && S.company.company) || {} : {};
+  company(id, { onSaved = null, onCancel = null, preset = null } = {}) {
+    const co = id ? S.compById.get(id) || (S.company && S.company.company) || preset || {} : (preset || {});
     if (!id && !canCo('add')) return;
     const full = S.company && S.company.company && S.company.company.id === id ? S.company.company : co;
     const v = k => full[k] == null ? '' : full[k];
     const mobileCc = full.mobile_cc || (full.mobile ? (C.splitDial(full.mobile) || {}).cc : '') || '971';
     const mobileNo = full.mobile_no || (full.mobile ? (C.splitDial(full.mobile) || {}).no : '') || '';
     Side.open('form', {
-      title: id ? `Edit company · ${esc(full.name)}` : 'New company', sub: 'Only the company name is required.', size: 'cu-side-mid',
+      title: id ? `Edit company · ${esc(full.name)}` : 'New company', sub: 'Only the company name is required.', size: 'cu-side-mid', onClose: onCancel || undefined,
       body: `<div class="form-grid cu-g2" id="coForm">
         <label class="field cu-span2"><span>Company name <i class="req">*</i></span><input class="input" name="name" value="${esc(v('name'))}" maxlength="200" autocomplete="off"></label>
         <label class="field"><span>Company TRN</span><input class="input mono" name="trn" value="${esc(v('trn'))}" maxlength="20" inputmode="numeric" placeholder="15 digits"></label>
@@ -749,6 +770,7 @@ const Form = {
           if (d.trn && !/^\d{15}$/.test(d.trn.replace(/\s/g, '')) && !(await Modal.confirm('TRN is not 15 digits', 'A UAE TRN has 15 digits. Save it anyway?', 'Save anyway'))) return;
           try {
             const r = await API.call('cu_save_company', { p_id: id || null, p_data: d });
+            if (onSaved) { Side.close('form', true); Toast.ok(id ? 'Company saved' : 'Company created in the Customers Base', r.name); return onSaved(r); }
             await Data.load(); Side.close('form');
             Toast.ok(id ? 'Company saved' : 'Company created', r.name);
             if (!id) location.hash = '#/company/' + r.id; else App.refreshView();
@@ -1150,7 +1172,8 @@ const Views = {
         </div>
         <div class="cu-head-ring" title="Profile completion">${ring(pct, 58)}<small>${c.complete ? 'Complete' : U.plural(missing.length, 'item') + ' missing'}</small></div>
         <div class="btn-group cu-head-act">
-          ${editable ? `<button class="btn btn-primary" data-edit>${icon('edit')}Edit</button>` : ''}
+          ${!isDriver && !c.archived && can('ra.reservations', 'add') ? `<a class="btn btn-primary" href="../rentals/#/reservations/new/customer/${c.id}" title="Open a new reservation with this customer chosen">${icon('calendar')}Create reservation</a>` : ''}
+          ${editable ? `<button class="btn ${!isDriver && !c.archived && can('ra.reservations', 'add') ? '' : 'btn-primary'}" data-edit>${icon('edit')}Edit</button>` : ''}
           ${!isDriver && canC('add') && !c.archived ? `<button class="btn" data-add-driver>${icon('steering')}Add driver</button>` : ''}
           ${!isDriver && canCo('edit') && !c.archived ? `<button class="btn" data-add-company>${icon('building')}Assign company</button>` : ''}
           ${(isDriver ? canC('edit') : canC('delete')) ? `<button class="btn btn-ghost" data-archive>${icon(c.archived ? 'refresh' : 'archive')}${c.archived ? 'Restore' : 'Archive'}</button>` : ''}
@@ -1692,7 +1715,26 @@ function parseDelimited(text, delim) {
 
 /* ------------------------------ start ------------------------------ */
 global.PCRCustomers = { S, Data, Views, Form, Import, Search, parsePhone, parseDate, missingOf };
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => App.boot()); else App.boot();
+// Other sections (Reservations) open the SAME customer / company forms — one form, one set of rules,
+// one database function (cu_save / cu_save_company). They set window.PCR_CUSTOMERS_EMBED before
+// loading this file; the Customers Base page itself does not start then.
+if (global.PCR_CUSTOMERS_EMBED) {
+  const wait = (open, opts) => new Promise(resolve => {
+    let done = false;
+    open(Object.assign({}, opts, { onSaved: r => { done = true; resolve(r); }, onCancel: () => { if (!done) resolve(null); } }));
+  });
+  global.PCRCustomerForm = {
+    init(me) { S.me = me; },
+    can: action => canC(action),
+    canCompany: action => canCo(action),
+    /** new (id = null) or existing customer; resolves with the saved customer, or null when closed */
+    customer: (id, opts = {}) => wait(o => Form.customer(id, o), opts),
+    /** new additional driver of main {id, name} */
+    driver: (main, opts = {}) => wait(o => Form.customer(null, o), Object.assign({}, opts, { main })),
+    company: (id, opts = {}) => wait(o => Form.company(id, o), opts),
+    isOpen: () => Side.isOpen('form')
+  };
+} else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => App.boot()); else App.boot();
 
 
 

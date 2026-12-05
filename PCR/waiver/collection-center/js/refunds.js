@@ -331,6 +331,23 @@ export function createRefundsImport(app, { section, footer }) {
         guess
       };
     });
+    // the database knows more: our deposit refunds (same card + amount + original payment date)
+    // and every imported report, whatever its date (SQL_018)
+    try {
+      const found = await app.lookupBankRefunds?.(items.filter(item => !item.stored?.customer_name).map(item => ({
+        key: item.key, last4: item.txn.last4, amount: Math.abs(item.txn.cents) / 100, original_date: item.txn.date || null, auth: item.txn.auth, arn: item.txn.arn })));
+      (found || []).forEach(hit => {
+        const item = items.find(entry => entry.key === hit.key);
+        if (!item) return;
+        item.via = hit.via;
+        if (hit.refund_id || !item.customer_name) {          // our own deposit refund is the surest match
+          item.customer_name = hit.customer_name || item.customer_name;
+          item.contract_no = hit.contract_no || item.contract_no;
+        }
+        item.customer_email = item.customer_email || hit.email || '';
+        item.customer_phone = item.customer_phone || hit.phone || '';
+      });
+    } catch (_) { /* older database: the browser guess above is used */ }
     render();
   }
 
@@ -370,7 +387,7 @@ export function createRefundsImport(app, { section, footer }) {
         <label><span>WhatsApp</span><input type="tel" data-field="customer_phone" maxlength="40" value="${escapeHtml(item.customer_phone)}" placeholder="+971…"></label>
         <label class="rf-col"><span>Expenses column</span><select data-field="column">${columnOptions(item.column)}</select></label>
       </div>
-      <p class="rf-match ${best ? 'found' : 'none'}">${best
+      <p class="rf-match ${best || item.via ? 'found' : 'none'}">${item.via ? `Customer found: <strong>${escapeHtml(item.customer_name || '—')}</strong>${item.contract_no ? ` (CN ${escapeHtml(item.contract_no)})` : ''} — ${escapeHtml(item.via)}.` : best
         ? `Matched to the card payment of <strong>${escapeHtml(best.name || '—')}</strong>${best.contract ? ` (CN ${escapeHtml(best.contract)})` : ''} on ${escapeHtml(dmy(best.date))}, AED ${money(best.cents)}${best.gap ? ` · ${best.gap} day${best.gap === 1 ? '' : 's'} from the original date` : ' · same day'}${best.covers ? '' : ' · ⚠ payment smaller than the refund'}.`
         : `No earlier card payment ending ${escapeHtml(txn.last4)} found in Received: enter the customer.`}
         ${item.guess.payments.length > 1 ? `<button type="button" class="sp-btn-link" data-role="other-matches">Other matches (${item.guess.payments.length - 1})</button>` : ''}</p>

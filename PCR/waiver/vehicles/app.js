@@ -951,7 +951,10 @@ const Drawer = {
           <div><h2>${U.esc(V.title(v))}</h2><p>${R.plate(v)}<span class="mono">${U.esc(v.chassis_no)}</span>${v.fleet_no ? `<span class="tag">Fleet ${U.esc(v.fleet_no)}</span>` : ''}</p></div></div>
         <div class="dr-chips">${R.status(v.status)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.service_due ? '<span class="chip t-violet">Service due</span>' : ''}</div>
         <div class="dr-actions">
-          ${can('vc.fleet', 'edit') ? `<button class="btn btn-sm btn-primary" id="drStatus">${icon('flag')}Change status</button>
+          ${can('ra.reservations', 'add') ? (v.status === 'available'
+            ? `<a class="btn btn-sm btn-primary" id="drReserve" href="../rentals/#/reservations/new/vehicle/${v.id}" title="Open a new reservation with this vehicle chosen">${icon('calendar')}Create reservation</a>`
+            : `<button class="btn btn-sm" disabled title="Only Available vehicles can be reserved — this one is ${U.esc((STATUS[v.status] || {}).label || v.status)}">${icon('calendar')}Create reservation</button>`) : ''}
+          ${can('vc.fleet', 'edit') ? `<button class="btn btn-sm ${can('ra.reservations', 'add') ? '' : 'btn-primary'}" id="drStatus">${icon('flag')}Change status</button>
           <button class="btn btn-sm" id="drWo">${icon('wrench')}New work order</button>
           <button class="btn btn-sm" id="drEdit">${icon('edit')}Edit</button>
           <button class="btn btn-sm" id="drNote">${icon('note')}Note</button>` : ''}

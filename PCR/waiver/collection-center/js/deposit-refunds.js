@@ -1,5 +1,5 @@
 /*
- * Collection Center · DEPOSIT REFUNDS (v33)
+ * Collection Center · DEPOSIT REFUNDS (v37)
  *
  *  1. Import the Caryaati "To Refund" report (deposit per contract, open / closed, close date).
  *     A deposit is due for refund 30 days after the contract is closed (Settings).
@@ -83,8 +83,8 @@ export function createDepositRefunds(app) {
   const panelTitle = document.getElementById('refundPanelTitle');
   const panelSub = document.getElementById('refundPanelSub');
   let rows = [], can = { add: false, edit: false, delete: false }, lastImport = null;
-  let autoRan = false, loaded = false, loading = null, missing = false, loadError = '';
-  let stage = 'due', table = null, sources = null, sourcesRange = '', cardRefunds = null, currentId = null, panelMode = 'refund', helperOnline = null;
+  let loaded = false, loading = null, missing = false, loadError = '';
+  let stage = 'due', table = null, currentId = null, panelMode = 'refund', helperOnline = null, lastInfo = null, lastReconcile = 0;
   const settings = () => ({ refund_after_days: 30, merchant_id: '713585314000', from_name: 'Premium Car Rentals DMCC', from_email: 'contact@pcr.ae',
     cc: 'Premium Car Rentals (Accounts) <accounts@pcr.ae>; Premium Car Rentals (Billing Dept) <billing@pcr.ae>', signature: 'Accounts Department', ...(app.getRefundSettings() || {}) });
   const today = () => app.today();
@@ -141,109 +141,24 @@ export function createDepositRefunds(app) {
     (list || []).forEach(replaceRow);
   }
 
-  // saved daily reconciliations: card / link lines with contract numbers (loaded once per range)
-  async function ensureSources() {
-    const dates = rows.map(r => r.open_date).filter(Boolean).sort();
-    if (!dates.length) return [];
-    const from = addDays(String(dates[0]).slice(0, 10), -5), to = today();
-    const key = `${from}|${to}`;
-    if (sources && sourcesRange === key) return sources;
-    try { sources = await app.call('cc_refund_sources', { p_from: from, p_to: to }); sourcesRange = key; }
-    catch (e) { sources = []; }
-    return sources;
-  }
-  async function ensureCardRefunds() {
-    if (cardRefunds) return cardRefunds;
-    try { cardRefunds = (await app.loadRefunds({ from: addDays(today(), -400) })).rows || []; } catch (e) { cardRefunds = []; }
-    return cardRefunds;
-  }
-
-  // ---- where was the deposit paid? ---------------------------------------------------------
-  // bank POS lines of the saved reconciliations, by card last 4 + amount (to give a Received
-  // payment its auth code and full card number when the Received row has none)
-  let bankIdx = null, bankIdxOf = null;
-  function bankIndex() {
-    if (bankIdx && bankIdxOf === sources) return bankIdx;
-    bankIdx = new Map(); bankIdxOf = sources;
-    (sources || []).forEach(day => (day.bank || []).forEach(t => {
-      if (t.status === 'voided' || !(Number(t.cents) > 0)) return;
-      const k = `${last4Of(t.card)}|${Math.round(Number(t.cents))}`;
-      if (!bankIdx.has(k)) bankIdx.set(k, []);
-      bankIdx.get(k).push({ ...t, date: t.date || day.date });
-    }));
-    return bankIdx;
-  }
-  // exactly one bank POS line with the same card + amount within a day of the payment
-  function bankLineFor(date, last4, cents, auth = '') {
-    if (!last4 || !date) return null;
-    const hits = (bankIndex().get(`${last4}|${Math.round(cents)}`) || [])
-      .filter(t => Math.abs(diffDays(String(t.date).slice(0, 10), String(date).slice(0, 10))) <= 1 && (!auth || String(t.auth) === String(auth)));
-    return hits.length === 1 ? hits[0] : null;
-  }
-  function findPayments(r) {
-    const out = [];
-    const cno = String(r.contract_no);
-    const open = r.open_date ? String(r.open_date).slice(0, 10) : null;
-    const ofContract = text => String(text || '').split(/[\/,\s]+/).includes(cno);
-    // 1) saved reconciliations: bank POS / payment link lines and Caryaati receipts of this contract
-    (sources || []).forEach(day => {
-      (day.bank || []).forEach(t => {
-        if (ofContract(t.contract) && t.status !== 'voided' && Number(t.cents) > 0) {
-          out.push({ how: 'card', from: 'Bank POS report', date: t.date || day.date, card: formCard(t.card), cardRaw: t.card, auth: t.auth || '', amount: Number(t.cents) / 100, name: t.name, score: 10 });
-        }
-      });
-      (day.link || []).forEach(t => {
-        if (ofContract(t.contract) && Number(t.cents) > 0) {
-          out.push({ how: 'link', from: 'Payment-link report', date: t.date || day.date, card: t.card || '', auth: t.auth || t.rrn || '', ref: t.order || '', amount: Number(t.cents) / 100, name: t.name, score: 8 });
-        }
-      });
-      // Caryaati receipts with a deposit: matched to a bank line by the importer ("POS auth 123456")
-      (day.entries || []).forEach(e => {
-        const dep = Number((e.columns || {}).fine_deposit || 0);
-        if (!ofContract(e.contract) || !(dep > 0)) return;
-        const auth = (/POS auth\s+(\S+)/i.exec(e.matchRef || '') || [])[1] || '';
-        const line = e.channel === 'card' ? bankLineFor(e.date || day.date, e.last4, Number(e.cents), auth) : null;
-        out.push({ how: e.channel === 'link' ? 'link' : e.channel === 'card' ? 'card' : e.channel === 'bank' ? 'bank' : 'cash', from: 'Caryaati receipt', date: e.date || day.date,
-          card: line ? formCard(line.card) : e.last4 ? `******${e.last4}` : '', auth: auth || (line && line.auth) || '', amount: Number(e.cents) / 100, deposit: dep / 100, name: e.name, score: 9 });
-      });
-    });
-    // 2) Received: Fine Deposit of this customer / contract
-    (app.receivedRows() || []).forEach(row => {
-      const dep = num(row.fine_deposit);
-      if (dep <= 0) return;
-      const merchant = String(row.merchant || '');
-      const byContract = new RegExp(`CN\\s*[^·]*\\b${cno}\\b`).test(merchant);
-      const near = open && row.entry_date ? Math.abs(diffDays(row.entry_date, open)) : 99;
-      const nameHit = shareTokens(row.name, r.customer_name);
-      if (!byContract && !(nameHit >= 2 && near <= 5) && !(nameHit >= 1 && near <= 1 && Math.abs(dep - num(r.deposit_received)) < 0.01)) return;
-      const total = app.rowTotal(row);
-      const type = String(row.transaction_type || 'Cash');
-      const how = /link/i.test(type) || /\bLink\b/.test(merchant) ? 'link' : /card|pos|visa|master/i.test(type) || /\bPOS\b/.test(merchant) ? 'card' : /bank|transfer/i.test(type) ? 'bank' : 'cash';
-      const last4 = (/\*{4}(\d{4})/.exec(merchant) || [])[1] || '';
-      let auth = (/Auth-(\w+)/.exec(merchant) || [])[1] || '';
-      // no auth in Received (e.g. added before the bank report): take it from the bank POS line
-      // of the same card, amount and day — only when exactly one line fits
-      const line = how === 'card' ? bankLineFor(row.entry_date, last4, Math.round(total * 100), auth) : null;
-      if (!auth && line) auth = line.auth || '';
-      out.push({ how, from: 'Received', date: row.entry_date, card: line ? formCard(line.card) : last4 ? `******${last4}` : '', last4, auth, amount: total, deposit: dep, name: row.name, merchant,
-        authFrom: line && !(/Auth-/.test(merchant)) ? 'bank POS report' : '', score: byContract ? 9 : 5 + nameHit });
-    });
-    // the same payment found in several places (bank report, Caryaati receipt, Received): one entry, the details combined
-    const seen = new Map();
-    out.forEach(p => {
-      const k = `${String(p.date).slice(0, 10)}|${Math.round(p.amount * 100)}|${last4Of(p.card) || p.how}`;
-      const old = seen.get(k);
-      if (!old) { seen.set(k, { ...p }); return; }
-      const newer = p.score > old.score;
-      const best = newer ? { ...p } : { ...old };
-      const other = newer ? old : p;
-      if (!cardOk(best.card) && cardOk(other.card)) best.card = other.card;
-      if (!best.auth && other.auth) best.auth = other.auth;
-      if (!best.deposit && other.deposit) best.deposit = other.deposit;
-      best.also = [old.also, old.from === best.from ? p.from : old.from].filter(x => x && x !== best.from).join(' + ') || null;
-      seen.set(k, best);
-    });
-    return [...seen.values()].sort((a, b) => b.score - a.score || String(a.date).localeCompare(String(b.date)));
+  // ---- where was the deposit paid? -------------------------------------------------------
+  // Searched in the database (SQL_018), in ALL saved reports whatever their date or import date:
+  // Caryaati receipts, bank POS lines, payment-link lines and Received. The automatic fill only
+  // uses a payment tied to the contract; nothing entered by hand is replaced.
+  async function reconcile(force = false, ids = null) {
+    if (!can.edit || missing) return 0;
+    if (!force && Date.now() - lastReconcile < 20000) return 0;
+    lastReconcile = Date.now();
+    try {
+      const res = await app.call('cc_refund_reconcile', { p_ids: ids });
+      (res.rows || []).forEach(replaceRow);
+      if (res.filled) app.showToast(`The deposit payment (date, card, auth code) was found for ${res.filled} refund${res.filled === 1 ? '' : 's'}.`);
+      if ((res.rows || []).length) render();
+      return res.filled || 0;
+    } catch (e) {
+      if (/cc_refund_reconcile|Could not find the function/i.test(e.message)) app.showToast('Run migrations/SQL_018.sql in Supabase to match refunds with historical reports.', true);
+      return 0;
+    }
   }
   // FD REFUND already paid in Expenses (e.g. cash refunds)
   function findPaidRefunds(r) {
@@ -251,19 +166,6 @@ export function createDepositRefunds(app) {
       || new RegExp(`\\b${r.contract_no}\\b`).test(`${row.supplier || ''} ${row.description || ''} ${row.invoice_number || ''} ${row.details || ''}`)))
       .map(row => ({ date: row.entry_date, amount: num(row.fd_refund), text: row.supplier || row.description || '' }));
   }
-  // bank refund lines (bank POS report → card_refunds) for a refund sent to the bank
-  function findBankRefunds(r) {
-    const last4 = last4Of(r.card_no);
-    const want = Number(r.refund_amount);
-    return (cardRefunds || []).filter(x => {
-      const amountOk = Math.abs(Number(x.amount) - want) < 0.011;
-      const cardMatch = last4 && x.card_last4 === last4;
-      const contractMatch = String(x.contract_no || '') === String(r.contract_no);
-      const after = !r.requested_at || String(x.refund_date) >= addDays(String(r.requested_at).slice(0, 10), -3);
-      return after && ((cardMatch && amountOk) || contractMatch);
-    }).map(x => ({ ...x, used: rows.some(o => o.card_refund_id === x.id && o.id !== r.id) }));
-  }
-
   // ---- page --------------------------------------------------------------------------------
   function kpis() {
     const sum = list => list.reduce((s, r) => s + Number(r.refund_amount || 0), 0);
@@ -421,43 +323,12 @@ export function createDepositRefunds(app) {
       const res = await app.call('cc_refund_import', { p_rows: out, p_file: file.name });
       app.showToast(`Caryaati report imported: ${res.new} new, ${res.updated} updated, ${res.unchanged} unchanged${res.gone ? `, ${res.gone} no longer in the report` : ''}.`);
       await load(true);
-      autoFillPayments();
+      reconcile(true);
     } catch (e) {
       app.showToast(e.missing ? 'Run migrations/SQL_014.sql in Supabase first.' : `Import failed: ${e.message}`, true);
     }
   }
   // after an import: the deposit payment is filled in by itself when exactly one is found
-  async function autoFillPayments() {
-    if (!can.edit) return;
-    await Promise.all([quiet(app.ensureReceivedLoaded), ensureSources()]);
-    const open = ['due', 'waiting', 'held', 'approved'];
-    const todo = rows.filter(r => open.includes(r.stage) && (!r.source_kind || (r.pay_channel === 'card' && (!r.auth_code || !cardOk(r.card_no)))));
-    let n = 0;
-    for (const r of todo) {
-      const all = findPayments(r);
-      try {
-        if (!r.source_kind) {
-          const found = all.filter(p => p.score >= 8);
-          if (found.length !== 1) continue;
-          const p = found[0];
-          await save(r.id, { pay_channel: p.how, txn_date: p.date, card_no: p.how === 'card' ? p.card : '', auth_code: p.how === 'card' ? p.auth : '', original_amount: p.amount, source_kind: 'auto', source_note: `${p.from}${p.also ? ` + ${p.also}` : ''}${p.authFrom ? ` (auth from the ${p.authFrom})` : ''}` }, 'payment', `Deposit payment found in ${p.from}${p.authFrom ? `, auth code from the ${p.authFrom}` : ''}`);
-          n += 1;
-        } else {
-          // card already chosen: add the missing auth code / first 6 digits from the same payment (same last 4, date, amount)
-          const same = all.filter(p => p.how === 'card' && last4Of(p.card) === last4Of(r.card_no) && (!r.txn_date || String(p.date).slice(0, 10) === String(r.txn_date).slice(0, 10)));
-          if (same.length !== 1) continue;
-          const patch = {};
-          if (!r.auth_code && same[0].auth) patch.auth_code = same[0].auth;
-          if (!cardOk(r.card_no) && cardOk(same[0].card)) patch.card_no = same[0].card;
-          if (!Object.keys(patch).length) continue;
-          await save(r.id, patch, 'payment', `${patch.auth_code ? 'Auth code' : 'Card number'} added from ${same[0].from}${same[0].also ? ` + ${same[0].also}` : ''}`);
-          n += 1;
-        }
-      } catch (e) { break; }
-    }
-    if (n) { app.showToast(`The deposit payment was found for ${n} contract${n === 1 ? '' : 's'}.`); render(); }
-  }
-
   // ---- side panel: one refund --------------------------------------------------------------
   async function open(id) {
     currentId = Number(id); panelMode = 'refund';
@@ -467,18 +338,46 @@ export function createDepositRefunds(app) {
     panelBody.innerHTML = '<div class="dpr-loading">Looking for the deposit payment…</div>';
     panelFoot.innerHTML = '';
     if (!panel.open) panel.showModal();
-    await Promise.all([quiet(app.ensureReceivedLoaded), quiet(app.ensureExpensesLoaded), ensureSources(), ensureCardRefunds()]);
+    let info;
+    const [, got] = await Promise.all([quiet(app.ensureExpensesLoaded), app.call('cc_refund_payments', { p_id: Number(id) }).catch(e => ({ error: e.message }))]);
+    info = got || {};
     if (currentId !== Number(id)) return;
-    renderRefund(byId(id));
+    renderRefund(byId(id), info);
     loadHistory(id);
   }
   let draft = null;
-  function renderRefund(r) {
-    draft = { deductions: (Array.isArray(r.deductions) ? r.deductions : []).map(d => ({ ...d })) };
+  // the original transaction as it stands on the refund (with where it was found)
+  function originalCard(r, info, pays) {
+    const st = MATCH[r.source_kind === 'manual' ? 'manual' : info.status || r.match_status] || null;
+    const rec = info.received, k = info.contract || r.contract || {};
+    const has = r.txn_date || r.card_no || r.original_amount;
+    return `<div class="dpr-orig">
+      ${st ? `<div class="dpr-orig-st"><span class="dpr-chip ${st[0]}">${st[1]}</span><span>${info.status === 'several' ? `${info.strong} payments of this contract have a Fine Deposit — choose the right one below.` : info.status === 'review' && !has ? 'Only payments with the same customer name were found (no contract number). Check and click one to use it.' : info.status === 'none' && !has ? 'Nothing in the imported reports or Received.' : r.source_note ? esc(r.source_note) : ''}</span></div>` : ''}
+      <dl class="dpr-kv">
+        <dt>Customer</dt><dd>${esc(titleCase(r.customer_name))}${r.customer ? ' <span class="dpr-chip teal">Customers Base</span>' : ''}</dd>
+        <dt>Rental</dt><dd>CN ${r.contract_no}${r.vehicle ? ` · ${esc(r.vehicle)}` : ''}${k.pickup_at ? ` · ${dmy(String(k.pickup_at).slice(0, 10))} – ${k.dropoff_at ? dmy(String(k.dropoff_at).slice(0, 10)) : 'open'}` : ''}</dd>
+        <dt>Original transaction</dt><dd>${has ? `${r.txn_date ? dmy(String(r.txn_date).slice(0, 10)) : '—'} · ${HOW[r.pay_channel] || '—'} · <b>AED ${r.original_amount != null ? money(r.original_amount) : '—'}</b>` : '<span class="dpr-muted">not set yet</span>'}</dd>
+        <dt>Card · auth code</dt><dd class="dpr-mono">${esc(r.card_no || '—')} · ${esc(r.auth_code || '—')}</dd>
+        <dt>Refund</dt><dd><b>AED ${money(r.refund_amount)}</b> (deposit ${money(r.deposit_amount)}${Number(r.deductions_total) ? ` − deductions ${money(r.deductions_total)}` : ''})</dd>
+        ${rec ? `<dt>Received record</dt><dd>${dmy(String(rec.date).slice(0, 10))} · ${esc(rec.name)} · AED ${money(rec.total)}${Number(rec.deposit) ? ` (Fine Deposit ${money(rec.deposit)})` : ''}<br><small class="dpr-mono">${esc(rec.merchant)}</small></dd>` : ''}
+      </dl></div>`;
+  }
+  const HOW = { card: 'Card (POS)', link: 'Payment link', bank: 'Bank transfer', cash: 'Cash' };
+  const MATCH = {
+    auto: ['green', 'Matched automatically'],
+    manual: ['slate', 'Entered / chosen by hand'],
+    several: ['amber', 'Several possible payments'],
+    review: ['amber', 'Possible payment — check it'],
+    none: ['rose', 'No payment found']
+  };
+  function renderRefund(r, info = lastInfo) {
+    lastInfo = info = info || {};
+    draft = { deductions: (Array.isArray(r.deductions) ? r.deductions : []).map(d => ({ ...d })), pick: null };
     const s = settings();
-    const pays = findPayments(r), paid = findPaidRefunds(r), bank = ['sent', 'refunded', 'done', 'approved'].includes(r.stage) ? findBankRefunds(r) : [];
+    const pays = (info.payments || []).map(p => ({ ...p, amount: Number(p.amount), deposit: Number(p.deposit) })), paid = findPaidRefunds(r);
+    const bank = r.refunded_at ? [] : (info.bank || []);
     // card known but no auth code: the auth of the same payment (same last 4 digits) when exactly one fits
-    const sameCard = r.card_no && !r.auth_code ? pays.filter(p => p.how === 'card' && p.auth && last4Of(p.card) === last4Of(r.card_no)) : [];
+    const sameCard = r.card_no && !r.auth_code ? pays.filter(p => p.how === 'card' && p.auth && (p.last4 || last4Of(p.card)) === last4Of(r.card_no)) : [];
     const authHint = sameCard.length === 1 ? sameCard[0] : null;
     const k = r.contract || {}, cu = r.customer;
     const editable = can.edit && !['done', 'cancelled'].includes(r.stage);
@@ -504,12 +403,15 @@ export function createDepositRefunds(app) {
       <div class="dpr-stagebar"><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage]}</span><span>${esc(stageNote)}</span></div>
 
       <section class="dpr-sec"><h4>1 · Deposit payment <small>what the bank form needs</small></h4>
-        ${pays.length ? `<div class="dpr-found">${pays.map((p, i) => `<button type="button" class="dpr-pay ${p.how === r.pay_channel && (p.card === r.card_no || p.auth === r.auth_code) ? 'on' : ''}" data-pay="${i}" ${editable ? '' : 'disabled'}>
-            <span class="dpr-chip ${p.how === 'card' ? 'indigo' : p.how === 'link' ? 'violet' : 'slate'}">${p.how === 'card' ? 'Card (POS)' : p.how === 'link' ? 'Payment link' : p.how === 'bank' ? 'Bank transfer' : 'Cash'}</span>
+        ${info.error ? `<div class="dpr-warn">The payment search is not available: ${esc(info.error)}${/cc_refund_payments|Could not find/i.test(info.error) ? ' — run migrations/SQL_018.sql in Supabase.' : ''}</div>` : ''}
+        ${originalCard(r, info, pays)}
+        ${pays.length ? `<div class="dpr-found">${pays.map((p, i) => `<button type="button" class="dpr-pay ${p.how === r.pay_channel && String(p.date).slice(0, 10) === String(r.txn_date || '').slice(0, 10) && Math.abs(p.amount - Number(r.original_amount || 0)) < 0.01 ? 'on' : ''}" data-pay="${i}" ${editable ? '' : 'disabled'}>
+            <span class="dpr-chip ${p.how === 'card' ? 'indigo' : p.how === 'link' ? 'violet' : 'slate'}">${HOW[p.how] || p.how}</span>
             <b>AED ${money(p.amount)}</b><span>${dmy(p.date)}${p.card ? ` · ${esc(p.card)}` : ''}${p.auth ? ` · auth ${esc(p.auth)}` : ''}</span>
-            <small>${esc(p.from)}${p.also ? ` + ${esc(p.also)}` : ''}${p.deposit ? ` · Fine Deposit ${money(p.deposit)}` : ''}${p.name ? ` · ${esc(p.name)}` : ''}</small></button>`).join('')}</div>
-          <p class="dpr-help">${pays.length === 1 ? 'One payment found.' : `${pays.length} payments found — click the deposit payment.`} Received is checked too: ${pays.some(p => p.from === 'Received' || p.also === 'Received') ? '✓ the deposit is in Received.' : '⚠ not found in Received (Fine Deposit column).'}</p>`
-          : r.card_no || (r.pay_channel && r.pay_channel !== 'card') ? `<p class="dpr-help">Entered by hand${r.source_note ? ` · ${esc(r.source_note)}` : ''}.</p>` : `<div class="dpr-warn">No deposit payment of this contract was found in the saved bank / link reports or in Received (Fine Deposit). Enter it below from Caryaati or the bank report.</div>`}
+            <small>${esc((p.sources || [p.src]).join(' + '))}${p.deposit ? ` · Fine Deposit ${money(p.deposit)}` : ' · no Fine Deposit'}${p.name ? ` · ${esc(p.name)}` : ''}${p.auth_from ? ' · auth from the bank POS report' : ''}</small>
+            <small class="${p.score >= 8 ? '' : 'dpr-warn-t'}">${p.score >= 8 ? `Contract CN ${r.contract_no}` : p.basis === 'name' ? 'Same customer name, no contract number — check before using' : `Another payment of CN ${r.contract_no} (not the deposit)`}${p.ref ? ` · ${esc(String(p.ref).replace(/^CN\s*[\d/ ,]+·\s*/, '').slice(0, 70))}` : ''}</small></button>`).join('')}</div>
+          <p class="dpr-help">${pays.length === 1 ? 'Click the payment to use it.' : `${pays.length} payments found — click the deposit payment.`} Searched in every imported Caryaati, bank POS and payment-link report and in Received, whatever their date.</p>`
+          : r.card_no || (r.pay_channel && r.pay_channel !== 'card') ? `<p class="dpr-help">Entered by hand${r.source_note ? ` · ${esc(r.source_note)}` : ''}.</p>` : `<div class="dpr-warn">No payment of contract ${r.contract_no} was found in any imported report or in Received. Import the Caryaati and bank POS reports of the payment date (Received → Import) — they are matched automatically — or enter it below.</div>`}
         <div class="dpr-grid">
           <label class="sp-field"><span>Paid by</span><select id="rfChannel" ${editable ? '' : 'disabled'}>${[['card', 'Card (POS)'], ['link', 'Payment link'], ['cash', 'Cash'], ['bank', 'Bank transfer']].map(([v, l]) => `<option value="${v}" ${(r.pay_channel || 'card') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label class="sp-field"><span>Date of transaction</span><input id="rfTxnDate" type="date" value="${esc(r.txn_date ? String(r.txn_date).slice(0, 10) : '')}" ${editable ? '' : 'disabled'}></label>
@@ -536,9 +438,9 @@ export function createDepositRefunds(app) {
         </div>
       </section>
 
-      ${['sent', 'refunded', 'done', 'approved'].includes(r.stage) || r.refunded_at ? `<section class="dpr-sec"><h4>4 · Bank refund <small>from the bank POS report (Received → Import → Refunds)</small></h4>
+      ${['sent', 'refunded', 'done', 'approved'].includes(r.stage) || r.refunded_at || bank.length ? `<section class="dpr-sec"><h4>4 · Bank refund <small>from the bank POS report (Received → Import → Refunds)</small></h4>
         ${r.refunded_at ? `<div class="dpr-okbox">Refunded <b>AED ${money(r.refund_amount_bank ?? r.refund_amount)}</b> on ${dmy(r.refunded_at)}${r.refund_card ? ` · ${esc(r.refund_card)}` : ''}${r.refund_auth ? ` · auth ${esc(r.refund_auth)}` : ''}${r.refund_arn ? ` · ARN ${esc(r.refund_arn)}` : ''} <small>(${r.refund_source === 'bank_report' ? 'bank report' : 'entered by hand'})</small></div>` : ''}
-        ${!r.refunded_at && bank.length ? `<div class="dpr-found">${bank.map(x => `<button type="button" class="dpr-pay" data-bankref="${esc(x.id)}" ${x.used ? 'disabled title="Already used for another refund"' : ''}><span class="dpr-chip green">Bank refund</span><b>AED ${money(x.amount)}</b><span>${dmy(x.refund_date)} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')}</span><small>ARN ${esc(x.arn || '—')}${x.customer_name ? ` · ${esc(x.customer_name)}` : ''}${x.used ? ' · already used' : ''}</small></button>`).join('')}</div><p class="dpr-help">Click the bank refund line to mark this refund as done.</p>` : ''}
+        ${!r.refunded_at && bank.length ? `<div class="dpr-found">${bank.map(x => `<button type="button" class="dpr-pay" data-bankref="${esc(x.id)}" ${x.used_by || !editable ? `disabled title="${x.used_by ? `Already used for CN ${x.used_by}` : ''}"` : ''}><span class="dpr-chip green">Bank refund</span><b>AED ${money(x.amount)}</b><span>${dmy(x.refund_date)} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')}</span><small>${x.original_date ? `refunds the payment of ${dmy(x.original_date)} · ` : ''}ARN ${esc(x.arn || '—')}${x.customer_name ? ` · ${esc(x.customer_name)}` : ''}${x.used_by ? ` · already used for CN ${x.used_by}` : ''}</small><small>${esc(x.why || '')}</small></button>`).join('')}</div><p class="dpr-help">${['sent', 'approved', 'refunded', 'done'].includes(r.stage) ? 'Click the bank refund line to mark this refund as done.' : 'The bank already shows a refund that fits this deposit (e.g. refunded directly in the bank portal). Click it to mark this refund as done.'}</p>` : ''}
         ${!r.refunded_at && !bank.length ? '<p class="dpr-help">Not in the imported bank reports yet. After the bank refunds it, import that day’s bank POS report in Received → Import, or enter it below.</p>' : ''}
         ${!r.refunded_at && editable ? `<div class="dpr-grid dpr-manual"><label class="sp-field"><span>Refunded on</span><input id="rfRefDate" type="date" value="${today()}"></label><label class="sp-field"><span>Refund auth code</span><input id="rfRefAuth" class="dpr-mono"></label><label class="sp-field"><span>ARN</span><input id="rfRefArn" class="dpr-mono"></label><button type="button" class="sp-btn" data-rf="manualref">Mark refunded</button></div>` : ''}
       </section>` : ''}
@@ -546,7 +448,7 @@ export function createDepositRefunds(app) {
       <section class="dpr-sec"><h4>Notes</h4><textarea id="rfNotes" rows="2" maxlength="2000" placeholder="Anything the team should know" ${can.edit ? '' : 'disabled'}>${esc(r.notes)}</textarea></section>
       <section class="dpr-sec"><h4>History</h4><div id="rfHistory" class="dpr-history"><span class="dpr-muted">Loading…</span></div></section>`;
     paintDeductions(r, editable);
-    bindRefund(r, editable, pays);
+    bindRefund(r, editable, pays, bank);
     const canNotify = ['refunded', 'done'].includes(r.stage) || r.refunded_at;
     panelFoot.innerHTML = `
       ${can.edit && !['cancelled', 'done'].includes(r.stage) ? `<div class="dpr-more dd" data-dd><button type="button" class="sp-btn" data-rf="moremenu">More ▾</button><div class="dd-menu">
@@ -588,7 +490,11 @@ export function createDepositRefunds(app) {
     const cuId = v('#rfCuId'); if (cuId !== null) set('customer_id', cuId);
     const deds = draft.deductions.filter(d => String(d.label || '').trim() || num(d.amount)).map(d => ({ label: String(d.label || 'Other').trim() || 'Other', amount: Math.round(num(d.amount) * 100) / 100, ...(d.note ? { note: String(d.note).trim() } : {}) }));
     if (JSON.stringify(deds) !== JSON.stringify(r.deductions || [])) patch.deductions = deds;
-    if (Object.keys(patch).some(k => ['card_no', 'auth_code', 'txn_date', 'original_amount', 'pay_channel'].includes(k))) { patch.source_kind = r.source_kind === 'auto' && !('card_no' in patch) ? 'auto' : 'manual'; }
+    if (Object.keys(patch).some(k => ['card_no', 'auth_code', 'txn_date', 'original_amount', 'pay_channel'].includes(k))) {
+      patch.source_kind = r.source_kind === 'auto' && !('card_no' in patch) ? 'auto' : 'manual';
+      // a payment picked from the list keeps its link to the Received record / report line
+      if (draft.pick) { patch.received_id = draft.pick.received_id || ''; patch.pay_line_id = draft.pick.pay_line_id || ''; patch.source_note = `Chosen from ${draft.pick.note}`; }
+    }
     return patch;
   }
   function validate(patch, r, forBank = false) {
@@ -605,7 +511,7 @@ export function createDepositRefunds(app) {
     if (orig && refund > orig + 0.001) return `The refund (${money(refund)}) can not be more than the original transaction (${money(orig)}).`;
     return null;
   }
-  function bindRefund(r, editable, pays) {
+  function bindRefund(r, editable, pays, bankLines = []) {
     const cardMsg = () => {
       const input = panelBody.querySelector('#rfCard'), msg = panelBody.querySelector('#rfCardMsg');
       if (!input || !msg) return;
@@ -635,6 +541,7 @@ export function createDepositRefunds(app) {
         panelBody.querySelector('#rfCard').value = p.how === 'card' ? (p.card || '') : '';
         panelBody.querySelector('#rfAuth').value = p.how === 'card' ? (p.auth || '') : '';
         panelBody.querySelector('#rfOrig').value = p.amount;
+        draft.pick = { received_id: p.received_id || null, pay_line_id: p.line_id || null, note: (p.sources || [p.src]).join(' + ') };
         panelBody.querySelectorAll('[data-pay]').forEach(b => b.classList.toggle('on', b === pay));
         cardMsg();
         return;
@@ -646,7 +553,7 @@ export function createDepositRefunds(app) {
       if (event.target.closest('[data-rf="addbalance"]')) { draft.deductions.push({ label: 'Outstanding balance (Caryaati)', amount: Number(r.contract.balance) }); paintDeductions(r, editable); event.target.closest('.dpr-suggest')?.remove(); return; }
       const bankref = event.target.closest('[data-bankref]');
       if (bankref) {
-        const x = (cardRefunds || []).find(c => String(c.id) === bankref.dataset.bankref);
+        const x = bankLines.find(c => String(c.id) === bankref.dataset.bankref);
         if (!x) return;
         try {
           const saved = await save(r.id, { status: 'refunded', refunded_at: x.refund_date, refund_arn: x.arn || '', refund_auth: x.auth_code || '', refund_card: x.card_number || '', refund_amount_bank: Number(x.amount), refund_source: 'bank_report', card_refund_id: x.id }, 'refunded', `Refunded by the bank on ${dmy(x.refund_date)}`);
@@ -773,20 +680,14 @@ export function createDepositRefunds(app) {
 
   // ---- match the bank's refund lines ---------------------------------------------------------
   async function matchBank() {
-    cardRefunds = null;
-    await ensureCardRefunds();
-    const waiting = rows.filter(r => r.stage === 'sent' || r.stage === 'approved');
-    const pairs = [];
-    const used = new Set(rows.map(r => r.card_refund_id).filter(Boolean));
-    waiting.forEach(r => {
-      const hits = findBankRefunds(r).filter(x => !used.has(x.id));
-      if (hits.length === 1) { pairs.push([r, hits[0]]); used.add(hits[0].id); }
-    });
+    let pairs = [];
+    try { pairs = (await app.call('cc_refund_bank_matches')).map(x => [replaceRow(x.refund), x.line, x.others]); }
+    catch (e) { app.showToast(e.message, true); return; }
     panelMode = 'match'; currentId = null;
     panelTitle.textContent = 'Match bank refunds';
-    panelSub.textContent = 'Refund lines of the imported bank POS reports';
-    panelBody.innerHTML = `<p class="dpr-help">${cardRefunds.length} bank refund line${cardRefunds.length === 1 ? '' : 's'} imported (Received → Import → bank POS report → Refunds). ${waiting.length} refund${waiting.length === 1 ? ' is' : 's are'} waiting for the bank. Matched by the card's last 4 digits and the amount.</p>
-      ${pairs.length ? `<div class="dpr-banklist">${pairs.map(([r, x], i) => `<label class="dpr-bankrow"><input type="checkbox" data-mp="${i}" checked><span><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b><small>bank refund ${dmy(x.refund_date)} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')} · ARN ${esc(x.arn || '—')}</small></span><strong>${money(x.amount)}</strong></label>`).join('')}</div>`
+    panelSub.textContent = 'Refund lines of every imported bank POS report';
+    panelBody.innerHTML = `<p class="dpr-help">Every bank refund line imported so far (Received → Import → bank POS report → Refunds) is compared with every refund not yet marked refunded — also refunds still “due” that were refunded directly in the bank. The bank shows the <b>original payment date</b> on a refund line; it is matched with the deposit payment by card, amount, date and contract. A line is proposed only when it fits one refund.</p>
+      ${pairs.length ? `<div class="dpr-banklist">${pairs.map(([r, x, others], i) => `<label class="dpr-bankrow"><input type="checkbox" data-mp="${i}" checked><span><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b> <span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage]}</span><small>bank refund ${dmy(x.refund_date)}${x.original_date ? ` of the payment of ${dmy(x.original_date)}` : ''} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')} · ARN ${esc(x.arn || '—')}</small><small>${esc(x.why || '')}${others ? ` · ${others} weaker line${others === 1 ? '' : 's'} not used` : ''}</small></span><strong>${money(x.amount)}</strong></label>`).join('')}</div>`
         : '<div class="dpr-okbox">Nothing new to match. Import the latest bank POS report in Received → Import first.</div>'}`;
     panelFoot.innerHTML = `<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button>${pairs.length ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="confirmmatch">Mark matched as refunded</button>' : ''}`;
     panelFoot._pairs = pairs;
@@ -1020,11 +921,13 @@ export function createDepositRefunds(app) {
   panel?.addEventListener('close', () => { currentId = null; panelBody.onclick = null; panelBody.onchange = null; });
 
   return {
-    show() { render(); (loaded ? load(true) : loading || Promise.resolve()).then(() => { if (!autoRan && rows.length) { autoRan = true; autoFillPayments(); } }); },
+    show() { render(); (loaded ? load(true) : loading || Promise.resolve()).then(() => { if (rows.length) reconcile(); }); },
+    // a report was imported / saved somewhere else: look again next time (and now, if the page is open)
+    invalidate() { lastReconcile = 0; if (loaded && pane && !pane.classList.contains('hidden')) reconcile(true); },
     hide() {},
     refresh: () => load(true),
     open,
     // used by tests / other modules
-    _rows: () => rows, emailParts, buildEml, whatsappText, findPayments
+    _rows: () => rows, emailParts, buildEml, whatsappText, reconcile
   };
 }

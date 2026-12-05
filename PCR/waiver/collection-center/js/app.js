@@ -1,8 +1,8 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=35';
+import { createDepositRefunds } from './deposit-refunds.js?v=37';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=35';
-import { createRefundMessenger } from './refunds.js?v=recon-8';
+import { setupReceiptImport } from './receipt-import.js?v=37';
+import { createRefundMessenger } from './refunds.js?v=37';
 import { createReports } from './reports.js?v=32';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
 import { createAccountPanel } from './account-panel.js?v=20';
@@ -1289,6 +1289,7 @@ async function insertRefunds(records) {
     if (isMissingTable(error)) { warnMissing017('Refund records'); return null; }
     throw error;
   }
+  try { depositRefunds.invalidate(); } catch (_) { /* not ready yet */ }
   return data || [];
 }
 
@@ -1304,6 +1305,8 @@ async function saveCollectionReport(report) {
     if (isMissingTable(error)) { warnMissing017('The reconciliation'); return false; }
     throw error;
   }
+  // the report's payment lines are now searchable for deposit refunds (whatever the report date)
+  try { depositRefunds.invalidate(); } catch (_) { /* not ready yet */ }
   return true;
 }
 
@@ -4345,6 +4348,7 @@ setupReceiptImport({
   canWrite: () => canEdit('expenses') && permissions.import,
   refunds: {
     cardPaymentsFor,
+    lookupBankRefunds: lines => (lines.length ? callApi('cc_bank_refund_lookup', { p_lines: lines }) : Promise.resolve([])),
     loadRefunds,
     insertRefunds,
     saveCollectionReport,

@@ -1905,3 +1905,12 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .cc-root .dpr-confirm p { margin: 0 0 16px; color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
 .cc-root .dpr-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .cc-root .dpr-confirm-actions .sp-btn { height: 34px; }
+/* v37 · refunds: the original transaction */
+.cc-root .dpr-orig { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 2px 0 10px; background: var(--surface); }
+.cc-root .dpr-orig-st { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); margin-bottom: 8px; }
+.cc-root .dpr-kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 5px 12px; margin: 0; font-size: 12px; }
+.cc-root .dpr-kv dt { color: var(--muted); }
+.cc-root .dpr-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.cc-root .dpr-kv dd small { color: var(--muted); font-size: 11px; }
+.cc-root .dpr-warn-t { color: var(--amber) !important; font-weight: 600; }
+@media (max-width: 640px) { .cc-root .dpr-kv { grid-template-columns: 1fr; } .cc-root .dpr-kv dt { margin-top: 4px; } }
