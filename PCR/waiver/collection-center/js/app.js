@@ -1,7 +1,7 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=38';
+import { createDepositRefunds } from './deposit-refunds.js?v=39';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=38';
+import { setupReceiptImport } from './receipt-import.js?v=39';
 import { createRefundMessenger } from './refunds.js?v=37';
 import { createReports } from './reports.js?v=32';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
@@ -1375,25 +1375,109 @@ function receivedCashOn(date) {
 // v35: auth codes of the bank POS report for Received rows that were added before the bank report.
 // Finds the row by its Caryaati voucher numbers (RCV-…) and appends " · Auth-123456" to MERCHANT
 // when the row has no auth yet. Nothing else in the row changes. Returns the number of rows updated.
-function addAuthToReceived(items, dryRun = false) {
-  if (!canEdit('received') || !items?.length) return 0;
-  let changed = 0;
-  items.forEach(item => {
-    const row = receivedRows.find(r => item.vouchers.some(voucher => new RegExp(`\\b${voucher}\\b`).test(String(r.merchant || ''))));
-    if (!row || /\bAuth-/i.test(String(row.merchant || ''))) return;
-    if (dryRun) { changed += 1; return; }
-    row.merchant = `${String(row.merchant || '').trim()} · Auth-${item.auths.join(', Auth-')}`;
-    row._dirty = true;
-    changed += 1;
+// ---- Re-import: complete Received rows that are already there (never a second row) ----------------
+// MERCHANT keeps the bank details as tokens: "Auth-123456", "ARN-7400…", "RRN-…". A token the report
+// adds is appended when the row has none of that kind, or when the row's tokens are all in the report
+// (e.g. one auth of a split payment was missing). A different value already saved is NOT replaced:
+// it is reported as a conflict for review. Amounts, dates and names are never changed.
+const MERCHANT_TOKENS = { auths: 'Auth', arns: 'ARN', rrns: 'RRN' };
+const merchantTokens = (text, label) => [...String(text || '').matchAll(new RegExp(`\\b${label}-([A-Za-z0-9]+)`, 'g'))].map(match => match[1]);
+const receivedCents = row => RECEIVING_AMOUNT_FIELDS.reduce((sum, field) => sum + Math.round(Number(row[field] || 0) * 100), 0);
+function findReceivedByVouchers(vouchers) {
+  const list = (vouchers || []).filter(Boolean);
+  if (!list.length) return null;
+  return receivedRows.find(row => list.some(voucher => new RegExp(`(^|[\\s,·])${voucher.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s,·])`).test(String(row.merchant || '')))) || null;
+}
+function enrichReceived(items, dryRun = false) {
+  const out = { enriched: [], unchanged: 0, conflicts: [], unmatched: [] };
+  (items || []).forEach(item => {
+    const row = item.row || findReceivedByVouchers(item.vouchers);
+    const label = (item.vouchers || [])[0] || item.label || '';
+    if (!row) { out.unmatched.push({ ref: label, date: item.date || '', cents: item.cents ?? null }); return; }
+    let merchant = String(row.merchant || '').trim();
+    const added = [];
+    Object.entries(MERCHANT_TOKENS).forEach(([field, token]) => {
+      const report = [...new Set((item[field] || []).map(value => String(value || '').trim()).filter(Boolean))];
+      if (!report.length) return;
+      const have = merchantTokens(merchant, token);
+      const missing = report.filter(value => !have.includes(value));
+      if (!missing.length) return;
+      if (have.length && !have.every(value => report.includes(value))) {
+        out.conflicts.push({ ref: label, date: row.entry_date, name: row.name, field: token, saved: have.join(', '), report: report.join(', ') });
+        return;
+      }
+      merchant += ` · ${missing.map(value => `${token}-${value}`).join(', ')}`;
+      added.push(`${token} ${missing.join(', ')}`);
+    });
+    if (item.cents != null && Math.abs(receivedCents(row) - item.cents) > 1 && !item.partOfRow) {
+      out.conflicts.push({ ref: label, date: row.entry_date, name: row.name, field: 'Amount', saved: (receivedCents(row) / 100).toFixed(2), report: (item.cents / 100).toFixed(2) });
+    }
+    if (!added.length) { out.unchanged += 1; return; }
+    out.enriched.push({ ref: label, date: row.entry_date, name: row.name, added: added.join(' · ') });
+    if (!dryRun) { row.merchant = merchant; row._dirty = true; }
   });
-  if (changed && !dryRun) {
+  if (!dryRun && out.enriched.length && canEdit('received')) {
     renderReceivedTable();
     setText(receivedSheetStatus, UNSYNCED_TEXT);
     receivedSheetStatus.classList.add('dirty');
     scheduleAutosave('received');
   }
-  return changed;
+  return out;
 }
+// bank POS report imported alone: each sale completes the ONE Received row of the same card, amount and day
+async function enrichReceivedFromBank(report, dryRun = false) {
+  await ensureReceivedLoaded();
+  const day = iso => new Date(`${iso}T00:00:00Z`).getTime() / 86400000;
+  const items = (report.txns || []).filter(txn => !txn.voided && !txn.refund && txn.cents > 0 && txn.last4).map(txn => {
+    const rows = receivedRows.filter(row => row.entry_date && Math.abs(day(String(row.entry_date).slice(0, 10)) - day(txn.date)) <= 1
+      && String(row.merchant || '').includes(`****${txn.last4}`) && (receivedCents(row) === txn.cents || merchantTokens(row.merchant, 'Auth').includes(txn.auth)));
+    return { row: rows.length === 1 ? rows[0] : null, label: `${txn.date} ****${txn.last4} ${(txn.cents / 100).toFixed(2)}`, date: txn.date, cents: txn.cents,
+             auths: [txn.auth], arns: [txn.arn], partOfRow: rows.length === 1 && receivedCents(rows[0]) !== txn.cents };
+  });
+  return enrichReceived(items, dryRun || !canEdit('received'));
+}
+function addAuthToReceived(items, dryRun = false) {      // kept for older callers
+  if (!canEdit('received') && !dryRun) return 0;
+  return enrichReceived(items, dryRun).enriched.length;
+}
+// a read-only side panel for lists (conflicts, import history)
+function infoPanel(title, sub, html) {
+  let dialog = document.getElementById('ccInfoPanel');
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.id = 'ccInfoPanel';
+    dialog.className = 'cash-side-panel staff-panel app-panel';
+    dialog.innerHTML = `<div class="cash-side-panel-shell"><header class="sp-header"><div class="sp-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 103-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></div><div class="sp-title"><h2></h2><p class="sp-sub"></p></div><button class="sp-close" type="button" aria-label="Close">×</button></header><div class="cash-side-panel-content sp-body"></div></div>`;
+    dialog.querySelector('.sp-close').addEventListener('click', () => dialog.close());
+    (document.getElementById('typeChangePanel')?.parentElement || document.body).appendChild(dialog);
+  }
+  dialog.querySelector('h2').textContent = title;
+  dialog.querySelector('.sp-sub').textContent = sub || '';
+  dialog.querySelector('.sp-body').innerHTML = html;
+  if (!dialog.open) dialog.showModal();
+}
+function showConflicts(list) {
+  infoPanel('Conflicts — nothing changed', 'Saved Received values that differ from the report', list.length
+    ? `<p class="ri-hint">These Received entries already have a value that is different from the report. They were left as they are. Check the original bank / Caryaati document and correct the entry by hand if the report is right.</p>
+       <table class="ri-table"><tbody>${list.map(c => `<tr><td><b>${escapeHtml(c.ref)}</b><div class="ri-sub">${escapeHtml(c.name || '')} · ${escapeHtml(String(c.date || '').slice(0, 10))}</div></td><td>${escapeHtml(c.field)}<div class="ri-sub">saved <b>${escapeHtml(c.saved)}</b> · report <b>${escapeHtml(c.report)}</b></div></td></tr>`).join('')}</tbody></table>`
+    : '<p class="ri-hint">No conflicts.</p>');
+}
+async function showImportHistory() {
+  infoPanel('Import history', 'Every Caryaati / bank / payment-link import', '<p class="ri-hint">Loading…</p>');
+  let rows = [];
+  try { rows = await importHistory(50); } catch (error) { document.querySelector('#ccInfoPanel .sp-body').innerHTML = `<p class="ri-hint">${escapeHtml(/cc_import_history|Could not find/i.test(error.message) ? 'Run migrations/SQL_020.sql in Supabase to keep the import history.' : error.message)}</p>`; return; }
+  const n = (c, k) => Number((c || {})[k] || 0);
+  document.querySelector('#ccInfoPanel .sp-body').innerHTML = rows.length ? `<table class="ri-table"><tbody>${rows.map(r => `<tr><td><b>${escapeHtml(new Date(r.imported_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</b> · ${escapeHtml(r.imported_by || '')}
+      <div class="ri-sub">${escapeHtml((r.files || []).join(', ') || r.kind)}${r.period_from ? ` · report ${escapeHtml(r.period_from)}${r.period_to && r.period_to !== r.period_from ? ' – ' + escapeHtml(r.period_to) : ''}` : ''}</div>
+      <div class="ri-sub">${[['created', 'new'], ['matched', 'already there'], ['enriched', 'completed'], ['unchanged', 'unchanged'], ['conflicts', 'conflicts'], ['unmatched', 'not matched'], ['refunds_moved', 'refunds → Refunded']].filter(([k]) => n(r.counts, k)).map(([k, l]) => `${n(r.counts, k)} ${l}`).join(' · ') || 'nothing changed'}</div>
+      ${(r.details?.enriched || []).length ? `<div class="ri-sub">Completed: ${(r.details.enriched || []).slice(0, 8).map(e => escapeHtml(`${e.ref} (${e.added})`)).join('; ')}${r.details.enriched.length > 8 ? ' …' : ''}</div>` : ''}
+      ${(r.details?.conflicts || []).length ? `<div class="ri-sub" style="color:var(--amber)">Conflicts: ${(r.details.conflicts || []).slice(0, 8).map(c => escapeHtml(`${c.ref} ${c.field} saved ${c.saved} / report ${c.report}`)).join('; ')}</div>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="ri-hint">No imports recorded yet.</p>';
+}
+// import history (SQL_020): one row per import, with what it created / completed / found in conflict
+async function logImport(data) {
+  try { return await callApi('cc_import_log', { p_data: data }); } catch (error) { return null; }
+}
+async function importHistory(limit = 30) { return callApi('cc_import_history', { p_limit: limit }); }
 
 function addReceivedEntries(entries) {
   if (!canEdit('received') || !entries.length) return 0;
@@ -2373,6 +2457,8 @@ function updateToolbar() {
   addButton.disabled = !canAdd('expenses');
   el('importReceiptsButton').disabled = !perm('cc.expenses', 'import');
   el('importReceiptsButton').classList.toggle('hidden', !perm('cc.expenses', 'import'));
+  el('importHistoryButton').classList.toggle('hidden', !perm('cc.expenses', 'import') && !perm('cc.received', 'view'));
+  if (!el('importHistoryButton')._bound) { el('importHistoryButton')._bound = true; el('importHistoryButton').addEventListener('click', () => showImportHistory()); }
   el('changeTypeExpensesButton').disabled = !canChange('expenses');
   updateDeleteButton('expenses');
   setText(el('permissionNote'), accessNoteText('expenses'));
@@ -4353,6 +4439,14 @@ setupReceiptImport({
       const res = await callApi('cc_bank_report_ingest', { p_report: { date: report.date, file: report.fileName || '',
         txns: (report.txns || []).map(t => ({ date: t.date, card: t.cardNo, type: t.type, auth: t.auth, arn: t.arn, cents: t.cents, voided: !!t.voided, refund: !!t.refund })) } });
       const moved = res.refunded || [];
+      // the same report imported again: complete the Received rows it can identify (card + amount + day)
+      let applied = null;
+      try { applied = await enrichReceivedFromBank(report); } catch (_) { applied = null; }
+      logImport({ kind: 'bank', files: [report.fileName || ''], period_from: (report.dates || [report.date])[0] || report.date, period_to: report.dateTo || report.date,
+        counts: { lines: (report.txns || []).length, stored: res.lines || 0, refunds_moved: moved.length, enriched: applied?.enriched.length || 0, unchanged: applied?.unchanged || 0,
+                  conflicts: applied?.conflicts.length || 0, unmatched: applied?.unmatched.length || 0 },
+        details: { enriched: applied?.enriched || [], conflicts: applied?.conflicts || [], refunds: moved.map(r => r.contract_no) } });
+      if (applied?.enriched.length || applied?.conflicts.length) showToast(`Bank report: ${applied.enriched.length} Received entr${applied.enriched.length === 1 ? 'y' : 'ies'} completed with auth / ARN (no new rows)${applied.conflicts.length ? ` · ${applied.conflicts.length} conflict(s) left for review` : ''}.`, !!applied.conflicts.length && !applied.enriched.length);
       if (moved.length) showToast(`${moved.length} deposit refund${moved.length === 1 ? '' : 's'} found in this bank report and moved to “Refunded”: ${moved.map(r => 'CN ' + r.contract_no).join(', ')}. Tell the customers from Refunds.`);
       try { depositRefunds.invalidate(); if (moved.length) depositRefunds.refresh(); } catch (_) { /* not ready */ }
       return res;
@@ -4384,6 +4478,11 @@ setupReceiptImport({
     ensureReceivedLoaded,
     existingReceivedVouchers,
     addAuthToReceived,
+    enrichReceived,
+    enrichReceivedFromBank,
+    showConflicts,
+    logImport,
+    importHistory,
     receivedCashOn,
     addReceivedEntries,
     receivedTypes: () => typesForLedger('received'),

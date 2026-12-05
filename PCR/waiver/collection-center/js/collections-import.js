@@ -114,10 +114,27 @@ export function createCollectionsImport(app, { section, footer }) {
   }
 
   // entries already in Received whose bank POS match has an auth code
+  // (re-import) everything the bank / link reports say about entries already in Received
+  const matchesOf = entry => entry.matches?.length ? entry.matches : entry.match ? [entry.match] : [];
   const authItems = () => (result ? result.entries : []).filter(entry => entry.uiStatus === 'imported').map(entry => ({
     vouchers: entry.vouchers,
-    auths: [...new Set((entry.matches?.length ? entry.matches : entry.match ? [entry.match] : []).map(match => String(match?.auth || '').trim()).filter(Boolean))]
-  })).filter(item => item.auths.length);
+    date: entry.date,
+    cents: entry.cents,
+    auths: [...new Set(matchesOf(entry).map(match => String(match?.auth || '').trim()).filter(Boolean))],
+    arns: [...new Set(matchesOf(entry).map(match => String(match?.arn || '').trim()).filter(Boolean))],
+    rrns: [...new Set(matchesOf(entry).filter(match => match && !match.arn).map(match => String(match?.rrn || '').trim()).filter(Boolean))]
+  }));
+  const reimport = () => app.enrichReceived ? app.enrichReceived(authItems(), true) : { enriched: [], unchanged: 0, conflicts: [], unmatched: [] };
+  // what this import did, for the import history
+  function logThisImport(added, applied) {
+    if (!app.logImport || !result) return;
+    const files = ['caryaati', 'bank', 'link'].map(kind => reports[kind]?.fileName).filter(Boolean);
+    const existing = result.entries.filter(entry => entry.uiStatus === 'imported').length;
+    app.logImport({ kind: 'collections', files, period_from: result.date, period_to: result.date,
+      counts: { entries: result.entries.length, created: added, matched: existing, enriched: applied.enriched.length, unchanged: applied.unchanged,
+                conflicts: applied.conflicts.length, unmatched: applied.unmatched.length, bank: reports.bank?.txns?.length || 0, link: reports.link?.txns?.length || 0 },
+      details: { enriched: applied.enriched, conflicts: applied.conflicts, unmatched: applied.unmatched } });
+  }
   const ticked = () => result ? result.entries.filter(entry => include.get(entry.key) && !['imported', 'old'].includes(entry.uiStatus) && entry.channel !== 'unknown') : [];
 
   // Received payment type for each channel: remembered choice, else a sensible guess.
@@ -155,7 +172,10 @@ export function createCollectionsImport(app, { section, footer }) {
     const auths = [...new Set((entry.matches?.length ? entry.matches : entry.match ? [entry.match] : [])
       .map(match => String(match?.auth || '').trim()).filter(Boolean))];
     const auth = auths.length ? ` · Auth-${auths.join(', Auth-')}` : '';
-    return `CN ${contracts} · ${how} · ${entry.vouchers.join(', ')}${auth}`;
+    const matched = entry.matches?.length ? entry.matches : entry.match ? [entry.match] : [];
+    const arns = [...new Set(matched.map(match => String(match?.arn || '').trim()).filter(Boolean))];
+    const rrns = [...new Set(matched.filter(match => match && !match.arn).map(match => String(match?.rrn || '').trim()).filter(Boolean))];
+    return `CN ${contracts} · ${how} · ${entry.vouchers.join(', ')}${auth}${arns.length ? ` · ARN-${arns.join(', ARN-')}` : ''}${rrns.length ? ` · RRN-${rrns.join(', RRN-')}` : ''}`;
   }
 
   // ---- Snapshot (what the reconciliation report shows / saves / exports) ---------
@@ -419,12 +439,14 @@ export function createCollectionsImport(app, { section, footer }) {
     }
     const chosen = ticked();
     const total = chosen.reduce((sum, entry) => sum + entry.cents, 0);
-    summary.textContent = `${chosen.length} of ${result.entries.length} entries · AED ${money(total)}`;
+    const re = reimport();
+    const existing = result.entries.filter(entry => entry.uiStatus === 'imported').length;
+    summary.textContent = `${chosen.length} new of ${result.entries.length} · AED ${money(total)}${existing ? ` · ${existing} already in Received: ${re.enriched.length} to complete, ${re.unchanged} unchanged${re.conflicts.length ? `, ${re.conflicts.length} conflict${re.conflicts.length === 1 ? '' : 's'}` : ''}` : ''}`;
     const problems = typeProblems();
     message.textContent = busy ? 'Adding entries…' : (!app.canAddReceived() ? 'Your access does not include editing Received.' : problems[0] || '');
     const disabled = busy || !chosen.length || problems.length || !app.canAddReceived();
-    const authMissing = app.addAuthToReceived ? app.addAuthToReceived(authItems(), true) : 0;
-    actions.innerHTML = `${authMissing && !busy ? `<button class="sp-btn" type="button" data-action="add-auth" title="These entries were added to Received before the bank report: add the bank auth code to their MERCHANT text">+ Auth codes (${authMissing})</button>` : ''}<button class="sp-btn" type="button" data-action="download">⬇ Excel</button><button class="sp-btn" type="button" data-action="save-recon" title="Save this reconciliation for Reports without adding entries">Save</button><button class="sp-btn sp-btn-primary" type="button" data-action="add" ${disabled ? 'disabled' : ''}>Add ${chosen.length} entr${chosen.length === 1 ? 'y' : 'ies'} to Received</button>`;
+    const authMissing = re.enriched.length;
+    actions.innerHTML = `${re.conflicts.length ? `<button class="sp-btn" type="button" data-action="conflicts" title="Saved values that differ from this report — nothing was changed">⚠ Conflicts (${re.conflicts.length})</button>` : ''}${authMissing && !busy && app.canAddReceived() ? `<button class="sp-btn" type="button" data-action="add-auth" title="Entries already in Received: add the auth code / ARN / RRN this report has and they do not (no new rows)">Complete ${authMissing} existing entr${authMissing === 1 ? 'y' : 'ies'}</button>` : ''}<button class="sp-btn" type="button" data-action="download">⬇ Excel</button><button class="sp-btn" type="button" data-action="save-recon" title="Save this reconciliation for Reports without adding entries">Save</button><button class="sp-btn sp-btn-primary" type="button" data-action="add" ${disabled ? 'disabled' : ''}>Add ${chosen.length} entr${chosen.length === 1 ? 'y' : 'ies'} to Received</button>`;
   }
 
   // ---- Actions --------------------------------------------------------------------
@@ -442,11 +464,14 @@ export function createCollectionsImport(app, { section, footer }) {
       const chosen = ticked();
       // Rows already in Received (e.g. added before the bank report came in) get the bank auth code
       // and card digits added to their MERCHANT text. Amounts are never touched.
-      const enriched = app.addAuthToReceived ? app.addAuthToReceived(authItems()) : 0;
+      const applied = app.enrichReceived ? app.enrichReceived(authItems()) : { enriched: [], unchanged: 0, conflicts: [], unmatched: [] };
+      const enriched = applied.enriched.length;
       if (!chosen.length) {
-        app.showToast(enriched ? `Nothing new to add. Auth codes were added to ${enriched} Received entr${enriched === 1 ? 'y' : 'ies'} already there.` : 'Nothing to add: the ticked entries are already in Received.', !enriched);
+        logThisImport(0, applied);
+        app.showToast(enriched ? `Nothing new to add. ${enriched} Received entr${enriched === 1 ? 'y was' : 'ies were'} completed with the auth code / ARN of this report.${applied.conflicts.length ? ` ${applied.conflicts.length} conflict(s) left unchanged for review.` : ''}` : 'Nothing to add: the ticked entries are already in Received.', !enriched);
         return;
       }
+      addEntries.applied = applied;
       if (typeProblems().length) return;
       // Make sure each chosen type is offered in the Received TYPE list.
       for (const channel of channelsInUse()) {
@@ -466,6 +491,7 @@ export function createCollectionsImport(app, { section, footer }) {
       saveLast(snapshot);
       storeReconciliation(snapshot, added);
       storedAdded = added;
+      logThisImport(added, addEntries.applied || { enriched: [], unchanged: 0, conflicts: [], unmatched: [] });
       phase = 'done';
       app.showToast(`Added ${added} Received entr${added === 1 ? 'y' : 'ies'} (AED ${money(chosen.reduce((sum, entry) => sum + entry.cents, 0))})${enriched ? ` and auth codes to ${enriched} already there` : ''}. Saving automatically.`);
     } catch (error) {
@@ -535,9 +561,16 @@ export function createCollectionsImport(app, { section, footer }) {
     const action = target.dataset.action;
     if (action === 'add') addEntries();
     if (action === 'add-auth') {
-      const n = app.addAuthToReceived(authItems());
-      app.showToast(n ? `Auth code added to ${n} Received entr${n === 1 ? 'y' : 'ies'}. Saving automatically.` : 'Every entry already has its auth code.', !n);
-      renderFooter();
+      app.ensureReceivedLoaded().then(() => {
+        const applied = app.enrichReceived(authItems());
+        logThisImport(0, applied);
+        app.showToast(applied.enriched.length ? `${applied.enriched.length} Received entr${applied.enriched.length === 1 ? 'y' : 'ies'} completed (no new rows). Saving automatically.${applied.conflicts.length ? ` ${applied.conflicts.length} conflict(s) left unchanged.` : ''}` : 'Nothing to complete.', !applied.enriched.length);
+        renderFooter();
+      });
+    }
+    if (action === 'conflicts') {
+      const list = reimport().conflicts;
+      app.showConflicts?.(list);
     }
     else if (action === 'download') download();
     else if (action === 'save-recon') {

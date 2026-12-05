@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Reservations & Rental Agreements · PRS</title>
+  <title>Reservations & Rentals · PRS</title>
   <meta name="theme-color" content="#0ea5e9">
   <meta name="description" content="PRS · Premium Rental Solution — reservations and rental agreements: bookings, contracts, renewals, payments and closing">
-  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=38">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=39">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://vvkyhhnoezbafqsjdejp.supabase.co" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=38">
-  <link rel="stylesheet" href="../customers/customers.css?v=38">
-  <link rel="stylesheet" href="rentals.css?v=38">
+  <link rel="stylesheet" href="../assets/css/core.css?v=39">
+  <link rel="stylesheet" href="../customers/customers.css?v=39">
+  <link rel="stylesheet" href="rentals.css?v=39">
   <script>try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
 </head>
 <body>
   <div id="boot" class="boot">
-    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=38" alt="PRS"></div>
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=39" alt="PRS"></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -27,21 +27,23 @@
       <div class="side-head">
         <a class="brand" href="../" title="Home">
           <span class="brand-mark ra-mark"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg></span>
-          <span class="brand-text"><b>Rental Agreements</b><small>PRS</small></span>
+          <span class="brand-text"><b>Rentals</b><small>PRS</small></span>
         </a>
         <button class="icon-btn ghost side-collapse" id="sideCollapse" title="Collapse sidebar"><svg viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
       </div>
       <nav class="nav" id="nav">
         <div class="nav-group" data-need="res">Reservations</div>
         <a href="#/reservations" data-view="reservations" data-need="res"><svg viewBox="0 0 24 24"><use href="#i-calendar"/></svg><span>Reservations</span><em class="badge" data-badge="res"></em></a>
-        <div class="nav-group" data-need="agr">Rental agreements</div>
+        <div class="nav-group" data-need="agr">Rentals</div>
         <a href="#/agreements/today" data-view="agr-today" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-clock"/></svg><span>Due today</span><em class="badge amber" data-badge="today"></em></a>
-        <a href="#/agreements/renewals" data-view="agr-renewals" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg><span>Monthly renewals</span><em class="badge" data-badge="renewals"></em></a>
-        <a href="#/agreements/short" data-view="agr-short" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg><span>Daily / weekly</span></a>
-        <a href="#/agreements/monthly" data-view="agr-monthly" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-calendar"/></svg><span>Monthly</span></a>
-        <a href="#/agreements/open" data-view="agr-open" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-unlock"/></svg><span>Open contracts</span><em class="badge" data-badge="open"></em></a>
-        <a href="#/agreements/closed" data-view="agr-closed" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg><span>Closed contracts</span></a>
-        <a href="#/agreements/all" data-view="agr-all" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg><span>All contracts</span></a>
+        <a href="#/agreements/returns" data-view="agr-returns" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-calendar"/></svg><span>Upcoming returns</span><em class="badge" data-badge="returns"></em></a>
+        <a href="#/agreements/overdue" data-view="agr-overdue" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-alert"/></svg><span>Overdue</span><em class="badge rose" data-badge="overdue"></em></a>
+        <a href="#/agreements/renewals" data-view="agr-renewals" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg><span>Upcoming renewals</span><em class="badge" data-badge="renewals"></em></a>
+        <a href="#/agreements/short" data-view="agr-short" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg><span>Daily rentals</span></a>
+        <a href="#/agreements/monthly" data-view="agr-monthly" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-calendar"/></svg><span>Monthly rentals</span></a>
+        <a href="#/agreements/open" data-view="agr-open" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-unlock"/></svg><span>Open rentals</span><em class="badge" data-badge="open"></em></a>
+        <a href="#/agreements/closed" data-view="agr-closed" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg><span>Closed rentals</span></a>
+        <a href="#/agreements/all" data-view="agr-all" data-need="agr"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg><span>All rentals</span></a>
         <div class="nav-group">System</div>
         <a href="#/settings" data-view="settings"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg><span>Settings</span></a>
         <div id="navApps" class="nav-apps"></div>
@@ -59,7 +61,7 @@
         <button class="icon-btn ghost only-mobile" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button>
         <a class="icon-btn home-btn" id="homeBtn" href="../" title="Home — all modules"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg></a>
         <div class="page-title">
-          <h1 id="pageTitle">Rental Agreements</h1>
+          <h1 id="pageTitle">Rentals</h1>
           <p id="pageSub" class="muted">PRS</p>
         </div>
         <span class="spacer"></span>
@@ -78,11 +80,11 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-  <script src="../assets/js/core.js?v=38" defer></script>
+  <script src="../assets/js/core.js?v=39" defer></script>
   <script>window.PCR_CUSTOMERS_EMBED = true;</script>
-  <script src="../customers/countries.js?v=38" defer></script>
-  <script src="../customers/app.js?v=38" defer></script>
-  <script src="docs.js?v=38" defer></script>
-  <script src="app.js?v=38" defer></script>
+  <script src="../customers/countries.js?v=39" defer></script>
+  <script src="../customers/app.js?v=39" defer></script>
+  <script src="docs.js?v=39" defer></script>
+  <script src="app.js?v=39" defer></script>
 </body>
 </html>

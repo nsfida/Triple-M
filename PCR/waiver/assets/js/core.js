@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '38';   // set by the build (cache-busting)
+const ASSET_V = '39';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -655,7 +655,7 @@ const PERM_MODULES = [
     ['tr.fines', 'Traffic Fines', 'Dubai Police fines: import, match to the rental, invoice and e-mail the customer', ['view', 'edit', 'import', 'export']],
     ['tr.salik', 'Salik Trips', 'Salik toll trips: import, match to the rental, invoice and e-mail the customer', ['view', 'edit', 'import', 'export']],
     ['tr.settings', 'Settings', 'E-mail sender, Cc and signature for fine and Salik e-mails', ['view', 'edit']]] },
-  { id: 'ra', name: 'Reservations & Rental Agreements', icon: 'key', color: '#0ea5e9', areas: [
+  { id: 'ra', name: 'Reservations & Rentals', icon: 'key', color: '#0ea5e9', areas: [
     ['ra.reservations', 'Reservations', 'Bookings before finalisation (delete = cancel a reservation)', ['view', 'add', 'edit', 'delete']],
     ['ra.agreements', 'Rental agreements', 'Finalise (add), correct, extend / renew, close (edit), cancel (delete), print', ['view', 'add', 'edit', 'delete', 'export']],
     ['ra.payments', 'Payments', 'Post payments (add) and reverse them (edit)', ['view', 'add', 'edit']],
@@ -755,7 +755,7 @@ const APPS = [
     desc: 'New bookings: vehicle, customer, dates & agreed rate, then finalise', icon: 'calendar', art: 'rs', assets: ['app.js?v=' + ASSET_V, 'rentals.css?v=' + ASSET_V],
     keys: 'reservations booking book a car new rental vehicle availability customer rate',
     access: n => Perms.can(n.user, 'ra.reservations') },
-  { id: 'ra', path: 'rentals/#/agreements', name: 'Rental Agreements', full: 'Rental Agreements', color: '#0ea5e9', color2: '#6366f1',
+  { id: 'ra', path: 'rentals/#/agreements', name: 'Rentals', full: 'Rentals (contracts)', color: '#0ea5e9', color2: '#6366f1',
     desc: 'Contracts due today, renewals, payments, extensions & closing', icon: 'key', art: 'ra', assets: ['app.js?v=' + ASSET_V, 'rentals.css?v=' + ASSET_V],
     keys: 'rental agreements contracts open closed monthly daily renewal extension payment invoice return closing print agreement',
     access: n => Perms.can(n.user, 'ra.agreements') },

@@ -25,10 +25,13 @@ const uid = () => (global.crypto && crypto.randomUUID) ? crypto.randomUUID() : D
 const DIV = { day: 1, week: 7, month: 30 };
 const calc = (a, b, basis, rate) => { const h = hoursBetween(a, b); const days = Math.max(Math.ceil(h / 24 - 1e-9), 1); return { h, days, cat: h < 720 ? 'short' : 'monthly', rent: Math.round(Number(rate || 0) * days / (DIV[basis] || 1) * 100) / 100 }; };
 const vat = n => Math.round(Number(n || 0) * 5) / 100;
+// km allowed for a period: under 720 h → km per 24-h day × days; 720 h or more → km per 30 days × days ÷ 30
+const allowedKm = (pol, from, to) => { const h = hoursBetween(from, to), days = Math.max(Math.ceil(h / 24 - 1e-9), 1);
+  return h < 720 ? days * Number(pol.km_limit_daily || 200) : Math.round(Number(pol.km_limit_month || 4500) * days / 30); };
 
-const S = { me: null, can: {}, settings: {}, res: null, resView: 'active', resQ: '', agr: null, view: 'today', f: { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false }, counts: {}, resCounts: {}, openId: null };
+const S = { me: null, can: {}, settings: {}, res: null, resView: 'active', resQ: '', agr: null, view: 'today', f: { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '' }, counts: {}, resCounts: {}, openId: null };
 const can = (area, action = 'view') => Perms.can(S.me, area, action);
-const settings = () => Object.assign({ renew_days: 5, from: 'Premium Car Rentals DMCC <contact@pcr.ae>', cc: 'billing@pcr.ae', sign_name: 'Accounts Department', sign_title: 'Premium Car Rentals DMCC', payment_text: '', officer: '' }, S.settings || {});
+const settings = () => Object.assign({ km_day: 200, km_month: 4500, km_rate: 0.5, fuel_rate: 18.25, renew_days: 5, from: 'Premium Car Rentals DMCC <contact@pcr.ae>', cc: 'billing@pcr.ae', sign_name: 'Accounts Department', sign_title: 'Premium Car Rentals DMCC', payment_text: '', officer: '' }, S.settings || {});
 
 // libraries (self-hosted copies of the Collection Center)
 async function pdfLib() {
@@ -39,13 +42,15 @@ let logoPromise = null;
 const logo = () => (logoPromise = logoPromise || Brand.loadLogo().catch(() => null));
 
 const AG_VIEWS = {
-  today: ['Due today', 'Returns and renewals due today or tomorrow, overdue contracts and renewals waiting for payment'],
-  renewals: ['Monthly renewals', 'Monthly rentals ending soon — prepare the renewal, e-mail the customer, post the payment'],
-  short: ['Daily / weekly rentals', 'Rentals shorter than 30 days (720 hours)'],
+  today: ['Due today', 'Rentals that need attention today: returns and renewals due today or tomorrow, overdue rentals, renewals waiting for payment'],
+  returns: ['Upcoming returns', 'Open rentals ending within the next 3 days'],
+  overdue: ['Overdue rentals', 'Past the closing date and time, vehicle not returned'],
+  renewals: ['Upcoming renewals', 'Monthly rentals ending soon — prepare the renewal, e-mail the customer, post the payment'],
+  short: ['Daily rentals', 'Rentals shorter than 30 days (720 hours)'],
   monthly: ['Monthly rentals', 'Rentals of 30 days (720 hours) or more'],
-  open: ['Open contracts', 'Every open rental agreement'],
-  closed: ['Closed contracts', 'Returned vehicles — the balance shows whether the money side is settled'],
-  all: ['All contracts', 'Every rental agreement — search and filter the history']
+  open: ['Open rentals', 'Every rental with the vehicle still out'],
+  closed: ['Closed rentals', 'Returned vehicles — the balance shows whether the money side is settled'],
+  all: ['All rentals', 'Search and filter the rental history']
 };
 
 /* =============================== routing =============================== */
@@ -57,7 +62,7 @@ async function route(force) {
   if (!['agreements', 'reservations', 'settings'].includes(v)) v = 'agreements';
   if (v === 'agreements') S.view = AG_VIEWS[parts[1]] ? parts[1] : 'today';
   Shell.appId = v === 'reservations' ? 'rs' : 'ra'; Shell.switcher();
-  $('.brand-text b').textContent = v === 'reservations' ? 'Reservations' : 'Rental Agreements';
+  $('.brand-text b').textContent = v === 'reservations' ? 'Reservations' : 'Rentals';
   const navKey = v === 'agreements' ? 'agr-' + S.view : v;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === navKey));
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
@@ -83,24 +88,37 @@ async function route(force) {
 const skel = () => '<div class="skeleton" style="height:90px"></div><div class="skeleton" style="height:420px;margin-top:12px"></div>';
 function badges() {
   const set = (k, n) => { const b = $(`[data-badge="${k}"]`); if (b) b.textContent = n || ''; };
-  set('today', S.counts.today); set('renewals', S.counts.renewals); set('open', S.counts.open); set('res', S.resCounts.active);
+  set('today', S.counts.today); set('renewals', S.counts.renewals); set('open', S.counts.open); set('res', S.resCounts.active); set('returns', S.counts.returns); set('overdue', S.counts.overdue);
 }
 
 /* =============================== reservations =============================== */
+// Reservations holds only what is not finalised yet: a finalised reservation lives on as its Rental
+// (it keeps its RS- number there). Cancelled and no-show stay here for the history.
+const RES_ACTIVE = ['pending', 'confirmed'];
 async function loadRes() {
-  const r = await API.call('ra_reservations_list', { p_f: { view: S.resView, q: S.resQ } });
-  S.res = r.rows || []; S.resCounts = r.counts || {}; S.resCan = r.can || {}; badges();
+  const r = await API.call('ra_reservations_list', { p_f: { view: 'all', q: S.resQ } });
+  const all = (r.rows || []).filter(x => x.status !== 'finalized');
+  const today = localIso(new Date()).slice(0, 10);
+  S.resAll = all;
+  S.res = all.filter(x => S.resView === 'active' ? RES_ACTIVE.includes(x.status) : S.resView === 'closed' ? ['cancelled', 'no_show'].includes(x.status) : true);
+  S.resCounts = { active: all.filter(x => RES_ACTIVE.includes(x.status)).length, today: all.filter(x => RES_ACTIVE.includes(x.status) && String(x.open_at).slice(0, 10) <= today).length,
+    delivered: all.filter(x => RES_ACTIVE.includes(x.status) && x.stage === 'delivered').length, closed: all.filter(x => ['cancelled', 'no_show'].includes(x.status)).length, all: all.length };
+  S.resCan = r.can || {}; badges();
 }
+const RES_STAGE = { draft: ['t-slate', 'Draft'], pending: ['t-amber', 'Pending confirmation'], confirmed: ['t-teal', 'Confirmed'], preparing: ['t-sky', 'Preparing vehicle'],
+  ready: ['t-indigo', 'Ready for delivery'], out: ['t-violet', 'Out for delivery'], delivered: ['t-green', 'Delivered — awaiting office'] };
+const resStatusChip = r => r.status === 'cancelled' ? '<span class="chip t-slate">Cancelled</span>' : r.status === 'no_show' ? '<span class="chip t-rose">No-show</span>'
+  : (([tone, label]) => `<span class="chip ${tone}">${label}</span>`)(RES_STAGE[r.stage] || RES_STAGE[r.status] || ['t-slate', r.status]);
 function renderRes(el) {
   const c = S.resCounts;
   el.innerHTML = `
     <div class="kpis ra-kpis">
       ${kpi('t-teal', 'calendar', 'Active reservations', c.active || 0, 'pending or confirmed')}
-      ${kpi('t-amber', 'clock', 'Starting today or earlier', c.today || 0, 'finalise at handover')}
-      ${kpi('t-indigo', 'key', 'Finalised', c.finalized || 0, 'turned into agreements')}
-      ${kpi('t-slate', 'x', 'Cancelled', c.cancelled || 0, 'kept for the history')}
+      ${kpi('t-amber', 'clock', 'Starting today or earlier', c.today || 0, 'deliver / hand over')}
+      ${kpi('t-green', 'check', 'Delivered — awaiting office', c.delivered || 0, 'check documents, payment, then finalise')}
+      ${kpi('t-slate', 'x', 'Cancelled / no-show', c.closed || 0, 'kept for the history')}
     </div>
-    <div class="ra-bar"><div class="filter-chips" style="margin:0">${[['active', 'Active'], ['finalized', 'Finalised'], ['cancelled', 'Cancelled'], ['all', 'All']].map(([k, l]) => `<button class="fchip ${S.resView === k ? 'active' : ''}" data-rv="${k}">${l}<i>${c[k] || 0}</i></button>`).join('')}</div>
+    <div class="ra-bar"><div class="filter-chips" style="margin:0">${[['active', 'Active'], ['closed', 'Cancelled / no-show'], ['all', 'All']].map(([k, l]) => `<button class="fchip ${S.resView === k ? 'active' : ''}" data-rv="${k}">${l}<i>${c[k] || 0}</i></button>`).join('')}</div>
       <span class="spacer"></span><div class="ra-search">${icon('search')}<input id="resQ" type="search" placeholder="Search number, customer, mobile, plate, company…" value="${esc(S.resQ)}"></div></div>
     <div id="resTable"></div>`;
   const t = new DataTable($('#resTable', el), { title: 'Reservations', exportName: 'reservations', rowKey: r => r.id, pageSize: 50, psKey: 'ra_ps', search: false, sort: { key: 'open_at', dir: 'asc' },
@@ -113,10 +131,11 @@ function renderRes(el) {
       { key: 'cat', label: 'Category', html: r => catChip(r.calc.category), get: r => r.calc.category },
       { key: 'rate', label: 'Agreed rate', align: 'right', numeric: true, html: r => `${money(r.rate)}<span class="ra-sub">per ${r.rate_basis}${r.rate_default != null && Number(r.rate) !== Number(r.rate_default) ? ' · agreed' : ''}</span>`, get: r => Number(r.rate) },
       { key: 'rent', label: 'Rent', align: 'right', numeric: true, html: r => `<b>${money(r.calc.rent)}</b>`, get: r => Number(r.calc.rent) },
-      { key: 'status', label: 'Status', html: r => `<span class="chip ${({ pending: 't-amber', confirmed: 't-teal', finalized: 't-indigo', cancelled: 't-slate' })[r.status]}">${({ pending: 'Pending', confirmed: 'Confirmed', finalized: 'Finalised', cancelled: 'Cancelled' })[r.status]}</span>` }
+      { key: 'status', label: 'Status', html: resStatusChip, get: r => r.stage || r.status }
     ], onRowClick: r => openRes(r.id), emptyText: S.resView === 'active' ? 'No active reservation. Use “New reservation”.' : 'Nothing here.' });
   t.setRows(S.res);
   el.onclick = async e => { const b = e.target.closest('[data-rv]'); if (b) { S.resView = b.dataset.rv; el.innerHTML = skel(); await loadRes(); renderRes(el); } };
+  if (S.resView === 'closed' && !S.res.length) { /* empty state below */ }
   let tm; $('#resQ', el).oninput = e => { clearTimeout(tm); tm = setTimeout(async () => { S.resQ = e.target.value.trim(); await loadRes(); renderRes(el); $('#resQ', el).focus(); }, 350); };
 }
 function kpi(tone, ico, label, value, sub, attr = '') {
@@ -160,7 +179,7 @@ function ask(title, fields, okLabel = 'OK', sub = '') {
     const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(null); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
   });
 }
-const fuelOpts = v => Array.from({ length: 11 }, (_, i) => i * 10).map(n => `<option value="${n}" ${Number(v) === n ? 'selected' : ''}>${n}%</option>`).join('');
+const fuelOpts = v => Array.from({ length: 21 }, (_, i) => i * 5).map(n => `<option value="${n}" ${Number(v) === n ? 'selected' : ''}>${n}%</option>`).join('');
 
 /* =============================== reservation form =============================== */
 // one reservation form for every entry point: Reservations (nothing chosen), Vehicles Center
@@ -169,8 +188,9 @@ async function resForm(id, preset = {}) {
   let r = id ? await API.call('ra_get', { p_kind: 'reservation', p_id: id }) : null;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
   const F = r ? { vehicle: r.vehicle, customer: r.customer, company: r.company, drivers: r.drivers.slice(), open_at: String(r.open_at).slice(0, 16), close_at: String(r.close_at).slice(0, 16),
-      rate_basis: r.rate_basis, rate: r.rate, rateTouched: true, basisTouched: true, deposit: r.deposit, extras: r.extras.slice(), km_out: r.km_out, fuel_out: r.fuel_out, notes: r.notes, status: r.status }
-    : { vehicle: null, customer: null, company: null, drivers: [], open_at: localIso(now), close_at: addDays(localIso(now), 1), rate_basis: 'day', rate: null, rateTouched: false, basisTouched: false, deposit: null, extras: [], km_out: null, fuel_out: 100, notes: '', status: 'pending' };
+      rate_basis: r.rate_basis, rate: r.rate, rateTouched: true, basisTouched: true, deposit: r.deposit, extras: r.extras.slice(), km_out: r.km_out, fuel_out: r.fuel_out, notes: r.notes, status: r.status, kmTouched: true, fuelTouched: true,
+      pol: { km_limit_daily: r.km_limit_daily, km_limit_month: r.km_limit_month, extra_km_rate: r.extra_km_rate, fuel_rate: r.fuel_rate }, polSaved: { km_limit_daily: r.km_limit_daily, km_limit_month: r.km_limit_month, extra_km_rate: r.extra_km_rate, fuel_rate: r.fuel_rate } }
+    : { vehicle: null, customer: null, company: null, drivers: [], open_at: localIso(now), close_at: addDays(localIso(now), 1), rate_basis: 'day', rate: null, rateTouched: false, basisTouched: false, deposit: null, extras: [], km_out: null, fuel_out: 100, notes: '', status: 'pending', pol: null, polSaved: null };
   const rateOk = can('ra.rates', 'edit');
   const dr = Panel.open(Panel.head(id ? `Edit ${esc(r.res_no)}` : 'New reservation', 'Vehicle · customer · dates · agreed rate', '', 'calendar') + `<div class="dr-body ra-form">
     <section class="panel"><h4>${icon('clock')}Rental period</h4>
@@ -195,10 +215,17 @@ async function resForm(id, preset = {}) {
       <label class="field"><span>Security deposit (AED)</span><input class="input" type="number" step="0.01" min="0" name="deposit"></label></div>
       <div class="ra-sub2"><b>Extra charges</b></div><div id="raExtras"></div>
       <div class="ra-presets">${['Delivery', 'Pick-up', 'CDW', 'Deposit waiver', 'Child seat', 'Additional driver', 'Other'].map(p => `<button type="button" class="ra-preset" data-extra="${p}">+ ${p}</button>`).join('')}</div></section>
-    <section class="panel"><h4>${icon('gauge')}Handover</h4>
-      <div class="ra-grid3"><label class="field"><span>Mileage at handover (km)</span><input class="input" type="number" min="0" name="km_out"></label>
-      <label class="field"><span>Fuel at handover</span><select class="select" name="fuel_out">${fuelOpts(F.fuel_out)}</select></label>
+    <section class="panel"><h4>${icon('gauge')}Opening mileage &amp; fuel</h4>
+      <div class="ra-grid3"><label class="field"><span>Opening mileage (km)</span><input class="input" type="number" min="0" name="km_out"><small class="ra-src" id="raKmSrc"></small></label>
+      <label class="field"><span>Opening fuel</span><select class="select" name="fuel_out">${fuelOpts(F.fuel_out)}</select><small class="ra-src" id="raFuelSrc"></small></label>
       <label class="field"><span>Status</span><select class="select" name="status"><option value="pending">Pending</option><option value="confirmed">Confirmed</option></select></label></div>
+      <div class="ra-sub2"><b>Mileage allowance &amp; charges</b><span class="spacer"></span><small class="muted">${rateOk ? 'kept on this contract — Settings changes do not affect it' : 'only authorised users can change these'}</small></div>
+      <div class="ra-policy">
+        <label class="field"><span>KM per 24 h (short-term)</span><input class="input" type="number" min="0" name="km_limit_daily" ${rateOk ? '' : 'readonly'}></label>
+        <label class="field"><span>KM per 30 days (monthly)</span><input class="input" type="number" min="0" name="km_limit_month" ${rateOk ? '' : 'readonly'}></label>
+        <label class="field"><span>Excess km (AED / km + VAT)</span><input class="input" type="number" step="0.01" min="0" name="extra_km_rate" ${rateOk ? '' : 'readonly'}></label>
+        <label class="field"><span>Fuel (AED per 5 % + VAT)</span><input class="input" type="number" step="0.01" min="0" name="fuel_rate" ${rateOk ? '' : 'readonly'}></label>
+      </div><small class="muted" id="raAllow"></small>
       <label class="field"><span>Notes / remarks (printed on the agreement)</span><textarea class="input" name="notes" rows="2">${esc(F.notes || '')}</textarea></label></section>
     <section class="panel ra-summary" id="raSum"></section>
   </div>`, `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn" id="raSave">Save reservation</button>${can('ra.agreements', 'add') ? '<button class="btn btn-primary" id="raSaveFin">Save &amp; finalise</button>' : ''}`, true);
@@ -206,6 +233,24 @@ async function resForm(id, preset = {}) {
   nm('rate_basis').value = F.rate_basis; nm('status').value = F.status === 'confirmed' ? 'confirmed' : 'pending';
   const vehRate = () => F.vehicle ? Number(F.vehicle[{ day: 'rate_daily', week: 'rate_weekly', month: 'rate_monthly' }[F.rate_basis]] || 0) || null : null;
   const autoBasis = () => { const h = hoursBetween(F.open_at, F.close_at); return h >= 720 ? 'month' : h >= 168 ? 'week' : 'day'; };
+  // opening mileage / fuel: the vehicle's last closing reading (or its odometer); the policy from the
+  // vehicle, else Settings. Values typed by hand are kept until the vehicle changes.
+  function openingDefaults() {
+    const v = F.vehicle, last = (v && v.last) || {}, d = settings();
+    if (v && !F.kmTouched && last.km != null) F.km_out = last.km;
+    if (v && !F.fuelTouched && last.fuel != null) F.fuel_out = last.fuel;
+    nm('km_out').value = F.km_out ?? ''; nm('fuel_out').value = String(F.fuel_out ?? 100);
+    q('#raKmSrc').textContent = F.kmTouched && id ? '' : v ? (last.km != null ? `last reading: ${last.source}` : 'no reading on file — enter it (first record of this vehicle)') : '';
+    q('#raFuelSrc').textContent = F.fuelTouched && id ? '' : v ? (last.fuel != null ? `last reading: ${last.source}` : 'no fuel reading on file') : '';
+    if (!F.pol && v) F.pol = { km_limit_daily: v.km_limit_daily || d.km_day || 200, km_limit_month: v.km_limit_monthly || d.km_month || 4500, extra_km_rate: v.extra_km_rate ?? d.km_rate ?? 0.5, fuel_rate: d.fuel_rate ?? 18.25 };
+    if (F.pol) ['km_limit_daily', 'km_limit_month', 'extra_km_rate', 'fuel_rate'].forEach(k => { nm(k).value = F.pol[k] ?? ''; });
+    allowText();
+  }
+  function allowText() {
+    const el = q('#raAllow'); if (!el || !F.pol) return;
+    const ok = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at);
+    el.textContent = ok ? `Allowed for this period: ${allowedKm(F.pol, F.open_at, F.close_at).toLocaleString()} km · excess AED ${money(F.pol.extra_km_rate)}/km · fuel AED ${money(F.pol.fuel_rate)} per 5 % missing (+ VAT)` : '';
+  }
   function syncRate() {
     if (!F.basisTouched) { F.rate_basis = autoBasis(); nm('rate_basis').value = F.rate_basis; }
     if (!F.rateTouched || !rateOk) F.rate = vehRate();
@@ -213,7 +258,7 @@ async function resForm(id, preset = {}) {
     const vr = vehRate();
     q('#raRateHint').innerHTML = F.vehicle ? (vr ? `Vehicle rate: AED ${money(vr)} per ${F.rate_basis}${F.rate != null && Number(F.rate) !== vr ? ' · <b>agreed rate differs</b>' : ''}` : `<span class="ra-warn-t">The vehicle has no ${F.rate_basis} rate — enter the agreed rate</span>`) : 'Choose the vehicle';
     if (F.deposit == null && F.vehicle) { F.deposit = Number(F.vehicle.deposit_amount || 0); nm('deposit').value = F.deposit; }
-    if (F.km_out == null && F.vehicle && F.vehicle.odometer) { F.km_out = F.vehicle.odometer; nm('km_out').value = F.km_out; }
+    openingDefaults();
   }
   function paintSel() {
     const v = F.vehicle, c = F.customer;
@@ -309,7 +354,9 @@ async function resForm(id, preset = {}) {
       else if (t.dataset.veh) {
         const v = q('#raVehList')._list.find(x => String(x.id) === t.dataset.veh);
         if (!v.selectable) return Toast.warn(`${v.plate} can not be reserved`, v.reason || 'Only Available vehicles free for these dates can be chosen.');
-        F.vehicle = v; F.vehicleBad = ''; F.deposit = null; F.km_out = null; q('#raVehQ').value = ''; syncRate(); paintSel();
+        if ((F.kmTouched || F.fuelTouched) && F.vehicle && !(await Modal.confirm('Replace the opening mileage and fuel?', `The opening readings entered for ${esc(F.vehicle.plate)} are replaced by the last readings of ${esc(v.plate)}.`, 'Replace'))) return;
+        const hadVehicle = !!F.vehicle;
+        F.vehicle = v; F.vehicleBad = ''; F.deposit = null; F.km_out = null; F.kmTouched = false; F.fuelTouched = false; if (hadVehicle && !(F.polSaved)) F.pol = null; q('#raVehQ').value = ''; syncRate(); paintSel();
       }
       else if (t.dataset.cust) await pickCustomer(t.dataset.cust);
       else if (t.dataset.company) { const co = await API.call('cu_company_get', { p_id: Number(t.dataset.company) }); F.company = co.company; q('#raCustList').innerHTML = ''; paintSel(); }
@@ -330,17 +377,18 @@ async function resForm(id, preset = {}) {
   });
   dr.addEventListener('input', e => {
     const t = e.target;
-    if (t.name === 'open_at' || t.name === 'close_at') { F[t.name] = t.value; syncRate(); summary(); clearTimeout(vehTimer); vehTimer = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400); }
+    if (t.name === 'open_at' || t.name === 'close_at') { F[t.name] = t.value; syncRate(); summary(); allowText(); clearTimeout(vehTimer); vehTimer = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400); }
     if (t.name === 'rate') { F.rate = t.value === '' ? null : Number(t.value); F.rateTouched = true; syncRate(); summary(); }
     if (t.name === 'deposit') { F.deposit = Number(t.value || 0); summary(); }
-    if (t.name === 'km_out') F.km_out = t.value === '' ? null : Number(t.value);
+    if (t.name === 'km_out') { F.km_out = t.value === '' ? null : Number(t.value); F.kmTouched = true; q('#raKmSrc').textContent = 'entered by hand'; }
+    if (['km_limit_daily', 'km_limit_month', 'extra_km_rate', 'fuel_rate'].includes(t.name)) { F.pol = Object.assign({}, F.pol, { [t.name]: t.value === '' ? null : Number(t.value) }); allowText(); }
     if (t.dataset.xl != null) F.extras[+t.dataset.xl].label = t.value;
     if (t.dataset.xa != null) { F.extras[+t.dataset.xa].amount = t.value; summary(); }
   });
   dr.addEventListener('change', e => {
     const t = e.target;
     if (t.name === 'rate_basis') { F.rate_basis = t.value; F.basisTouched = true; F.rateTouched = false; syncRate(); summary(); }
-    if (t.name === 'fuel_out') F.fuel_out = Number(t.value);
+    if (t.name === 'fuel_out') { F.fuel_out = Number(t.value); F.fuelTouched = true; q('#raFuelSrc').textContent = 'entered by hand'; }
     if (t.dataset.xv != null) { F.extras[+t.dataset.xv].vat = t.checked; summary(); }
   });
   async function save(finalize, force) {
@@ -348,12 +396,17 @@ async function resForm(id, preset = {}) {
     if (!F.customer) return Toast.err('Choose or create the customer.');
     const data = { vehicle_id: F.vehicle.id, customer_id: F.customer.id, company_id: F.company ? F.company.id : null, drivers: F.drivers.map(d => d.id), open_at: F.open_at, close_at: F.close_at,
       rate_basis: F.rate_basis, rate: F.rate, deposit: F.deposit, extras: F.extras.filter(x => x.label || Number(x.amount)).map(x => ({ label: x.label || 'Other', amount: Number(x.amount || 0), vat: x.vat !== false })),
-      km_out: F.km_out, fuel_out: F.fuel_out, notes: nm('notes').value.trim(), status: nm('status').value, force: !!force };
+      km_out: F.km_out, fuel_out: F.fuel_out, notes: nm('notes').value.trim(), status: nm('status').value, force: !!force,
+      ...(F.pol && rateOk ? { km_limit_daily: F.pol.km_limit_daily, extra_km_rate: F.pol.extra_km_rate } : {}) };
     let saved;
     try { saved = await API.call('ra_reservation_save', { p_id: id || null, p_data: data }); }
     catch (e) {
       if (/CARYAATI_OPEN/.test(e.message)) { if (await Modal.confirm('Caryaati contract still open', e.message.replace(/.*CARYAATI_OPEN:\s*/, ''), 'Save anyway')) return save(finalize, true); return; }
       throw e;
+    }
+    // monthly allowance / fuel charge kept on the reservation (authorised users)
+    if (F.pol && rateOk && (Number(saved.km_limit_month) !== Number(F.pol.km_limit_month) || Number(saved.fuel_rate) !== Number(F.pol.fuel_rate))) {
+      saved = Object.assign(saved, await API.call('ra_policy_save', { p_kind: 'reservation', p_id: saved.id, p_data: { km_limit_month: F.pol.km_limit_month, fuel_rate: F.pol.fuel_rate } }));
     }
     S.res = null;
     Toast.ok(`${saved.res_no} saved`);
@@ -417,29 +470,34 @@ async function openRes(id) {
   const extras = (r.extras || []).filter(x => Number(x.amount));
   const sub = Number(c.rent) + extras.reduce((s, x) => s + Number(x.amount), 0), v = vat(c.rent) + extras.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
   const dr = Panel.open(Panel.head(`Reservation ${esc(r.res_no)}`, `${esc(r.customer.name)} · <span class="ra-plate">${esc(r.vehicle.plate)}</span>${esc([r.vehicle.make, r.vehicle.model].join(' '))}`,
-    `<span class="chip ${({ pending: 't-amber', confirmed: 't-teal', finalized: 't-indigo', cancelled: 't-slate' })[r.status]}">${r.status}</span>${catChip(c.category)}${r.agreement_no ? `<span class="chip t-indigo plain">→ ${esc(r.agreement_no)}</span>` : ''}`, 'calendar') + `
+    `${resStatusChip(r)}${catChip(c.category)}${r.agreement_no ? `<span class="chip t-indigo plain">→ ${esc(r.agreement_no)}</span>` : ''}`, 'calendar') + `
     <div class="dr-body">
       <div class="money-grid ra-money"><div class="money"><small>Period</small><b>${c.days} day(s)</b></div><div class="money"><small>Rent</small><b>${money(c.rent)}</b></div><div class="money"><small>Total incl. VAT</small><b>${money(sub + v)}</b></div><div class="money"><small>Deposit</small><b>${money(r.deposit)}</b></div></div>
       ${r.conflicts.length && active ? r.conflicts.map(x => `<div class="${x.block ? 'ra-err' : 'ra-warnbox'}">${x.kind === 'caryaati' ? `Caryaati contract ${esc(x.no)} (${esc(x.customer)}) is still open on this vehicle.` : x.kind === 'status' ? `Vehicle status: ${esc(x.status)}` : `Overlaps ${esc(x.no)} ${esc(x.customer)}`}</div>`).join('') : ''}
+      ${active ? `<div class="panel"><h4>${icon('flag')}Stage <span class="spacer"></span><small class="muted">${r.stage_at ? 'since ' + when(r.stage_at) : ''}</small></h4><div class="ra-stages">${Object.entries(RES_STAGE).map(([k, [tone, label]]) => `<button type="button" class="ra-stage ${(r.stage || r.status) === k ? 'on' : ''}" data-stage="${k}" ${can('ra.reservations', 'edit') ? '' : 'disabled'}>${label}</button>`).join('')}</div></div>` : ''}
       <div class="panel"><h4>${icon('clock')}Period &amp; rate</h4><dl class="kv"><dt>Opening</dt><dd>${dmyhm(r.open_at)}</dd><dt>Closing</dt><dd>${dmyhm(r.close_at)}</dd><dt>Duration</dt><dd>${c.days} day(s) · ${c.hours} h</dd>
         <dt>Agreed rate</dt><dd>AED ${money(r.rate)} per ${r.rate_basis}${r.rate_default != null && Number(r.rate) !== Number(r.rate_default) ? ` <span class="chip t-amber">vehicle rate ${money(r.rate_default)}</span>` : ''}</dd>
         ${extras.map(x => `<dt>${esc(x.label)}</dt><dd>AED ${money(x.amount)}${x.vat === false ? ' (no VAT)' : ''}</dd>`).join('')}
-        <dt>Handover</dt><dd>${r.km_out != null ? Number(r.km_out).toLocaleString() + ' km' : '—'} · fuel ${r.fuel_out != null ? r.fuel_out + '%' : '—'}</dd>${r.notes ? `<dt>Notes</dt><dd>${esc(r.notes)}</dd>` : ''}</dl></div>
+        <dt>Opening</dt><dd>${r.km_out != null ? Number(r.km_out).toLocaleString() + ' km' : '—'} · fuel ${r.fuel_out != null ? r.fuel_out + '%' : '—'}</dd>
+        <dt>Allowance</dt><dd>${allowedKm(r, r.open_at, r.close_at).toLocaleString()} km for this period · ${Number(r.km_limit_daily || 200)} km / 24 h · ${Number(r.km_limit_month || 4500).toLocaleString()} km / 30 days · excess AED ${money(r.extra_km_rate ?? 0.5)}/km · fuel AED ${money(r.fuel_rate ?? 18.25)} per 5 %</dd>${r.notes ? `<dt>Notes</dt><dd>${esc(r.notes)}</dd>` : ''}</dl></div>
       ${partyPanel(r)}
       <div class="panel"><h4>${icon('history')}History</h4>${timeline(r.events)}</div>
     </div>`,
-    `${active && can('ra.reservations', 'delete') ? '<button class="btn btn-sm ghost" data-a="cancel">Cancel reservation</button>' : ''}<span class="spacer"></span>
-     <button class="btn btn-sm" data-a="print">${icon('print')}Draft agreement</button>
+    `${active && can('ra.reservations', 'delete') ? '<button class="btn btn-sm ghost" data-a="cancel">Cancel</button><button class="btn btn-sm ghost" data-a="noshow">No-show</button>' : ''}<span class="spacer"></span>
+     <button class="btn btn-sm" data-a="print">${icon('print')}Print agreement</button>
      ${active && can('ra.reservations', 'edit') ? `<button class="btn btn-sm" data-a="edit">${icon('edit')}Edit</button>` : ''}
      ${active && can('ra.agreements', 'add') ? `<button class="btn btn-sm btn-primary" data-a="finalize">${icon('check')}Finalise</button>` : ''}
      ${r.agreement_id ? `<button class="btn btn-sm btn-primary" data-a="agr">Open ${esc(r.agreement_no)}</button>` : ''}`);
   dr.onclick = async e => {
-    const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    const d = { stage: e.target.closest('[data-stage]')?.dataset.stage };
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a && !d.stage) return;
     try {
       if (a === 'edit') return resForm(r.id);
       if (a === 'finalize') return finalizeRes(r);
       if (a === 'agr') return openAgr(r.agreement_id);
       if (a === 'print') return printAgreement(r, null, true);
+      if (a === 'noshow') { const v = await ask(`${r.res_no}: customer did not show up?`, '<label class="field"><span>Note</span><input class="input" name="reason" placeholder="e.g. no answer on the phone at delivery time"></label><p class="muted">The vehicle becomes free again for this period. No refund or charge is made automatically.</p>', 'Mark no-show'); if (!v) return; await API.call('ra_reservation_noshow', { p_id: r.id, p_reason: v.reason }); S.res = null; Toast.ok('Marked as no-show'); Panel.close(); route(true); return; }
+      if (d.stage) { await API.call('ra_reservation_stage', { p_id: r.id, p_stage: d.stage, p_note: '' }); S.res = null; Toast.ok(RES_STAGE[d.stage][1]); openRes(r.id); if (location.hash.startsWith('#/reservations')) { await loadRes(); renderRes($('#view-reservations')); } return; }
       if (a === 'cancel') { const v = await ask(`Cancel ${r.res_no}?`, '<label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Cancel reservation'); if (!v) return; await API.call('ra_reservation_cancel', { p_id: r.id, p_reason: v.reason }); S.res = null; Toast.ok('Reservation cancelled'); Panel.close(); route(true); }
     } catch (err) { Toast.err(err.message); }
   };
@@ -467,35 +525,45 @@ async function finalizeRes(r) {
 /* =============================== agreements =============================== */
 async function loadAgr() {
   const f = Object.assign({ view: S.view, renew_days: settings().renew_days }, S.f.q ? { q: S.f.q } : {}, S.f.from ? { from: S.f.from, date_field: S.f.date_field } : {}, S.f.to ? { to: S.f.to, date_field: S.f.date_field } : {},
-    S.f.category ? { category: S.f.category } : {}, S.f.overdue ? { overdue: true } : {});
+    S.f.category ? { category: S.f.category } : {}, S.f.overdue ? { overdue: true } : {}, S.f.pay ? { pay: S.f.pay } : {});
   const r = await API.call('ra_agreements_list', { p_f: f });
   S.agr = r.rows || []; S.counts = r.counts || {}; S.can = r.can || {}; S.settings = r.settings || {}; badges();
 }
+const activeF = () => { const f = S.f, out = [];
+  if (f.q) out.push(`“${f.q}”`); if (f.from || f.to) out.push(`${f.date_field === 'close' ? 'closing' : 'opening'} ${f.from ? dmy(f.from) : '…'} – ${f.to ? dmy(f.to) : '…'}`);
+  if (f.category) out.push(f.category === 'short' ? 'daily' : 'monthly'); if (f.pay) out.push(f.pay === 'due' ? 'balance to pay' : 'settled'); if (f.overdue) out.push('overdue');
+  return out; };
+async function applyF(el) { S.f = { ...S.fd }; await loadAgr(); renderAgr(el); const i = $('#agQ', el); if (i && S.f.q) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
 function renderAgr(el) {
+  if (!S.fd) S.fd = { ...S.f };
   const c = S.counts, rows = S.agr || [];
   const ren = S.view === 'renewals';
   el.innerHTML = `
     <div class="kpis ra-kpis">
       ${kpi('t-amber', 'clock', 'Due today / tomorrow', c.today || 0, 'returns, renewals, overdue', 'data-go="today"')}
       ${kpi('t-rose', 'alert', 'Overdue', c.overdue || 0, 'past the closing time, still open', 'data-overdue="1"')}
-      ${kpi('t-violet', 'refresh', 'Monthly renewals', c.renewals || 0, `ending within ${settings().renew_days} days`, 'data-go="renewals"')}
-      ${kpi('t-teal', 'key', 'Open contracts', c.open || 0, `${c.open_short || 0} short-term · ${c.open_monthly || 0} monthly`, 'data-go="open"')}
+      ${kpi('t-violet', 'refresh', 'Upcoming renewals', c.renewals || 0, `ending within ${settings().renew_days} days`, 'data-go="renewals"')}
+      ${kpi('t-teal', 'key', 'Open rentals', c.open || 0, `${c.open_short || 0} short-term · ${c.open_monthly || 0} monthly`, 'data-go="open"')}
     </div>
-    <div class="filters ra-filters">
-      <div class="ra-search">${icon('search')}<input id="agQ" type="search" placeholder="Agreement no., customer, mobile, e-mail, plate, make / model, company, ID…" value="${esc(S.f.q)}"></div>
-      <label><select class="select input-sm" data-f="date_field"><option value="open" ${S.f.date_field === 'open' ? 'selected' : ''}>Opening</option><option value="close" ${S.f.date_field === 'close' ? 'selected' : ''}>Closing</option></select>
-        <input class="input input-sm" type="date" data-f="from" value="${esc(S.f.from)}" title="From"><input class="input input-sm" type="date" data-f="to" value="${esc(S.f.to)}" title="To"></label>
-      <label><select class="select input-sm" data-f="category"><option value="">Daily / weekly + monthly</option><option value="short" ${S.f.category === 'short' ? 'selected' : ''}>Daily / weekly</option><option value="monthly" ${S.f.category === 'monthly' ? 'selected' : ''}>Monthly</option></select></label>
-      <label class="ra-chk"><input type="checkbox" data-f="overdue" ${S.f.overdue ? 'checked' : ''}>Overdue only</label>
-      ${S.f.q || S.f.from || S.f.to || S.f.category || S.f.overdue ? '<button class="btn btn-xs ghost" data-clear-f>Clear filters</button>' : ''}
+    <div class="filters ra-filters" id="agFilters">
+      <div class="ra-search">${icon('search')}<input id="agQ" type="search" placeholder="Contract no. (CNo-…), reservation no., customer, mobile, e-mail, plate, model, company…" value="${esc(S.fd.q)}"></div>
+      <label><select class="select input-sm" data-f="date_field"><option value="open" ${S.fd.date_field === 'open' ? 'selected' : ''}>Opening date</option><option value="close" ${S.fd.date_field === 'close' ? 'selected' : ''}>Closing date</option></select>
+        <input class="input input-sm" type="date" data-f="from" value="${esc(S.fd.from)}" title="From"><input class="input input-sm" type="date" data-f="to" value="${esc(S.fd.to)}" title="To"></label>
+      <label><select class="select input-sm" data-f="category"><option value="">Daily + monthly</option><option value="short" ${S.fd.category === 'short' ? 'selected' : ''}>Daily</option><option value="monthly" ${S.fd.category === 'monthly' ? 'selected' : ''}>Monthly</option></select></label>
+      <label><select class="select input-sm" data-f="pay"><option value="">Any payment status</option><option value="due" ${S.fd.pay === 'due' ? 'selected' : ''}>Balance to pay</option><option value="settled" ${S.fd.pay === 'settled' ? 'selected' : ''}>Settled</option></select></label>
+      <label class="ra-chk"><input type="checkbox" data-f="overdue" ${S.fd.overdue ? 'checked' : ''}>Overdue only</label>
+      <button class="btn btn-sm btn-primary" data-apply-f>${icon('filter')}Apply filters</button>
+      ${activeF().length ? '<button class="btn btn-sm ghost" data-clear-f>Clear</button>' : ''}
+      <span class="ra-unapplied" id="agUnapplied" hidden>Changes not applied yet</span>
     </div>
+    ${activeF().length ? `<div class="ra-active-f">Filters: ${activeF().map(x => `<span class="chip sm t-indigo">${esc(x)}</span>`).join('')}</div>` : ''}
     <div id="agTable"></div>`;
   const edit = S.can.edit;
   const t = new DataTable($('#agTable', el), { title: AG_VIEWS[S.view][0], exportName: `agreements_${S.view}`, rowKey: r => r.id, pageSize: 50, psKey: 'ra_ps', search: false, selectable: ren && edit,
     canExport: !!S.can.export, bulk: ren && edit ? '<button class="btn btn-xs btn-primary" data-bulk="prepare">Prepare renewals (+30 days)</button><button class="btn btn-xs" data-bulk="mail">E-mail renewals (send all)</button>' : '',
     sort: { key: 'close_at', dir: S.view === 'closed' || S.view === 'all' ? 'desc' : 'asc' },
     columns: [
-      { key: 'agreement_no', label: 'Agreement', html: r => `<b class="mono">${esc(r.agreement_no)}</b><span class="ra-sub">${r.res_no ? esc(r.res_no) : ''}${r.version > 1 ? ` · v${r.version}` : ''}</span>` },
+      { key: 'agreement_no', label: 'Contract', html: r => `<b class="mono">${esc(r.agreement_no)}</b><span class="ra-sub">${r.res_no ? esc(r.res_no) : ''}${r.version > 1 ? ` · v${r.version}` : ''}</span>` },
       { key: 'customer', label: 'Customer', html: r => `<span class="ra-name">${esc(r.customer.name)}</span><span class="ra-sub">${esc(r.company ? r.company.name : r.customer.mobile ? '+' + r.customer.mobile : '')}</span>`, get: r => r.customer.name },
       { key: 'vehicle', label: 'Vehicle', html: r => `<span class="ra-plate">${esc(r.vehicle.plate)}</span><span class="ra-sub">${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))}</span>`, get: r => r.vehicle.plate },
       { key: 'open_at', label: 'Opened', html: r => `<span class="mono">${dmyhm(r.open_at)}</span>` },
@@ -508,13 +576,17 @@ function renderAgr(el) {
   t.setRows(rows);
   el.onclick = async e => {
     const go = e.target.closest('[data-go]'); if (go) { location.hash = '#/agreements/' + go.dataset.go; return; }
-    if (e.target.closest('[data-overdue]')) { S.f.overdue = true; location.hash = '#/agreements/open'; route(); return; }
-    if (e.target.closest('[data-clear-f]')) { S.f = { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false }; await loadAgr(); renderAgr(el); return; }
+    if (e.target.closest('[data-overdue]')) { location.hash = '#/agreements/overdue'; return; }
+    if (e.target.closest('[data-apply-f]')) return applyF(el);
+    if (e.target.closest('[data-clear-f]')) { S.f = { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '' }; S.fd = { ...S.f }; await loadAgr(); renderAgr(el); return; }
     const b = e.target.closest('[data-bulk]');
     if (b) { const sel = t.selectedRows(); if (!sel.length) return Toast.warn('Select agreements first.'); try { if (b.dataset.bulk === 'prepare') await prepareRenewals(sel); else await mailRenewals(sel); } catch (err) { Toast.err(err.message); } }
   };
-  el.onchange = async e => { const k = e.target.dataset.f; if (!k) return; S.f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; await loadAgr(); renderAgr(el); };
-  let tm; $('#agQ', el).oninput = e => { clearTimeout(tm); tm = setTimeout(async () => { S.f.q = e.target.value.trim(); await loadAgr(); renderAgr(el); const i = $('#agQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 400); };
+  // filters are chosen first and run together with Apply (or Enter in the search box)
+  const dirty = () => { const u = $('#agUnapplied', el); if (u) u.hidden = JSON.stringify(S.fd) === JSON.stringify(S.f); };
+  el.onchange = e => { const k = e.target.dataset.f; if (!k) return; S.fd[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; dirty(); };
+  $('#agQ', el).oninput = e => { S.fd.q = e.target.value.trim(); dirty(); };
+  $('#agQ', el).onkeydown = e => { if (e.key === 'Enter') applyF(el); };
 }
 
 /* =============================== agreement panel =============================== */
@@ -555,6 +627,14 @@ async function openAgr(id, tab = 'overview') {
       if (act === 'renew') return renewForm(a);
       if (act === 'close') return closeForm(a);
       if (act === 'addinv') return extraInvoice(a);
+      if (act === 'policy') {
+        const v = await ask(`Mileage & fuel terms · ${a.agreement_no}`, `<div class="ra-grid2"><label class="field"><span>KM per 24 h</span><input class="input" type="number" name="km_limit_daily" value="${a.km_limit_daily ?? ''}"></label><label class="field"><span>KM per 30 days</span><input class="input" type="number" name="km_limit_month" value="${a.km_limit_month ?? ''}"></label>
+          <label class="field"><span>Excess km AED / km</span><input class="input" type="number" step="0.01" name="extra_km_rate" value="${a.extra_km_rate ?? ''}"></label><label class="field"><span>Fuel AED per 5 %</span><input class="input" type="number" step="0.01" name="fuel_rate" value="${a.fuel_rate ?? ''}"></label></div>
+          <label class="field"><span>Reason *</span><input class="input" name="reason"></label>`, 'Save terms');
+        if (!v) return; if (!v.reason.trim()) return Toast.err('Enter the reason.');
+        await API.call('ra_policy_save', { p_kind: 'agreement', p_id: a.id, p_data: { km_limit_daily: Number(v.km_limit_daily), km_limit_month: Number(v.km_limit_month), extra_km_rate: Number(v.extra_km_rate), fuel_rate: Number(v.fuel_rate), reason: v.reason } });
+        Toast.ok('Terms saved for this contract'); return reopen(id, 'overview');
+      }
       if (act === 'cancel') { const v = await ask(`Cancel ${a.agreement_no}?`, '<p class="muted">Only possible without posted payments. Its invoices are voided; everything stays in the history.</p><label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Cancel agreement'); if (!v) return; await API.call('ra_agreement_cancel', { p_id: a.id, p_reason: v.reason }); Toast.ok('Agreement cancelled'); return reopen(id); }
     } catch (err) { Toast.err(err.message); }
   };
@@ -569,7 +649,8 @@ function agTab(a, k) {
       <div class="panel"><h4>${icon('clock')}Rental</h4><dl class="kv"><dt>Opened</dt><dd>${dmyhm(a.open_at)}</dd><dt>Closes</dt><dd>${dmyhm(a.close_at)}${a.first_close_at !== a.close_at ? ` <small class="muted">(first period to ${dmyhm(a.first_close_at)})</small>` : ''}</dd>
         <dt>Duration</dt><dd>${D().daysOf(a.open_at, a.close_at)} day(s) · ${Math.round(hoursBetween(a.open_at, a.close_at))} h · ${a.category === 'monthly' ? 'monthly' : 'short-term'}</dd>
         <dt>Agreed rate</dt><dd>AED ${money(a.rate)} per ${a.rate_basis}</dd>${extras.map(x => `<dt>${esc(x.label)}</dt><dd>AED ${money(x.amount)}</dd>`).join('')}
-        <dt>Handover</dt><dd>${a.km_out != null ? Number(a.km_out).toLocaleString() + ' km' : '—'} · fuel ${a.fuel_out != null ? a.fuel_out + '%' : '—'}${a.km_limit_daily ? ` · limit ${a.km_limit_daily} km/day` : ''}</dd>
+        <dt>Opening</dt><dd>${a.km_out != null ? Number(a.km_out).toLocaleString() + ' km' : '—'} · fuel ${a.fuel_out != null ? a.fuel_out + '%' : '—'}</dd>
+        <dt>Allowance</dt><dd>${allowedKm(a, a.open_at, a.close_at).toLocaleString()} km for this period (${Number(a.km_limit_daily || 200)} km / 24 h · ${Number(a.km_limit_month || 4500).toLocaleString()} km / 30 days) · excess AED ${money(a.extra_km_rate ?? 0.5)}/km · fuel AED ${money(a.fuel_rate ?? 18.25)} per 5 % (+ VAT)${a.status === 'open' && S.can.rates ? ' <button class="btn btn-xs ghost" data-a="policy">Change</button>' : ''}</dd>
         ${a.returned_at ? `<dt>Returned</dt><dd>${dmyhm(a.returned_at)} · ${a.km_in != null ? Number(a.km_in).toLocaleString() + ' km' : '—'} · fuel ${a.fuel_in != null ? a.fuel_in + '%' : '—'}${a.damage_notes ? `<br>${esc(a.damage_notes)}` : ''}</dd>` : ''}
         ${a.notes ? `<dt>Notes</dt><dd>${esc(a.notes)}</dd>` : ''}${a.cancel_reason ? `<dt>Cancelled</dt><dd>${esc(a.cancel_reason)}</dd>` : ''}</dl></div>
       ${partyPanel(a)}`;
@@ -771,6 +852,7 @@ async function closeForm(a) {
       <label class="field"><span>Actual return date &amp; time</span><input class="input" type="datetime-local" name="returned_at" value="${now}"></label>
       <label class="field"><span>Closing mileage (km)</span><input class="input" type="number" name="km_in" placeholder="${a.km_out ?? ''}"></label>
       <label class="field"><span>Closing fuel</span><select class="select" name="fuel_in">${fuelOpts(a.fuel_out ?? 100)}</select></label></div>
+      <small class="muted" id="clKm"></small>
       <label class="field"><span>Vehicle condition / damage notes</span><textarea class="input" name="damage_notes" rows="2" placeholder="Scratches, dents, interior, missing items…"></textarea></label></div>
     <div class="panel"><h4>${icon('receipt')}Closing charges <span class="spacer"></span><small class="muted">suggested from the agreement terms — check and change</small></h4><div id="clLines"></div>
       <div class="ra-presets">${['Damage', 'Cleaning', 'Smoking (min. AED 500)', 'Lost key', 'Early termination', 'Other'].map(p => `<button type="button" class="ra-preset" data-add="${p}">+ ${p}</button>`).join('')}</div></div>
@@ -778,18 +860,27 @@ async function closeForm(a) {
     <div class="panel"><h4>${icon('alert')}Fines &amp; Salik</h4><p class="muted" style="margin:0">${(a.fines || []).length} fine(s) and ${(a.salik || []).length} Salik trip(s) are assigned to this agreement so far (billed from Traffic Fines / Salik Trips). Fines and trips reported later are still matched to this agreement by date and time.</p></div></div>`,
     `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="clOk">Close rental</button>`, true);
   const nm = n => dr.querySelector(`[name="${n}"]`);
-  let lines = [], manual = [];
+  let lines = [], manual = [], removed = [], lastKey = '';
   const suggest = () => {
     const ret = nm('returned_at').value, kmIn = nm('km_in').value === '' ? null : Number(nm('km_in').value), fuelIn = Number(nm('fuel_in').value);
+    const key = [ret, kmIn, fuelIn].join('|'); if (key === lastKey) return; lastKey = key;   // readings unchanged: keep the edited charges
     const out = [];
     const late = hoursBetween(a.close_at, ret);
     if (late > 1) { const days = Math.ceil(late / 24 - 1e-9), perDay = Number(a.rate) / (DIV[a.rate_basis] || 1); out.push({ label: 'Extra time', detail: `Returned ${Math.round(late * 10) / 10} h after ${dmyhm(a.close_at)} · ${days} day(s) × AED ${money(perDay)}`, amount: Math.round(days * perDay * 100) / 100, vat: true, auto: true }); }
-    if (kmIn != null && a.km_out != null && a.km_limit_daily && a.extra_km_rate) {
-      const allowed = a.km_limit_daily * D().daysOf(a.open_at, ret), used = kmIn - a.km_out;
-      if (used > allowed) out.push({ label: 'Excess kilometres', detail: `${used.toLocaleString()} km driven, ${allowed.toLocaleString()} km allowed · ${(used - allowed).toLocaleString()} km × AED ${money(a.extra_km_rate)}`, amount: Math.round((used - allowed) * Number(a.extra_km_rate) * 100) / 100, vat: true, auto: true });
+    // excess mileage: driven − allowed for the whole period out (policy kept on the contract)
+    if (kmIn != null && a.km_out != null) {
+      const pol = { km_limit_daily: a.km_limit_daily || settings().km_day || 200, km_limit_month: a.km_limit_month || settings().km_month || 4500 };
+      const rate = Number(a.extra_km_rate ?? settings().km_rate ?? 0.5), allowed = allowedKm(pol, a.open_at, ret), used = kmIn - a.km_out;
+      if (used < 0) Toast.warn('The closing mileage is lower than the opening mileage', `${Number(a.km_out).toLocaleString()} km at the opening.`);
+      if (used > allowed) { const amt = Math.round((used - allowed) * rate * 100) / 100; out.push({ label: 'Excess mileage', detail: `${used.toLocaleString()} km driven (${Number(a.km_out).toLocaleString()} → ${kmIn.toLocaleString()}), ${allowed.toLocaleString()} km allowed · ${(used - allowed).toLocaleString()} km × AED ${money(rate)}`, amount: amt, calc: amt, vat: true, auto: true }); }
+      $('#clKm', dr).textContent = used >= 0 ? `${used.toLocaleString()} km driven · ${allowed.toLocaleString()} km allowed${used > allowed ? ` · ${(used - allowed).toLocaleString()} km over` : ' · within the allowance'}` : '';
     }
-    if (a.fuel_out != null && fuelIn < a.fuel_out) { const steps = Math.ceil((a.fuel_out - fuelIn) / 10); out.push({ label: 'Less fuel', detail: `${a.fuel_out}% out, ${fuelIn}% in · ${steps} × AED 40.00 per 10%`, amount: steps * 40, vat: true, auto: true }); }
-    lines = out;
+    // fuel: AED (fuel rate) per 5 % missing (a part of 5 % counts as 5 %)
+    if (a.fuel_out != null && fuelIn < a.fuel_out) {
+      const fr = Number(a.fuel_rate ?? settings().fuel_rate ?? 18.25), steps = Math.ceil((a.fuel_out - fuelIn) / 5 - 1e-9), amt = Math.round(steps * fr * 100) / 100;
+      out.push({ label: 'Fuel', detail: `${a.fuel_out}% at the opening, ${fuelIn}% at the return · ${a.fuel_out - fuelIn}% missing = ${steps} × AED ${money(fr)} per 5%`, amount: amt, calc: amt, vat: true, auto: true });
+    }
+    lines = out; removed = [];
     paint();
   };
   const paint = () => {
@@ -806,11 +897,22 @@ async function closeForm(a) {
   dr.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.add) { manual.push({ label: b.dataset.add.replace(/ \(.*/, ''), amount: /Smoking/.test(b.dataset.add) ? 500 : 0, vat: true }); paint(); }
-    if (b.dataset.cr) { const i = +b.dataset.cr; if (i < lines.length) lines.splice(i, 1); else manual.splice(i - lines.length, 1); paint(); }
+    if (b.dataset.cr) { const i = +b.dataset.cr; if (i < lines.length) { removed.push(lines[i]); lines.splice(i, 1); } else manual.splice(i - lines.length, 1); paint(); }
     if (b.id === 'clOk') {
       try {
-        const charges = all().filter(l => Number(l.amount)).map(l => ({ label: l.label || 'Other', detail: l.detail || '', amount: Number(l.amount), vat: l.vat !== false }));
-        await API.call('ra_agreement_close', { p_id: a.id, p_data: { returned_at: nm('returned_at').value, km_in: nm('km_in').value === '' ? null : Number(nm('km_in').value), fuel_in: Number(nm('fuel_in').value), damage_notes: nm('damage_notes').value.trim(), charges } });
+        const kmCheck = nm('km_in').value === '' ? null : Number(nm('km_in').value) - Number(a.km_out || 0);
+        if (kmCheck != null && (kmCheck < 0 || kmCheck > 15000) && !(await Modal.confirm('Check the closing mileage', `${kmCheck.toLocaleString()} km driven (${Number(a.km_out || 0).toLocaleString()} → ${Number(nm('km_in').value).toLocaleString()}). Is the closing mileage right?`, 'Yes, it is right'))) return;
+        // a calculated charge changed or removed needs a reason (kept on the invoice line / in the notes)
+        const changed = lines.filter(l => l.calc != null && Math.abs(Number(l.amount) - l.calc) > 0.005);
+        let reason = '';
+        if (changed.length || removed.length) {
+          const v = await ask('Reason for changing the calculated charges', `<p class="muted" style="margin:0 0 8px">${[...changed.map(l => `${esc(l.label)}: calculated AED ${money(l.calc)}, now AED ${money(l.amount)}`), ...removed.map(l => `${esc(l.label)}: calculated AED ${money(l.calc)}, removed`)].join('<br>')}</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>`, 'Continue');
+          if (!v) return; reason = String(v.reason || '').trim(); if (!reason) return Toast.err('Enter the reason.');
+        }
+        const charges = all().filter(l => Number(l.amount)).map(l => ({ label: l.label || 'Other', amount: Number(l.amount), vat: l.vat !== false,
+          detail: (l.detail || '') + (l.calc != null && Math.abs(Number(l.amount) - l.calc) > 0.005 ? ` · calculated AED ${money(l.calc)}, changed: ${reason}` : '') }));
+        const notes = [nm('damage_notes').value.trim(), removed.length ? `Calculated charges removed (${removed.map(l => `${l.label} AED ${money(l.calc)}`).join(', ')}): ${reason}` : ''].filter(Boolean).join('\n');
+        await API.call('ra_agreement_close', { p_id: a.id, p_data: { returned_at: nm('returned_at').value, km_in: nm('km_in').value === '' ? null : Number(nm('km_in').value), fuel_in: Number(nm('fuel_in').value), damage_notes: notes, charges } });
         Toast.ok(`${a.agreement_no} closed`, charges.length ? 'A closing invoice was made — post the payment when received.' : '');
         reopen(a.id, 'money');
       } catch (err) { Toast.err(err.message); }
@@ -851,10 +953,12 @@ async function printAgreement(a, _, draft) {
 /* =============================== settings =============================== */
 function renderSettings(el) {
   const s = settings(), ed = S.can.settings;
-  const f = (k, l, type = 'text', wide) => `<label class="field ${wide ? 'ra-wide' : ''}"><span>${l}</span><input class="input" type="${type}" data-k="${k}" value="${esc(s[k] ?? '')}" ${ed ? '' : 'disabled'}></label>`;
+  const f = (k, l, type = 'text', wide) => `<label class="field ${wide ? 'ra-wide' : ''}"><span>${l}</span><input class="input" type="${type}" ${type === 'number' ? 'step="any"' : ''} data-k="${k}" value="${esc(s[k] ?? '')}" ${ed ? '' : 'disabled'}></label>`;
   el.innerHTML = `<div class="card ra-settings"><h3>Monthly renewals</h3><div class="ra-grid2">${f('renew_days', 'Show monthly rentals ending within (days)', 'number')}${f('officer', 'Officer name printed on agreements (empty = the signed-in user)')}</div>
     <h3>Renewal e-mails</h3><div class="ra-grid2">${f('from', 'From (name &lt;address&gt;)', 'text', true)}${f('cc', 'Cc (separate with ;)', 'text', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('payment_text', 'How to pay (sentence in the e-mail)', 'text', true)}</div>
-    <h3>Rules</h3><p class="muted">One rental day = 24 hours (days = hours ÷ 24, rounded up). Under 720 hours = short-term (daily / weekly), 720 hours or more = monthly. Rent = agreed rate × days ÷ 1 / 7 / 30. VAT 5%. The agreed rate is kept on each reservation / agreement and never follows later changes of the vehicle rates.</p>
+    <h3>Mileage &amp; fuel (standard for new reservations)</h3><div class="ra-grid2">${f('km_day', 'KM allowed per 24-hour day (short-term)', 'number')}${f('km_month', 'KM allowed per 30 days (monthly)', 'number')}${f('km_rate', 'Excess mileage AED per km (+ VAT)', 'number')}${f('fuel_rate', 'Fuel charge AED per 5 % missing (+ VAT)', 'number')}</div>
+    <p class="muted">A vehicle's own allowance in the Vehicles Center is used first. Each reservation and contract keeps its own copy of these terms: changing them here affects new reservations only.</p>
+    <h3>Rules</h3><p class="muted">One rental day = 24 hours (days = hours ÷ 24, rounded up). Under 720 hours = short-term (daily), 720 hours or more = monthly. Rent = agreed rate × days ÷ 1 / 7 / 30. Allowed km: short-term = km per day × days; monthly = km per 30 days × days ÷ 30. Excess km and fuel (each 5 % or part of it) are charged at closing, plus VAT 5%. The agreed rate is kept on each reservation / contract and never follows later changes of the vehicle rates.</p>
     ${ed ? '<button class="btn btn-primary" id="raSaveSet">Save settings</button>' : ''}</div>`;
   const b = $('#raSaveSet', el);
   if (b) b.onclick = async () => { const v = Object.assign({}, S.settings); $$('[data-k]', el).forEach(i => { v[i.dataset.k] = i.type === 'number' ? Number(i.value || 0) : i.value.trim(); }); try { S.settings = await API.call('ra_settings_save', { p_value: v }); Toast.ok('Settings saved'); } catch (e) { Toast.err(e.message); } };

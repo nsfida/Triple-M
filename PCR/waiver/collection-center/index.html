@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Collection Center · PRS</title>
   <meta name="description" content="Cash Vault, Expenses, Received, daily collections reconciliation and reports">
-  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=38">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=39">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=38">
-  <link rel="stylesheet" href="css/cc.css?v=38">
+  <link rel="stylesheet" href="../assets/css/core.css?v=39">
+  <link rel="stylesheet" href="css/cc.css?v=39">
   <script>
     try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
@@ -18,7 +18,7 @@
 <body class="cc-page">
 
   <div id="boot" class="boot">
-    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=38" alt="PRS"></div>
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=39" alt="PRS"></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -227,6 +227,7 @@
             <button id="addRowButton" class="button button-primary" type="button">＋ Add row</button>
             <button id="deleteRowButton" class="button button-danger-quiet" data-keeps-selection type="button" disabled>Delete Selected Row</button>
             <button id="changeTypeExpensesButton" class="button button-outline hidden" data-keeps-selection type="button" title="Change the TYPE (Cash, Bank, Card…) of many rows at once. Shown when TYPE cells are selected.">⇄ Change type</button>
+            <button id="importHistoryButton" class="button button-outline" type="button" title="What each import created, completed (auth / ARN) and found in conflict">History</button>
             <button id="importReceiptsButton" class="button button-outline" type="button" title="Import RTA receipt PDFs (→ Expenses) or the day's Caryaati, payment-link and bank reports (→ Received)">⇪ Import</button>
           </div>
           <div class="toolbar-right">
@@ -539,8 +540,8 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../assets/js/core.js?v=38"></script>
-  <script src="js/shell.js?v=38"></script>
-  <script type="module" src="js/app.js?v=38"></script>
+  <script src="../assets/js/core.js?v=39"></script>
+  <script src="js/shell.js?v=39"></script>
+  <script type="module" src="js/app.js?v=39"></script>
 </body>
 </html>
