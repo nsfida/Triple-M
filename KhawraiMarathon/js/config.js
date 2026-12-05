@@ -4,11 +4,8 @@ window.KMR = {
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtvem5nd2x4d2ZzaXF5a3Via2h4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg1NjY5OTgsImV4cCI6MjA5NDE0Mjk5OH0.hSzPpT_fqya3VEoy6bfMJ87VCK78BEAlxDuM1UDacbE",
 
   // ---------------------------------------------------------------------------
-  // Race schedule (default values shown before the live settings load).
-  // The race was postponed on 13 Nov 2026 and rescheduled to Friday 04 Dec 2026,
-  // 04:00 PM Pakistan Time, at the same venue. nsfida can change all of this
-  // later from Admin > "Site updates" without editing any file; the database
-  // values (public.site_settings, migration 20261125_021) take priority.
+  // Season Three is now a read-only public archive. The historical event date
+  // remains available throughout the site; registration and countdown UI are off.
   // ---------------------------------------------------------------------------
   RACE: {
     START_AT: "2026-12-04T16:00:00+05:00",       // ISO time with the PKT offset
@@ -16,10 +13,18 @@ window.KMR = {
     REPORTING_NOTE: "Report at Railway Phatak, Khawrai Road by 03:00 PM, one hour before the start."
   },
 
-  // Public online registration. false = closed for the public (admins can still
-  // register runners). The database (public.registration_window) is authoritative;
-  // nsfida can reopen or close registration from Admin > "Site updates".
+  // Archive mode permanently disables public registration UI for this season.
   REGISTRATION_OPEN: false,
+  ARCHIVE: {
+    ENABLED: true,
+    COMPLETED_ON: "2026-12-04",
+    COMPLETED_LABEL: "Friday, 04 December 2026",
+    PODIUM: [
+      { place: "1st", title: "Champion", reg_no: "KMR3-0006" },
+      { place: "2nd", title: "Runner-up", reg_no: "KMR3-0019" },
+      { place: "3rd", title: "Third place", reg_no: "KMR3-0044" }
+    ]
+  },
   // Optional fixed cutoff while registration is open (ISO time with +05:00), or null.
   REGISTRATION_CUTOFF: null,
 

@@ -1,6 +1,5 @@
-/* Shared KMR-S3 registration UI (header button, in-page links and the top strip).
- * Presentation only: public.submit_registration and the Storage INSERT policies
- * (public.registration_window) remain the security boundary for public submissions.
+/* Shared KMR-S3 archive UI (header, retired registration links and the top strip).
+ * In archive mode, public registration entry points are removed from every route.
  *
  * Registration OPEN   -> everybody sees the Register button.
  * Registration CLOSED -> public visitors see a "Registration Closed" tag instead of
@@ -13,6 +12,7 @@
 
   const registration = window.KMRRegistration;
   if (!registration || !document.body) return;
+  const ARCHIVE_MODE = !!(window.KMR && window.KMR.ARCHIVE && window.KMR.ARCHIVE.ENABLED === true);
 
   const LOCK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></svg>';
 
@@ -70,7 +70,7 @@
     node.setAttribute("aria-label", "Latest race announcement");
     const safe = String(text).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     node.innerHTML = `<a class="kmr-ticker-link" href="${updatesHref}">
-        <span class="kmr-ticker-badge"><i aria-hidden="true"></i>UPDATE</span>
+        <span class="kmr-ticker-badge"><i aria-hidden="true"></i>${ARCHIVE_MODE ? "ARCHIVE" : "UPDATE"}</span>
         <span class="registration-notice-viewport" aria-hidden="true"><span class="registration-notice-track"><span>${safe}</span><span>${safe}</span></span></span>
         <span class="sr-only">${safe}. Open all updates and notices.</span>
       </a>`;
@@ -203,7 +203,28 @@
     syncTimer(open);
   }
 
-  window.KMRRegistrationUI = { refresh: apply };
+  if (ARCHIVE_MODE) {
+    function applyArchiveMode() {
+      document.documentElement.dataset.kmrMode = "archive";
+      document.documentElement.dataset.registrationState = "archived";
+      renderStrip(false);
+      document.querySelectorAll(".registration-cta, [data-reg-open-only], [data-reg-closed-only], [data-reg-admin-closed], [data-profile-register]").forEach(node => { node.hidden = true; });
+      document.querySelectorAll("a[href], a[data-kmr-reg-href]").forEach(anchor => {
+        if (isRegistrationLink(anchor) || anchor.hasAttribute("data-profile-register")) {
+          anchor.hidden = true;
+          anchor.setAttribute("aria-hidden", "true");
+          anchor.removeAttribute("href");
+        }
+      });
+    }
+    window.KMRRegistrationUI = { refresh: applyArchiveMode };
+    window.addEventListener("kmr:registration-change", applyArchiveMode);
+    window.addEventListener("kmr:site-state", applyArchiveMode);
+    applyArchiveMode();
+    return;
+  }
+
+  window.KMRRegistrationUI = { refresh: apply }; 
   window.addEventListener("kmr:registration-change", apply);
   window.addEventListener("kmr:site-state", apply);
 

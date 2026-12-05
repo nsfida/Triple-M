@@ -1,5 +1,5 @@
-/* KMR-S3 site state: race schedule, registration status, the updates feed and the
- * archived postponement notice. Shared by every public and admin route.
+/* KMR-S3 site state: archived race record, registration status, updates feed and the
+ * historical postponement notice. Shared by every public and admin route.
  *
  *  - Race date/time/venue come from public.site_settings (via public_site_state()),
  *    with js/config.js values as the default and a localStorage copy for instant paint.
@@ -8,12 +8,16 @@
  *  - [data-kmr-countdown] elements count down to the race start (PKT).
  *  - [data-kmr-updates] elements render the published updates from public.site_updates
  *    (built-in defaults are used if the table is not reachable yet).
- *  - The 13 Nov 2026 postponement notice is kept as an archived, read-only item.
+ *  - Season Three archive mode shows the completed event and confirmed podium.
+ *  - Public registration and live countdown UI are disabled in archive mode.
+ *  - The 13 Nov 2026 postponement notice remains available as historical reference.
  */
 (function () {
   "use strict";
   const C = window.KMR || {};
   const RACE = C.RACE || {};
+  const ARCHIVE = C.ARCHIVE || {};
+  const ARCHIVE_ENABLED = ARCHIVE.ENABLED === true;
   const script = document.currentScript || [...document.scripts].find(s => /site-state\.js/.test(s.src));
   const ROOT = script && script.src ? new URL("../", script.src).href : new URL("./", location.href).href;
   const asset = p => new URL(String(p || "").replace(/^\/+/, ""), ROOT).href;
@@ -32,41 +36,79 @@
     venue: RACE.VENUE || "Khawrai, Tehsil Jehangira, District Nowshera",
     reporting_note: RACE.REPORTING_NOTE || "",
     ticker_text: "",
-    registration_open: C.REGISTRATION_OPEN !== false,
+    registration_open: ARCHIVE_ENABLED ? false : C.REGISTRATION_OPEN !== false,
     registration_closes_at: C.REGISTRATION_CUTOFF || null
   };
   const NOTICE = C.ARCHIVED_NOTICE || {};
   const DEFAULT_UPDATES = [
     {
-      id: "default-rescheduled", slug: "race-rescheduled-2026-12-04", category: "schedule", is_pinned: true, is_archived: false,
-      published_on: "2026-11-25",
-      title: "New race date: Friday, 04 December 2026 at 04:00 PM",
-      summary: "Khawrai Marathon Race Season Three has been rescheduled. The race will be held on Friday, 04 December 2026 at 04:00 PM (Pakistan Time) at the same venue in Khawrai, Tehsil Jehangira.",
-      body: "The start point (Railway Phatak, Khawrai Road), the finish point (Government Boys School Khawrai) and the approximately 07 KM route are unchanged.\n\nAll registered runners keep their registration numbers. Please report to the start point by 03:00 PM, one hour before the official start, and follow the instructions of the organisers and marshals.",
-      link_url: "event-info/", link_label: "Event info & route"
+      id: "default-season-three-archive", slug: "season-three-completed-archive", category: "results", is_pinned: true, is_archived: false,
+      published_on: "2026-12-04",
+      title: "Khawrai Marathon Race Season Three · Event completed",
+      summary: "Season Three was held on Friday, 04 December 2026. The confirmed podium is 1st KMR3-0006, 2nd KMR3-0019 and 3rd KMR3-0044.",
+      body: `Khawrai Marathon Race Season Three took place on Friday, 04 December 2026 at Khawrai, Tehsil Jehangira, District Nowshera.
+
+The confirmed top three finishers are:
+1st place — KMR3-0006
+2nd place — KMR3-0019
+3rd place — KMR3-0044
+
+This website is now preserved as the Season Three archive. Public registration is closed. Visitors can explore the podium, participant directory, event route and season history.`,
+      link_url: "results/#podium", link_label: "View the Season Three podium"
     },
     {
-      id: "default-registration-closed", slug: "registration-closed", category: "registration", is_pinned: false, is_archived: false,
+      id: "default-rescheduled", slug: "race-rescheduled-2026-12-04", category: "schedule", is_pinned: false, is_archived: true,
       published_on: "2026-11-25",
-      title: "Online registration is now closed",
-      summary: "Public online registration for Season Three has closed. Runners who are already registered keep their entries and registration numbers.",
-      body: "No new public entries are accepted. You can check your entry in the public participants list.",
-      link_url: "participants/", link_label: "View participants"
+      title: "Earlier update: race date confirmed for 04 December 2026",
+      summary: "Historical schedule announcement issued before Season Three took place.",
+      body: "The race was rescheduled to Friday, 04 December 2026 at 04:00 PM (Pakistan Time), at the same venue in Khawrai, Tehsil Jehangira. The start point was Railway Phatak, Khawrai Road, and the finish point was Government Boys School Khawrai. The route was approximately 07 KM.",
+      link_url: "event-info/", link_label: "View archived event information"
+    },
+    {
+      id: "default-registration-closed", slug: "registration-closed", category: "registration", is_pinned: false, is_archived: true,
+      published_on: "2026-11-25",
+      title: "Earlier update: online registration closed",
+      summary: "Public registration was closed before race day. Existing entries were retained for the event.",
+      body: "This is a historical registration notice. Season Three has now been completed and the public registration route has been retired.",
+      link_url: "participants/", link_label: "View the participant archive"
     },
     {
       id: "default-postponed", slug: POSTPONEMENT_SLUG, category: "notice", is_pinned: false, is_archived: true,
       published_on: "2026-11-13",
-      title: "Official notice: race postponed",
-      summary: "District Sports Office Nowshera postponed the race previously scheduled for 15 November 2026 due to unavoidable circumstances, to be rescheduled at the same venue.",
-      body: "This notice has been superseded by the announcement of the new race date: Friday, 04 December 2026 at 04:00 PM.",
-      attachment_url: NOTICE.PDF_FILE || "assets/notice/KMR-S3-Postponement-Notice.pdf", attachment_label: "Download PDF notice"
+      title: "Earlier official notice: race postponed",
+      summary: "District Sports Office Nowshera postponed the race previously scheduled for 15 November 2026 due to unavoidable circumstances.",
+      body: "This original notice is retained for historical reference. Season Three was subsequently held on Friday, 04 December 2026.",
+      attachment_url: NOTICE.PDF_FILE || "assets/notice/KMR-S3-Postponement-Notice.pdf", attachment_label: "Download original PDF notice"
     }
   ];
 
   let state = Object.assign({}, DEFAULT_STATE, store.get(STATE_KEY) || {});
+  if (ARCHIVE_ENABLED) {
+    state.race_at = DEFAULT_STATE.race_at;
+    state.venue = DEFAULT_STATE.venue;
+    state.reporting_note = DEFAULT_STATE.reporting_note;
+    state.registration_open = false;
+    state.registration_closes_at = null;
+  }
+  function prepareArchiveUpdates(list) {
+    if (!ARCHIVE_ENABLED) return Array.isArray(list) ? list : DEFAULT_UPDATES;
+    const archiveItem = DEFAULT_UPDATES.find(u => u.slug === "season-three-completed-archive");
+    const legacyNotice = DEFAULT_UPDATES.find(u => u.slug === POSTPONEMENT_SLUG);
+    const rows = (Array.isArray(list) ? list : []).filter(u => u && u.slug !== archiveItem.slug).map(u =>
+      Object.assign({}, u, { is_archived: true, is_pinned: false })
+    );
+    // Keep the built-in historical notices visible even if the live updates table is empty
+    // or the original seed rows were never added. Remote records win when a slug matches.
+    DEFAULT_UPDATES.filter(u => u.slug !== archiveItem.slug).forEach(fallback => {
+      if (!rows.some(u => u.slug === fallback.slug)) rows.push(fallback);
+    });
+    if (legacyNotice && !rows.some(u => u.slug === legacyNotice.slug)) rows.push(legacyNotice);
+    return [archiveItem, ...rows];
+  }
   let updates = store.get(UPDATES_KEY);
   let updatesSource = Array.isArray(updates) ? "cache" : "default";
   if (!Array.isArray(updates)) updates = DEFAULT_UPDATES;
+  updates = prepareArchiveUpdates(updates);
 
   // ------------------------------------------------------------------ formatting (always PKT)
   const raceMs = () => { const t = Date.parse(state.race_at); return Number.isFinite(t) ? t : Date.parse(DEFAULT_STATE.race_at); };
@@ -91,7 +133,8 @@
     "race-datetime": () => `${pkt(raceMs(), { weekday: "long" })}, ${pkt(raceMs(), { day: "2-digit", month: "long", year: "numeric" })} · ${timeText(raceMs())} PKT`,
     "venue": () => state.venue || DEFAULT_STATE.venue,
     "reporting": () => state.reporting_note || DEFAULT_STATE.reporting_note,
-    "registration-status": () => (window.KMRRegistration && window.KMRRegistration.isOpen()) ? "Open" : "Closed"
+    "registration-status": () => (ARCHIVE_ENABLED ? "Archived" : ((window.KMRRegistration && window.KMRRegistration.isOpen()) ? "Open" : "Closed")),
+    "archive-status": () => ARCHIVE_ENABLED ? "Completed" : "Scheduled"
   };
   function applyFields(root) {
     (root || document).querySelectorAll("[data-kmr]").forEach(node => {
@@ -106,6 +149,7 @@
   }
 
   function tickerText(open) {
+    if (ARCHIVE_ENABLED) return "KHAWRAI MARATHON RACE SEASON THREE · EVENT COMPLETED 04 DECEMBER 2026 · PODIUM: 1ST KMR3-0006 · 2ND KMR3-0019 · 3RD KMR3-0044 · EXPLORE THE SEASON ARCHIVE";
     const custom = String(state.ticker_text || "").trim();
     if (custom) return custom.toUpperCase();
     return `NEW RACE DATE: KHAWRAI MARATHON RACE SEASON THREE · ${FIELDS["race-weekday-date"]().toUpperCase()} · ${FIELDS["race-time"]()} (PKT) · SAME VENUE: ${String(state.venue || "").toUpperCase()} · ` +
@@ -122,6 +166,10 @@
   }
   function renderCountdowns() {
     const nodes = document.querySelectorAll("[data-kmr-countdown]");
+    if (ARCHIVE_ENABLED) {
+      nodes.forEach(node => { node.hidden = true; node.setAttribute("aria-hidden", "true"); });
+      return false;
+    }
     if (!nodes.length) return false;
     const now = Date.now(), left = Math.max(0, raceMs() - now), ph = phase(now);
     const parts = { d: Math.floor(left / 86400000), h: Math.floor(left % 86400000 / 3600000), m: Math.floor(left % 3600000 / 60000), s: Math.floor(left % 60000 / 1000) };
@@ -262,7 +310,7 @@
         <div class="pp-dialog">
           <div class="pp-ribbon"><span class="pp-ribbon-live is-archived"><i aria-hidden="true"></i>EARLIER NOTICE · ${esc((NOTICE.NOTICE_DATE || "13 November 2026").toUpperCase())}</span>
             <button type="button" class="pp-close-x" data-pp-close aria-label="Close notice">×</button></div>
-          <div class="pp-superseded" role="note"><strong>Superseded.</strong> The race has been rescheduled to <span data-kmr="race-weekday-date"></span> at <span data-kmr="race-time"></span> (PKT), at the same venue.</div>
+          <div class="pp-superseded" role="note"><strong>Historical notice.</strong> The event was subsequently held on <span data-kmr="race-weekday-date"></span> at <span data-kmr="race-time"></span> (PKT), at the same venue.</div>
           ${noticePaperHTML("kmrArchivedNoticeTitle")}
           <div class="pp-actions">
             <a class="pp-btn pp-btn-primary" href="${pdf}" download="KMR-S3-Postponement-Notice.pdf">${ICON.file}Download PDF notice</a>
@@ -303,6 +351,13 @@
   // ------------------------------------------------------------------ live data
   function applyState(next, fromServer) {
     state = Object.assign({}, DEFAULT_STATE, state, next || {});
+    if (ARCHIVE_ENABLED) {
+      state.race_at = DEFAULT_STATE.race_at;
+      state.venue = DEFAULT_STATE.venue;
+      state.reporting_note = DEFAULT_STATE.reporting_note;
+      state.registration_open = false;
+      state.registration_closes_at = null;
+    }
     if (fromServer) store.set(STATE_KEY, state);
     if (window.KMRRegistration && typeof state.registration_open === "boolean") {
       window.KMRRegistration.setRemote(state.registration_open, state.registration_closes_at);
@@ -327,7 +382,12 @@
         .eq("is_published", true)
         .order("is_pinned", { ascending: false }).order("published_on", { ascending: false }).order("created_at", { ascending: false })
         .limit(100);
-      if (!error && Array.isArray(data)) { updates = data; updatesSource = "server"; store.set(UPDATES_KEY, data); renderUpdates(); }
+      if (!error && Array.isArray(data)) {
+        updates = prepareArchiveUpdates(data);
+        updatesSource = "server";
+        store.set(UPDATES_KEY, updates);
+        renderUpdates();
+      }
     } catch (_) {}
     return updates;
   }
@@ -347,6 +407,7 @@
   };
 
   function init() {
+    document.documentElement.dataset.kmrMode = ARCHIVE_ENABLED ? "archive" : "active";
     applyFields();
     startCountdowns();
     renderUpdates();

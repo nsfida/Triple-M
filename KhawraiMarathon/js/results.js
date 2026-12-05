@@ -8,6 +8,7 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
+  const ARCHIVE_MODE = !!(window.KMR && window.KMR.ARCHIVE && window.KMR.ARCHIVE.ENABLED === true);
   // Pre-race countdown: [data-kmr-countdown] in the hero is driven by js/site-state.js
   // (race date from public.site_settings, default 04 Dec 2026 04:00 PM PKT).
   const TOP_LIMIT = 25;                       // rows shown before "Show all"
@@ -31,7 +32,7 @@
     const h = Math.floor(value / 3600), m = Math.floor((value % 3600) / 60), s = Math.floor(value % 60);
     return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
   };
-  const statusLabel = s => ({ scheduled: 'Scheduled', in_progress: 'Race In Progress', completed: 'Race Completed', registered: 'Registered', running: 'Running', finished: 'Finished', dnf: 'Did Not Finish', dsq: 'Disqualified' }[s] || 'Status unavailable');
+  const statusLabel = s => ARCHIVE_MODE && s === 'running' ? 'Unresolved' : ({ scheduled: 'Scheduled', in_progress: 'Race In Progress', completed: 'Race Completed', registered: 'Registered', running: 'Running', finished: 'Finished', dnf: 'Did Not Finish', dsq: 'Disqualified' }[s] || 'Status unavailable');
   const dateTime = value => {
     if (!value) return '—';
     try { return new Intl.DateTimeFormat('en-PK', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(value)) + ' PKT'; }
@@ -52,6 +53,7 @@
 
   // ---------------------------------------------------------------- banner / hero
   function raceMode() {
+    if (ARCHIVE_MODE) return 'archive';
     const status = S.ctl && S.ctl.race_status || 'scheduled';
     return status === 'in_progress' ? 'live' : status === 'completed' ? (S.ctl.results_finalized_at ? 'final' : 'completed') : 'scheduled';
   }
@@ -75,6 +77,27 @@
 
   function renderControl() {
     const ctl = S.ctl || {};
+    if (ARCHIVE_MODE) {
+      document.body.dataset.raceMode = 'archive';
+      const hero = $('resultsHero'), live = $('liveBanner');
+      if (hero) hero.hidden = false;
+      if (live) live.hidden = true;
+      const badge = $('raceStatusBadge');
+      if (badge) { badge.textContent = 'Completed'; badge.className = 'results-status done'; }
+      const note = $('raceLiveNote');
+      if (note) note.textContent = 'Khawrai Marathon Race Season Three was completed on 04 December 2026. The confirmed top three finishers are shown below.';
+      const finalization = $('resultsFinalizationBanner');
+      if (finalization) finalization.hidden = true;
+      const pdfBtn = $('downloadResultsPdf');
+      if (pdfBtn) {
+        const available = S.loaded && S.board.length > 0 && ctl.race_status === 'completed';
+        pdfBtn.hidden = !available; pdfBtn.disabled = !available;
+        pdfBtn.title = available ? 'Download the stored results record' : 'No completed results record is currently available for PDF export';
+      }
+      renderViewers();
+      syncPresence();
+      return;
+    }
     const status = ctl.race_status || 'scheduled';
     const mode = raceMode();
     document.body.dataset.raceMode = mode;
@@ -240,7 +263,7 @@
 
     if (!visible.length) {
       const li = document.createElement('li'); li.className = 'lv-empty';
-      li.textContent = !S.loaded ? 'Loading live results…' : S.board.length ? 'No runner matches your search.' : 'Official results have not been published yet. Please check back during the race.';
+      li.textContent = !S.loaded ? 'Loading archived results…' : S.board.length ? 'No runner matches your search.' : (ARCHIVE_MODE ? 'No detailed runner results are available in the public archive yet. The confirmed podium is preserved above.' : 'Official results have not been published yet. Please check back during the race.');
       list.appendChild(li);
     }
     const more = $('lvMore');
@@ -259,11 +282,13 @@
     const c = S.banner && S.banner.c || {};
     const el = $('leaderboardSummary');
     if (!el) return;
-    const base = `${c.participants != null ? c.participants : S.board.length} runner${(c.participants != null ? c.participants : S.board.length) === 1 ? '' : 's'} · ${c.running || 0} running · ${c.finished || 0} finished`;
+    const base = ARCHIVE_MODE
+      ? `${S.board.length} result record${S.board.length === 1 ? '' : 's'} in the archive`
+      : `${c.participants != null ? c.participants : S.board.length} runner${(c.participants != null ? c.participants : S.board.length) === 1 ? '' : 's'} · ${c.running || 0} running · ${c.finished || 0} finished`;
     const ctl = S.ctl || {};
-    el.textContent = ctl.results_finalized_at ? `${base} · Official final standings.`
+    el.textContent = ARCHIVE_MODE ? `${base} · Confirmed podium published above.` : (ctl.results_finalized_at ? `${base} · Official final standings.`
       : ctl.race_status === 'completed' ? `${base} · Standings are provisional while organisers verify and finalize them.`
-      : ctl.race_status === 'in_progress' ? `${base} · Live positions are updated by race organisers.` : base;
+      : ctl.race_status === 'in_progress' ? `${base} · Live positions are updated by race organisers.` : base);
     const upd = $('lvUpdated');
     if (upd) upd.textContent = S.updatedAt ? 'Updated ' + timeOnly(S.updatedAt) : '';
   }
@@ -272,7 +297,9 @@
     S.connected = !!ok;
     ['liveConnection', 'lvConn'].forEach(id => {
       const node = $(id); if (!node) return;
-      node.textContent = S.connected ? 'Live updates connected' : 'Reconnecting…';
+      node.textContent = ARCHIVE_MODE
+        ? (S.connected ? 'Archive data connected' : 'Archive data unavailable')
+        : (S.connected ? 'Live updates connected' : 'Reconnecting…');
       node.classList.toggle('offline', !S.connected);
     });
   }
@@ -303,7 +330,18 @@
     S.bv = Number(b.bv || 0);
     S.updatedAt = b.updated_at || S.updatedAt;
     if (b.now) S.offset = new Date(b.now).getTime() - Date.now();
-    const board = (Array.isArray(b.board) ? b.board : []).map(toRow);
+    let board = (Array.isArray(b.board) ? b.board : []).map(toRow);
+    if (ARCHIVE_MODE && board.length) {
+      const podium = (window.KMR && window.KMR.ARCHIVE && Array.isArray(window.KMR.ARCHIVE.PODIUM))
+        ? window.KMR.ARCHIVE.PODIUM.slice(0, 3) : [];
+      const podiumMatches = podium.length === 3 && podium.every((winner, index) => {
+        const atPlace = board.filter(row => Number(row.place) === index + 1);
+        return atPlace.length === 1 && String(atPlace[0].reg_no || '').toUpperCase() === String(winner.reg_no || '').toUpperCase();
+      });
+      // The supplied podium is the archive's authoritative record. Do not publish
+      // a potentially conflicting database leaderboard until its top three match.
+      if (!podiumMatches) board = [];
+    }
     noteMoves(board);
     S.board = board; results = board; S.loaded = true;
     if (Array.isArray(b.feed)) S.feed = b.feed;

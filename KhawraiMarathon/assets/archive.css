@@ -1,0 +1,72 @@
+/* Season Three archive presentation layer. Additive and responsive; original page styles remain the base. */
+html[data-kmr-mode="archive"] [data-kmr-countdown],
+html[data-kmr-mode="archive"] .registration-countdown { display:none !important; }
+html[data-kmr-mode="archive"] .kmr-ticker-badge i,
+html[data-kmr-mode="archive"] .kmr-announce-kicker i { animation:none !important; }
+html[data-kmr-mode="archive"] .kmr-announce .kmr-reg-note { background:#e9f6ef; color:#176343; }
+.archive-complete-pill { display:inline-flex; align-items:center; gap:8px; min-height:34px; padding:7px 13px; border:1px solid rgba(201,245,106,.36); border-radius:999px; background:rgba(201,245,106,.12); color:#eaffc6; font-size:.67rem; font-weight:950; letter-spacing:.08em; white-space:nowrap; }
+.archive-complete-pill span { display:grid; place-items:center; width:18px; height:18px; border-radius:50%; background:#c9f56a; color:#143b2f; font-size:.72rem; }
+.archive-complete-block { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-top:16px; }
+.archive-complete-block>small { color:rgba(255,255,255,.7); font-size:.62rem; font-weight:950; letter-spacing:.13em; }
+.archive-complete-text { color:#e9f8d1; font-size:.9rem; font-weight:900; }
+.archive-podium { margin:24px 0 32px; scroll-margin-top:26px; }
+.archive-section-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; margin:30px 0 17px; }
+.archive-section-heading h2 { margin:4px 0 0; color:#173e35; font-size:clamp(1.45rem,3vw,2.1rem); line-height:1.14; letter-spacing:-.045em; }
+.archive-section-heading p { max-width:440px; margin:0; color:#64748b; font-size:.76rem; line-height:1.7; }
+.archive-section-kicker { color:#24815f; font-size:.62rem; font-weight:950; letter-spacing:.16em; text-transform:uppercase; }
+.archive-podium-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch; gap:14px; }
+.archive-podium-card { position:relative; display:flex; min-width:0; min-height:190px; flex-direction:column; align-items:center; justify-content:center; gap:9px; padding:23px 14px; overflow:hidden; border:1px solid #dce5e0; border-radius:20px; background:linear-gradient(155deg,#fff,#f7faf8); box-shadow:0 9px 24px rgba(17,48,38,.055); text-align:center; }
+.archive-podium-card::after { position:absolute; right:-45px; bottom:-55px; width:125px; height:125px; border-radius:50%; background:rgba(40,123,90,.045); content:""; pointer-events:none; }
+.archive-podium-card.archive-podium-first { border-color:#e7d8a1; background:linear-gradient(155deg,#fffdf4,#fff9df); }
+.archive-podium-card.archive-podium-second { border-color:#d8e0e8; background:linear-gradient(155deg,#fff,#f3f7fb); }
+.archive-podium-card.archive-podium-third { border-color:#e9d4c2; background:linear-gradient(155deg,#fffaf6,#fbefe6); }
+.archive-medal { position:relative; z-index:1; display:grid; place-items:center; width:43px; height:43px; border:1px solid rgba(28,57,47,.1); border-radius:50%; background:#f4e8b8; color:#735711; font-size:1.12rem; font-weight:1000; box-shadow:0 4px 14px rgba(62,48,10,.07); }
+.archive-podium-second .archive-medal { background:#e7edf2; color:#56697b; }
+.archive-podium-third .archive-medal { background:#f1d9c6; color:#8c4d26; }
+.archive-podium-card small,.archive-podium-card strong,.archive-podium-card>span:last-child { position:relative; z-index:1; }
+.archive-podium-card small { color:#6c7883; font-size:.62rem; font-weight:950; letter-spacing:.12em; }
+.archive-podium-card strong { color:#193f34; font-size:clamp(1.05rem,2.5vw,1.5rem); font-weight:1000; letter-spacing:.015em; overflow-wrap:anywhere; }
+.archive-podium-card>span:last-child { color:#718096; font-size:.68rem; font-weight:750; }
+.home-podium-preview { width:min(1180px,calc(100% - 48px)); margin:0 auto 56px; padding:0 0 12px; }
+.home-podium-preview .archive-section-heading { margin-top:0; }
+.home-podium-more { display:inline-flex; align-items:center; gap:8px; margin-top:16px; color:#176b4b; font-size:.78rem; font-weight:900; text-decoration:none; }
+.home-podium-more:hover { text-decoration:underline; }
+.archive-updates-status { display:flex; flex-direction:column; gap:7px; margin-top:18px; padding:18px 20px; border:1px solid #d8e9df; border-radius:16px; background:#f4faf6; }
+.archive-updates-status span { color:#23815c; font-size:.62rem; font-weight:950; letter-spacing:.15em; }
+.archive-updates-status strong { color:#173f35; font-size:1.15rem; }
+.archive-updates-status small { color:#61736a; font-size:.76rem; line-height:1.55; }
+.archive-standalone-page { min-height:100vh; background:#f4f7f6; }
+.archive-standalone { display:grid; min-height:calc(100vh - 170px); place-items:center; padding-top:38px; padding-bottom:48px; }
+.archive-standalone-card { width:min(100%,690px); padding:clamp(25px,5vw,48px); border:1px solid #dce8e0; border-radius:24px; background:#fff; box-shadow:0 16px 48px rgba(18,53,41,.08); text-align:center; }
+.archive-standalone-icon { display:grid; place-items:center; width:58px; height:58px; margin:18px auto 14px; border-radius:50%; background:#e8f6ee; color:#187049; font-size:1.65rem; font-weight:1000; }
+.archive-standalone-card h2 { margin:0; color:#173f35; font-size:clamp(1.65rem,4vw,2.45rem); letter-spacing:-.05em; }
+.archive-standalone-card p { max-width:545px; margin:13px auto 0; color:#62736c; font-size:.88rem; line-height:1.8; }
+.archive-standalone-actions { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:10px; margin-top:24px; }
+.archive-home-link { display:inline-flex; align-items:center; min-height:38px; padding:8px 12px; color:#176b4b; font-size:.78rem; font-weight:850; text-decoration:none; }
+.archive-home-link:hover { text-decoration:underline; }
+.results-public-route .archive-podium { margin-top:14px; }
+html[data-kmr-mode="archive"] .results-page .results-status.done { border-color:#b8dfc9; background:#e8f6ee; color:#176343; }
+html[data-kmr-mode="archive"] .results-page .results-countdown-label { display:none; }
+html[data-kmr-mode="archive"] .results-page .live-connection { border-color:#dbe7df; background:#f5faf6; color:#367354; }
+html[data-kmr-mode="archive"] .race-ctrl-bar .ctrl-start,
+html[data-kmr-mode="archive"] .race-ctrl-bar .ctrl-end,
+html[data-kmr-mode="archive"] .race-ctrl-bar .ctrl-reset,
+html[data-kmr-mode="archive"] .race-ctrl-bar .ctrl-full-reset { display:none !important; }
+@media (max-width:760px) {
+  .archive-section-heading { align-items:flex-start; flex-direction:column; gap:8px; }
+  .archive-podium-grid { gap:8px; }
+  .archive-podium-card { min-height:164px; padding:18px 8px; border-radius:15px; }
+  .archive-medal { width:36px; height:36px; }
+  .archive-podium-card small { font-size:.53rem; letter-spacing:.08em; }
+  .archive-podium-card strong { font-size:clamp(.88rem,3.6vw,1.1rem); }
+  .home-podium-preview { width:calc(100% - 30px); margin-bottom:36px; }
+}
+@media (max-width:380px) { .archive-podium-card { min-height:150px; } .archive-podium-card small { font-size:.48rem; } }
+
+/* Completed edition card uses a calm archival green, not an upcoming accent. */
+.season-card-completed { border-color:#cbded2 !important; background:linear-gradient(145deg,#fff 0%,#f3faf5 100%) !important; }
+.season-completed-label { color:#21805a !important; }
+.home-hero .home-live-dot { animation:none !important; }
+.archive-results-status { display:grid; justify-items:center; gap:5px; margin:2px 0 9px; padding:15px 18px; border:1px solid rgba(184,223,201,.38); border-radius:13px; background:rgba(232,246,238,.1); text-align:center; }
+.archive-results-status strong { color:#e5f8e9; font-size:1.15rem; font-weight:1000; letter-spacing:.12em; }
+.archive-results-status small { color:rgba(255,255,255,.68); font-size:.58rem; font-weight:900; letter-spacing:.14em; }

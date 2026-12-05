@@ -45,6 +45,7 @@
     if (sec == null || !Number.isFinite(Number(sec))) return '';
     const n = Number(sec); return [Math.floor(n / 3600), Math.floor((n % 3600) / 60), n % 60].map(v => String(v).padStart(2, '0')).join(':');
   };
+  const ARCHIVE_MODE = !!(window.KMR && window.KMR.ARCHIVE && window.KMR.ARCHIVE.ENABLED === true);
   const labelStatus = s => ({ scheduled: 'Scheduled', in_progress: 'Race In Progress', completed: 'Race Completed', registered: 'Registered', running: 'Running', finished: 'Finished', dnf: 'Did Not Finish', dsq: 'Disqualified' }[s] || s || '—');
   const formatTime = sec => sec == null ? '—' : secondsToTime(sec);
   const formatStamp = value => { if (!value) return 'Not recorded'; try { return new Intl.DateTimeFormat('en-PK', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(value)) + ' PKT'; } catch (_) { return new Date(value).toLocaleString(); } };
@@ -132,6 +133,15 @@
     }
     const saveControlButton = document.querySelector('#raceControlForm button[type="submit"]');
     if (saveControlButton) saveControlButton.disabled = busy;
+    if (ARCHIVE_MODE) {
+      ['raceStartNow', 'raceEndNow', 'raceResetScheduled', 'raceFullResetOpen'].forEach(id => { const node = $(id); if (node) { node.hidden = true; node.disabled = true; } });
+      if (statusSelect) { statusSelect.value = 'completed'; statusSelect.disabled = true; }
+      const announcement = $('announceWrap'); if (announcement) announcement.hidden = true;
+      const stateLabel = $('raceAdminCurrentStatus'); if (stateLabel) stateLabel.textContent = 'Completed · archived';
+      const badge = $('raceCtrlBadge'); if (badge) badge.textContent = 'Season archived';
+      const liveTitle = $('lpTitle'); if (liveTitle) liveTitle.textContent = 'Archived runner positions';
+      const lpSummary = $('lpSummary'); if (lpSummary) lpSummary.textContent = 'Review and correct the stored positions for the completed event.';
+    }
     if (finalized) drawMessage('Official results are finalized. Result edits are locked; only nsfida can reopen editing.', false);
   }
   async function finalizeResults() {
@@ -347,13 +357,15 @@
     const inRace = new Set(parts.map(r => r.registration_id));
     const missing = eligible.filter(r => !inRace.has(r.id) && !(results.find(x => x.registration_id === r.id && ['dnf', 'dsq'].includes(x.status)))).length;
 
-    $('lpSummary').textContent = total
-      ? `${total} runner${total === 1 ? '' : 's'} in the race · ${running} running · ${finishedCount} finished${finalized ? ' · results are finalized (locked)' : ''}`
-      : (status === 'scheduled' ? 'Start the race to give every confirmed runner a random starting position.' : 'No runners are in the race yet. Use “Add missing runners”.');
+    $('lpSummary').textContent = ARCHIVE_MODE
+      ? (total ? `${total} archived runner record${total === 1 ? '' : 's'} · ${running} unresolved · ${finishedCount} finished${finalized ? ' · official results are locked' : ''}` : 'No archived runner positions have been recorded yet.')
+      : total
+        ? `${total} runner${total === 1 ? '' : 's'} in the race · ${running} running · ${finishedCount} finished${finalized ? ' · results are finalized (locked)' : ''}`
+        : (status === 'scheduled' ? 'Start the race to give every confirmed runner a random starting position.' : 'No runners are in the race yet. Use “Add missing runners”.');
     const addBtn = $('lpAddMissing'), rankBtn = $('lpRankByTime'), finBtn = $('lpFinishAll');
     addBtn.hidden = !(status === 'in_progress' && missing > 0 && !finalized); addBtn.textContent = `＋ Add ${missing} missing runner${missing === 1 ? '' : 's'}`;
     rankBtn.hidden = !(timed >= 2 && !finalized);
-    finBtn.hidden = !(running > 0 && status !== 'scheduled' && !finalized);
+    finBtn.hidden = ARCHIVE_MODE || !(running > 0 && status !== 'scheduled' && !finalized);
     finBtn.textContent = `✓ Mark all ${running} running as finished`;
 
     const q = ($('lpSearch').value || '').trim().toLocaleLowerCase();
@@ -381,7 +393,7 @@
         if (refs.photo.dataset.src !== src) { refs.photo.dataset.src = src; refs.photo.classList.remove('missing'); refs.photo.setAttribute('src', src); }
         refs.name.textContent = runner.name; refs.reg.textContent = runner.reg_no;
         refs.status.className = 'lp-status ' + r.status;
-        refs.status.textContent = r.status === 'finished' ? (r.finish_time_seconds != null ? 'Finished · ' + formatTime(r.finish_time_seconds) : 'Finished') : 'Running';
+        refs.status.textContent = r.status === 'finished' ? (r.finish_time_seconds != null ? 'Finished · ' + formatTime(r.finish_time_seconds) : 'Finished') : (ARCHIVE_MODE ? 'Unresolved' : 'Running');
       }
       // enabled/disabled state is re-applied on every render (setBusy() toggles these controls too)
       const { refs: r2 } = rec;
@@ -396,7 +408,7 @@
     lpRows.forEach((rec, id) => { if (!seen.has(id)) lpRows.delete(id); });
     if (!shown.length) {
       const li = document.createElement('li'); li.className = 'lp-empty';
-      li.textContent = q ? 'No runner in the live list matches your search.' : status === 'scheduled' ? 'The race has not started. Press “Start race now” to set every confirmed runner to Running with a random starting position.' : 'No runners are Running or Finished yet.';
+      li.textContent = ARCHIVE_MODE ? (q ? 'No archived runner result matches your search.' : 'No archived runner positions are available.') : q ? 'No runner in the live list matches your search.' : status === 'scheduled' ? 'The race has not started. Press “Start race now” to set every confirmed runner to Running with a random starting position.' : 'No runners are Running or Finished yet.';
       list.appendChild(li);
     }
   }
@@ -406,7 +418,7 @@
     if (isFinalized()) return drawMessage('Official results are finalized. Ask nsfida to reopen editing before changing positions.', true);
     const row = results.find(r => r.registration_id === registrationId);
     const runner = runnerOf(registrationId);
-    if (!row || row.current_position == null || !runner) return drawMessage('Only runners who are Running or Finished have a position. Mark the runner Running first.', true);
+    if (!row || row.current_position == null || !runner) return drawMessage(ARCHIVE_MODE ? 'Only archived runners with a saved position can be reordered.' : 'Only runners who are Running or Finished have a position. Mark the runner Running first.', true);
     const parts = participantRows(), n = parts.length, cur = row.current_position;
     const holder = new Map(parts.map(r => [r.current_position, runnerOf(r.registration_id)]));
     sheetState = { registrationId, cur, n, opener: document.activeElement };
@@ -449,7 +461,7 @@
     moveQueue = moveQueue.then(async () => {
       const { error } = await sb.rpc('admin_move_runner_position', { p_registration_id: registrationId, p_new_position: newPos });
       if (error) throw error;
-      drawMessage(`${runner.name} is now ${ordinal(newPos)}. Runners in between were shifted and the public live screen is updating.`);
+      drawMessage(ARCHIVE_MODE ? `${runner.name} is now ${ordinal(newPos)}. The archived standings have been updated.` : `${runner.name} is now ${ordinal(newPos)}. Runners in between were shifted and the public live screen is updating.`);
     }).catch(error => {
       drawMessage(`Could not move ${runner.name}: ${String(error && error.message ? error.message : 'unknown error').replace(/[.\s]+$/, '')}. Showing the real order again.`, true);
     }).finally(() => {
@@ -533,6 +545,7 @@
   async function saveControl(statusOverride) {
     if (busy) return;
     const status = statusOverride || $('raceStatusAdmin').value;
+    if (ARCHIVE_MODE && status !== 'completed') return drawMessage('Season Three is archived. The race state cannot be restarted or reset.', true);
     if (!['scheduled', 'in_progress', 'completed'].includes(status)) { drawMessage('Choose a valid race state.', true); return; }
     if (statusOverride === 'in_progress' && !confirm(control && control.race_status === 'scheduled' || !control ? `Start the race now?\n\n• every confirmed runner is set to Running\n• every runner gets a RANDOM starting position\n• the public live screen switches to the live banner` : 'Mark the marathon as IN PROGRESS again? Existing runner positions are kept.')) return;
     if (statusOverride === 'completed' && !confirm('Mark the marathon as COMPLETED? This will display Race Completed publicly.')) return;
@@ -565,6 +578,7 @@
   }
 
   async function resetRaceStatusOnly() {
+    if (ARCHIVE_MODE) return drawMessage('Season Three is archived. Reset controls are disabled to preserve the historical record.', true);
     if (busy) return;
     if (!(permissions && permissions.is_owner)) return drawMessage('Only nsfida can reset the race status.', true);
     if (!confirm('Reset race status only? The race will return to Scheduled, start/end timestamps and the public announcement will be cleared, but all saved runner results will remain.')) return;
@@ -580,6 +594,7 @@
   }
 
   function openFullResetDialog() {
+    if (ARCHIVE_MODE) return drawMessage('Season Three is archived. Deleting the historical result set is disabled.', true);
     const dialog = $('raceResetDialog');
     $('raceResetResultCount').textContent = `${results.length} saved result record${results.length === 1 ? '' : 's'} will be removed. All registrations and financial records will remain.`;
     $('raceResetConfirmText').value = '';
@@ -597,6 +612,7 @@
   }
 
   async function fullResetRaceSession() {
+    if (ARCHIVE_MODE) return drawMessage('Season Three is archived. The historical result set cannot be reset.', true);
     if (busy) return;
     const count = results.length;
     setBusy(true);

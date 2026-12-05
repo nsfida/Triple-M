@@ -10,6 +10,7 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const S = { ready: false, owner: false, updates: [], editing: null, migrationMissing: false, busy: false };
+  const ARCHIVE_MODE = !!(window.KMR && window.KMR.ARCHIVE && window.KMR.ARCHIVE.ENABLED === true);
   const CATS = [["schedule", "Race schedule"], ["announcement", "Announcement"], ["registration", "Registration"], ["notice", "Official notice"], ["results", "Results"], ["general", "General"]];
   const todayPKT = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const partsPKT = iso => {
@@ -38,7 +39,7 @@
       <p class="su-msg warn" id="suMigration" hidden></p>
       <div class="su-grid">
         <section class="su-card" aria-labelledby="suRaceTitle">
-          <div class="su-card-head"><span class="su-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg></span><div><h3 id="suRaceTitle">Race schedule</h3><p>Shown on Home, Event Info, Results, About, the top strip and the countdowns.</p></div></div>
+          <div class="su-card-head"><span class="su-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg></span><div><h3 id="suRaceTitle">Race schedule</h3><p>Historical event date and venue shown throughout the Season Three archive.</p></div></div>
           <form id="suRaceForm" class="su-form" novalidate>
             <div class="su-row2">
               <label>Race date<input type="date" id="suRaceDate" required></label>
@@ -54,7 +55,7 @@
         </section>
 
         <section class="su-card" aria-labelledby="suRegTitle">
-          <div class="su-card-head"><span class="su-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></svg></span><div><h3 id="suRegTitle">Public registration</h3><p>When closed, visitors see a “Registration Closed” tag. Admins can still add runners.</p></div></div>
+          <div class="su-card-head"><span class="su-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></svg></span><div><h3 id="suRegTitle">Public registration</h3><p>Public registration is permanently retired for this archived season.</p></div></div>
           <div class="su-reg-state" id="suRegState" data-state="closed"><span class="su-dot" aria-hidden="true"></span><div><strong id="suRegLabel">Closed</strong><small id="suRegSub">Public visitors cannot register.</small></div></div>
           <div class="su-reg-open" id="suRegOpenBox">
             <label>Reopen until <small>optional · blank = until further notice</small><input type="datetime-local" id="suRegUntil"></label>
@@ -121,6 +122,14 @@
     $("suRaceMeta").textContent = st.settings_updated_at ? "Last saved " + window.KMRSite.format.dateLabel(st.settings_updated_at) : "";
     previewTicker();
     fillRegistration(st);
+    if (ARCHIVE_MODE) {
+      ['suRaceDate', 'suRaceTime', 'suVenue', 'suReporting', 'suTicker', 'suRaceSave'].forEach(id => {
+        const node = $(id);
+        if (node) node.disabled = true;
+      });
+      const msg = $('suRaceMsg');
+      if (msg) { msg.hidden = false; msg.textContent = 'The event date and route are locked because Season Three is archived.'; }
+    }
   }
   function draftRaceIso() {
     const d = $("suRaceDate").value, t = $("suRaceTime").value;
@@ -134,16 +143,17 @@
     const f = window.KMRSite.format;
     const open = window.KMRRegistration && window.KMRRegistration.isOpen();
     $("suTickerPreview").textContent = Number.isFinite(ms)
-      ? `NEW RACE DATE: KHAWRAI MARATHON RACE SEASON THREE · ${f.pkt(ms, { weekday: "long" }).toUpperCase()}, ${f.pkt(ms, { day: "2-digit", month: "long", year: "numeric" }).toUpperCase()} · ${f.timeText(ms)} (PKT) · SAME VENUE: ${($("suVenue").value || st.venue).toUpperCase()} · ${open ? "ONLINE REGISTRATION IS OPEN" : "ONLINE REGISTRATION IS CLOSED · REGISTERED RUNNERS KEEP THEIR ENTRIES"}`
+      ? `KHAWRAI MARATHON RACE SEASON THREE · ARCHIVE · ${f.pkt(ms, { weekday: "long" }).toUpperCase()}, ${f.pkt(ms, { day: "2-digit", month: "long", year: "numeric" }).toUpperCase()} · ${f.timeText(ms)} (PKT) · SAME VENUE: ${($("suVenue").value || st.venue).toUpperCase()} · ${open ? "ONLINE REGISTRATION IS OPEN" : "EVENT COMPLETED · PUBLIC REGISTRATION RETIRED"}`
       : "";
   }
   async function saveRace(e) {
     e.preventDefault();
+    if (ARCHIVE_MODE) return note("suRaceMsg", "Season Three is archived. Event date and route settings are locked.", "bad");
     const iso = draftRaceIso(), venue = $("suVenue").value.trim();
     if (!iso) return note("suRaceMsg", "Choose the race date and start time.", "bad");
     if (venue.length < 3) return note("suRaceMsg", "Enter the venue.", "bad");
     const pretty = $("suRaceDate").value.split("-").reverse().join("-") + " at " + $("suRaceTime").value + " PKT";
-    if (!confirm(`Save the race schedule?\n\nRace start: ${pretty}\nVenue: ${venue}\n\nEvery page and countdown will show this immediately. If the race has not started, the Results page start time is moved too.`)) return;
+    if (!confirm(`Save the archived event details?\n\nRace start: ${pretty}\nVenue: ${venue}\n\nThe archived event date and venue will be updated across the website.`)) return;
     const btn = $("suRaceSave"); btn.disabled = true; note("suRaceMsg", "Saving…");
     try {
       const { data, error } = await sb.rpc("owner_save_site_settings", {
@@ -151,7 +161,7 @@
       });
       if (error) throw error;
       window.KMRSite.applyState(data); fillRace(window.KMRSite.state());
-      note("suRaceMsg", "Race schedule saved and published.", "ok");
+      note("suRaceMsg", "Archive event details saved and published.", "ok");
       toast("Race schedule saved.");
     } catch (err) { note("suRaceMsg", friendlyError(err), "bad"); }
     finally { btn.disabled = false; }
@@ -159,6 +169,15 @@
 
   // ------------------------------------------------------------------ registration
   function fillRegistration(st) {
+    if (ARCHIVE_MODE) {
+      $('suRegState').dataset.state = 'closed';
+      $('suRegLabel').textContent = 'Archived';
+      $('suRegSub').textContent = 'Season Three has concluded. Public registration cannot be reopened for this archived event.';
+      $('suRegOpenBox').hidden = true; $('suRegCloseBox').hidden = true;
+      $('suRegUntil').disabled = true; $('suRegOpen').disabled = true; $('suRegClose').disabled = true;
+      $('suRegMsg').hidden = false; $('suRegMsg').textContent = 'Public registration is locked in archive mode.';
+      return;
+    }
     const open = st.registration_open === true;
     $("suRegState").dataset.state = open ? "open" : "closed";
     $("suRegLabel").textContent = open ? "Open" : "Closed";
@@ -168,6 +187,7 @@
     $("suRegOpenBox").hidden = open; $("suRegCloseBox").hidden = !open;
   }
   async function setRegistration(open) {
+    if (ARCHIVE_MODE) return note('suRegMsg', 'Season Three is archived. Public registration cannot be reopened.', 'bad');
     let closesAt = null;
     if (open) {
       const v = $("suRegUntil").value;
