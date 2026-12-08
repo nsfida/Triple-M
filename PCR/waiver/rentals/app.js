@@ -282,7 +282,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=47', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=48', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -1878,7 +1878,7 @@ function renderSettings(el) {
   const s = settings(), ed = S.can.settings;
   const f = (k, l, type = 'text', wide) => `<label class="field ${wide ? 'ra-wide' : ''}"><span>${l}</span><input class="input" type="${type}" ${type === 'number' ? 'step="any"' : ''} data-k="${k}" value="${esc(s[k] ?? '')}" ${ed ? '' : 'disabled'}></label>`;
   el.innerHTML = `<div class="card ra-settings"><h3>Monthly renewals</h3><div class="ra-grid2">${f('renew_days', 'Show monthly rentals ending within (days)', 'number')}${f('officer', 'Officer name printed on agreements (empty = the signed-in user)')}</div>
-    <h3>Customer e-mails</h3><div class="ra-grid2">${f('from', 'From (name &lt;address&gt;)', 'text', true)}${f('cc', 'Cc (separate with ;)', 'text', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('payment_text', 'How to pay (sentence in the e-mail)', 'text', true)}</div>
+    <h3>Customer e-mails</h3><div class="ra-grid2">${f('from', 'From (name &lt;address&gt;)', 'text', true)}${f('cc', 'Cc (separate with ;)', 'text', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('payment_text', 'How to pay (sentence in the e-mail)', 'text', true)}${f('cu_sign_name', 'Signature for reminders, offers and greetings (Customers Base)')}</div>
     <h3>Payment links (batch file for the provider)</h3><div class="ra-grid2">${f('link_days', 'Link valid for (days)', 'number')}${f('link_time', 'Expiry time (HH:MM:SS)')}${f('link_order_name', 'Order name')}${f('link_message', 'Message on the payment page')}</div>
     <h3>Mileage &amp; fuel (standard for new reservations)</h3><div class="ra-grid2">${f('km_day', 'KM allowed per 24-hour day (short-term)', 'number')}${f('km_month', 'KM allowed per 30 days (monthly)', 'number')}${f('km_rate', 'Excess mileage AED per km (+ VAT)', 'number')}${f('fuel_rate', 'Fuel charge AED per 5 % missing (+ VAT)', 'number')}</div>
     <p class="muted">A vehicle's own allowance in the Vehicles Center is used first. Each reservation and contract keeps its own copy of these terms: changing them here affects new reservations only.</p>

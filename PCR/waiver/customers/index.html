@@ -6,18 +6,18 @@
   <title>Customers Base · PRS</title>
   <meta name="theme-color" content="#f97316">
   <meta name="description" content="PRS · Premium Rental Solution — customers, documents, companies and additional drivers">
-  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=47">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=48">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://vvkyhhnoezbafqsjdejp.supabase.co" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=47">
-  <link rel="stylesheet" href="customers.css?v=47">
+  <link rel="stylesheet" href="../assets/css/core.css?v=48">
+  <link rel="stylesheet" href="customers.css?v=48">
   <script>try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
 </head>
 <body>
   <div id="boot" class="boot">
-    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=47" alt="PRS"></div>
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=48" alt="PRS"></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -40,6 +40,10 @@
         <a href="#/customers/company" data-view="company"><svg viewBox="0 0 24 24"><use href="#i-building"/></svg><span>Company customers</span><em class="badge" data-badge="company"></em></a>
         <a href="#/incomplete" data-view="incomplete"><svg viewBox="0 0 24 24"><use href="#i-alert"/></svg><span>Incomplete profiles</span><em class="badge amber" data-badge="incomplete"></em></a>
         <a href="#/drivers" data-view="drivers"><svg viewBox="0 0 24 24"><use href="#i-steering"/></svg><span>Additional drivers</span><em class="badge" data-badge="drivers"></em></a>
+        <div class="nav-group">Messages</div>
+        <a href="#/reminders" data-view="reminders"><svg viewBox="0 0 24 24"><use href="#i-alert"/></svg><span>Document reminders</span></a>
+        <a href="#/campaigns" data-view="campaigns"><svg viewBox="0 0 24 24"><use href="#i-send"/></svg><span>Offers &amp; greetings</span></a>
+        <a href="#/rental-check" data-view="rental-check"><svg viewBox="0 0 24 24"><use href="#i-car"/></svg><span>Rental check (Caryaati)</span></a>
         <div class="nav-group">Companies</div>
         <a href="#/companies" data-view="companies"><svg viewBox="0 0 24 24"><use href="#i-building"/></svg><span>Companies</span><em class="badge" data-badge="companies"></em></a>
         <div class="nav-group">Data</div>
@@ -89,13 +93,18 @@
         <section class="view" id="view-import"></section>
         <section class="view" id="view-archived"></section>
         <section class="view" id="view-activity"></section>
+        <section class="view" id="view-reminders"></section>
+        <section class="view" id="view-campaigns"></section>
+        <section class="view" id="view-rental-check"></section>
       </div>
     </main>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-  <script src="../assets/js/core.js?v=47" defer></script>
-  <script src="countries.js?v=47" defer></script>
-  <script src="app.js?v=47" defer></script>
+  <script src="../assets/js/core.js?v=48" defer></script>
+  <script src="countries.js?v=48" defer></script>
+  <script src="app.js?v=48" defer></script>
+  <script src="../rentals/docs.js?v=48" defer></script>
+  <script src="outreach.js?v=48" defer></script>
 </body>
 </html>

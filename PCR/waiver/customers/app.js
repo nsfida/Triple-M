@@ -1242,6 +1242,7 @@ const Views = {
           ${c.notes ? `<div class="card"><div class="card-head"><h3>${icon('note')}Notes</h3></div><div class="card-body"><p class="cu-notes">${esc(c.notes)}</p></div></div>` : ''}
         </div>
       </div>`;
+    if (global.CuOutreach && !isDriver && !c.archived) global.CuOutreach.profile(el, c, row);   // v48: rentals + messages card, Message button
     const on = (sel, fn) => $$(sel, el).forEach(b => b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); fn(b, e); }));
     on('[data-edit]', () => Form.customer(c.id));
     on('[data-edit-tab]', b => Form.customer(c.id, { tab: b.dataset.editTab }));
@@ -1721,7 +1722,7 @@ function parseDelimited(text, delim) {
 }
 
 /* ------------------------------ start ------------------------------ */
-global.PCRCustomers = { S, Data, Views, Form, Import, Search, parsePhone, parseDate, missingOf };
+global.PCRCustomers = { S, Data, Views, VIEW_META, parseDelimited, Form, Import, Search, parsePhone, parseDate, missingOf, App, can, canC, docState, avatar, catChip, phoneText, DOCS, EXPIRY_SOON };
 // Other sections (Reservations) open the SAME customer / company forms — one form, one set of rules,
 // one database function (cu_save / cu_save_company). They set window.PCR_CUSTOMERS_EMBED before
 // loading this file; the Customers Base page itself does not start then.
