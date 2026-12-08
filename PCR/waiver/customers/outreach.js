@@ -516,6 +516,7 @@ async function rentalCheckView(el) {
     <div class="kpis mt">${[['t-sky', 'database', 'Caryaati contracts', sum.total, imp ? 'last import ' + ago(imp.created_at) + ' · ' + esc(imp.created_by || '') : 'not imported yet'], ['t-green', 'key', 'Open in Caryaati', sum.open, `${U.int(sum.open_matched)} linked to a customer`],
       ['t-amber', 'alert', 'Open, not linked', sum.open - sum.open_matched, 'link them to the right customer below'], ['t-violet', 'people', 'Customers with history', sum.customers, 'matched by mobile + name, e-mail or name']].map(k => `<div class="card kpi ${k[0]}"><div class="kpi-top"><span class="kpi-ico">${icon(k[1])}</span><span class="kpi-label">${k[2]}</span></div><div class="kpi-value">${U.int(k[3])}</div><div class="kpi-sub">${k[4]}</div></div>`).join('')}</div>
     ${M.canC('import') ? `<div class="card mt"><div class="card-body co-imp"><label class="dropzone co-drop" id="coDrop"><input type="file" accept=".xls,.xlsx,.csv,.txt" hidden><b>${icon('upload')}Choose the Contract Details file</b><small>ContractDetails_YYYYMMDD.xls — tab separated or Excel</small></label><div id="coImpStat" class="muted"></div></div></div>` : ''}
+    <div class="co-send mt"><a class="btn btn-sm" href="#/customers/all?rental=active">${icon('people')}Customers with an active rental</a><a class="btn btn-sm" href="#/customers/all?rental=caryaati">Active in Caryaati</a><a class="btn btn-sm" href="#/reminders">${icon('alert')}Their document reminders</a></div>
     <div id="coOpenT" class="mt"></div>`;
   const t = new DataTable($('#coOpenT', el), { title: 'Open Caryaati contracts', exportName: 'caryaati_open_contracts', rowKey: r => r.contract_no, pageSize: 50,
     columns: [
@@ -578,5 +579,5 @@ Object.assign(M.VIEW_META, {
   'rental-check': ['Rental check (Caryaati)', 'Which customers have a rental open in Caryaati — from the Contract Details report, kept apart']
 });
 Object.assign(M.Views, { reminders: remindersView, campaigns: campaignsView, 'rental-check': rentalCheckView });
-global.CuOutreach = { profile, compose, docIssues, OFFERS, GREETINGS };
+global.CuOutreach = { profile, compose, docIssues, OFFERS, GREETINGS, loadStats, stats: () => O.stats };
 })(window);

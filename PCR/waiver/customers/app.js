@@ -853,6 +853,11 @@ const Cols = {
   companies: { key: 'companies', label: 'Companies', html: c => c.companyNames.length ? c.companyNames.slice(0, 2).map(n => `<span class="chip sm plain t-violet">${esc(n)}</span>`).join(' ') + (c.companyNames.length > 2 ? ` <small class="muted">+${c.companyNames.length - 2}</small>` : '') : '<span class="muted">—</span>', get: c => c.companyNames.join(', '), sortGet: c => c.companyNames[0] || '' },
   profile: { key: 'complete', label: 'Profile', html: c => profileChip(c), get: c => c.complete ? 'Complete' : 'Missing: ' + missingList(c).join(', '), sortGet: c => (c.missing || []).length },
   docs: { key: 'docState', label: 'Documents', html: c => c.docState === 'expired' ? `<span class="chip sm t-rose" title="${esc(c.expired.join(', '))}">${c.expired.length} expired</span>` : c.docState === 'soon' ? `<span class="chip sm t-amber" title="${esc(c.expiring.join(', '))}">Expiring</span>` : c.docState === 'ok' ? '<span class="chip sm plain t-green">Valid</span>' : '<span class="muted">—</span>', get: c => c.docState },
+  // v48: active rental (open PRS rental or open Caryaati contract from the Rental check import)
+  rental: { key: 'rental', label: 'Rental', get: c => { const r = rentalOf(c); return r ? (r.active ? 'Active · ' + (r.ref || '') : r.n ? 'Last ' + String(r.last || '').slice(0, 10) : '') : ''; }, sortGet: c => { const r = rentalOf(c); return r ? (r.active ? 2e13 : 0) + (r.last ? new Date(r.last).getTime() : 0) : -1; },
+    html: c => { const r = rentalOf(c); if (!r) return '<span class="muted">—</span>';
+      if (r.active) return `<span class="chip sm t-green">Active</span><span class="cell-sub mono">${esc(String(r.ref || '').replace('Caryaati #', 'Caryaati '))}${r.until ? ' · to ' + U.fmtDate(String(r.until).slice(0, 10)) : ''}</span>`;
+      return r.n ? `<span class="muted small">${U.plural(r.n, 'rental')}</span><span class="cell-sub">last ${esc(ago(r.last))}</span>` : '<span class="muted">—</span>'; } },
   updated: { key: 'updated_at', label: 'Updated', type: 'date', html: c => `<span class="muted small nowrap" title="${esc(U.fmtTS(c.updated_at))}">${esc(ago(c.updated_at))}</span>`, sortGet: c => c.updated_at || '' },
   // hidden, for exports
   x: [
@@ -864,6 +869,9 @@ const Cols = {
   ]
 };
 const exportOk = () => canC('export');
+const rentalOf = c => { const m = global.CuOutreach && global.CuOutreach.stats(); return m ? (m.get(c.id) || { active: false, n: 0 }) : null; };
+const RENTAL_F = { active: ['Active rental (any)', r => r.active], caryaati: ['Active in Caryaati', r => r.active && r.src === 'caryaati'], prs: ['Active in PRS', r => r.active && r.src === 'prs'],
+  none: ['No active rental', r => !r.active], past: ['Rented before, not now', r => !r.active && r.n > 0], never: ['No rental on record', r => !r.n] };
 const openRow = c => { location.hash = '#/customer/' + c.id; };
 function kpi(tone, ic, label, value, sub, href) {
   return `<a class="card kpi click ${tone} cu-kpi" href="${href}"><div class="kpi-top"><span class="kpi-ico">${icon(ic)}</span><span class="kpi-label">${label}</span></div>
@@ -939,7 +947,7 @@ const Views = {
     const [tabRaw] = (parts[0] || 'all').split('?');
     const tab = LIST_TABS[tabRaw] ? tabRaw : 'all';
     const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
-    const f = S.filters.list = Object.assign({ nat: '', company: '', profile: '', docs: '', source: '' }, S.filters.list || {}, Object.fromEntries(qs.entries()));
+    const f = S.filters.list = Object.assign({ nat: '', company: '', profile: '', docs: '', source: '', rental: '' }, S.filters.list || {}, Object.fromEntries(qs.entries()));
     const base = Data.mains().filter(LIST_TABS[tab][2]);
     const nats = {}; base.forEach(c => { if (c.nationality) nats[c.nationality] = (nats[c.nationality] || 0) + 1; });
     const counts = Object.fromEntries(Object.entries(LIST_TABS).map(([k, t]) => [k, Data.mains().filter(t[2]).length]));
@@ -950,22 +958,30 @@ const Views = {
         <label>Company <select class="select" data-f="company"><option value="">All</option><option value="none" ${f.company === 'none' ? 'selected' : ''}>No company</option><option value="any" ${f.company === 'any' ? 'selected' : ''}>Any company</option>${S.companies.map(co => `<option value="${co.id}" ${String(f.company) === String(co.id) ? 'selected' : ''}>${esc(co.name)}</option>`).join('')}</select></label>
         <label>Profile <select class="select" data-f="profile"><option value="">All</option><option value="complete" ${f.profile === 'complete' ? 'selected' : ''}>Complete</option><option value="incomplete" ${f.profile === 'incomplete' ? 'selected' : ''}>Incomplete</option></select></label>
         <label>Documents <select class="select" data-f="docs"><option value="">All</option><option value="expired" ${f.docs === 'expired' ? 'selected' : ''}>Expired</option><option value="soon" ${f.docs === 'soon' ? 'selected' : ''}>Expiring in ${EXPIRY_SOON} days</option><option value="ok" ${f.docs === 'ok' ? 'selected' : ''}>All valid</option><option value="none" ${f.docs === 'none' ? 'selected' : ''}>No documents</option></select></label>
+        <label>Rental <select class="select" data-f="rental" data-rental-sel><option value="">All</option>${Object.entries(RENTAL_F).map(([k, x]) => `<option value="${k}" ${f.rental === k ? 'selected' : ''}>${x[0]}</option>`).join('')}</select></label>
         <label>Added <select class="select" data-f="source"><option value="">Any way</option><option value="import" ${f.source === 'import' ? 'selected' : ''}>Imported</option><option value="manual" ${f.source === 'manual' ? 'selected' : ''}>Added here</option></select></label>
         <span class="spacer"></span><button class="btn btn-sm btn-ghost" data-reset>${icon('x')}Clear filters</button>
       </div>
       <div id="cuTable"></div>`;
     const t = new DataTable($('#cuTable', el), {
       title: LIST_TABS[tab][0], exportName: 'customers_' + tab, rowKey: c => c.id, sort: { key: 'name', dir: 'asc' }, canExport: exportOk(), psKey: 'cu_ps', pageSize: 50,
-      columns: [Cols.customer, Cols.category, Cols.mobile, Cols.email, Cols.nationality, Cols.idDoc, Cols.licence, Cols.companies, Cols.profile, Cols.updated, ...Cols.x],
+      columns: [Cols.customer, Cols.category, Cols.rental, Cols.mobile, Cols.email, Cols.nationality, Cols.idDoc, Cols.licence, Cols.companies, Cols.profile, Cols.updated, ...Cols.x],
       onRowClick: openRow, emptyText: 'No customer matches these filters.'
     });
     const apply = () => {
       const rows = base.filter(c => (!f.nat || c.nationality === f.nat)
         && (!f.company || (f.company === 'none' ? !c.companies.length : f.company === 'any' ? c.companies.length : c.companies.includes(+f.company)))
         && (!f.profile || (f.profile === 'complete' ? c.complete : !c.complete))
-        && (!f.docs || c.docState === f.docs) && (!f.source || c.source === f.source));
+        && (!f.docs || c.docState === f.docs) && (!f.source || c.source === f.source)
+        && (!f.rental || !rentalOf(c) || RENTAL_F[f.rental][1](rentalOf(c))));
       t.setRows(rows);
     };
+    // rental information comes from the Rental check / PRS rentals; counts show in the Rental filter once loaded
+    if (global.CuOutreach) global.CuOutreach.loadStats().then(() => {
+      const sel = $('[data-rental-sel]', el); if (!sel || !el.isConnected) return;
+      sel.innerHTML = `<option value="">All</option>${Object.entries(RENTAL_F).map(([k, x]) => `<option value="${k}" ${f.rental === k ? 'selected' : ''}>${x[0]} (${U.int(base.filter(c => x[1](rentalOf(c))).length)})</option>`).join('')}`;
+      apply();
+    });
     $$('[data-f]', el).forEach(s => s.addEventListener('change', () => { f[s.dataset.f] = s.value; apply(); }));
     $('[data-reset]', el).addEventListener('click', () => { S.filters.list = {}; history.replaceState(null, '', '#/customers/' + tab); Views.customers(el, [tab]); });
     apply();
