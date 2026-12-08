@@ -31,7 +31,7 @@ const allowedKm = (pol, from, to) => { const h = hoursBetween(from, to), days = 
 
 const S = { me: null, can: {}, settings: {}, res: null, resView: 'active', resQ: '', agr: null, view: 'today', f: { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '' }, counts: {}, resCounts: {}, openId: null };
 const can = (area, action = 'view') => Perms.can(S.me, area, action);
-const settings = () => Object.assign({ km_day: 200, km_month: 4500, km_rate: 0.5, fuel_rate: 18.25, renew_days: 5, link_days: 5, link_time: '15:00:00', link_order_name: 'Rental Payment', link_message: '', from: 'Premium Car Rentals DMCC <contact@pcr.ae>', cc: 'billing@pcr.ae', sign_name: 'Accounts Department', sign_title: 'Premium Car Rentals DMCC', payment_text: '', officer: '' }, S.settings || {});
+const settings = () => Object.assign({ km_day: 200, km_month: 4500, km_rate: 0.5, fuel_rate: 18.25, renew_days: 3, link_days: 5, link_time: '15:00:00', link_order_name: 'Rental Payment', link_message: '', from: 'Premium Car Rentals DMCC <contact@pcr.ae>', cc: 'billing@pcr.ae', sign_name: 'Accounts Department', sign_title: 'Premium Car Rentals DMCC', payment_text: '', officer: '' }, S.settings || {});
 
 // libraries (self-hosted copies of the Collection Center)
 async function pdfLib() {
@@ -48,10 +48,12 @@ const AG_VIEWS = {
   renewals: ['Upcoming renewals', 'Monthly rentals ending soon — prepare the renewal, e-mail the customer, post the payment'],
   short: ['Daily rentals', 'Rentals shorter than 30 days (720 hours)'],
   monthly: ['Monthly rentals', 'Rentals of 30 days (720 hours) or more'],
-  open: ['Open rentals', 'Every rental with the vehicle still out'],
-  closed: ['Closed rentals', 'Returned vehicles — the balance shows whether the money side is settled'],
-  all: ['All rentals', 'Search and filter the rental history']
+  list: ['Rental agreements', 'Departing today — search every rental with the filters: date, open / closed, name, mobile, e-mail, plate…'],
+  // older links (#/agreements/open | closed | all) open the Rental agreements list with that status
+  open: ['Rental agreements', 'Open rentals'], closed: ['Rental agreements', 'Closed rentals'], all: ['Rental agreements', 'All rentals']
 };
+const todayIso = () => localIso(new Date()).slice(0, 10);
+const LIST_DEF = () => ({ q: '', status: '', date_field: 'open', from: todayIso(), to: todayIso(), category: '', overdue: false, pay: '' });
 
 /* =============================== routing =============================== */
 async function route(force) {
@@ -61,11 +63,20 @@ async function route(force) {
   if (v === 'dashboard' && !can('ra.agreements')) v = 'reservations';
   if (v === 'reservations' && !can('ra.reservations')) v = 'agreements';
   if (['dashboard', 'calendar'].includes(v) && !can('ra.agreements')) v = 'reservations';
-  if (!['agreements', 'reservations', 'settings', 'dashboard', 'calendar'].includes(v)) v = 'agreements';
-  if (v === 'agreements') S.view = AG_VIEWS[parts[1]] ? parts[1] : 'today';
+  if (v === 'payments' && !can('ra.payments')) v = 'agreements';
+  if (!['agreements', 'reservations', 'settings', 'dashboard', 'calendar', 'payments'].includes(v)) v = 'agreements';
+  if (v !== 'agreements') S.prevView = null;
+  if (v === 'agreements') {
+    let nv = AG_VIEWS[parts[1]] ? parts[1] : 'today';
+    if (['open', 'closed', 'all'].includes(nv)) { S.f = Object.assign(LIST_DEF(), { from: '', to: '', status: nv === 'all' ? '' : nv }); S.fd = { ...S.f }; S.prevView = 'list'; history.replaceState(null, '', '#/agreements/list'); nv = 'list'; }
+    // entering Rental agreements from another view: departures of today
+    if (nv === 'list' && S.prevView !== 'list') { S.f = LIST_DEF(); S.fd = { ...S.f }; }
+    if (nv !== 'list' && S.prevView === 'list') { S.f = { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '', status: '' }; S.fd = { ...S.f }; }
+    S.view = nv; S.prevView = nv;
+  }
   if (v === 'reservations') S.resView = RES_VIEWS[parts[1]] ? parts[1] : (parts[1] === 'new' ? S.resView || 'active' : 'active');
   // which section: reservations / rentals; the calendar and settings stay in the section they were opened from
-  if (v === 'reservations') S.sec = 'res'; else if (v === 'agreements' || v === 'dashboard') S.sec = 'agr';
+  if (v === 'reservations') S.sec = 'res'; else if (v === 'agreements' || v === 'dashboard' || v === 'payments') S.sec = 'agr';
   else if (!S.sec) { try { S.sec = sessionStorage.getItem('ra_sec') || ''; } catch (e) { /* */ } S.sec = S.sec || (can('ra.agreements') ? 'agr' : 'res'); }
   if (S.sec === 'agr' && !can('ra.agreements')) S.sec = 'res'; if (S.sec === 'res' && !can('ra.reservations')) S.sec = 'agr';
   try { sessionStorage.setItem('ra_sec', S.sec); } catch (e) { /* */ }
@@ -76,7 +87,7 @@ async function route(force) {
   const navKey = v === 'agreements' ? 'agr-' + S.view : v === 'reservations' ? 'res-' + S.resView : v;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === navKey));
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
-  const t = v === 'dashboard' ? ['Today', 'Deliveries, returns, collections and balances to collect'] : v === 'calendar' ? [S.sec === 'res' ? 'Availability calendar' : 'Fleet calendar', 'Every vehicle with its reservations and rentals'] : v === 'reservations' ? [RES_VIEWS[S.resView][0], RES_VIEWS[S.resView][1]] : v === 'settings' ? ['Settings', 'Renewal reminders and e-mails'] : AG_VIEWS[S.view];
+  const t = v === 'dashboard' ? ['Today', 'Deliveries, returns, collections and balances to collect'] : v === 'calendar' ? [S.sec === 'res' ? 'Availability calendar' : 'Fleet calendar', 'Every vehicle with its reservations and rentals'] : v === 'reservations' ? [RES_VIEWS[S.resView][0], RES_VIEWS[S.resView][1]] : v === 'settings' ? ['Settings', 'Renewal reminders and e-mails'] : v === 'payments' ? ['Customer payments', 'Cards, bank-transfer and payment-link receipts customers sent through their secure payment page'] : AG_VIEWS[S.view];
   $('#pageTitle').textContent = t[0]; $('#pageSub').textContent = t[1]; Shell.title(t[0]);
   const el = $('#view-' + v);
   try {
@@ -93,6 +104,7 @@ async function route(force) {
     else if (v === 'agreements') { el.innerHTML = el.innerHTML || skel(); await loadAgr(); renderAgr(el); }
     else if (v === 'dashboard') { el.innerHTML = el.innerHTML || skel(); if (S.can.edit === undefined) await loadAgr().catch(() => {}); await renderDash(el); }
     else if (v === 'calendar') { el.innerHTML = el.innerHTML || skel(); await renderCal(el); }
+    else if (v === 'payments') { el.innerHTML = el.innerHTML || skel(); if (S.can.edit === undefined) await loadAgr().catch(() => {}); await renderPayIn(el); }
     else { if (!S.agr && can('ra.agreements')) await loadAgr(); renderSettings(el); }
   } catch (e) {
     el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(/not set up|Could not find/i.test(e.message) ? 'Run migrations/SQL_017.sql in Supabase (SQL Editor → paste → Run), then reload.' : e.message)}</p></div>`;
@@ -282,7 +294,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=53', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=54', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -313,9 +325,17 @@ async function showSettlement(a) {
 }
 
 /* =============================== v41: files · notes · customer · exchange · condition =============================== */
-const ATT_CATS = [['id_doc', 'ID / passport'], ['licence', 'Driving licence'], ['agreement', 'Signed agreement'], ['invoice', 'Invoice / receipt'], ['payment', 'Payment proof'],
+const ATT_CATS = [['auth_form', 'Auth Form'], ['id_doc', 'ID / passport'], ['licence', 'Driving licence'], ['agreement', 'Signed agreement'], ['invoice', 'Invoice / receipt'], ['payment', 'Payment proof'],
   ['handover', 'Handover photos'], ['return', 'Return photos'], ['damage', 'Damage / accident'], ['police', 'Police report'], ['fine', 'Traffic fine'], ['exchange', 'Vehicle exchange'], ['other', 'Other']];
 const catName = k => (ATT_CATS.find(c => c[0] === k) || [k, k])[1];
+// a small ⋮ menu: items = [[html, 'data-x="…"', danger?]] — the buttons keep their data-* so the existing click handlers work
+const dots = (items, label = 'More actions') => { const it = items.filter(Boolean); if (!it.length) return '';
+  return `<span class="ra-dots"><button type="button" class="btn btn-xs ghost ra-dots-btn" data-dots aria-label="${esc(label)}" title="${esc(label)}">${icon('more')}</button><span class="ra-dots-menu" hidden>${it.map(([h, attr, danger]) => `<button type="button" ${attr} class="${danger ? 'danger' : ''}">${h}</button>`).join('')}</span></span>`; };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-dots]');
+  $$('.ra-dots-menu').forEach(m => { if (!b || m !== b.nextElementSibling) m.hidden = true; });
+  if (b) { e.preventDefault(); const m = b.nextElementSibling; m.hidden = !m.hidden; if (!m.hidden) { const r = b.getBoundingClientRect(); m.classList.toggle('up', r.bottom + 220 > window.innerHeight); } }
+}, true);
 const kb = n => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const areaOf = kind => (kind === 'reservation' ? 'ra.reservations' : 'ra.agreements');
 const b64of = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
@@ -361,6 +381,7 @@ async function fileBlob(id) {
   return { f, blob: new Blob([u], { type: f.mime }) };
 }
 let lastCat = 'id_doc';
+const fileExt = t => (/pdf/.test(t.mime) ? 'PDF' : /^image\//.test(t.mime) ? 'Photo' : (String(t.name).split('.').pop() || 'File').slice(0, 4).toUpperCase());
 const fileIcon = t => `<span class="ra-fext">${esc((t.name.split('.').pop() || 'file').slice(0, 4).toUpperCase())}</span>`;
 async function filesTab(box, kind, id, onChange) {
   box.innerHTML = '<div class="ra-loading">Loading files…</div>';
@@ -371,10 +392,9 @@ async function filesTab(box, kind, id, onChange) {
       <span class="spacer"></span><label class="ra-chk">Category <select class="select input-sm" data-fcat>${ATT_CATS.map(c => `<option value="${c[0]}" ${c[0] === lastCat ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></label>
       <small class="muted ra-wide">Photos are reduced to 2000 px (JPEG); PDFs and other files are compressed without loss. Up to 25 MB per file.</small><div class="ra-up" data-fprog></div></div>` : ''}
     <div class="ra-files">${list.map(t => `<div class="ra-file" data-fid="${t.id}">
-        <button type="button" class="ra-thumb" data-fview="${t.id}" title="Preview">${t.thumb ? `<img src="${t.thumb}" alt="">` : fileIcon(t)}</button>
-        <b title="${esc(t.name)}">${esc(t.name)}</b><span class="chip sm t-indigo plain">${esc(catName(t.category))}</span>
-        <small class="muted">${kb(t.size)}${t.orig_size > t.size ? ` (was ${kb(t.orig_size)})` : ''} · ${esc(t.created_by || '')} ${dmy(t.created_at)}</small>${t.remarks ? `<small>${esc(t.remarks)}</small>` : ''}
-        <div class="ra-fbtn"><button class="btn btn-xs ghost" data-fopen="${t.id}">Open</button><button class="btn btn-xs ghost" data-fdl="${t.id}">Download</button>${edit ? `<button class="btn btn-xs ghost" data-fedit="${t.id}">Edit</button>` : ''}${del ? `<button class="btn btn-xs ghost" data-fdel="${t.id}">Remove</button>` : ''}</div></div>`).join('') || '<small class="muted">No files yet.</small>'}</div></div>`;
+        <button type="button" class="ra-thumb" data-fview="${t.id}" title="Open">${t.thumb ? `<img src="${t.thumb}" alt="">` : fileIcon(t)}</button>
+        <div class="ra-fhead"><b>${esc(catName(t.category))}</b>${dots([edit && ['Edit', `data-fedit="${t.id}"`], del && ['Remove', `data-fdel="${t.id}"`, true]], 'File actions')}</div>
+        <small class="muted">${esc(fileExt(t))} · ${kb(t.size)} · ${esc(t.created_by || '')} ${dmy(t.created_at)}</small>${t.remarks ? `<small>${esc(t.remarks)}</small>` : ''}</div>`).join('') || '<small class="muted">No files yet.</small>'}</div></div>`;
   const upload = async files => {
     const prog = $('[data-fprog]', box), cat = $('[data-fcat]', box).value; lastCat = cat; let ok = 0;
     for (const file of files) {
@@ -403,16 +423,16 @@ async function filesTab(box, kind, id, onChange) {
     const d = b.dataset, t = list.find(x => String(x.id) === (d.fview || d.fopen || d.fdl || d.fedit || d.fdel));
     try {
       if (d.fview) { const { blob } = await fileBlob(t.id); const url = URL.createObjectURL(blob);
-        Modal.open({ title: esc(t.name), sub: `${esc(catName(t.category))} · ${kb(t.size)}`, size: 'wide ra-print', body: /^image\//.test(t.mime) ? `<div class="ra-imgview"><img src="${url}" alt=""></div>` : t.mime === 'application/pdf' ? `<iframe src="${url}"></iframe>` : '<p class="muted">No preview for this kind of file — download it.</p>',
-          foot: `<button class="btn" data-close>Close</button><a class="btn btn-primary" href="${url}" download="${esc(t.name)}">Download</a>` }); return; }
+        Modal.open({ title: esc(catName(t.category)), sub: `${esc(fileExt(t))} · ${kb(t.size)}${t.remarks ? ' · ' + esc(t.remarks) : ''}`, size: 'wide ra-print', body: /^image\//.test(t.mime) ? `<div class="ra-imgview"><img src="${url}" alt=""></div>` : t.mime === 'application/pdf' ? `<iframe src="${url}"></iframe>` : '<p class="muted">No preview for this kind of file — download it.</p>',
+          foot: `<button class="btn" data-close>Close</button><a class="btn btn-primary" href="${url}" download="${esc(t.name)}">${icon('download')}Download</a>` }); return; }
       if (d.fopen) { const w = window.open('', '_blank'); const { blob } = await fileBlob(t.id); const url = URL.createObjectURL(blob); if (w) w.location = url; else saveBlob(blob, t.name); return; }
       if (d.fdl) { const { blob } = await fileBlob(t.id); return saveBlob(blob, t.name); }
       if (d.fedit) {
-        const v = await ask('Edit file', `<label class="field"><span>Name</span><input class="input" name="name" value="${esc(t.name)}"></label><label class="field"><span>Category</span><select class="select" name="category">${ATT_CATS.map(c => `<option value="${c[0]}" ${c[0] === t.category ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></label><label class="field"><span>Remarks</span><input class="input" name="remarks" value="${esc(t.remarks || '')}"></label>`, 'Save');
+        const v = await ask('Edit file', `<label class="field"><span>File type</span><select class="select" name="category">${ATT_CATS.map(c => `<option value="${c[0]}" ${c[0] === t.category ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></label><label class="field"><span>Remarks</span><input class="input" name="remarks" value="${esc(t.remarks || '')}"></label>`, 'Save');
         if (!v) return; await API.call('ra_att_update', { p_att: t.id, p_data: v }); Toast.ok('File saved'); return filesTab(box, kind, id, onChange);
       }
       if (d.fdel) {
-        const v = await ask(`Remove ${esc(t.name)}?`, '<p class="muted">The file is hidden from the list; it stays in the history with the reason.</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>', 'Remove');
+        const v = await ask(`Remove this ${esc(catName(t.category))}?`, '<p class="muted">The file is hidden from the list; it stays in the history with the reason.</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>', 'Remove');
         if (!v) return; await API.call('ra_att_delete', { p_att: t.id, p_reason: v.reason }); Toast.ok('File removed'); filesTab(box, kind, id, onChange); if (onChange) onChange();
       }
     } catch (err) { Toast.err(err.message); }
@@ -421,8 +441,9 @@ async function filesTab(box, kind, id, onChange) {
 function notesTab(box, kind, id, notes) {
   const edit = can(areaOf(kind), 'edit');
   box.innerHTML = `<div class="panel"><h4>${icon('edit')}Internal notes <span class="spacer"></span><small class="muted">for the team only — never printed or sent</small></h4>
-    ${edit ? `<div class="ra-note-add"><textarea class="input" rows="2" data-nbody placeholder="e.g. Customer asked for delivery after 6 pm; call before arriving"></textarea><div class="ra-row-end"><label class="ra-chk"><input type="checkbox" data-npin>Pin to top</label><button class="btn btn-sm btn-primary" data-nadd>Add note</button></div></div>` : ''}
+    ${edit ? `<div class="ra-note-add"><textarea class="input" rows="2" data-nbody placeholder="Write a note — saved with your name and the time (Ctrl + Enter)"></textarea><div class="ra-row-end"><label class="ra-chk"><input type="checkbox" data-npin>Pin to top</label><button class="btn btn-sm btn-primary" data-nadd>Add note</button></div></div>` : ''}
     <div class="ra-notes">${(notes || []).map(n => `<div class="ra-note ${n.pinned ? 'pin' : ''}"><div>${esc(n.body).replace(/\n/g, '<br>')}</div><small class="muted">${esc(n.created_by || '')} · ${when(n.created_at)}${n.pinned ? ' · pinned' : ''}</small>${edit ? `<button class="btn btn-xs ghost" data-npinx="${n.id}" data-v="${n.pinned ? 0 : 1}">${n.pinned ? 'Unpin' : 'Pin'}</button>` : ''}</div>`).join('') || '<small class="muted">No notes yet.</small>'}</div></div>`;
+  const ta = $('[data-nbody]', box); if (ta) ta.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('[data-nadd]', box).click(); } };
   box.onclick = async e => {
     const b = e.target.closest('[data-nadd],[data-npinx]'); if (!b) return; e.stopPropagation();
     try {
@@ -431,13 +452,13 @@ function notesTab(box, kind, id, notes) {
     } catch (err) { Toast.err(err.message); }
   };
 }
-async function customerTab(box, x) {
+async function customerTab(box, x, nested) {
   box.innerHTML = '<div class="ra-loading">Loading…</div>';
   let h; try { h = await API.call('ra_customer_history', { p_customer: x.customer_id }); } catch (e) { box.innerHTML = `<div class="ra-err">${esc(e.message)}</div>`; return; }
   const owed = h.agreements.reduce((s, a) => s + Math.max(Number(a.invoiced) - Number(a.paid), 0), 0);
   const ns = h.reservations.filter(r => r.status === 'no_show').length, cx = h.reservations.filter(r => r.status === 'cancelled').length;
   box.innerHTML = `<div class="money-grid ra-money"><div class="money"><small>Rentals</small><b>${h.agreements.length}</b></div><div class="money ${owed > 0.005 ? 'hl' : 'ok'}"><small>Owed on all rentals</small><b>${money(owed)}</b></div><div class="money"><small>No-shows / cancelled</small><b>${ns} / ${cx}</b></div><div class="money"><small>Traffic fines</small><b>${h.fines}</b></div></div>
-    ${partyPanel(x)}
+    ${nested ? '' : partyPanel(x)}
     <div class="panel"><h4>${icon('key')}Rentals of ${esc(x.customer.name)}</h4>${h.agreements.map(a => { const b = Number(a.invoiced) - Number(a.paid); return `<div class="mini-item"><div class="grow"><b class="mono">${esc(a.no)}</b> · ${esc(a.status)} · <span class="ra-plate">${esc(a.plate || '')}</span> ${esc(a.vehicle)}<small class="muted" style="display:block">${dmyhm(a.open_at)} – ${dmyhm(a.returned_at || a.close_at)}</small></div><b class="${b > 0.005 ? 'ra-due' : 'ra-okc'}">${money(b)}</b><button class="btn btn-xs" data-goagr="${a.id}">Open</button></div>`; }).join('') || '<small class="muted">No rentals.</small>'}</div>
     <div class="panel"><h4>${icon('calendar')}Reservations</h4>${h.reservations.map(r => `<div class="mini-item"><div class="grow"><b class="mono">${esc(r.no)}</b> · ${esc(r.status.replace('_', '-'))} · <span class="ra-plate">${esc(r.plate || '')}</span><small class="muted" style="display:block">${dmyhm(r.open_at)} – ${dmyhm(r.close_at)}${r.reason ? ' · ' + esc(r.reason) : ''}</small></div><button class="btn btn-xs" data-gores="${r.id}">Open</button></div>`).join('') || '<small class="muted">No open or cancelled reservations.</small>'}</div>`;
   box.onclick = e => { const a = e.target.closest('[data-goagr]'), r = e.target.closest('[data-gores]'); if (a) { e.stopPropagation(); openAgr(Number(a.dataset.goagr)); } if (r) { e.stopPropagation(); openRes(Number(r.dataset.gores)); } };
@@ -622,12 +643,13 @@ function ledgerPanel(x, kind, opts = {}) {
   const invHeads = i => [...new Set((i.lines || []).map(l => lineHead(l, i)))];
   const invRow = i => `<div class="ra-li ${i.status !== 'issued' ? 'ra-void' : ''}"><div class="grow"><b class="mono">${esc(i.invoice_no)}</b>${Number(i.total) < 0 ? ' · credit note' : ''} · ${i.created_at ? when(i.created_at) : dmy(i.invoice_date)}${i.rev ? ` · <span class="chip sm t-indigo plain">rev. ${i.rev}</span>` : ''}
       <small>${i.period_from ? `${dmyhm(i.period_from)} – ${dmyhm(i.period_to)} · ` : ''}${esc((i.lines || []).map(l => l.label).join(', '))} · net ${money(i.subtotal)} + VAT ${money(i.vat)}${i.status === 'void' ? ' · VOID: ' + esc(i.void_reason) : i.status === 'deleted' ? ' · DELETED: ' + esc(i.delete_reason || '') : ` · paid ${money(L.paidInv(i.id))}`}</small></div>
-    <b>${money(i.total)}</b>${st(i)}<span class="ra-lbtn"><button class="btn btn-xs" data-inv="${i.id}">PDF</button>${i.status === 'issued' && edit ? `<button class="btn btn-xs ghost" data-invedit="${i.id}">Edit</button>` : ''}${i.rev ? `<button class="btn btn-xs ghost" data-invhist="${i.id}">History</button>` : ''}
-    ${i.status === 'issued' && edit && !i.renewal_id && kind === 'agreement' ? `<button class="btn btn-xs ghost" data-invvoid="${i.id}">Void</button>` : ''}${i.status !== 'deleted' && can(areaOf(kind), 'delete') && kind === 'agreement' ? `<button class="btn btn-xs ghost" data-invdel="${i.id}">Delete</button>` : ''}</span></div>`;
+    <b>${money(i.total)}</b>${st(i)}${dots([['Open / download PDF', `data-inv="${i.id}"`], i.status === 'issued' && edit && ['Edit', `data-invedit="${i.id}"`], i.rev && ['History', `data-invhist="${i.id}"`],
+      i.status === 'issued' && edit && !i.renewal_id && kind === 'agreement' && ['Void', `data-invvoid="${i.id}"`, true], i.status !== 'deleted' && can(areaOf(kind), 'delete') && kind === 'agreement' && ['Delete', `data-invdel="${i.id}"`, true]], 'Invoice actions')}</div>`;
   const payName = p => ({ rent: 'Payment', deposit: 'Deposit received', deposit_refund: 'Deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[p.kind] || p.kind;
   const payRow = p => `<div class="ra-li ${p.status !== 'posted' ? 'ra-void' : ''}"><div class="grow"><b>${esc(payName(p))}</b>${p.receipt_no ? ` · <span class="mono">${esc(p.receipt_no)}</span>` : ''} · ${dmy(p.paid_at)}${p.invoice_id ? ' · ' + esc(((x.invoices || []).find(i => i.id === p.invoice_id) || {}).invoice_no || '') : ''}${p.item_id ? ' · ' + esc((L.items.find(r => r.item.id === p.item_id && r.ik === p.item_kind) || { label: '' }).label) : ''}
       <small>${esc(payLine(p))} · ${esc(p.created_by || '')} ${when(p.created_at)}${p.edited_at ? ` · edited by ${esc(p.edited_by)} ${when(p.edited_at)}` : ''}${p.note ? ' · ' + esc(p.note) : ''}${p.status === 'reversed' ? ' · REVERSED: ' + esc(p.reverse_reason) : ''}${p.status === 'deleted' ? ' · DELETED: ' + esc(p.delete_reason || '') : ''}</small></div>
-    <b>${money(p.amount)}</b><span class="ra-lbtn"><button class="btn btn-xs" data-rcpt="${p.id}">Receipt</button>${p.status === 'posted' && can('ra.payments', 'edit') ? `<button class="btn btn-xs ghost" data-payedit="${p.id}">Edit</button><button class="btn btn-xs ghost" data-payrev="${p.id}">Reverse</button>` : ''}${p.status !== 'deleted' && can('ra.payments', 'delete') ? `<button class="btn btn-xs ghost" data-paydel="${p.id}">Delete</button>` : ''}</span></div>`;
+    <b>${money(p.amount)}</b>${dots([['Receipt (PDF)', `data-rcpt="${p.id}"`], p.status === 'posted' && can('ra.payments', 'edit') && ['Edit', `data-payedit="${p.id}"`], p.status === 'posted' && can('ra.payments', 'edit') && ['Reverse', `data-payrev="${p.id}"`, true],
+      p.status !== 'deleted' && can('ra.payments', 'delete') && ['Delete', `data-paydel="${p.id}"`, true]], 'Payment actions')}</div>`;
   const pays = L.pays.filter(p => showDel || p.status !== 'deleted');
   const sub = (title, html) => html ? `<h6 class="ra-lsub">${title}</h6>${html}` : '';
   // one section per category; inside: what was charged, the invoices and the payments of that category
@@ -642,7 +664,7 @@ function ledgerPanel(x, kind, opts = {}) {
       ${sub('Invoices', invs.map(invRow).join(''))}${sub('Payments', ps.map(payRow).join(''))}</div></details>`;
   });
   const depPays = pays.filter(p => p.kind === 'deposit' || p.kind === 'deposit_refund'), advPays = pays.filter(p => p.kind === 'rent' && !p.invoice_id);
-  if (depPays.length || Number(x.deposit)) sections.push(`<details class="ra-lh" data-lh="deposit"><summary><b>Security deposit</b><small>agreed ${money(x.deposit)} · received ${money(depPays.filter(p => p.kind === 'deposit' && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0))}</small><span class="spacer"></span><b>Held ${money(L.deposit)}</b></summary><div class="ra-lbody">${sub('Payments', depPays.map(payRow).join('')) || '<p class="muted">No deposit received yet.</p>'}</div></details>`);
+  if (depPays.length || Number(x.deposit)) sections.push(`<details class="ra-lh" data-lh="deposit"><summary><b>Security deposit</b><small>agreed ${money(x.deposit)} · received ${money(depPays.filter(p => p.kind === 'deposit' && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0))}</small><span class="spacer"></span><b>Held ${money(L.deposit)}</b></summary><div class="ra-lbody">${kind === 'agreement' && canPay && L.deposit > 0.005 ? `<div class="ra-depbar"><button class="btn btn-xs" data-lg="deprefund">${icon('out')}Refund deposit</button>${L.balance > 0.005 ? `<button class="btn btn-xs" data-lg="depapply">${icon('swap')}Deduct outstanding (AED ${money(Math.min(L.balance, L.deposit))})</button>` : ''}<small class="muted">Held AED ${money(L.deposit)}${L.balance > 0.005 ? ` · open on the rental AED ${money(L.balance)}` : ''}</small></div>` : ''}${sub('Payments', depPays.map(payRow).join('')) || '<p class="muted">No deposit received yet.</p>'}</div></details>`);
   if (advPays.length) sections.push(`<details class="ra-lh" data-lh="advance"><summary><b>Advance / on account</b><small>not linked to an invoice</small><span class="spacer"></span><b>${money(L.onAccount)}</b></summary><div class="ra-lbody">${sub('Payments', advPays.map(payRow).join(''))}</div></details>`);
   return `<div class="money-grid ra-money"><div class="money"><small>Total charged (incl. VAT)</small><b>${money(L.total)}</b></div><div class="money ok"><small>Received</small><b>${money(L.paid)}</b></div>
       <div class="money ${L.balance > 0.005 ? 'hl' : 'ok'}"><small>${L.balance < -0.005 ? 'Overpaid' : 'Balance'}</small><b>${money(Math.abs(L.balance))}</b></div><div class="money"><small>Deposit held</small><b>${money(L.deposit)}</b></div></div>
@@ -651,6 +673,49 @@ function ledgerPanel(x, kind, opts = {}) {
       <span class="spacer"></span><label class="ra-chk"><input type="checkbox" data-lgdel ${showDel ? 'checked' : ''}>Show deleted</label></div>
     <div class="ra-ledger">${sections.join('')}</div>
     <p class="muted ra-note">Open a category to see its invoices and payments. Every change (edit, reversal, deletion) needs a reason and is kept with the old values; deleted items are hidden, not erased.</p>`;
+}
+// ---- security deposit: refund to the customer, or deduct what is still open on the rental ----
+async function depositRefund(x, L) {
+  const v = await ask(`Refund deposit · ${esc(x.agreement_no)}`, `<p class="muted" style="margin:0 0 8px">Held: <b>AED ${money(L.deposit)}</b>${L.balance > 0.005 ? ` · <span class="ra-due">AED ${money(L.balance)} is still open on the rental — deduct it first?</span>` : ''}</p>
+    <div class="ra-grid2"><label class="field"><span>Amount to refund (AED)</span><input class="input" type="number" step="0.01" name="amount" value="${Math.max(r2(L.deposit - Math.max(L.balance, 0)), 0).toFixed(2)}"></label><label class="field"><span>Date</span><input class="input" type="date" name="paid_at" value="${today()}"></label>
+      <label class="field"><span>Refunded by</span><select class="select" name="method"><option value="card">Card (reversed to the card)</option><option value="bank">Bank transfer</option><option value="cash">Cash</option><option value="link">Payment gateway</option><option value="other">Other</option></select></label>
+      <label class="field"><span>Card last 4 digits (card refunds)</span><input class="input mono" name="card_last4" maxlength="4" inputmode="numeric"></label></div>
+    <label class="field"><span>Reference (transfer / refund ref.)</span><input class="input" name="reference"></label><label class="field"><span>Reason / note</span><input class="input" name="note" placeholder="e.g. Deposit refund 30 days after return"></label>`, 'Post refund');
+  if (!v) return false;
+  const amt = r2(v.amount); if (!(amt > 0)) { Toast.err('Enter the amount.'); return false; }
+  if (amt > L.deposit + 0.005) { Toast.err(`Only AED ${money(L.deposit)} is held.`); return false; }
+  if (v.card_last4 && !/^\d{4}$/.test(v.card_last4)) { Toast.err('Enter only the last 4 digits of the card.'); return false; }
+  if (L.balance > 0.005 && !(await Modal.confirm('Balance still open', `AED ${money(L.balance)} is still open on this rental. Refund the deposit anyway?`, 'Refund anyway'))) return false;
+  const r = await API.call('ra_receipt_post', { p_kind: 'agreement', p_id: x.id, p_data: { idem_key: uid(), paid_at: v.paid_at, method: v.method, card_last4: v.card_last4 || '', reference: v.reference, note: v.note || 'Deposit refund', items: [{ kind: 'deposit_refund', amount: amt }] } });
+  Toast.ok(`Deposit refund posted · ${r.receipt.receipt_no}`, `AED ${money(amt)}`); return true;
+}
+async function depositApply(x, L) {
+  const rows = [];
+  L.invs.filter(i => i.status === 'issued').forEach(i => { const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal > 0.005) rows.push({ kind: 'rent', invoice_id: i.id, renewal_id: i.renewal_id || null, head: i.invoice_no, desc: [...new Set((i.lines || []).map(l => l.label))].join(', '), bal }); });
+  L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : 'Salik', desc: `${r.label} · ${r.detail}`, bal }); });
+  if (!rows.length) { Toast.warn('Nothing is open on this rental.'); return false; }
+  let left = Math.min(L.deposit, Math.max(L.balance, 0)); const pre = rows.map(r => { const v = r2(Math.min(r.bal, Math.max(left, 0))); left = r2(left - v); return v; });
+  return new Promise(resolve => {
+    let done = false;
+    Modal.open({ title: `Deduct from the deposit · ${esc(x.agreement_no)}`, sub: `Held AED ${money(L.deposit)} · the deposit goes down and these items are paid (one receipt "From the security deposit")`, size: 'wide',
+      body: `${L.onAccount > 0.005 ? `<p class="muted" style="margin:0 0 8px">AED ${money(L.onAccount)} was paid on account (not linked to an invoice) — the suggested amounts already take it into account.</p>` : ''}<table class="ra-rt"><thead><tr><th>Item</th><th>Description</th><th class="r">Open</th><th class="r">Deduct</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td><b>${esc(r.head)}</b></td><td><small>${esc(r.desc)}</small></td><td class="r">${money(r.bal)}</td><td class="r"><input class="input input-sm mono" type="number" step="0.01" min="0" max="${r.bal}" data-da="${i}" value="${pre[i] ? pre[i].toFixed(2) : ''}"></td></tr>`).join('')}</tbody>
+        <tfoot><tr><td colspan="3" class="r">Total deducted</td><td class="r"><b data-dt></b></td></tr><tr><td colspan="3" class="r">Deposit left to refund</td><td class="r"><b data-dl></b></td></tr></tfoot></table>
+        <label class="field"><span>Reason *</span><input class="input" name="reason" placeholder="e.g. Unpaid Salik and extra day at return"></label>`,
+      foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="daOk">Deduct</button>',
+      onOpen: m => {
+        const sum = () => { const t = rows.reduce((s2, r, i) => s2 + Number($(`[data-da="${i}"]`, m).value || 0), 0); $('[data-dt]', m).textContent = money(t); $('[data-dl]', m).textContent = money(L.deposit - t); $('[data-dl]', m).classList.toggle('ra-due', L.deposit - t < -0.005); return t; };
+        $('.ra-rt', m).addEventListener('input', sum); sum();
+        $('#daOk', m).onclick = async () => {
+          const items = []; let bad = '';
+          rows.forEach((r, i) => { const v = r2($(`[data-da="${i}"]`, m).value || 0); if (v <= 0) return; if (v > r.bal + 0.005) bad = `${r.head}: more than open (${money(r.bal)}).`; const it = { kind: r.kind, amount: v }; if (r.invoice_id) it.invoice_id = r.invoice_id; if (r.renewal_id) it.renewal_id = r.renewal_id; if (r.item_id) it.item_id = r.item_id; items.push(it); });
+          if (bad) return Toast.err(bad); if (!items.length) return Toast.err('Enter the amounts to deduct.');
+          if (sum() > L.deposit + 0.005) return Toast.err(`Only AED ${money(L.deposit)} is held.`);
+          const reason = m.querySelector('[name=reason]').value.trim(); if (!reason) return Toast.err('Enter the reason.');
+          try { const r = await API.call('ra_deposit_apply', { p_id: x.id, p_items: items, p_reason: reason }); Toast.ok(`AED ${money(r.amount)} deducted from the deposit`, `Receipt ${r.receipt.receipt_no}`); done = true; Modal.close(); resolve(true); } catch (e) { Toast.err(e.message); }
+        };
+      } });
+    const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(false); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
+  });
 }
 // receive one or more payments in one go (one receipt)
 async function receiveDialog(x, kind, after) {
@@ -768,6 +833,8 @@ async function ledgerClick(e, x, kind, reload, box) {
     if (d.lg === 'charge') { if (await chargeDialog(x, kind)) reload(); return true; }
     if (d.lg === 'settle') { await showSettlement(x); return true; }
     if (d.lg === 'link') { await linkDialog(x, () => reload()); return true; }
+    if (d.lg === 'deprefund') { if (await depositRefund(x, L)) reload(); return true; }
+    if (d.lg === 'depapply') { if (await depositApply(x, L)) reload(); return true; }
     if (d.lg === 'message') { await composeMessage(x, kind, kind === 'agreement' && L.balance > 0.005 ? (x.status === 'closed' ? 'closing' : 'balance') : null); return true; }
     if (d.payedit) { if (await payEditDialog(L.pays.find(p => String(p.id) === d.payedit))) reload(); return true; }
     if (d.payrev) { const v = await ask('Reverse payment', '<p class="muted">The payment stays in the ledger, struck through, with the reason.</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>', 'Reverse'); if (!v) return true; await API.call('ra_pay_reverse', { p_payment: Number(d.payrev), p_reason: v.reason }); Toast.ok('Payment reversed'); reload(); return true; }
@@ -835,8 +902,15 @@ function dueRows(L, acc) {
   return rows;
 }
 const MAIL_TITLE = { expiring: 'Your rental ends today', overdue: 'Rental return overdue', renewal: 'Your rental renewal', balance: 'Outstanding balance', closing: 'Final invoice', receipt: 'Payment received', pickup: 'Your reservation', welcome: 'Welcome to Premium Car Rentals', greeting: 'Warm greetings', custom: '' };
+// the customer's secure payment page (/pay/): pay by card through the link, update the card, or send a bank-transfer /
+// payment receipt. One link per rental (a new one replaces the old); made when the message is sent.
+async function payPageUrl(x, renewalId) {
+  const r = await API.call('ra_pay_request_link', { p_id: x.id, p_renewal: renewalId || null, p_days: 14 });
+  return { url: new URL(global.PCR.ROOT + 'pay/', location.href).href + '#k=' + r.key, expires_at: r.expires_at };
+}
+const payCta = (pg, amount) => ({ url: pg.url, amount, label: amount ? `Pay AED ${amount} now` : 'Pay now', note: 'Secure payment page: pay by card, update your card details, or send a bank-transfer receipt' });
 // the rich e-mail body (same layout as the refund e-mail) from the message text the user checked
-function mailBody(x, kind, key, body, subject, acc) {
+function mailBody(x, kind, key, body, subject, acc, pg) {
   const L = ledgerOf(x, kind), v = x.vehicle || {}, c = x.customer || {}, s = settings();
   let lines = String(body || '').replace(/\r/g, '').split('\n');
   const end = lines.findIndex(l => /^\s*(kind regards|best regards|regards|thanks & regards|thank you,?)\s*,?\s*$/i.test(l));
@@ -855,10 +929,10 @@ function mailBody(x, kind, key, body, subject, acc) {
     ...(x.returned_at ? [['Returned', esc(D().dt(x.returned_at))]] : []), ...(key === 'receipt' && last ? [['Receipt', esc(last.receipt_no || '')], ['Paid on', esc(D().d8(last.paid_at))]] : [])] }];
   const due = dueRows(L, acc);
   if (bal > 0.005 && due.length && key !== 'greeting' && key !== 'welcome') cards.push({ title: 'Amount due', rows: due, total: ['Total due', 'AED ' + money(bal)] });
-  const link = bal > 0.005 ? readyLink(acc) : null;
+  const link = bal > 0.005 && pg ? pg : null;
   const html = D().mailCard({ first, title: MAIL_TITLE[key] != null ? MAIL_TITLE[key] || subject : subject, amount, amountNote: key === 'receipt' ? 'Thank you for your payment' : amount ? (x.close_at && key !== 'closing' ? `Rental ${esc(ref)}` : 'Total amount due') : '',
     chip: v.plate ? `${v.plate} · ${[v.make, v.model].filter(Boolean).join(' ')}` : '', intro, cards,
-    pay: link ? { url: link.link_url, amount: money(link.amount), label: `Pay AED ${money(link.amount)} now` } : null,
+    pay: link ? payCta(link, money(bal)) : null,
     paras: after,
     note: bal > 0.005 ? 'If you have already paid, please ignore this reminder and accept our thanks. Questions about any charge? Simply reply to this e-mail.' : '',
     sign: (global.PCRMailSig && PCRMailSig.sign()) || { name: s.sign_name, title: s.sign_title } });
@@ -874,13 +948,13 @@ async function openEml(mail, files) {
   return opened;
 }
 const waNumber = c => String(c.whatsapp || c.mobile || '').replace(/\D/g, '');
-async function composeMessage(x, kind, tplKey) {
+async function composeMessage(x, kind, tplKey, opts = {}) {
   if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;   // each user's own signature, set once
   const c = x.customer || {}, isAgr = kind === 'agreement';
   const keys = isAgr ? ['expiring', 'overdue', 'renewal', 'balance', 'closing', 'receipt', 'welcome', 'greeting', 'custom'] : ['pickup', 'balance', 'receipt', 'welcome', 'greeting', 'custom'];
   let key = tplKey && keys.includes(tplKey) ? tplKey : isAgr ? (x.status === 'closed' ? 'closing' : parseTs(x.close_at) < new Date() ? 'overdue' : 'expiring') : 'pickup';
   const vars = msgVars(x, kind), acc = await accountOf(x, kind), link0 = readyLink(acc);
-  if (link0) vars.pay_text = `You can pay securely online with the Pay button in this e-mail (or this link: ${link0.link_url}), by card at our office, or by bank transfer quoting your contract number.`;
+  if (isAgr) vars.pay_text = `You can pay securely with the Pay button in this e-mail — by card${link0 ? '' : ' (when the payment link is ready)'}, by updating your card details for us to charge, or by bank transfer with the receipt — or by card at our office.`;
   let hist = []; try { hist = await API.call('ra_messages', { p_kind: kind, p_id: x.id }); } catch (e) { /* history is optional */ }
   Modal.open({ title: `Message ${esc(c.name)}`, sub: `${esc(x.agreement_no || x.res_no)} · prepared here, you check it and press Send`, size: 'wide',
     body: `<div class="ra-form"><div class="ra-grid3"><label class="field"><span>Message</span><select class="select" name="tpl">${keys.map(k => `<option value="${k}" ${k === key ? 'selected' : ''}>${esc(tplOf(k).label)}</option>`).join('')}</select></label>
@@ -893,7 +967,7 @@ async function composeMessage(x, kind, tplKey) {
       ${hist.length ? `<details class="ra-msghist"><summary>${hist.length} earlier message(s)</summary>${hist.slice(0, 15).map(h => `<div class="mini-item"><div class="grow"><b>${h.channel === 'email' ? 'E-mail' : 'WhatsApp'}</b> · ${esc(tplOf(h.template).label)} · ${when(h.created_at)} · ${esc(h.created_by || '')}<small class="muted" style="display:block">${esc(h.recipient)} · ${esc(h.subject || h.body.slice(0, 90))}</small></div></div>`).join('')}</details>` : ''}</div>`,
     foot: `${global.PCRMailSig ? `<button class="btn ghost" id="msgSig" style="margin-right:auto">${icon('edit')}My signature</button>` : ''}<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="msgGo">Open e-mail</button>`,
     onOpen: m => {
-      const nm = n => m.querySelector(`[name="${n}"]`); let ch = 'email';
+      const nm = n => m.querySelector(`[name="${n}"]`); let ch = opts.channel === 'whatsapp' ? 'whatsapp' : 'email';
       const defAtt = { closing: ['statement'], balance: ['statement', 'invoices'], renewal: ['invoices'], receipt: ['receipt'], pickup: [] };
       const fill = () => { const t = tplOf(key); nm('subject').value = fillTpl(t.subject, vars); nm('body').value = fillTpl(t.body, vars); $$('[data-att]', m).forEach(b => { b.checked = (defAtt[key] || []).includes(b.dataset.att); }); };
       const chan = () => { $$('[data-ch]', m).forEach(b => b.classList.toggle('on', b.dataset.ch === ch)); $('[data-subj]', m).hidden = ch !== 'email'; $('[data-wanote]', m).hidden = ch !== 'whatsapp';
@@ -907,13 +981,16 @@ async function composeMessage(x, kind, tplKey) {
           const to = nm('to').value.trim(), body = nm('body').value, subject = nm('subject').value;
           if (ch === 'whatsapp' && to.replace(/\D/g, '').length < 8) return Toast.err('Enter the WhatsApp number with the country code.');
           const atts = $$('[data-att]', m).filter(b => b.checked).map(b => b.dataset.att), files = await messageFiles(x, kind, atts, acc);
+          const owes = isAgr && ledgerOf(x, kind).balance > 0.005 && x.status !== 'cancelled';
+          let pg = null; if (owes) { try { pg = await payPageUrl(x, x.pending_renewal ? x.pending_renewal.id : null); } catch (e) { Toast.warn('No payment page link', e.message); } }
           if (ch === 'email') {
-            const mb = mailBody(x, kind, key, body, subject, acc);
+            const mb = mailBody(x, kind, key, body, subject, acc, pg);
             const opened = await openEml({ to, subject, html: mb.html, text: body }, files);
             Toast.ok(opened ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml) — open it to send', to ? 'Check it and press Send.' : 'Add the recipient before sending.');
           } else {
             files.forEach(f => saveBlob(new Blob([f.bytes], { type: f.mime }), f.name));
-            window.open(`https://wa.me/${to.replace(/\D/g, '')}?text=${encodeURIComponent(body)}`, '_blank', 'noopener');
+            const waText = pg && !body.includes('/pay/') ? `${body}\n\n*Pay securely* (card, card update or bank transfer): ${pg.url}` : body;
+            window.open(`https://wa.me/${to.replace(/\D/g, '')}?text=${encodeURIComponent(waText)}`, '_blank', 'noopener');
             Toast.ok('WhatsApp opened with the message', files.length ? `${files.length} file(s) downloaded to attach.` : 'Check it and press Send.');
           }
           await API.call('ra_message_log', { p_kind: kind, p_id: x.id, p_data: { channel: ch, template: key, recipient: to, subject: ch === 'email' ? subject : '', body, attachments: files.map(f => f.name) } });
@@ -964,7 +1041,7 @@ async function resForm(id, preset = {}) {
   const dr = Panel.open(Panel.head(id ? `Edit ${esc(r.res_no)}` : 'New reservation', 'Vehicle · customer · dates · agreed rate', '', 'calendar') + `<div class="dr-body ra-form">
     <section class="panel"><h4>${icon('clock')}Rental period</h4>
       <div class="ra-grid3"><label class="field"><span>Opening date &amp; time</span><input class="input" type="datetime-local" name="open_at" value="${F.open_at}"></label>
-      <label class="field"><span>Closing date &amp; time</span><input class="input" type="datetime-local" name="close_at" value="${F.close_at}"></label>
+      <label class="field"><span>Closing date <small class="muted" data-ctime>· time ${esc(String(F.open_at).slice(11, 16))} (same as the opening — rentals run in 24 h)</small></span><input class="input" type="date" name="close_date" value="${String(F.close_at).slice(0, 10)}"></label>
       <div class="field"><span>Quick length</span><div class="ra-quick">${[1, 3, 7, 30].map(n => `<button type="button" class="btn btn-xs" data-len="${n}">${n === 30 ? '1 month' : n === 7 ? '1 week' : n + ' day' + (n > 1 ? 's' : '')}</button>`).join('')}</div></div></div>
       <div class="ra-durbar" id="raDur"></div></section>
     <section class="panel"><h4>${icon('car')}Vehicle <span class="spacer"></span><small class="muted">Vehicles Center · only Available vehicles free for the period can be chosen</small></h4>
@@ -1135,7 +1212,7 @@ async function resForm(id, preset = {}) {
   dr.addEventListener('click', async e => {
     const t = e.target.closest('button'); if (!t) return;
     try {
-      if (t.dataset.len) { F.close_at = addDays(F.open_at, Number(t.dataset.len)); nm('close_at').value = F.close_at; syncRate(); summary(); loadVehicles(); recheckVehicle(); }
+      if (t.dataset.len) { F.close_at = addDays(F.open_at, Number(t.dataset.len)); nm('close_date').value = F.close_at.slice(0, 10); syncRate(); summary(); loadVehicles(); recheckVehicle(); }
       else if (t.dataset.veh) {
         const v = q('#raVehList')._list.find(x => String(x.id) === t.dataset.veh);
         if (!v.selectable) return Toast.warn(`${v.plate} can not be reserved`, v.reason || 'Only Available vehicles free for these dates can be chosen.');
@@ -1162,7 +1239,14 @@ async function resForm(id, preset = {}) {
   });
   dr.addEventListener('input', e => {
     const t = e.target;
-    if (t.name === 'open_at' || t.name === 'close_at') { F[t.name] = t.value; syncRate(); summary(); allowText(); clearTimeout(vehTimer); vehTimer = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400); }
+    if (t.name === 'open_at' || t.name === 'close_date') {
+      // the closing time always follows the opening time (24-hour rental days); only the closing DATE is chosen
+      if (t.name === 'open_at') F.open_at = t.value;
+      const cd = nm('close_date').value || String(F.close_at || '').slice(0, 10), tm = String(F.open_at).slice(11, 16) || '10:00';
+      if (cd) F.close_at = `${cd}T${tm}`;
+      const ct = $('[data-ctime]', dr); if (ct) ct.textContent = `· time ${tm} (same as the opening — rentals run in 24 h)`;
+      syncRate(); summary(); allowText(); clearTimeout(vehTimer); vehTimer = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400);
+    }
     if (t.name === 'rate') { F.rate = t.value === '' ? null : Number(t.value); F.rateTouched = true; syncRate(); summary(); }
     if (t.name === 'deposit') { F.deposit = Number(t.value || 0); F.depTouched = true; summary(); }
     if (t.name === 'km_out') { F.km_out = t.value === '' ? null : Number(t.value); F.kmTouched = true; q('#raKmSrc').textContent = 'entered by hand'; }
@@ -1331,12 +1415,14 @@ function resMoneyPanel(r, mo, total, active) {
     <h5 class="ra-sub-h">Payments</h5>${payRows(mo.payments, active && can('ra.payments', 'edit') ? 'data-resrev' : '')}
     ${bal < -0.005 ? '<div class="ra-warnbox">Overpaid — the difference is kept on the rental and settled at closing.</div>' : ''}</div>`;
 }
-function partyPanel(x) {
-  const c = x.customer || {};
-  return `<div class="panel"><h4>${icon('people')}Customer${x.company ? ' &amp; company' : ''}</h4><dl class="kv"><dt>Customer</dt><dd><a href="../customers/#/customer/${x.customer_id}" target="_blank" rel="noopener">${esc(c.name)} ↗</a></dd>
-    <dt>Contact</dt><dd>${esc([c.mobile ? '+' + c.mobile : '', c.email].filter(Boolean).join(' · ') || '—')}</dd><dt>ID</dt><dd>${esc(c.eid_no || c.passport_no || '—')}</dd><dt>Licence</dt><dd>${esc(c.dl_no || c.idl_no || '—')}${c.dl_expiry ? ' · exp. ' + dmy(c.dl_expiry) : ''}</dd>
+function partyPanel(x, live) {
+  const c = x.customer || {}, wa = waNumber(c), mail = c.email || (x.company && x.company.email) || '';
+  const contact = live ? [wa ? `<button type="button" class="ra-contact" data-a="wa-cust" title="WhatsApp message">${icon('whatsapp')}+${esc(wa)}</button>` : '', mail ? `<button type="button" class="ra-contact" data-a="mail-cust" title="E-mail (company layout)">${icon('mail')}${esc(mail)}</button>` : ''].filter(Boolean).join(' ')
+    : esc([c.mobile ? '+' + c.mobile : '', c.email].filter(Boolean).join(' · '));
+  return `<div class="panel"><h4>${icon('people')}Customer${x.company ? ' &amp; company' : ''}${live ? '<span class="spacer"></span><button type="button" class="btn btn-xs ghost" data-a="cust-history">Rental history</button>' : ''}</h4><dl class="kv"><dt>Customer</dt><dd><a href="../customers/#/customer/${x.customer_id}" target="_blank" rel="noopener">${esc(c.name)} ↗</a></dd>
+    <dt>Contact</dt><dd>${contact || '—'}</dd><dt>ID</dt><dd>${esc(c.eid_no || c.passport_no || '—')}</dd><dt>Licence</dt><dd>${esc(c.dl_no || c.idl_no || '—')}${c.dl_expiry ? ' · exp. ' + dmy(c.dl_expiry) : ''}</dd>
     ${x.company ? `<dt>Company</dt><dd>${esc(x.company.name)}${x.company.trn ? ' · TRN ' + esc(x.company.trn) : ''}</dd>` : ''}
-    <dt>Additional drivers</dt><dd>${(x.drivers || []).map(d => esc(d.name) + (d.dl_no ? ` <small class="muted">(${esc(d.dl_no)})</small>` : '')).join('<br>') || 'None'}</dd></dl></div>`;
+    <dt>Additional drivers</dt><dd>${(x.drivers || []).map(d => esc(d.name) + (d.dl_no ? ` <small class="muted">(${esc(d.dl_no)})</small>` : '')).join('<br>') || 'None'}</dd></dl>${live ? '<div data-custhist hidden></div>' : ''}</div>`;
 }
 const timeline = ev => `<div class="timeline">${(ev || []).map(e => `<div class="tl"><b>${esc(e.summary || e.action)}</b><small>${when(e.at)}${e.username ? ' · ' + esc(e.username) : ''}</small>${e.changes && Object.keys(e.changes).length ? `<div class="ra-chg">${Object.entries(e.changes).slice(0, 10).map(([k, v]) => `<span>${esc(k.replace(/_/g, ' '))}: <s>${esc(fmtVal(v[0]))}</s> → ${esc(fmtVal(v[1]))}</span>`).join('')}</div>` : ''}</div>`).join('') || '<small class="muted">No history yet.</small>'}</div>`;
 const fmtVal = v => v == null || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 60) : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) ? dmyhm(v) : String(v).slice(0, 60);
@@ -1356,13 +1442,14 @@ async function finalizeRes(r) {
 
 /* =============================== agreements =============================== */
 async function loadAgr() {
-  const f = Object.assign({ view: S.view, renew_days: settings().renew_days }, S.f.q ? { q: S.f.q } : {}, S.f.from ? { from: S.f.from, date_field: S.f.date_field } : {}, S.f.to ? { to: S.f.to, date_field: S.f.date_field } : {},
+  const f = Object.assign({ view: S.view === 'list' ? 'all' : S.view, renew_days: settings().renew_days || 3 }, S.view === 'list' ? { limit: 2000 } : {}, S.f.status ? { status: S.f.status } : {}, S.f.q ? { q: S.f.q } : {}, S.f.from ? { from: S.f.from, date_field: S.f.date_field } : {}, S.f.to ? { to: S.f.to, date_field: S.f.date_field } : {},
     S.f.category ? { category: S.f.category } : {}, S.f.overdue ? { overdue: true } : {}, S.f.pay ? { pay: S.f.pay } : {});
   const r = await API.call('ra_agreements_list', { p_f: f });
   S.agr = r.rows || []; S.counts = r.counts || {}; S.can = r.can || {}; S.settings = r.settings || {}; badges();
 }
 const activeF = () => { const f = S.f, out = [];
-  if (f.q) out.push(`“${f.q}”`); if (f.from || f.to) out.push(`${f.date_field === 'close' ? 'closing' : 'opening'} ${f.from ? dmy(f.from) : '…'} – ${f.to ? dmy(f.to) : '…'}`);
+  if (f.q) out.push(`“${f.q}”`); if (f.status) out.push(f.status === 'open' ? 'open contracts' : 'closed contracts');
+  if (f.from || f.to) out.push(`${({ close: 'drop off', returned: 'closed' })[f.date_field] || 'departure'} ${f.from && f.from === f.to ? (f.from === todayIso() ? 'today' : dmy(f.from)) : `${f.from ? dmy(f.from) : '…'} – ${f.to ? dmy(f.to) : '…'}`}`);
   if (f.category) out.push(f.category === 'short' ? 'daily' : 'monthly'); if (f.pay) out.push(f.pay === 'due' ? 'balance to pay' : 'settled'); if (f.overdue) out.push('overdue');
   return out; };
 async function applyF(el) { S.f = { ...S.fd }; await loadAgr(); renderAgr(el); const i = $('#agQ', el); if (i && S.f.q) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
@@ -1375,43 +1462,48 @@ function renderAgr(el) {
       ${kpi('t-amber', 'clock', 'Due today / tomorrow', c.today || 0, 'returns, renewals, overdue', 'data-go="today"')}
       ${kpi('t-rose', 'alert', 'Overdue', c.overdue || 0, 'past the closing time, still open', 'data-overdue="1"')}
       ${kpi('t-violet', 'refresh', 'Upcoming renewals', c.renewals || 0, `ending within ${settings().renew_days} days`, 'data-go="renewals"')}
-      ${kpi('t-teal', 'key', 'Open rentals', c.open || 0, `${c.open_short || 0} short-term · ${c.open_monthly || 0} monthly`, 'data-go="open"')}
+      ${kpi('t-teal', 'key', 'Open rentals', c.open || 0, `${c.open_short || 0} short-term · ${c.open_monthly || 0} monthly`, 'data-goopen="1"')}
     </div>
     <div class="filters ra-filters" id="agFilters">
       <div class="ra-search">${icon('search')}<input id="agQ" type="search" placeholder="Contract no. (CNo-…), reservation no., customer, mobile, e-mail, plate, model, company…" value="${esc(S.fd.q)}"></div>
-      <label><select class="select input-sm" data-f="date_field"><option value="open" ${S.fd.date_field === 'open' ? 'selected' : ''}>Opening date</option><option value="close" ${S.fd.date_field === 'close' ? 'selected' : ''}>Closing date</option></select>
+      ${S.view === 'list' ? `<label><select class="select input-sm" data-f="status"><option value="">All contracts</option><option value="open" ${S.fd.status === 'open' ? 'selected' : ''}>Open</option><option value="closed" ${S.fd.status === 'closed' ? 'selected' : ''}>Closed</option></select></label>` : ''}
+      <label><select class="select input-sm" data-f="date_field" title="Which date the range is for"><option value="open" ${S.fd.date_field === 'open' ? 'selected' : ''}>Departure</option><option value="close" ${S.fd.date_field === 'close' ? 'selected' : ''}>Drop off</option><option value="returned" ${S.fd.date_field === 'returned' ? 'selected' : ''}>Closes</option></select>
         <input class="input input-sm" type="date" data-f="from" value="${esc(S.fd.from)}" title="From"><input class="input input-sm" type="date" data-f="to" value="${esc(S.fd.to)}" title="To"></label>
       <label><select class="select input-sm" data-f="category"><option value="">Daily + monthly</option><option value="short" ${S.fd.category === 'short' ? 'selected' : ''}>Daily</option><option value="monthly" ${S.fd.category === 'monthly' ? 'selected' : ''}>Monthly</option></select></label>
       <label><select class="select input-sm" data-f="pay"><option value="">Any payment status</option><option value="due" ${S.fd.pay === 'due' ? 'selected' : ''}>Balance to pay</option><option value="settled" ${S.fd.pay === 'settled' ? 'selected' : ''}>Settled</option></select></label>
       <label class="ra-chk"><input type="checkbox" data-f="overdue" ${S.fd.overdue ? 'checked' : ''}>Overdue only</label>
       <button class="btn btn-sm btn-primary" data-apply-f>${icon('filter')}Apply filters</button>
-      ${activeF().length ? '<button class="btn btn-sm ghost" data-clear-f>Clear</button>' : ''}
+      ${activeF().length ? `<button class="btn btn-sm ghost" data-clear-f>${S.view === 'list' ? 'All dates' : 'Clear'}</button>` : ''}${S.view === 'list' && !(S.f.from === todayIso() && S.f.to === todayIso() && S.f.date_field === 'open') ? '<button class="btn btn-sm ghost" data-today-f>Today</button>' : ''}
       <span class="ra-unapplied" id="agUnapplied" hidden>Changes not applied yet</span>
       ${S.can.pay ? `<span class="spacer"></span><button class="btn btn-sm" data-links title="Download the payment-link batch file for the provider, and add the links they send back">${icon('link')}Payment links</button>` : ''}
     </div>
     ${activeF().length ? `<div class="ra-active-f">Filters: ${activeF().map(x => `<span class="chip sm t-indigo">${esc(x)}</span>`).join('')}</div>` : ''}
+    ${ren && edit ? `<div class="ra-steps"><span><b>1</b>Tick the rentals → <em>Prepare renewals (+30 days)</em></span><span><b>2</b><em>Payment links (batch file)</em> → upload to the provider → add the links back</span><span><b>3</b><em>E-mail renewals</em> — one Pay button, invoices, Salik trips, fines (tickets), agreement</span></div>` : ''}
     <div id="agTable"></div>`;
   const edit = S.can.edit;
   const t = new DataTable($('#agTable', el), { title: AG_VIEWS[S.view][0], exportName: `agreements_${S.view}`, rowKey: r => r.id, pageSize: 50, psKey: 'ra_ps', search: false, selectable: ren && edit,
     canExport: !!S.can.export, bulk: ren && edit ? '<button class="btn btn-xs btn-primary" data-bulk="prepare">Prepare renewals (+30 days)</button><button class="btn btn-xs" data-bulk="links">Payment links (batch file)</button><button class="btn btn-xs" data-bulk="mail">E-mail renewals (send all)</button>' : '',
-    sort: { key: 'close_at', dir: S.view === 'closed' || S.view === 'all' ? 'desc' : 'asc' },
+    sort: S.view === 'list' ? { key: 'open_at', dir: 'desc' } : { key: 'close_at', dir: 'asc' },
     columns: [
       { key: 'agreement_no', label: 'Contract', html: r => `<b class="mono">${esc(r.agreement_no)}</b><span class="ra-sub">${r.res_no ? esc(r.res_no) : ''}${r.version > 1 ? ` · v${r.version}` : ''}</span>` },
       { key: 'customer', label: 'Customer', html: r => `<span class="ra-name">${esc(r.customer.name)}</span><span class="ra-sub">${esc(r.company ? r.company.name : r.customer.mobile ? '+' + r.customer.mobile : '')}</span>`, get: r => r.customer.name },
       { key: 'vehicle', label: 'Vehicle', html: r => `<span class="ra-plate">${esc(r.vehicle.plate)}</span><span class="ra-sub">${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))}</span>`, get: r => r.vehicle.plate },
-      { key: 'open_at', label: 'Opened', html: r => `<span class="mono">${dmyhm(r.open_at)}</span>` },
-      { key: 'close_at', label: 'Closes', html: r => `<span class="mono">${dmyhm(r.returned_at || r.close_at)}</span>${r.status === 'open' ? dueChip(r.close_at, 'open') : r.returned_at ? '<span class="ra-sub">returned</span>' : ''}` },
+      { key: 'open_at', label: 'From', html: r => `<span class="mono">${dmyhm(r.open_at)}</span>` },
+      { key: 'close_at', label: 'To', html: r => `<span class="mono">${dmyhm(r.close_at)}</span>${r.status === 'open' ? dueChip(r.close_at, 'open') : ''}${r.first_close_at && String(r.first_close_at) !== String(r.close_at) ? `<span class="ra-sub">extended · first to ${dmy(r.first_close_at)}</span>` : ''}` },
+      { key: 'returned_at', label: 'Closed', html: r => r.returned_at ? `<span class="mono">${dmyhm(r.returned_at)}</span>` : '<span class="muted">—</span>', get: r => r.returned_at || '' },
       { key: 'category', label: 'Category', html: r => catChip(r.category) },
       { key: 'rate', label: 'Rate', align: 'right', numeric: true, html: r => `${money(r.rate)}<span class="ra-sub">per ${r.rate_basis}</span>`, get: r => Number(r.rate) },
       { key: 'balance', label: 'Balance', align: 'right', numeric: true, html: r => { const b = Number(r.invoiced) - Number(r.paid); return `<b class="${b > 0.005 ? 'ra-due' : 'ra-okc'}">${money(b)}</b><span class="ra-sub">${b > 0.005 ? 'to pay' : 'settled'}</span>`; }, get: r => Number(r.invoiced) - Number(r.paid) },
       { key: 'status', label: 'Status', html: r => `<span class="chip ${({ open: 't-teal', closed: 't-slate', cancelled: 't-rose' })[r.status]}">${r.status}</span>${r.pending_renewal ? `<span class="ra-sub"><span class="chip t-amber">renewal ${r.pending_renewal.emailed_at ? 'e-mailed · ' : ''}unpaid</span></span>` : ''}` }
-    ], onRowClick: r => openAgr(r.id), emptyText: S.view === 'today' ? 'Nothing due today or tomorrow.' : 'No agreement matches.' });
+    ], onRowClick: r => openAgr(r.id), emptyText: S.view === 'today' ? 'Nothing due today or tomorrow.' : S.view === 'list' && S.f.from === todayIso() && S.f.to === todayIso() && !S.f.q ? 'No rental departs today — use the filters (dates, Open / Closed, name, mobile, e-mail, plate) to find others.' : 'No agreement matches.' });
   t.setRows(rows);
   el.onclick = async e => {
     const go = e.target.closest('[data-go]'); if (go) { location.hash = '#/agreements/' + go.dataset.go; return; }
+    if (e.target.closest('[data-goopen]')) { S.prevView = 'list'; S.f = Object.assign(LIST_DEF(), { from: '', to: '', status: 'open' }); S.fd = { ...S.f }; if (location.hash === '#/agreements/list') { await loadAgr(); renderAgr(el); } else location.hash = '#/agreements/list'; return; }
     if (e.target.closest('[data-overdue]')) { location.hash = '#/agreements/overdue'; return; }
     if (e.target.closest('[data-apply-f]')) return applyF(el);
-    if (e.target.closest('[data-clear-f]')) { S.f = { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '' }; S.fd = { ...S.f }; await loadAgr(); renderAgr(el); return; }
+    if (e.target.closest('[data-clear-f]')) { S.f = S.view === 'list' ? Object.assign(LIST_DEF(), { from: '', to: '' }) : { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '', status: '' }; S.fd = { ...S.f }; await loadAgr(); renderAgr(el); return; }
+    if (e.target.closest('[data-today-f]')) { S.f = LIST_DEF(); S.fd = { ...S.f }; await loadAgr(); renderAgr(el); return; }
     const b = e.target.closest('[data-bulk]');
     if (e.target.closest('[data-links]')) { try { await linkBatch([]); } catch (err) { Toast.err(err.message); } return; }
     if (b) { const sel = t.selectedRows(); if (!sel.length) return Toast.warn('Select agreements first.'); try { if (b.dataset.bulk === 'prepare') await prepareRenewals(sel); else if (b.dataset.bulk === 'links') await linkBatch(sel); else await mailRenewals(sel); } catch (err) { Toast.err(err.message); } }
@@ -1423,13 +1515,63 @@ function renderAgr(el) {
   $('#agQ', el).onkeydown = e => { if (e.key === 'Enter') applyF(el); };
 }
 
+/* =============================== customer payments (from the secure payment page) =============================== */
+const PI_KIND = { card: ['Card details', 'idcard'], bank_receipt: ['Bank-transfer receipt', 'building'], link_receipt: ['Payment-link receipt', 'link'] };
+async function renderPayIn(el) {
+  const st = S.piSt || 'new';
+  let list = []; try { list = await API.call('ra_pay_inbox', { p_status: st }); } catch (e) { el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(e.message)}</p></div>`; return; }
+  payCount();
+  const canEditPay = can('ra.payments', 'edit');
+  el.innerHTML = `<div class="notice">${icon('shield')}<span>What customers sent through their <b>secure payment page</b> (the Pay button in rental e-mails). Card numbers are stored encrypted and shown only to users who may edit payments — every view is logged with its reason. They are erased 30 days after the rental closes, or when you choose <b>Erase card number</b>. A CVV / PIN is never asked for.</span></div>
+    <div class="filter-chips mt">${[['new', 'To check'], ['done', 'Done'], ['rejected', 'Rejected'], ['all', 'All']].map(([k, l]) => `<a class="fchip ${st === k ? 'active' : ''}" data-pist="${k}">${l}</a>`).join('')}</div>
+    <div class="mt">${list.map(x => { const k = PI_KIND[x.kind] || [x.kind, 'info']; return `<div class="ra-pi" data-pi="${x.id}"><span class="ra-pi-ico">${icon(k[1])}</span>
+      <div class="grow"><b>${k[0]}</b> · <a href="#" data-openagr="${x.agreement_id}" class="mono">${esc(x.agreement_no)}</a> · ${esc(x.customer)} · <span class="ra-plate">${esc(x.plate || '')}</span>
+        ${x.kind === 'card' ? `<div class="ra-pi-card">${esc(x.brand || '')} •••• •••• •••• ${esc(x.last4 || '')} · exp. ${esc(x.exp || '')} · ${esc(x.holder || '')}</div><small>${x.has_number ? 'Full number stored (encrypted)' : `Number erased${x.purged_at ? ' ' + when(x.purged_at) : ''} — last 4 digits kept`}</small>` : `<small>${x.amount ? `AED ${money(x.amount)} · ` : ''}${esc(x.reference || '')}${x.note ? ' · ' + esc(x.note) : ''} · ${esc(x.file_mime || '')} ${x.file_size ? kb(x.file_size) : ''}</small>`}
+        <small>Sent ${when(x.created_at)}${x.reviewed_by ? ` · ${x.status} by ${esc(x.reviewed_by)} ${when(x.reviewed_at)}${x.review_note ? ' — ' + esc(x.review_note) : ''}` : ''}</small></div>
+      ${x.kind !== 'card' ? `<button type="button" class="ra-pi-thumb" data-pifile="${x.id}" data-mime="${esc(x.file_mime || '')}">${/pdf/.test(x.file_mime) ? 'PDF' : ''}</button>` : ''}
+      <span class="chip sm ${({ new: 't-amber', done: 't-green', rejected: 't-slate' })[x.status]}">${x.status === 'new' ? 'to check' : x.status}</span>
+      ${dots([x.kind === 'card' && x.has_number && canEditPay && ['Show full card number', `data-pireveal="${x.id}"`], x.kind !== 'card' && ['Open receipt', `data-pifile="${x.id}" data-mime="${esc(x.file_mime || '')}"`],
+        x.status === 'new' && x.kind !== 'card' && ['Post the payment…', `data-pipost="${x.id}"`], x.status === 'new' && ['Mark done', `data-pidone="${x.id}"`], x.status === 'new' && ['Reject…', `data-pirej="${x.id}"`, true],
+        x.kind === 'card' && x.has_number && canEditPay && ['Erase card number', `data-pierase="${x.id}"`, true]], 'Actions')}</div>`; }).join('') || `<div class="card empty-state"><h3>Nothing here</h3><p>${st === 'new' ? 'Nothing waiting to be checked.' : 'No items in this list.'}</p></div>`}</div>`;
+  // receipt thumbnails
+  list.filter(x => x.kind !== 'card' && /^image\/(jpeg|png|webp)/.test(x.file_mime || '')).forEach(async x => { try { const f = await API.call('ra_pay_file', { p_id: x.id }); const t = $(`.ra-pi-thumb[data-pifile="${x.id}"]`, el); if (t) t.style.backgroundImage = `url("data:${f.mime};base64,${f.b64}")`; } catch (e) { /* */ } });
+  el.onclick = async e => {
+    const f = e.target.closest('[data-pist]'); if (f) { S.piSt = f.dataset.pist; return renderPayIn(el); }
+    const oa = e.target.closest('[data-openagr]'); if (oa) { e.preventDefault(); return openAgr(Number(oa.dataset.openagr), 'money'); }
+    const b = e.target.closest('[data-pifile],[data-pireveal],[data-pipost],[data-pidone],[data-pirej],[data-pierase]'); if (!b) return;
+    const d = b.dataset, id = Number(d.pifile || d.pireveal || d.pipost || d.pidone || d.pirej || d.pierase), x = list.find(y => y.id === id);
+    try {
+      if (d.pifile) { const r = await API.call('ra_pay_file', { p_id: id }), bin = atob(r.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([u8], { type: r.mime }));
+        if (/^image\/(jpeg|png|webp)/.test(r.mime)) Modal.open({ title: `${PI_KIND[x.kind][0]} · ${esc(x.agreement_no)}`, size: 'wide ra-print', body: `<div class="ra-imgview"><img src="${url}" alt=""></div>`, foot: `<button class="btn" data-close>Close</button><a class="btn btn-primary" href="${url}" download="receipt-${esc(x.agreement_no)}">${icon('download')}Download</a>` });
+        else window.open(url, '_blank', 'noopener'); return; }
+      if (d.pireveal) { const v = await ask('Show the full card number', '<p class="muted" style="margin:0 0 8px">The view is logged on the rental with your name and the reason.</p><label class="field"><span>Reason *</span><input class="input" name="reason" placeholder="e.g. Charge renewal invoice INV-… on the card machine"></label>', 'Show');
+        if (!v) return; const r = await API.call('ra_card_reveal', { p_id: id, p_reason: v.reason });
+        Modal.open({ title: `${esc(r.brand)} card · ${esc(x.agreement_no)}`, sub: 'Do not copy it anywhere else. It is erased automatically 30 days after the rental closes.', body: `<dl class="kv"><dt>Card holder</dt><dd>${esc(r.holder)}</dd><dt>Number</dt><dd class="ra-pi-card" style="font-size:18px">${esc(r.number.replace(/(\d{4})(?=\d)/g, '$1 '))}</dd><dt>Expiry</dt><dd>${esc(r.exp)}</dd></dl>`,
+          foot: '<button class="btn btn-primary" data-close>Close</button>', onOpen: m => { setTimeout(() => { if (m.isConnected && !$('#modalWrap').hidden) Modal.close(); }, 90000); } }); return; }
+      if (d.pipost) { const ag = await API.call('ra_get', { p_kind: 'agreement', p_id: x.agreement_id }); await receiveDialog(ag, 'agreement', async () => { await API.call('ra_pay_review', { p_id: id, p_status: 'done', p_note: 'Payment posted' }); renderPayIn(el); }); return; }
+      if (d.pidone) { await API.call('ra_pay_review', { p_id: id, p_status: 'done', p_note: '' }); Toast.ok('Marked done'); return renderPayIn(el); }
+      if (d.pirej) { const v = await ask('Reject', '<label class="field"><span>Reason *</span><input class="input" name="reason" placeholder="e.g. Receipt not readable / amount not received"></label>', 'Reject'); if (!v) return; await API.call('ra_pay_review', { p_id: id, p_status: 'rejected', p_note: v.reason }); Toast.ok('Rejected'); return renderPayIn(el); }
+      if (d.pierase) { if (!(await Modal.confirm('Erase the card number?', 'Only the last 4 digits, the holder and the expiry stay. This can not be undone.', 'Erase', true))) return; await API.call('ra_pay_review', { p_id: id, p_status: x.status, p_note: x.review_note || '', p_erase: true }); Toast.ok('Card number erased'); return renderPayIn(el); }
+    } catch (err) { Toast.err(err.message); }
+  };
+}
+let lastPayN = null;
+async function payCount(notify) {
+  try { const r = await API.call('ra_pay_count'), n = r.new || 0, b = $('[data-badge="payin"]'); if (b) b.textContent = n ? String(n) : '';
+    if (notify && lastPayN != null && n > lastPayN) Toast.ok(`New from customers: ${n - lastPayN} payment item${n - lastPayN === 1 ? '' : 's'}`, 'Rentals → Customer payments');
+    lastPayN = n; } catch (e) { /* no payment permission */ }
+}
+
 /* =============================== agreement panel =============================== */
 async function openAgr(id, tab = 'overview') {
   S.openId = id;
   if (S.can.edit === undefined) { try { await loadAgr(); } catch (e) { /* the panel still opens */ } }
   let a; try { a = await API.call('ra_get', { p_kind: 'agreement', p_id: id }); } catch (e) { return Toast.err(e.message); }
   const bal = Number(a.invoiced) - Number(a.paid), open = a.status === 'open', ren = a.pending_renewal;
-  const tabs = [['overview', 'Overview'], ['money', 'Ledger', (a.invoices || []).filter(i => i.status === 'issued').length], ['handover', 'Handover', hoDone(a.handover) ? `${hoDone(a.handover)}/${HO_CHECKS.length}` : 0], ['vehicle', 'Vehicle', (a.exchanges || []).length], ['condition', 'Condition'], ['files', 'Files', Number(a.att_count) || 0], ['notes', 'Notes', (a.notes_list || []).length], ['customer', 'Customer'], ['renewals', 'Renewals', (a.renewals || []).length], ['fines', 'Fines & Salik', (a.fines || []).length + (a.salik || []).length], ['history', 'History', (a.versions || []).length]];
+  if (['handover', 'customer', 'notes'].includes(tab)) tab = 'overview';
+  const tabs = [['overview', 'Overview'], ['files', 'Files', Number(a.att_count) || 0], ['renewals', 'Renewals', (a.renewals || []).length], ['vehicle', 'Vehicle', (a.exchanges || []).length], ['fines', 'Salik & Fines', (a.fines || []).length + (a.salik || []).length],
+    ['money', 'Ledger', (a.invoices || []).filter(i => i.status === 'issued').length], ['condition', 'Condition'], ['history', 'History', (a.versions || []).length]];
   const dr = Panel.open(Panel.head(`${esc(a.agreement_no)} <small class="muted">v${a.version}</small>`, `${esc(a.customer.name)}${a.company ? ' · ' + esc(a.company.name) : ''} · <span class="ra-plate">${esc(a.vehicle.plate)}</span>${esc([a.vehicle.make, a.vehicle.model, a.vehicle.model_year].filter(Boolean).join(' '))}`,
     `<span class="chip ${({ open: 't-teal', closed: 't-slate', cancelled: 't-rose' })[a.status]}">${a.status}</span>${catChip(a.category)}${open && parseTs(a.close_at) < new Date() ? '<span class="chip t-rose">overdue</span>' : ''}${ren ? '<span class="chip t-amber">renewal waiting for payment</span>' : ''}${bal > 0.005 ? `<span class="chip t-rose">balance AED ${money(bal)}</span>` : '<span class="chip t-green">settled</span>'}`) +
     `<div class="dr-tabs">${tabs.map(([k, l, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<i>${n}</i>` : ''}</button>`).join('')}</div><div class="dr-body" id="agBody"></div>`,
@@ -1442,7 +1584,8 @@ async function openAgr(id, tab = 'overview') {
      ${open && S.can.edit ? `<button class="btn btn-sm btn-primary" data-a="close">${icon('lock')}Close rental</button>` : ''}`, true);
   const body = $('#agBody', dr);
   const paint = k => { $$('.dr-tabs button', dr).forEach(b => b.classList.toggle('on', b.dataset.tab === k)); body.innerHTML = agTab(a, k); const box = $('[data-async]', body);
-    if (k === 'files') filesTab(box, 'agreement', a.id); if (k === 'notes') notesTab(box, 'agreement', a.id, a.notes_list); if (k === 'customer') customerTab(box, a); if (k === 'condition') conditionTab(box, a); };
+    if (k === 'files') filesTab(box, 'agreement', a.id); if (k === 'condition') conditionTab(box, a);
+    if (k === 'overview') { const nb = $('[data-notes]', body); if (nb) notesTab(nb, 'agreement', a.id, a.notes_list); } };
   paint(tab);
   dr.onclick = async e => {
     const tb = e.target.closest('[data-tab]'); if (tb) return paint(tb.dataset.tab);
@@ -1461,7 +1604,9 @@ async function openAgr(id, tab = 'overview') {
       if (d.renpay) return payment(a, a.renewals.find(x => String(x.id) === d.renpay));
       if (d.rencancel) { const v = await ask('Cancel the renewal', '<label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Cancel renewal'); if (!v) return; await API.call('ra_renewal_cancel', { p_renewal: Number(d.rencancel), p_reason: v.reason }); Toast.ok('Renewal cancelled'); return reopen(id, 'renewals'); }
       const act = d.a;
-      if (act === 'print') return printAgreement(a, null);
+      if (act === 'mail-cust') return composeMessage(a, 'agreement', null, { channel: 'email' });
+      if (act === 'wa-cust') return composeMessage(a, 'agreement', null, { channel: 'whatsapp' });
+      if (act === 'cust-history') { const box = $('[data-custhist]', body); if (box) { box.hidden = !box.hidden; if (!box.hidden && !box.dataset.done) { box.dataset.done = '1'; customerTab(box, a, true); } } return; }
       if (act === 'settle') return showSettlement(a);
       if (act === 'exchange') return exchangeForm(a);
       if (act === 'edit') return correctForm(a);
@@ -1482,6 +1627,20 @@ async function openAgr(id, tab = 'overview') {
     } catch (err) { Toast.err(err.message); }
   };
 }
+// extensions & renewals: in the Overview (compact, with Extend / renew) and on its own tab
+function renewalsHtml(a, compact) {
+  const list = (a.renewals || []).slice().reverse(), canRen = a.status === 'open' && S.can.edit && !a.pending_renewal;
+  const row = r => { const paid = (a.payments || []).filter(p => p.renewal_id === r.id && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0); return `<div class="ra-ren ${r.status}"><div><b>${r.kind === 'renewal' ? 'Renewal' : 'Extension'} · ${dmyhm(r.from_at)} → ${dmyhm(r.to_at)}</b><span class="chip ${({ pending: 't-amber', active: 't-green', cancelled: 't-slate' })[r.status]}">${r.status === 'pending' ? 'waiting for payment' : r.status}</span></div>
+      <small class="muted">${r.days} day(s) · AED ${money(r.rate)} per ${r.rate_basis}${Number(r.prev_rate) !== Number(r.rate) ? ` (was ${money(r.prev_rate)} per ${r.prev_basis})` : ''} · rent ${money(r.rent)} + VAT ${money(r.vat)} = <b>${money(r.total)}</b> · paid ${money(paid)}</small>
+      ${compact ? '' : `<small class="muted">Requested ${when(r.created_at)} by ${esc(r.created_by || '')}${r.emailed_at ? ` · e-mailed ${when(r.emailed_at)}` : ''}${r.activated_at ? ` · activated ${when(r.activated_at)} by ${esc(r.activated_by || '')}` : ''}${r.cancel_reason ? ' · ' + esc(r.cancel_reason) : ''}</small>`}
+      ${r.status === 'pending' ? `<div class="ra-quick">${S.can.pay ? `<button class="btn btn-xs btn-primary" data-renpay="${r.id}">Post payment → activate</button>` : ''}<button class="btn btn-xs" data-renmail="${r.id}">${icon('mail')}E-mail customer</button>${S.can.edit ? `<button class="btn btn-xs ghost" data-rencancel="${r.id}">Cancel</button>` : ''}</div>` : ''}</div>`; };
+  const shown = compact ? list.slice(0, 3) : list;
+  return `<div class="panel"><h4>${icon('refresh')}Extensions &amp; renewals${canRen ? `<span class="spacer"></span><button class="btn btn-xs btn-primary" data-a="renew">${icon('refresh')}Extend / renew</button>` : ''}</h4>
+    ${a.status === 'open' ? `<small class="muted ra-renhint">Paid until <b>${dmyhm(a.close_at)}</b>${a.category === 'monthly' || a.rate_basis === 'month' ? ' · monthly: renew by 30 days' : ''}</small>` : ''}
+    ${shown.map(row).join('') || '<small class="muted">No extensions or renewals yet.</small>'}
+    ${compact && list.length > 3 ? `<button class="btn btn-xs ghost" data-tab="renewals">All ${list.length} →</button>` : ''}
+    ${compact ? '' : '<p class="muted ra-note">A renewal stays pending — the agreement keeps its current closing date — until payments posted against it cover the renewal total. Then it activates once.</p>'}</div>`;
+}
 async function reopen(id, tab) { S.agr = null; await openAgr(id, tab); if (location.hash.startsWith('#/agreements')) { await loadAgr(); renderAgr($('#view-agreements')); } }
 function agTab(a, k) {
   const bal = Number(a.invoiced) - Number(a.paid);
@@ -1489,27 +1648,22 @@ function agTab(a, k) {
     const extras = (a.extras || []).filter(x => Number(x.amount));
     return `<div class="money-grid ra-money"><div class="money"><small>Invoiced</small><b>${money(a.invoiced)}</b></div><div class="money ok"><small>Paid</small><b>${money(a.paid)}</b></div><div class="money ${bal > 0.005 ? 'hl' : 'ok'}"><small>Balance</small><b>${money(bal)}</b></div><div class="money"><small>Deposit held</small><b>${money(a.deposit_held)}</b><small>agreed ${money(a.deposit)}</small></div></div>
       ${a.pending_renewal ? `<div class="ra-warnbox">${a.pending_renewal.kind === 'renewal' ? 'Renewal' : 'Extension'} to <b>${dmyhm(a.pending_renewal.to_at)}</b> · AED ${money(a.pending_renewal.total)} — <b>not active until paid</b>${a.pending_renewal.emailed_at ? ` · e-mailed ${when(a.pending_renewal.emailed_at)}` : ''}.</div>` : ''}
-      <div class="panel"><h4>${icon('clock')}Rental</h4><dl class="kv"><dt>Opened</dt><dd>${dmyhm(a.open_at)}</dd><dt>Closes</dt><dd>${dmyhm(a.close_at)}${a.first_close_at !== a.close_at ? ` <small class="muted">(first period to ${dmyhm(a.first_close_at)})</small>` : ''}</dd>
+      <div class="panel"><h4>${icon('clock')}Rental<span class="spacer"></span>${a.status !== 'cancelled' && (S.can.edit || S.can.rates) ? `<span class="ra-dots"><button type="button" class="btn btn-xs ghost ra-edit-btn" data-dots title="Edit">${icon('edit')}Edit</button><span class="ra-dots-menu" hidden>${S.can.edit ? '<button type="button" data-a="edit">Rental details — dates, rate, extras (new version)</button>' : ''}${a.status === 'open' && S.can.rates ? '<button type="button" data-a="policy">Mileage &amp; fuel terms</button>' : ''}</span></span>` : ''}</h4><dl class="kv"><dt>Opened</dt><dd>${dmyhm(a.open_at)}</dd><dt>Closes</dt><dd>${dmyhm(a.close_at)}${a.first_close_at !== a.close_at ? ` <small class="muted">(first period to ${dmyhm(a.first_close_at)})</small>` : ''}</dd>
         <dt>Duration</dt><dd>${D().daysOf(a.open_at, a.close_at)} day(s) · ${Math.round(hoursBetween(a.open_at, a.close_at))} h · ${a.category === 'monthly' ? 'monthly' : 'short-term'}</dd>
         <dt>Agreed rate</dt><dd>AED ${money(a.rate)} per ${a.rate_basis}</dd>${extras.map(x => `<dt>${esc(x.label)}</dt><dd>AED ${money(x.amount)}</dd>`).join('')}
         <dt>Opening</dt><dd>${a.km_out != null ? Number(a.km_out).toLocaleString() + ' km' : '—'} · fuel ${a.fuel_out != null ? a.fuel_out + '%' : '—'}</dd>
-        <dt>Allowance</dt><dd>${allowedKm(a, a.open_at, a.close_at).toLocaleString()} km for this period (${Number(a.km_limit_daily || 200)} km / 24 h · ${Number(a.km_limit_month || 4500).toLocaleString()} km / 30 days) · excess AED ${money(a.extra_km_rate ?? 0.5)}/km · fuel AED ${money(a.fuel_rate ?? 18.25)} per 5 % (+ VAT)${a.status === 'open' && S.can.rates ? ' <button class="btn btn-xs ghost" data-a="policy">Change</button>' : ''}</dd>
+        <dt>Allowance</dt><dd>${allowedKm(a, a.open_at, a.close_at).toLocaleString()} km for this period (${Number(a.km_limit_daily || 200)} km / 24 h · ${Number(a.km_limit_month || 4500).toLocaleString()} km / 30 days) · excess AED ${money(a.extra_km_rate ?? 0.5)}/km · fuel AED ${money(a.fuel_rate ?? 18.25)} per 5 % (+ VAT)</dd>
         ${a.returned_at ? `<dt>Returned</dt><dd>${dmyhm(a.returned_at)} · ${a.km_in != null ? Number(a.km_in).toLocaleString() + ' km' : '—'} · fuel ${a.fuel_in != null ? a.fuel_in + '%' : '—'}${a.damage_notes ? `<br>${esc(a.damage_notes)}` : ''}</dd>` : ''}
         ${a.notes ? `<dt>Notes</dt><dd>${esc(a.notes)}</dd>` : ''}${a.cancel_reason ? `<dt>Cancelled</dt><dd>${esc(a.cancel_reason)}</dd>` : ''}</dl></div>
-      ${partyPanel(a)}`;
+      ${partyPanel(a, true)}
+      ${renewalsHtml(a, true)}
+      <div data-notes></div>`;
   }
   if (k === 'handover') return handoverPanel(a, a.status !== 'cancelled' && S.can.edit) + collectionPanel(a);
   if (k === 'vehicle') return vehicleTab(a);
   if (['files', 'notes', 'customer', 'condition'].includes(k)) return '<div data-async></div>';
   if (k === 'money') return ledgerPanel(a, 'agreement');
-  if (k === 'renewals') {
-    return `<div class="panel"><h4>${icon('refresh')}Extensions &amp; renewals${a.status === 'open' && S.can.edit && !a.pending_renewal ? '<span class="spacer"></span><button class="btn btn-xs btn-primary" data-a="renew">+ Extend / renew</button>' : ''}</h4>
-      ${(a.renewals || []).slice().reverse().map(r => { const paid = (a.payments || []).filter(p => p.renewal_id === r.id && p.status === 'posted').reduce((s, p) => s + Number(p.amount), 0); return `<div class="ra-ren ${r.status}"><div><b>${r.kind === 'renewal' ? 'Renewal' : 'Extension'} · ${dmyhm(r.from_at)} → ${dmyhm(r.to_at)}</b><span class="chip ${({ pending: 't-amber', active: 't-green', cancelled: 't-slate' })[r.status]}">${r.status === 'pending' ? 'waiting for payment' : r.status}</span></div>
-        <small class="muted">${r.days} day(s) · AED ${money(r.rate)} per ${r.rate_basis}${Number(r.prev_rate) !== Number(r.rate) ? ` (was ${money(r.prev_rate)} per ${r.prev_basis})` : ''} · rent ${money(r.rent)} + VAT ${money(r.vat)} = <b>${money(r.total)}</b> · paid ${money(paid)}</small>
-        <small class="muted">Requested ${when(r.created_at)} by ${esc(r.created_by || '')}${r.emailed_at ? ` · e-mailed ${when(r.emailed_at)}` : ''}${r.activated_at ? ` · activated ${when(r.activated_at)} by ${esc(r.activated_by || '')}` : ''}${r.cancel_reason ? ' · ' + esc(r.cancel_reason) : ''}</small>
-        ${r.status === 'pending' ? `<div class="ra-quick">${S.can.pay ? `<button class="btn btn-xs btn-primary" data-renpay="${r.id}">Post payment → activate</button>` : ''}<button class="btn btn-xs" data-renmail="${r.id}">${icon('mail')}E-mail customer</button>${S.can.edit ? `<button class="btn btn-xs ghost" data-rencancel="${r.id}">Cancel</button>` : ''}</div>` : ''}</div>`; }).join('') || '<small class="muted">No extensions or renewals yet.</small>'}</div>
-      <p class="muted ra-note">A renewal stays pending — the agreement keeps its current closing date — until payments posted against it cover the renewal total. Then it activates once.</p>`;
-  }
+  if (k === 'renewals') return renewalsHtml(a, false);
   if (k === 'fines') {
     const st = s => `<span class="chip ${({ review: 't-amber', assigned: 't-blue', invoiced: 't-violet', emailed: 't-indigo', paid: 't-green' })[s] || 't-slate'}">${s}</span>`;
     return `<div class="panel"><h4>${icon('alert')}Traffic fines<span class="spacer"></span><a class="btn btn-xs" href="../traffic/#/fines" target="_blank" rel="noopener">Traffic Fines ↗</a></h4>${(a.fines || []).map(f => `<div class="mini-item"><div class="grow"><b class="mono">${esc(f.ref)}</b> · ${dmyhm(f.at)}<small class="muted" style="display:block">${esc(f.source)} · ${esc(f.offense)}</small></div>${st(f.status)}<b>${money(f.total)}</b></div>`).join('') || '<small class="muted">No fine assigned to this agreement.</small>'}</div>
@@ -1582,7 +1736,10 @@ async function prepareRenewals(sel) {
 async function mailRenewals(sel) {
   const list = sel.filter(a => a.pending_renewal);
   if (!list.length) return Toast.warn('Prepare the renewals first.');
-  if (!(await Modal.confirm(`Prepare ${list.length} renewal e-mail${list.length === 1 ? '' : 's'}?`, 'Each customer gets their own e-mail with their own renewal invoice and updated agreement. Each opens in Outlook (or downloads) for you to check and press Send.', 'Prepare e-mails'))) return;
+  let cands = []; try { cands = await API.call('ra_link_candidates', {}); } catch (e) { /* no payment permission */ }
+  const noLink = list.filter(a => { const c = cands.find(x => x.id === a.id); return !(c && (c.links || []).some(l => l.status === 'ready' && l.link_url)); });
+  if (noLink.length && !(await Modal.confirm(`${noLink.length} of ${list.length} without a payment link`, `${noLink.map(a => a.agreement_no).slice(0, 8).join(', ')}${noLink.length > 8 ? ' …' : ''} — their payment page will offer card update and bank transfer, but no direct card payment. Download the payment-link batch file first (Payment links), or send anyway?`, 'Send anyway'))) return;
+  if (!(await Modal.confirm(`Prepare ${list.length} renewal e-mail${list.length === 1 ? '' : 's'}?`, 'Each customer gets their own e-mail: one Pay button (secure payment page), the renewal invoice, the statement of account, the Salik trips and traffic fines (tickets) if any, and the updated agreement. Each opens in Outlook (or downloads) for you to check and press Send.', 'Prepare e-mails'))) return;
   let ok = 0;
   for (const row of list) { try { const a = await API.call('ra_get', { p_kind: 'agreement', p_id: row.id }); if (await mailRenewal(a, a.pending_renewal, true)) ok += 1; await new Promise(r => setTimeout(r, 400)); } catch (e) { Toast.err(`${row.agreement_no}: ${e.message}`); } }
   await loadAgr(); renderAgr($('#view-agreements'));
@@ -1593,13 +1750,17 @@ async function mailRenewal(a, ren, quiet) {
   const s = settings(), J = await pdfLib(), lg = await logo(), ar = await arabicFont(), acc = await accountOf(a, 'agreement');
   const inv = (a.invoices || []).find(i => i.id === ren.invoice_id);
   const to = a.customer.email || (a.company && a.company.email) || '';
-  const L = ledgerOf(a, 'agreement'), bal = Math.max(L.balance, 0), ln = readyLink(acc);
+  const L = ledgerOf(a, 'agreement'), bal = Math.max(L.balance, 0);
+  let pg = null; try { pg = await payPageUrl(a, ren.id); } catch (e) { Toast.warn('No payment page link', e.message); }
+  const ln = pg ? { link_url: pg.url } : null;
   const others = dueRows(L, acc).filter(r => !(inv && r[0].startsWith(esc(inv.invoice_no))));
   if (global.PCRMailSig && !(await PCRMailSig.ensure())) return false;
-  const m = D().renewalEmail(a, ren, inv, s, { sign: global.PCRMailSig ? PCRMailSig.sign() : null, totalDue: bal > 0.005 ? bal : ren.total, pay: ln ? { url: ln.link_url, amount: money(ln.amount), label: `Pay AED ${money(ln.amount)} now` } : null,
+  const m = D().renewalEmail(a, ren, inv, s, { sign: global.PCRMailSig ? PCRMailSig.sign() : null, totalDue: bal > 0.005 ? bal : ren.total, pay: pg ? payCta(pg, money(bal > 0.005 ? bal : ren.total)) : null,
     cards: others.length ? [{ title: 'Other open charges on this rental', rows: others, total: ['Total due incl. renewal', 'AED ' + money(bal)] }] : [] });
   const files = [{ name: `${a.agreement_no} statement of account.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().settlementPdf(J, a, { logo: lg, ledger: L, account: acc, pay: ln ? { url: ln.link_url } : null }).output('arraybuffer')) }];
   if (inv) files.push({ name: `${inv.invoice_no} renewal invoice.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().invoicePdf(J, inv, a, { logo: lg, arabic: ar }).output('arraybuffer')) });
+  if (acc && (acc.salik || []).length) files.push({ name: `${a.agreement_no} Salik trips.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'salik', pay: ln ? { url: ln.link_url } : null }).output('arraybuffer')) });
+  if (acc && (acc.fines || []).length) files.push({ name: `${a.agreement_no} traffic fines (tickets).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'fines', pay: ln ? { url: ln.link_url } : null }).output('arraybuffer')) });
   files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar }).doc.output('arraybuffer')) });
   const opened = await openEml({ to, subject: m.subject, html: m.html, text: m.text, name: `Renewal ${a.agreement_no} ${a.customer.name}` }, files);
   await API.call('ra_mark_emailed', { p_id: a.id, p_renewal: ren.id, p_summary: `Renewal e-mail ${opened ? 'opened in Outlook' : 'downloaded'}${to ? ' for ' + to : ' (no e-mail address)'}` });
@@ -1792,7 +1953,7 @@ async function closeForm(a) {
     const key = [ret, kmIn, fuelIn].join('|'); if (key === lastKey) return; lastKey = key;   // readings unchanged: keep the edited charges
     const out = [];
     const late = hoursBetween(a.close_at, ret);
-    if (late > 1) { const days = Math.ceil(late / 24 - 1e-9), perDay = Number(a.rate) / (DIV[a.rate_basis] || 1); out.push({ label: 'Extra time', detail: `Returned ${Math.round(late * 10) / 10} h after ${dmyhm(a.close_at)} · ${days} day(s) × AED ${money(perDay)}`, amount: Math.round(days * perDay * 100) / 100, vat: true, auto: true }); }
+    if (late > 2) { const days = Math.ceil(late / 24 - 1e-9), perDay = Number(a.rate) / (DIV[a.rate_basis] || 1); out.push({ label: 'Extra time', detail: `Returned ${Math.round(late * 10) / 10} h after ${dmyhm(a.close_at)} · ${days} day(s) × AED ${money(perDay)}`, amount: Math.round(days * perDay * 100) / 100, vat: true, auto: true }); }
     // excess mileage: driven − allowed for the whole period out (policy kept on the contract)
     if (kmIn != null && a.km_out != null) {
       const pol = { km_limit_daily: a.km_limit_daily || settings().km_day || 200, km_limit_month: a.km_limit_month || settings().km_month || 4500 };
@@ -1830,6 +1991,13 @@ async function closeForm(a) {
     if (b.dataset.cr) { const i = +b.dataset.cr; if (i < lines.length) { removed.push(lines[i]); lines.splice(i, 1); } else manual.splice(i - lines.length, 1); paint(); }
     if (b.id === 'clOk') {
       try {
+        // returned after the paid period + 2 h: extend (renew) the rental first, so the extra day(s) get their invoice
+        const ret = nm('returned_at').value, late = hoursBetween(a.close_at, ret);
+        if (late > 2) {
+          if (!(await closeExtend(a, ret, late))) return;
+          Object.assign(a, await API.call('ra_get', { p_kind: 'agreement', p_id: a.id }));   // new closing date; then carry on closing
+          lastKey = ''; suggest(); b.click(); return;
+        }
         const kmCheck = nm('km_in').value === '' ? null : Number(nm('km_in').value) - Number(a.km_out || 0);
         if (kmCheck != null && (kmCheck < 0 || kmCheck > 15000) && !(await Modal.confirm('Check the closing mileage', `${kmCheck.toLocaleString()} km driven (${Number(a.km_out || 0).toLocaleString()} → ${Number(nm('km_in').value).toLocaleString()}). Is the closing mileage right?`, 'Yes, it is right'))) return;
         // a calculated charge changed or removed needs a reason (kept on the invoice line / in the notes)
@@ -1843,12 +2011,29 @@ async function closeForm(a) {
           detail: (l.detail || '') + (l.calc != null && Math.abs(Number(l.amount) - l.calc) > 0.005 ? ` · calculated AED ${money(l.calc)}, changed: ${reason}` : '') }));
         const notes = [nm('damage_notes').value.trim(), removed.length ? `Calculated charges removed (${removed.map(l => `${l.label} AED ${money(l.calc)}`).join(', ')}): ${reason}` : ''].filter(Boolean).join('\n');
         await API.call('ra_agreement_close', { p_id: a.id, p_data: { returned_at: nm('returned_at').value, km_in: nm('km_in').value === '' ? null : Number(nm('km_in').value), fuel_in: Number(nm('fuel_in').value), damage_notes: notes, charges } });
-        Toast.ok(`${a.agreement_no} closed`, charges.length ? 'A closing invoice was made — post the payment when received. The final settlement statement is on the Payments tab.' : 'The final settlement statement is on the Payments tab.');
+        Toast.ok(`${a.agreement_no} closed`, charges.length ? 'A closing invoice was made — post the payment when received. The final settlement statement is in the Ledger (Statement).' : 'The final settlement statement is in the Ledger (Statement).');
         reopen(a.id, 'money');
       } catch (err) { Toast.err(err.message); }
     }
   };
   suggest();
+}
+// the vehicle came back after the paid period + 2 hours: extend to cover the return (whole days of 24 h from the
+// paid-until time), invoice the extension, then the rental can be closed
+async function closeExtend(a, ret, late) {
+  const days = Math.ceil((late - 2) / 24 - 1e-9) || 1, toAt = localIso(new Date(parseTs(a.close_at).getTime() + days * 864e5)).slice(0, 16);
+  const perDay = Number(a.rate) / (DIV[a.rate_basis] || 1), rent = r2(days * perDay), v = vat(rent);
+  if (a.pending_renewal) { Toast.warn('A renewal is waiting for payment', 'Cancel it or post its payment, then close the rental.'); return false; }
+  return new Promise(resolve => {
+    let done = false;
+    Modal.open({ title: 'Renew before closing', sub: `${esc(a.agreement_no)} · paid until ${dmyhm(a.close_at)}`,
+      body: `<div class="ra-warnbox">The vehicle is returned <b>${dmyhm(ret)}</b> — ${Math.round(late * 10) / 10} h after the paid period (allowance 2 h).<br>Extend the rental first so the extra time is invoiced, then close it.</div>
+        <dl class="kv"><dt>Extension</dt><dd>${dmyhm(a.close_at)} → <b>${dmyhm(toAt)}</b> (${days} day${days === 1 ? '' : 's'} of 24 h)</dd><dt>Rate</dt><dd>AED ${money(perDay)} per day (${money(a.rate)} per ${a.rate_basis})</dd><dt>Invoice</dt><dd>rent ${money(rent)} + VAT ${money(v)} = <b>AED ${money(rent + v)}</b></dd></dl>
+        <small class="muted">The extension is active at once and its invoice stays open until it is paid (receive the payment from the Ledger, before or after closing).</small>`,
+      foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="ceOk">Extend &amp; continue closing</button>',
+      onOpen: m => { $('#ceOk', m).onclick = async () => { try { const r = await API.call('ra_renewal_create', { p_id: a.id, p_data: { to_at: toAt, activate_now: true } }); done = true; Toast.ok(`Extended to ${dmyhm(toAt)}`, `Invoice ${r.invoice ? r.invoice.invoice_no : ''} · AED ${money(r.total)}`); Modal.close(); resolve(true); } catch (e) { Toast.err(e.message); } }; } });
+    const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(false); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
+  });
 }
 async function extraInvoice(a) {
   const v = await ask(`Extra charge invoice · ${a.agreement_no}`, `<label class="field"><span>Description</span><input class="input" name="label" placeholder="e.g. Delivery to Abu Dhabi"></label><div class="ra-grid2"><label class="field"><span>Amount (AED, excl. VAT)</span><input class="input" type="number" step="0.01" name="amount"></label><label class="ra-chk" style="align-self:end"><input type="checkbox" name="vat" checked>Add 5% VAT</label></div><small class="muted">Use a negative amount for a credit.</small>`, 'Make invoice');
@@ -1927,6 +2112,7 @@ async function boot() {
   $('#nav').addEventListener('click', () => $('#app').classList.remove('menu-open'));
   if (can('ra.reservations') && !location.hash.startsWith('#/reservations')) loadRes().catch(() => {});
   await route();
+  if (can('ra.payments')) { payCount(false); setInterval(() => payCount(true), 60000); }
   const b = $('#boot'); if (b) { b.classList.add('out'); setTimeout(() => b.remove(), 350); }
 }
 document.addEventListener('DOMContentLoaded', boot);

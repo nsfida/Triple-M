@@ -334,7 +334,9 @@ function settlementPdf(J, a, o = {}) {
   const doc = new J({ unit: 'pt', format: 'a4', compress: true });
   const K = kit(doc, o), { T, AR, SOFT, BRAND } = K, W = 595.28, L = 32, R = W - 32;
   drawLogo(doc, o.logo, L, 26, 100, 40);
-  T(a.status === 'closed' ? 'FINAL SETTLEMENT' : 'STATEMENT OF ACCOUNT', R, 40, { bold: true, size: 14, align: 'right', color: BRAND }); AR(a.status === 'closed' ? 'التسوية النهائية' : 'كشف حساب', R, 56, { size: 9, color: BRAND });
+  // o.only: 'salik' | 'fines' → a document with only the Salik trips / the traffic fines (tickets) of the rental
+  const ttl = o.only === 'salik' ? ['SALIK TOLL TRIPS', 'رحلات سالك'] : o.only === 'fines' ? ['TRAFFIC FINES', 'المخالفات المرورية'] : a.status === 'closed' ? ['FINAL SETTLEMENT', 'التسوية النهائية'] : ['STATEMENT OF ACCOUNT', 'كشف حساب'];
+  T(ttl[0], R, 40, { bold: true, size: 14, align: 'right', color: BRAND }); AR(ttl[1], R, 56, { size: 9, color: BRAND });
   T(a.agreement_no, R, 72, { bold: true, size: 10, align: 'right' }); T(`${CO.name} · TRN ${CO.trn}`, L, 88, { size: 7.4, color: SOFT });
   doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, 96, R, 96);
   const c = a.customer || {}, v = a.vehicle || {};
@@ -359,20 +361,20 @@ function settlementPdf(J, a, o = {}) {
     if (foot) { doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, y, R, y); foot.forEach((cell, i) => T(cell, px(i), y + 10, { size: 7.6, bold: true, align: al(i), max: widths[i] - 4 })); y += 15; }
     y += 8;
   };
-  const G = o.ledger;
+  const G = o.only ? null : o.ledger;
   if (G) {
     const hs = Object.values(G.heads).filter(h => h.rows.length);
     table('Ledger by category', ['Category', 'Items', 'Charged', 'Paid', 'Balance (AED)'], hs.map(h => [HEAD_NAME[h.key] || h.key, String(h.rows.length), money(h.charged), money(h.paid), money(h.balance)]), [150, 60, 110, 110, 101], 4);
   }
   const invs = (a.invoices || []).filter(i => i.status !== 'deleted');
   const pI = id => (G ? G.paidInv(id) : 0), iss = invs.filter(i => i.status === 'issued');
-  table('Invoices', ['Invoice', 'Date', 'Category / period', 'Status', 'Total', 'Paid', 'Due (AED)'],
+  if (!o.only) table('Invoices', ['Invoice', 'Date', 'Category / period', 'Status', 'Total', 'Paid', 'Due (AED)'],
     invs.map(i => [i.invoice_no, d8(i.invoice_date), `${HEAD_NAME[i.head] || i.kind}${i.period_from ? ` · ${dts(i.period_from)} – ${dts(i.period_to)}` : ''}`, i.status, money(i.total), i.status === 'issued' ? money(pI(i.id)) : '-', i.status === 'issued' ? money(Number(i.total) - pI(i.id)) : '-']),
     [80, 58, 170, 50, 60, 55, 58], 3, ['Total invoices', '', '', '', money(iss.reduce((t, i) => t + Number(i.total), 0)), money(iss.reduce((t, i) => t + pI(i.id), 0)), money(iss.reduce((t, i) => t + Number(i.total) - pI(i.id), 0))]);
   // Salik and traffic fines with every part of the charge, exactly as stored by Traffic (Salik: trip + AED 1 admin
   // per trip + 5% VAT on both; fines: fine + RTA fee + admin 10% of (fine + RTA fee) + 5% VAT on the admin fee)
   const A = o.account, sum = (l, k) => l.reduce((t, r) => t + Number(r[k] || 0), 0);
-  if (A && (A.salik || []).length) {
+  if (A && (A.salik || []).length && o.only !== 'fines') {
     const S = A.salik, dts2 = S.map(r => r.trip_at).filter(Boolean).sort();
     table(`Salik toll trips · ${dt(dts2[0])} – ${dt(dts2[dts2.length - 1])}`, ['Period', 'Trips', 'Trips amount', 'Admin fee', 'VAT 5%', 'Total', 'Paid', 'Due (AED)'],
       [[`${d8(dts2[0])} – ${d8(dts2[dts2.length - 1])}`, String(S.length), money(sum(S, 'amount')), money(sum(S, 'admin_fee')), money(sum(S, 'vat')), money(sum(S, 'total')), money(S.reduce((t, r) => t + (r.status === 'paid' ? Number(r.total) : Number(r.paid || 0)), 0)), money(S.reduce((t, r) => t + (r.status === 'paid' ? 0 : Math.max(Number(r.total) - Number(r.paid || 0), 0)), 0))]],
@@ -380,12 +382,32 @@ function settlementPdf(J, a, o = {}) {
     table('Salik trips in detail', ['Date & time', 'Gate', 'Trip', 'Admin', 'VAT', 'Total (AED)'], S.map(r => [ldt(r.trip_at), [r.gate, r.direction].filter(Boolean).join(' · '), money(r.amount), money(r.admin_fee), money(r.vat), money(r.total)]), [110, 191, 60, 55, 55, 60], 4,
       [`${S.length} trips`, '', money(sum(S, 'amount')), money(sum(S, 'admin_fee')), money(sum(S, 'vat')), money(sum(S, 'total'))]);
   }
-  if (A && (A.fines || []).length) {
+  if (A && (A.fines || []).length && o.only !== 'salik') {
     const Fn = A.fines;
     table('Traffic fines', ['Date', 'Ticket / offence', 'Fine', 'RTA fee', 'Admin fee', 'VAT 5%', 'Total', 'Due (AED)'],
       Fn.map(f => [d8(f.fine_at), `${f.ticket_no || ''}${f.offense ? ' · ' + asc(f.offense).replace(/^[\s.\/·]+/, '') : ''}`, money(f.fine_amount), money(f.rta_fee), money(f.admin_fee), money(f.vat), money(f.total), f.status === 'paid' ? '0.00' : money(Math.max(Number(f.total) - Number(f.paid || 0), 0))]),
       [55, 156, 52, 50, 55, 50, 56, 57], 6,
       [`${Fn.length} fine${Fn.length === 1 ? '' : 's'}`, '', money(sum(Fn, 'fine_amount')), money(sum(Fn, 'rta_fee')), money(sum(Fn, 'admin_fee')), money(sum(Fn, 'vat')), money(sum(Fn, 'total')), money(Fn.reduce((t, f) => t + (f.status === 'paid' ? 0 : Math.max(Number(f.total) - Number(f.paid || 0), 0)), 0))]);
+  }
+  if (o.only === 'fines' && A) {
+    // each ticket on its own: everything printed on the RTA / police ticket + the charge parts
+    (A.fines || []).forEach(f => {
+      if (y > 700) { doc.addPage(); y = 40; }
+      doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.roundedRect(L, y, R - L, 92, 6, 6); 
+      T(`Ticket ${f.ticket_no || '-'}`, L + 10, y + 16, { bold: true, size: 9.4 }); T(ldt(f.fine_at), R - 10, y + 16, { size: 8.4, align: 'right' });
+      T(asc(f.offense || '').replace(/^[\s.\/·]+/, '').slice(0, 120), L + 10, y + 30, { size: 8, color: SOFT, max: R - L - 20 });
+      [['Fine', f.fine_amount], ['RTA fee', f.rta_fee], ['Admin fee', f.admin_fee], ['VAT 5%', f.vat], ['Total', f.total]].forEach((r2, i) => { const x = L + 10 + i * ((R - L - 20) / 5);
+        T(r2[0], x, y + 56, { size: 7.4, color: SOFT }); T('AED ' + money(r2[1]), x, y + 70, { size: 9, bold: i === 4 }); });
+      T(`Status: ${f.status}${f.invoice_no ? ' · invoice ' + f.invoice_no : ''}`, L + 10, y + 85, { size: 7, color: SOFT });
+      y += 102;
+    });
+  }
+  if (o.only) {
+    if (o.pay && o.pay.url) { if (y > 760) { doc.addPage(); y = 40; } T('Pay securely online:', L, y, { size: 8, bold: true }); doc.setTextColor(31, 95, 191); doc.textWithLink(String(o.pay.url).slice(0, 90), L + 92, y, { url: o.pay.url }); doc.setTextColor(0, 0, 0); y += 16; }
+    T('Amounts as charged by Premium Car Rentals: Salik = trip + AED 1 admin fee per trip + 5% VAT; fines = fine + RTA fee + admin fee (10% of fine + RTA fee) + 5% VAT on the admin fee.', L, Math.min(y + 6, 790), { size: 6.8, color: SOFT, max: R - L });
+    doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, 806, R, 806); T(`${CO.name} · ${CO.address} · Tel ${CO.phone} · ${CO.web}`, W / 2, 818, { size: 6.6, align: 'center', color: SOFT });
+    doc.setProperties({ title: `${ttl[0]} ${a.agreement_no}`, author: CO.name });
+    return doc;
   }
   const closing = invs.find(i => i.kind === 'closing' && i.status === 'issued');
   if (closing) table('Closing charges', ['Charge', 'Calculation', 'Amount (AED)'], (closing.lines || []).map(l => [l.label, l.detail || '', money(l.amount)]), [110, 330, 91]);
