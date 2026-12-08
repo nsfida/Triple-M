@@ -1,7 +1,7 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=43';
+import { createDepositRefunds } from './deposit-refunds.js?v=44';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=43';
+import { setupReceiptImport } from './receipt-import.js?v=44';
 import { createRefundMessenger } from './refunds.js?v=37';
 import { createReports } from './reports.js?v=32';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
@@ -1409,6 +1409,8 @@ function enrichReceived(items, dryRun = false) {
       merchant += ` · ${missing.map(value => `${token}-${value}`).join(', ')}`;
       added.push(`${token} ${missing.join(', ')}`);
     });
+    // "****2529----" (digits typed in front of the placeholder) → "****2529"
+    if (/\*{4}\d{4}-{4}/.test(merchant)) { merchant = merchant.replace(/(\*{4}\d{4})-{4}/g, '$1'); added.push('card digits tidied'); }
     // card digits: a POS / link row saved without them (****----) gets the bank's digits
     const l4 = [...new Set((item.last4s || []).filter(v => /^\d{4}$/.test(String(v))))];
     if (l4.length && /\*{4}-{4}/.test(merchant)) {

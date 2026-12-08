@@ -172,6 +172,7 @@ export function receivedColumnFor(description) {
 // "Payment:cc,visa,ahmad Anwar Faour,7090****"  → card, visa, last4 7090
 // "Payment:bank Transfer:123456"                → bank transfer, ref 123456
 // "Payment:cash"                                → cash
+// "Payment:cc,master,wadis Henriquez,2529,19-10-2026" → card, Mastercard, last4 2529 (deposit lines)
 export function parsePayment(description) {
   const match = /payment\s*:\s*(.+)$/i.exec(String(description ?? ''));
   if (!match) return null;
@@ -183,7 +184,9 @@ export function parsePayment(description) {
     const parts = text.split(',').map(part => part.trim());
     const brandText = (parts[1] || parts[0] || '').toLowerCase();
     const brand = /master/.test(brandText) ? 'Mastercard' : /visa/.test(brandText) ? 'Visa' : /amex|american/.test(brandText) ? 'Amex' : '';
-    const last4 = /(\d{4})\s*\*{2,}/.exec(text)?.[1] || /\*{2,}\s*(\d{4})/.exec(text)?.[1] || '';
+    // "…,7090****" (rent / VAT lines) or "…,2529,19-10-2026" (deposit lines: plain 4 digits after the name)
+    const last4 = /(\d{4})\s*\*{2,}/.exec(text)?.[1] || /\*{2,}\s*(\d{4})/.exec(text)?.[1]
+      || parts.slice(3).find(part => /^\d{4}$/.test(part)) || '';
     return { method: 'card', brand, last4, holder: parts[2] || '' };
   }
   if (/link/i.test(text)) return { method: 'card', viaLink: true, brand: '', last4: '' };
@@ -242,6 +245,24 @@ export function parseCaryaati(rows, fileName = '') {
     voucher.cents += line.cents;
     voucher.columns[line.field] = (voucher.columns[line.field] || 0) + line.cents;
     if (line.payment) voucher.payments.push(line.payment);
+  });
+  // A voucher that mixes payment methods (e.g. rent in cash + deposit by card) is split per method: cash stays out
+  // of the matching (entered by hand in Received), the card part is matched with the bank on its own amount.
+  [...vouchers.values()].forEach(voucher => {
+    const methods = [...new Set(voucher.payments.map(item => item.method))];
+    if (methods.length < 2) return;
+    vouchers.delete(voucher.voucher);
+    let current = voucher.lines.find(line => line.payment)?.payment || null;
+    const parts = new Map();
+    voucher.lines.forEach(line => {
+      if (line.payment) current = line.payment;
+      const key = current ? current.method + (current.viaLink ? ':link' : '') : 'unknown';
+      let part = parts.get(key);
+      if (!part) { part = Object.assign({}, voucher, { lines: [], cents: 0, columns: {}, payments: [], splitFrom: voucher.voucher }); parts.set(key, part); }
+      part.lines.push(line); part.cents += line.cents; part.columns[line.field] = (part.columns[line.field] || 0) + line.cents;
+      if (line.payment) part.payments.push(line.payment);
+    });
+    [...parts.entries()].forEach(([key, part], index) => vouchers.set(index ? `${voucher.voucher}#${key}` : voucher.voucher, part));
   });
   vouchers.forEach(voucher => {
     const payment = voucher.payments.find(item => item.last4) || voucher.payments[0] || null;
