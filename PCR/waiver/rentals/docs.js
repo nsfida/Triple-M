@@ -345,21 +345,51 @@ function settlementPdf(J, a, o = {}) {
    ['Fuel', a.fuel_in != null ? `${a.fuel_out}% → ${a.fuel_in}%` : `${a.fuel_out ?? '-'}% at handover`]]
     .forEach(r => { T(r[0], L, y, { size: 8, color: SOFT }); T(r[1], L + 100, y, { size: 8.4 }); y += 13; });
   y += 8;
-  const table = (title, head, rows, widths) => {
+  // nr: number of right-aligned (amount) columns at the end; foot: a bold total row
+  const table = (title, head, rows, widths, nr = 1, foot = null) => {
+    if (y > 730) { doc.addPage(); y = 40; }
+    const al = i => (i >= head.length - nr ? 'right' : 'left'), xs = []; let x0 = L; widths.forEach(w => { xs.push(x0); x0 += w; });
+    const px = (i) => (al(i) === 'right' ? (i === head.length - 1 ? R - 5 : xs[i] + widths[i] - 5) : xs[i] + 5);
     doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, 15, 'F'); T(title, L + 5, y + 10.5, { bold: true, size: 8, color: [255, 255, 255] }); y += 15;
-    let x = L; head.forEach((h, i) => { T(h, i === head.length - 1 ? R - 5 : x + 5, y + 10, { bold: true, size: 7.2, color: SOFT, align: i === head.length - 1 ? 'right' : 'left' }); x += widths[i]; }); y += 14;
-    rows.forEach(r => { if (y > 770) { doc.addPage(); y = 40; } let xx = L; r.forEach((cell, i) => { T(cell, i === r.length - 1 ? R - 5 : xx + 5, y + 9, { size: 7.6, align: i === r.length - 1 ? 'right' : 'left', max: widths[i] - 8 }); xx += widths[i]; }); y += 13; });
+    head.forEach((h, i) => T(h, px(i), y + 10, { bold: true, size: 7, color: SOFT, align: al(i) })); y += 14;
+    rows.forEach((r, k) => { if (y > 770) { doc.addPage(); y = 40; } if (k % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, 13, 'F'); }
+      r.forEach((cell, i) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); let t = asc(String(cell == null ? '' : cell)).replace(/\s{2,}/g, ' ').replace(/^[\s.\/·]+/, ''); const mw = widths[i] - 8;
+        if (doc.getTextWidth(t) > mw) { while (t.length > 1 && doc.getTextWidth(t + '...') > mw) t = t.slice(0, -1); t = t.trimEnd() + '...'; }
+        T(t, px(i), y + 9, { size: 7.4, align: al(i) }); }); y += 13; });
+    if (foot) { doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, y, R, y); foot.forEach((cell, i) => T(cell, px(i), y + 10, { size: 7.6, bold: true, align: al(i), max: widths[i] - 4 })); y += 15; }
     y += 8;
   };
   const G = o.ledger;
   if (G) {
     const hs = Object.values(G.heads).filter(h => h.rows.length);
-    table('Ledger by category', ['Category', 'Items', 'Charged', 'Paid', 'Balance (AED)'], hs.map(h => [HEAD_NAME[h.key] || h.key, String(h.rows.length), money(h.charged), money(h.paid), money(h.balance)]), [150, 60, 110, 110, 101]);
+    table('Ledger by category', ['Category', 'Items', 'Charged', 'Paid', 'Balance (AED)'], hs.map(h => [HEAD_NAME[h.key] || h.key, String(h.rows.length), money(h.charged), money(h.paid), money(h.balance)]), [150, 60, 110, 110, 101], 4);
   }
   const invs = (a.invoices || []).filter(i => i.status !== 'deleted');
-  table('Invoices', ['Invoice', 'Date', 'Kind', 'Status', 'Total (AED)'], invs.map(i => [i.invoice_no, d8(i.invoice_date), HEAD_NAME[i.head] || i.kind, i.status, money(i.total)]), [110, 80, 110, 80, 151]);
+  const pI = id => (G ? G.paidInv(id) : 0), iss = invs.filter(i => i.status === 'issued');
+  table('Invoices', ['Invoice', 'Date', 'Category / period', 'Status', 'Total', 'Paid', 'Due (AED)'],
+    invs.map(i => [i.invoice_no, d8(i.invoice_date), `${HEAD_NAME[i.head] || i.kind}${i.period_from ? ` · ${dts(i.period_from)} – ${dts(i.period_to)}` : ''}`, i.status, money(i.total), i.status === 'issued' ? money(pI(i.id)) : '-', i.status === 'issued' ? money(Number(i.total) - pI(i.id)) : '-']),
+    [80, 58, 170, 50, 60, 55, 58], 3, ['Total invoices', '', '', '', money(iss.reduce((t, i) => t + Number(i.total), 0)), money(iss.reduce((t, i) => t + pI(i.id), 0)), money(iss.reduce((t, i) => t + Number(i.total) - pI(i.id), 0))]);
+  // Salik and traffic fines with every part of the charge, exactly as stored by Traffic (Salik: trip + AED 1 admin
+  // per trip + 5% VAT on both; fines: fine + RTA fee + admin 10% of (fine + RTA fee) + 5% VAT on the admin fee)
+  const A = o.account, sum = (l, k) => l.reduce((t, r) => t + Number(r[k] || 0), 0);
+  if (A && (A.salik || []).length) {
+    const S = A.salik, dts2 = S.map(r => r.trip_at).filter(Boolean).sort();
+    table(`Salik toll trips · ${dt(dts2[0])} – ${dt(dts2[dts2.length - 1])}`, ['Period', 'Trips', 'Trips amount', 'Admin fee', 'VAT 5%', 'Total', 'Paid', 'Due (AED)'],
+      [[`${d8(dts2[0])} – ${d8(dts2[dts2.length - 1])}`, String(S.length), money(sum(S, 'amount')), money(sum(S, 'admin_fee')), money(sum(S, 'vat')), money(sum(S, 'total')), money(S.reduce((t, r) => t + (r.status === 'paid' ? Number(r.total) : Number(r.paid || 0)), 0)), money(S.reduce((t, r) => t + (r.status === 'paid' ? 0 : Math.max(Number(r.total) - Number(r.paid || 0), 0)), 0))]],
+      [125, 35, 62, 55, 50, 55, 70, 79], 6);
+    table('Salik trips in detail', ['Date & time', 'Gate', 'Trip', 'Admin', 'VAT', 'Total (AED)'], S.map(r => [ldt(r.trip_at), [r.gate, r.direction].filter(Boolean).join(' · '), money(r.amount), money(r.admin_fee), money(r.vat), money(r.total)]), [110, 191, 60, 55, 55, 60], 4,
+      [`${S.length} trips`, '', money(sum(S, 'amount')), money(sum(S, 'admin_fee')), money(sum(S, 'vat')), money(sum(S, 'total'))]);
+  }
+  if (A && (A.fines || []).length) {
+    const Fn = A.fines;
+    table('Traffic fines', ['Date', 'Ticket / offence', 'Fine', 'RTA fee', 'Admin fee', 'VAT 5%', 'Total', 'Due (AED)'],
+      Fn.map(f => [d8(f.fine_at), `${f.ticket_no || ''}${f.offense ? ' · ' + asc(f.offense).replace(/^[\s.\/·]+/, '') : ''}`, money(f.fine_amount), money(f.rta_fee), money(f.admin_fee), money(f.vat), money(f.total), f.status === 'paid' ? '0.00' : money(Math.max(Number(f.total) - Number(f.paid || 0), 0))]),
+      [55, 156, 52, 50, 55, 50, 56, 57], 6,
+      [`${Fn.length} fine${Fn.length === 1 ? '' : 's'}`, '', money(sum(Fn, 'fine_amount')), money(sum(Fn, 'rta_fee')), money(sum(Fn, 'admin_fee')), money(sum(Fn, 'vat')), money(sum(Fn, 'total')), money(Fn.reduce((t, f) => t + (f.status === 'paid' ? 0 : Math.max(Number(f.total) - Number(f.paid || 0), 0)), 0))]);
+  }
   const closing = invs.find(i => i.kind === 'closing' && i.status === 'issued');
   if (closing) table('Closing charges', ['Charge', 'Calculation', 'Amount (AED)'], (closing.lines || []).map(l => [l.label, l.detail || '', money(l.amount)]), [110, 330, 91]);
+  if (o.pay && o.pay.url) { if (y > 760) { doc.addPage(); y = 40; } T('Pay securely online:', L, y, { size: 8, bold: true }); doc.setTextColor(31, 95, 191); doc.textWithLink(String(o.pay.url).slice(0, 90), L + 92, y, { url: o.pay.url }); doc.setTextColor(0, 0, 0); y += 16; }
   const pays = (a.payments || []).filter(p => p.status !== 'deleted');
   table('Payments', ['Receipt', 'Date', 'Method', 'Status', 'Amount (AED)'], pays.map(p => [p.receipt_no || '-', d8(p.paid_at), `${payText(p)} · ${p.kind.replace('_', ' ')}`, p.status, money(p.amount)]), [90, 80, 170, 80, 111]);
   const inv = G ? G.total : Number(a.invoiced || 0), paid = G ? G.paid : Number(a.paid || 0), bal = inv - paid;
@@ -375,40 +405,71 @@ function settlementPdf(J, a, o = {}) {
 
 /* ------------------------------ renewal e-mail ------------------------------ */
 const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-function renewalEmail(a, ren, inv, s) {
-  const c = a.customer || {}, v = a.vehicle || {};
-  const first = String(c.name || 'Customer').toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase()).split(' ').slice(0, 3).join(' ');
-  const subject = `Rental Renewal ✦ Agreement ${a.agreement_no} ✦ ${v.plate || ''} ✦ due ${d8(a.close_at)} (AED ${money(ren.total)})`;
-  const F = "font-family:'Segoe UI',Calibri,Arial,sans-serif;", ink = '#1F2A44', soft = '#5B6476', line = '#E3E7EF';
-  const row = (k, val, st = '') => `<tr><td style="${F}padding:7px 0;font-size:13px;color:${soft};border-bottom:1px solid ${line};">${k}</td><td align="right" style="${F}padding:7px 0;font-size:13px;color:${ink};border-bottom:1px solid ${line};${st}">${val}</td></tr>`;
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>@media only screen and (max-width:620px){.c{width:100% !important}.p{padding-left:18px !important;padding-right:18px !important}}</style></head>
-<body style="margin:0;padding:0;background:#EEF1F6;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#EEF1F6;"><tr><td align="center" style="padding:28px 10px;">
-<!--[if mso]><table role="presentation" width="600"><tr><td><![endif]-->
-<table role="presentation" class="c" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background:#fff;border-radius:14px;border:1px solid ${line};">
-<tr><td class="p" style="padding:26px 34px 4px;"><img src="cid:pcrlogo" width="150" alt="Premium Car Rentals" style="display:block;width:150px;height:auto;border:0;"></td></tr>
-<tr><td class="p" style="${F}padding:16px 34px 0;color:${ink};font-size:14px;line-height:21px;">
- Dear ${esc(first)},<br><br>We hope you are enjoying your ${esc([v.make, v.model].filter(Boolean).join(' '))}. Your current rental period under agreement <b>${esc(a.agreement_no)}</b> ends on <b>${esc(dt(a.close_at))}</b>.
- To continue using the vehicle without interruption, please find below the details of the next rental period.</td></tr>
-<tr><td class="p" style="padding:18px 34px 0;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid ${line};border-radius:12px;">
- <tr><td style="${F}background:#F5F7FB;border-radius:12px 12px 0 0;padding:12px 16px;font-size:14px;font-weight:600;color:${ink};border-bottom:1px solid ${line};">Renewal details</td></tr>
- <tr><td style="padding:6px 16px 10px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-  ${row('Agreement no.', esc(a.agreement_no))}${row('Vehicle', esc(`${[v.make, v.model, v.model_year].filter(Boolean).join(' ')} · ${v.plate || ''}`))}
-  ${row('Current period', esc(`${dt(a.open_at)} – ${dt(a.close_at)}`))}${row('Renewal date', esc(dt(ren.from_at)))}${row('New period', esc(`${dt(ren.from_at)} – ${dt(ren.to_at)} (${ren.days} days)`))}
-  ${row('Rate', esc(`AED ${money(ren.rate)} per ${per(ren.rate_basis)}`))}${row('Rent', 'AED ' + money(ren.rent))}${row('VAT 5%', 'AED ' + money(ren.vat))}
-  <tr><td style="${F}padding:9px 0;font-size:14px;font-weight:700;color:${ink};">Amount payable</td><td align="right" style="${F}padding:9px 0;font-size:15px;font-weight:700;color:#D7141A;">AED ${money(ren.total)}</td></tr>
- </table></td></tr></table></td></tr>
-<tr><td class="p" style="${F}padding:18px 34px 0;font-size:13px;line-height:20px;color:${ink};">
- <b>How to pay:</b> ${esc(s.payment_text || 'by card at our office, through the payment link we can send you, or by bank transfer. Please quote your agreement number as the reference.')}<br><br>
- <b>Please note:</b> the renewal becomes effective once the payment is received. If you plan to return the vehicle instead, kindly let us know before <b>${esc(dt(a.close_at))}</b> to arrange the return.
- The renewal invoice (<b>${esc(inv ? inv.invoice_no : '')}</b>) and the updated rental agreement are attached for your reference.</td></tr>
-<tr><td class="p" style="${F}padding:18px 34px 26px;font-size:13px;line-height:19px;color:${ink};">Thank you for choosing Premium Car Rentals.<br><br>Kind regards,<br><b>${esc(s.sign_name || 'Accounts Department')}</b><br><span style="color:${soft};">${esc(s.sign_title || CO.name)} · ${esc(CO.phone)} · ${esc(CO.web)}</span></td></tr>
+// One e-mail layout for every customer e-mail (renewals, reminders, balances, closing, receipts …), the same as the
+// deposit-refund e-mail: grey page, white card (600 px), PCR logo inline (cid:pcrlogo), tables + inline styles so
+// Outlook desktop / web / mobile and Gmail show it the same way.
+// o = {first, intro: [text], title, amount, amountNote, chip, cards: [{title, rows: [[label, value, style?]], total: [label, value]}],
+//      pay: {url, amount, label}, paras: [text], note, sign: {name, title}, replyTo}
+function mailCard(o) {
+  const F = "font-family:'Segoe UI',Calibri,Arial,Helvetica,sans-serif;", ink = '#1F2A44', soft = '#5B6476', line = '#E3E7EF', red = '#D7141A';
+  const txt = t => esc(t).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+  const row = (k, v, st = '') => `<tr><td style="${F}padding:7px 0;font-size:13px;color:${soft};border-bottom:1px solid ${line};vertical-align:top;">${k}</td><td align="right" style="${F}padding:7px 0 7px 12px;font-size:13px;color:${ink};border-bottom:1px solid ${line};white-space:nowrap;${st}">${v}</td></tr>`;
+  const card = c => `<tr><td class="pcr-pad" style="padding:18px 34px 0 34px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid ${line};border-radius:12px;">
+    <tr><td style="${F}background:#F5F7FB;border-radius:12px 12px 0 0;padding:13px 16px;font-size:14px;font-weight:600;color:${ink};border-bottom:1px solid ${line};">${esc(c.title)}</td></tr>
+    <tr><td style="padding:6px 16px 10px 16px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+      ${(c.rows || []).map(r => r.sub ? `<tr><td colspan="2" style="${F}padding:12px 0 4px;font-size:12px;font-weight:700;color:${ink};text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid ${line};">${esc(r.sub)}</td></tr>` : row(r[0], r[1], r[2] || '')).join('')}
+      ${c.total ? `<tr><td style="${F}padding:10px 0 4px;font-size:14px;font-weight:700;color:${ink};">${esc(c.total[0])}</td><td align="right" style="${F}padding:10px 0 4px;font-size:15px;font-weight:700;color:${red};white-space:nowrap;">${esc(c.total[1])}</td></tr>` : ''}
+    </table></td></tr></table></td></tr>`;
+  const pay = o.pay && o.pay.url ? `<tr><td class="pcr-pad" align="center" style="padding:22px 34px 0 34px;">
+    <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${esc(o.pay.url)}" style="height:46px;v-text-anchor:middle;width:300px;" arcsize="18%" stroke="f" fillcolor="#D7141A"><center style="color:#ffffff;font-family:Segoe UI,Arial,sans-serif;font-size:15px;font-weight:bold;">${esc(o.pay.label || 'Pay now')}</center></v:roundrect><![endif]-->
+    <!--[if !mso]><!--><a href="${esc(o.pay.url)}" target="_blank" style="${F}display:inline-block;background:#D7141A;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;padding:13px 34px;border-radius:9px;">${esc(o.pay.label || 'Pay now')}</a><!--<![endif]-->
+    <div style="${F}font-size:11px;color:${soft};margin-top:8px;">Secure card payment${o.pay.amount ? ` · AED ${esc(o.pay.amount)}` : ''} · or open: <a href="${esc(o.pay.url)}" style="color:#1F5FBF;">${esc(o.pay.url.length > 60 ? o.pay.url.slice(0, 57) + '…' : o.pay.url)}</a></div></td></tr>` : '';
+  const html = `<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="x-apple-disable-message-reformatting">
+<style>@media only screen and (max-width:620px){.pcr-card{width:100% !important;}.pcr-pad{padding-left:18px !important;padding-right:18px !important;}.pcr-amt{font-size:30px !important;}}</style></head>
+<body style="margin:0;padding:0;background:#EEF1F6;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#EEF1F6;"><tr><td align="center" style="padding:28px 10px;">
+<!--[if mso]><table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+<table role="presentation" class="pcr-card" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background:#FFFFFF;border-radius:14px;border:1px solid ${line};">
+<tr><td class="pcr-pad" style="padding:28px 34px 6px 34px;"><img src="cid:pcrlogo" width="96" height="96" alt="Premium Car Rentals" style="display:block;width:96px;height:96px;border:0;border-radius:12px;"></td></tr>
+<tr><td class="pcr-pad" style="${F}padding:18px 34px 0 34px;color:${ink};">
+  <div style="font-size:14px;line-height:21px;">Dear ${esc(o.first || 'Customer')},<br>${esc(o.hello || 'Greetings from Premium Car Rentals. Hope you are doing well.')}</div>
+  ${o.title ? `<div style="font-size:22px;line-height:28px;font-weight:600;margin-top:18px;">${esc(o.title)}</div>` : ''}
+  ${o.amount ? `<div class="pcr-amt" style="font-size:34px;line-height:42px;font-weight:600;color:${ink};margin-top:6px;">AED ${esc(o.amount)}</div>` : ''}
+  ${o.amountNote ? `<div style="font-size:13px;color:${soft};margin-top:4px;">${txt(o.amountNote)}</div>` : ''}
+  ${o.chip ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:12px;"><tr><td style="${F}border:1px solid ${line};border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;color:${ink};">${esc(o.chip)}</td></tr></table>` : ''}
+</td></tr>
+${(o.intro || []).filter(Boolean).map(p => `<tr><td class="pcr-pad" style="${F}padding:14px 34px 0 34px;font-size:14px;line-height:21px;color:${ink};">${txt(p)}</td></tr>`).join('')}
+${(o.cards || []).filter(c => c && ((c.rows && c.rows.length) || c.total)).map(card).join('')}
+${pay}
+${(o.paras || []).filter(Boolean).map(p => `<tr><td class="pcr-pad" style="${F}padding:16px 34px 0 34px;font-size:13px;line-height:20px;color:${ink};">${txt(p)}</td></tr>`).join('')}
+${o.note ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="${F}background:#F5F7FB;border-radius:10px;padding:12px 14px;font-size:13px;line-height:19px;color:${ink};">${txt(o.note)}</td></tr></table></td></tr>` : ''}
+<tr><td class="pcr-pad" style="${F}padding:20px 34px 28px 34px;font-size:13px;line-height:19px;color:${ink};">
+  Thanks &amp; Regards,<br><b>${esc((o.sign && o.sign.name) || 'Accounts Department')}</b><br><span style="color:${soft};">${esc((o.sign && o.sign.title) || CO.name)} · ${esc(CO.phone)} · ${esc(CO.web)}</span>
+</td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
-</td></tr></table></body></html>`;
-  const text = [`Dear ${first},`, '', `Your rental period under agreement ${a.agreement_no} ends on ${dt(a.close_at)}.`, `New period: ${dt(ren.from_at)} – ${dt(ren.to_at)} (${ren.days} days)`,
-    `Rate: AED ${money(ren.rate)} per ${per(ren.rate_basis)} · Rent AED ${money(ren.rent)} + VAT AED ${money(ren.vat)} = AED ${money(ren.total)}`, '',
-    'The renewal becomes effective once the payment is received. The invoice and the updated agreement are attached.', '', 'Kind regards,', s.sign_name || 'Accounts Department', CO.name].join('\r\n');
+</td></tr></table>
+</body></html>`;
+  return html;
+}
+function renewalEmail(a, ren, inv, s, extra = {}) {
+  const c = a.customer || {}, v = a.vehicle || {};
+  const first = String(c.name || 'Customer').toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase()).split(' ').slice(0, 3).join(' ');
+  const subject = `Rental Renewal ✦ Agreement ${a.agreement_no} ✦ ${v.plate || ''} ✦ due ${d8(a.close_at)} (AED ${money(extra.totalDue != null ? extra.totalDue : ren.total)})`;
+  const cards = [{ title: 'Premium Car Rentals · Rental renewal', rows: [['Rental contract no.', esc(a.agreement_no)], ['Vehicle', esc(`${[v.make, v.model, v.model_year].filter(Boolean).join(' ')} · ${v.plate || ''}`)],
+      ['Current period', esc(`${dt(a.open_at)} – ${dt(a.close_at)}`)], ['New period', esc(`${dt(ren.from_at)} – ${dt(ren.to_at)} (${ren.days} days)`)], ['Rate', esc(`AED ${money(ren.rate)} per ${per(ren.rate_basis)}`)],
+      ['Rent', 'AED ' + money(ren.rent)], ['VAT 5%', 'AED ' + money(ren.vat)], ...(inv ? [['Renewal invoice', esc(inv.invoice_no), 'font-family:Consolas,Menlo,monospace;']] : [])], total: ['Renewal amount', `AED ${money(ren.total)}`] }]
+    .concat(extra.cards || []);
+  const html = mailCard({ first, title: 'Your rental renewal', amount: money(extra.totalDue != null ? extra.totalDue : ren.total), amountNote: extra.totalDue != null && Math.abs(extra.totalDue - ren.total) > 0.005 ? `Renewal AED ${money(ren.total)} + other open charges — details below` : `Due before *${dt(a.close_at)}*`,
+    chip: `${v.plate || ''} · ${[v.make, v.model].filter(Boolean).join(' ')}`,
+    intro: [`We hope you are enjoying your ${[v.make, v.model].filter(Boolean).join(' ') || 'vehicle'}. Your current rental period under contract *${a.agreement_no}* ends on *${dt(a.close_at)}*. To keep the vehicle without interruption, please find the next rental period below.`],
+    cards, pay: extra.pay,
+    paras: [`*How to pay:* ${s.payment_text || 'by card at our office, through the secure payment link, or by bank transfer quoting your contract number.'}`,
+      `The renewal becomes effective once the payment is received. If you plan to return the vehicle instead, kindly let us know before *${dt(a.close_at)}* to arrange the return. The statement of account, the renewal invoice and the updated rental agreement are attached.`],
+    note: 'Questions about any charge? Simply reply to this e-mail — we are happy to help.', sign: { name: s.sign_name, title: s.sign_title } });
+  const text = [`Dear ${first},`, '', `Your rental period under contract ${a.agreement_no} ends on ${dt(a.close_at)}.`, `New period: ${dt(ren.from_at)} – ${dt(ren.to_at)} (${ren.days} days)`,
+    `Rate: AED ${money(ren.rate)} per ${per(ren.rate_basis)} · Rent AED ${money(ren.rent)} + VAT AED ${money(ren.vat)} = AED ${money(ren.total)}`, extra.pay && extra.pay.url ? `Pay securely: ${extra.pay.url}` : '', '',
+    'The renewal becomes effective once the payment is received. The statement, invoice and updated agreement are attached.', '', 'Kind regards,', s.sign_name || 'Accounts Department', CO.name].join('\r\n');
   return { subject, html, text };
 }
 function b64bytes(u8) { let s = ''; const CH = 0x8000; for (let i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(s); }
@@ -417,22 +478,23 @@ const fold = b => b.replace(/(.{76})/g, '$1\r\n').replace(/\r\n$/, '');
 const word = s => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64bytes(utf8(s))}?=`;
 // mail = {from, to, cc:[], subject, html, text}; inline = [{cid, mime, b64}]; files = [{name, mime, bytes}]
 function eml(mail, inline, files) {
-  const k = Date.now().toString(36), bm = '----=_m' + k, br = '----=_r' + k, ba = '----=_a' + k;
+  const k = Date.now().toString(36) + Math.random().toString(36).slice(2, 7), bm = 'pcr_m_' + k, br = 'pcr_r_' + k;
   const out = ['X-Unsent: 1', 'MIME-Version: 1.0'];
   if (mail.from) out.push('From: ' + mail.from);
   if (mail.to) out.push('To: ' + mail.to);
   if (mail.cc && mail.cc.length) out.push('Cc: ' + mail.cc.join(', '));
-  out.push('Subject: ' + word(mail.subject), `Content-Type: multipart/mixed; boundary="${bm}"`, '', `--${bm}`, `Content-Type: multipart/related; boundary="${br}"`, '',
-    `--${br}`, `Content-Type: multipart/alternative; boundary="${ba}"`, '',
-    `--${ba}`, 'Content-Type: text/plain; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', fold(b64bytes(utf8(mail.text))), '',
-    `--${ba}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', fold(b64bytes(utf8(mail.html))), '', `--${ba}--`, '');
-  (inline || []).forEach(i => out.push(`--${br}`, `Content-Type: ${i.mime}`, 'Content-Transfer-Encoding: base64', `Content-ID: <${i.cid}>`, 'Content-Disposition: inline', '', fold(i.b64), ''));
-  out.push(`--${br}--`, '');
-  (files || []).forEach(f => out.push(`--${bm}`, `Content-Type: ${f.mime}; name="${f.name.replace(/[^\x20-\x7E]/g, '_')}"`, 'Content-Transfer-Encoding: base64',
+  out.push('Subject: ' + word(mail.subject));
+  const related = [`--${br}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', fold(b64bytes(utf8(mail.html))), ''];
+  (inline || []).forEach(i => related.push(`--${br}`, `Content-Type: ${i.mime}; name="${i.name || i.cid + '.png'}"`, 'Content-Transfer-Encoding: base64', `Content-ID: <${i.cid}>`,
+    `Content-Disposition: inline; filename="${i.name || i.cid + '.png'}"`, '', fold(i.b64), ''));
+  related.push(`--${br}--`, '');
+  if (!(files || []).length) { out.push(`Content-Type: multipart/related; boundary="${br}"; type="text/html"`, '', ...related); return out.join('\r\n'); }
+  out.push(`Content-Type: multipart/mixed; boundary="${bm}"`, '', `--${bm}`, `Content-Type: multipart/related; boundary="${br}"; type="text/html"`, '', ...related);
+  files.forEach(f => out.push(`--${bm}`, `Content-Type: ${f.mime}; name="${f.name.replace(/[^\x20-\x7E]/g, '_')}"`, 'Content-Transfer-Encoding: base64',
     `Content-Disposition: attachment; filename="${f.name.replace(/[^\x20-\x7E]/g, '_')}"`, '', fold(b64bytes(f.bytes)), ''));
   out.push(`--${bm}--`, '');
   return out.join('\r\n');
 }
 
-root.RaDocs = { agreementPdf, invoicePdf, receiptPdf, settlementPdf, renewalEmail, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+root.RaDocs = { agreementPdf, invoicePdf, receiptPdf, settlementPdf, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

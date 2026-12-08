@@ -31,7 +31,7 @@ const allowedKm = (pol, from, to) => { const h = hoursBetween(from, to), days = 
 
 const S = { me: null, can: {}, settings: {}, res: null, resView: 'active', resQ: '', agr: null, view: 'today', f: { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '' }, counts: {}, resCounts: {}, openId: null };
 const can = (area, action = 'view') => Perms.can(S.me, area, action);
-const settings = () => Object.assign({ km_day: 200, km_month: 4500, km_rate: 0.5, fuel_rate: 18.25, renew_days: 5, from: 'Premium Car Rentals DMCC <contact@pcr.ae>', cc: 'billing@pcr.ae', sign_name: 'Accounts Department', sign_title: 'Premium Car Rentals DMCC', payment_text: '', officer: '' }, S.settings || {});
+const settings = () => Object.assign({ km_day: 200, km_month: 4500, km_rate: 0.5, fuel_rate: 18.25, renew_days: 5, link_days: 5, link_time: '15:00:00', link_order_name: 'Rental Payment', link_message: '', from: 'Premium Car Rentals DMCC <contact@pcr.ae>', cc: 'billing@pcr.ae', sign_name: 'Accounts Department', sign_title: 'Premium Car Rentals DMCC', payment_text: '', officer: '' }, S.settings || {});
 
 // libraries (self-hosted copies of the Collection Center)
 async function pdfLib() {
@@ -149,7 +149,7 @@ function renderRes(el) {
     <div id="resTable"></div>`;
   const t = new DataTable($('#resTable', el), { title: 'Reservations', exportName: 'reservations', rowKey: r => r.id, pageSize: 50, psKey: 'ra_ps', search: false, sort: { key: 'open_at', dir: 'asc' },
     columns: [
-      { key: 'res_no', label: 'Reservation', html: r => `<b class="mono">${esc(r.res_no)}</b>${r.agreement_no ? `<span class="ra-sub">→ ${esc(r.agreement_no)}</span>` : ''}` },
+      { key: 'res_no', label: 'Contract', get: r => `${r.contract_no || ''} ${r.res_no}`, html: r => `<b class="mono">${esc(r.contract_no || r.res_no)}</b><span class="ra-sub">${esc(r.res_no)}${r.agreement_id ? ' · finalised' : ''}</span>` },
       { key: 'customer', label: 'Customer', html: r => `<span class="ra-name">${esc(r.customer.name)}</span><span class="ra-sub">${esc(r.company ? r.company.name : r.customer.mobile ? '+' + r.customer.mobile : '')}</span>`, get: r => r.customer.name },
       { key: 'vehicle', label: 'Vehicle', html: r => `<span class="ra-plate">${esc(r.vehicle.plate)}</span><span class="ra-sub">${esc([r.vehicle.make, r.vehicle.model, r.vehicle.model_year].filter(Boolean).join(' '))}</span>`, get: r => r.vehicle.plate },
       { key: 'open_at', label: 'Opening', html: r => `<span class="mono">${dmyhm(r.open_at)}</span>${dueChip(r.open_at, r.status)}` },
@@ -282,7 +282,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=46', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=47', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -308,8 +308,8 @@ async function showReceipt(p, x, balance) {
   pdfModal(`Receipt ${esc(p.receipt_no || p.id)}`, 'A5', () => doc, `${p.receipt_no || 'receipt-' + p.id} ${x.agreement_no || x.res_no}.pdf`);
 }
 async function showSettlement(a) {
-  const J = await pdfLib(), lg = await logo(), L = ledgerOf(a, 'agreement');
-  pdfModal(`${a.status === 'closed' ? 'Final settlement' : 'Statement of account'} ${esc(a.agreement_no)}`, 'A4', () => D().settlementPdf(J, a, { logo: lg, ledger: L }), `${a.agreement_no} ${a.status === 'closed' ? 'final settlement' : 'statement'}.pdf`);
+  const [J, lg, acc] = await Promise.all([pdfLib(), logo(), accountOf(a, 'agreement')]), L = ledgerOf(a, 'agreement'), ln = readyLink(acc);
+  pdfModal(`${a.status === 'closed' ? 'Final settlement' : 'Statement of account'} ${esc(a.agreement_no)}`, 'A4', () => D().settlementPdf(J, a, { logo: lg, ledger: L, account: acc, pay: ln ? { url: ln.link_url } : null }), `${a.agreement_no} ${a.status === 'closed' ? 'final settlement' : 'statement'}.pdf`);
 }
 
 /* =============================== v41: files · notes · customer · exchange · condition =============================== */
@@ -647,7 +647,7 @@ function ledgerPanel(x, kind, opts = {}) {
   return `<div class="money-grid ra-money"><div class="money"><small>Total charged (incl. VAT)</small><b>${money(L.total)}</b></div><div class="money ok"><small>Received</small><b>${money(L.paid)}</b></div>
       <div class="money ${L.balance > 0.005 ? 'hl' : 'ok'}"><small>${L.balance < -0.005 ? 'Overpaid' : 'Balance'}</small><b>${money(Math.abs(L.balance))}</b></div><div class="money"><small>Deposit held</small><b>${money(L.deposit)}</b></div></div>
     <div class="ra-ledger-bar">${canPay ? `<button class="btn btn-sm btn-primary" data-lg="receive">${icon('cash')}Receive payment</button>` : ''}${edit && x.status !== 'cancelled' ? `<button class="btn btn-sm" data-lg="charge">${icon('plus')}Charge / credit note</button>` : ''}
-      ${kind === 'agreement' ? `<button class="btn btn-sm" data-lg="settle">${icon('print')}Statement</button>` : ''}<button class="btn btn-sm" data-lg="message">${icon('mail')}E-mail / WhatsApp</button>
+      ${kind === 'agreement' ? `<button class="btn btn-sm" data-lg="settle">${icon('print')}Statement</button>` : ''}<button class="btn btn-sm" data-lg="message">${icon('mail')}E-mail / WhatsApp</button>${kind === 'agreement' && canPay ? `<button class="btn btn-sm" data-lg="link">${icon('link')}Payment link</button>` : ''}
       <span class="spacer"></span><label class="ra-chk"><input type="checkbox" data-lgdel ${showDel ? 'checked' : ''}>Show deleted</label></div>
     <div class="ra-ledger">${sections.join('')}</div>
     <p class="muted ra-note">Open a category to see its invoices and payments. Every change (edit, reversal, deletion) needs a reason and is kept with the old values; deleted items are hidden, not erased.</p>`;
@@ -767,6 +767,7 @@ async function ledgerClick(e, x, kind, reload, box) {
     if (d.lg === 'receive') { await receiveDialog(x, kind, () => reload()); return true; }
     if (d.lg === 'charge') { if (await chargeDialog(x, kind)) reload(); return true; }
     if (d.lg === 'settle') { await showSettlement(x); return true; }
+    if (d.lg === 'link') { await linkDialog(x, () => reload()); return true; }
     if (d.lg === 'message') { await composeMessage(x, kind, kind === 'agreement' && L.balance > 0.005 ? (x.status === 'closed' ? 'closing' : 'balance') : null); return true; }
     if (d.payedit) { if (await payEditDialog(L.pays.find(p => String(p.id) === d.payedit))) reload(); return true; }
     if (d.payrev) { const v = await ask('Reverse payment', '<p class="muted">The payment stays in the ledger, struck through, with the reason.</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>', 'Reverse'); if (!v) return true; await API.call('ra_pay_reverse', { p_payment: Number(d.payrev), p_reason: v.reason }); Toast.ok('Payment reversed'); reload(); return true; }
@@ -790,7 +791,7 @@ const TPL = {
   balance: ['Outstanding balance', 'Outstanding balance · {agreement_no} · AED {balance}', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nWe kindly remind you that the following amount is still outstanding on your rental {agreement_no} ({vehicle}, {plate}):\n\n{due_list}\nTotal due: AED {balance}\n\n{pay_text}\n\nIf you have already paid, please ignore this message and accept our thanks.\n\nKind regards,\n{sign}'],
   closing: ['Closing invoice after return', 'Final invoice · {agreement_no} · AED {balance} due', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nThank you for returning the {vehicle} ({plate}) on {returned_at}. Your rental {agreement_no} is now closed.\n\nThe final statement is attached. The following amount is still due:\n\n{due_list}\nTotal due: AED {balance}\n\n{pay_text}\n\nKind regards,\n{sign}'],
   receipt: ['Payment received — thank you', 'Payment received · {agreement_no}', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nThank you — we have received your payment of AED {last_payment} for rental {agreement_no}. The receipt is attached.\n\n{balance_line}Kind regards,\n{sign}'],
-  pickup: ['Reservation reminder', 'Your car is ready · {res_no} · {open_at}', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nThis is a reminder of your reservation {res_no}: {vehicle} from {open_at} to {close_at}.\n\nPlease have your original documents ready at handover: {docs}. If anything changes, simply reply to this message.\n\nWe look forward to seeing you.\n\nKind regards,\n{sign}'],
+  pickup: ['Reservation reminder', 'Your car is ready · {agreement_no} · {open_at}', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nThis is a reminder of your reservation (rental contract {agreement_no}): {vehicle} from {open_at} to {close_at}.\n\nPlease have your original documents ready at handover: {docs}. If anything changes, simply reply to this message.\n\nWe look forward to seeing you.\n\nKind regards,\n{sign}'],
   welcome: ['Welcome / thank you', 'Welcome to Premium Car Rentals · {ref}', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nThank you for choosing Premium Car Rentals. We hope you enjoy your {vehicle} ({plate}).\n\nFor anything you need during your rental — roadside help, extension or collection — call us on {phone} or reply to this message.\n\nKind regards,\n{sign}'],
   greeting: ['Season\'s greetings', 'Warm greetings from Premium Car Rentals', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nOn behalf of everyone at Premium Car Rentals, we send you and your family our warmest wishes. Thank you for your trust and loyalty.\n\nKind regards,\n{sign}'],
   custom: ['Custom message', '{ref} · Premium Car Rentals', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\n\n\nKind regards,\n{sign}']
@@ -801,7 +802,7 @@ function msgVars(x, kind) {
   const L = ledgerOf(x, kind), s = settings(), v = x.vehicle || {}, c = x.customer || {};
   const due = []; Object.values(L.heads).forEach(h => h.rows.forEach(r => { const b = r2(r.net - r.paid); if (b > 0.005 && h.key !== 'vat') due.push(`• ${r.inv ? r.inv.invoice_no + ' · ' : ''}${r.label}: AED ${money(r.inv && r.vat ? r2(b * 1.05) : b)}`); }));
   const last = L.pays.filter(p => p.status === 'posted').slice(-1)[0];
-  return { name: titleName(c.name), agreement_no: x.agreement_no || x.res_no || '', res_no: x.res_no || '', ref: x.agreement_no || x.res_no || '', plate: v.plate || '', vehicle: [v.make, v.model].filter(Boolean).join(' ') || 'vehicle',
+  return { name: titleName(c.name), agreement_no: x.agreement_no || x.contract_no || x.res_no || '', res_no: x.res_no || '', ref: x.agreement_no || x.contract_no || x.res_no || '', plate: v.plate || '', vehicle: [v.make, v.model].filter(Boolean).join(' ') || 'vehicle',
     close_at: D().dt(x.close_at), open_at: D().dt(x.open_at), returned_at: x.returned_at ? D().dt(x.returned_at) : '', balance: money(Math.max(L.balance, 0)),
     balance_line: L.balance > 0.005 ? `Please note an outstanding balance of AED ${money(L.balance)} on this rental.\n\n` : '', due_list: due.join('\n') || '• —',
     renewal_total: x.pending_renewal ? money(x.pending_renewal.total) : '', last_payment: last ? money(last.amount) : '', phone: D().CO.phone,
@@ -810,19 +811,75 @@ function msgVars(x, kind) {
     sign: `${s.sign_name || 'Accounts Department'}\n${s.sign_title || D().CO.name}\n${D().CO.phone} · ${D().CO.web}` };
 }
 const fillTpl = (t, vars) => String(t).replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
-function mailHtml(text) {
-  const F = "font-family:'Segoe UI',Calibri,Arial,sans-serif;";
-  const paras = esc(text).split(/\n{2,}/).map(p => `<p style="${F}margin:0 0 14px;font-size:14px;line-height:21px;color:#1F2A44;">${p.replace(/\n/g, '<br>')}</p>`).join('');
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#EEF1F6;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#EEF1F6;"><tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:14px;border:1px solid #E3E7EF;"><tr><td style="padding:24px 32px 6px;"><img src="cid:pcrlogo" width="140" alt="Premium Car Rentals" style="display:block;width:140px;height:auto;border:0;"></td></tr>
-<tr><td style="padding:14px 32px 18px;">${paras}</td></tr><tr><td style="${F}padding:12px 32px 22px;font-size:11px;color:#5B6476;border-top:1px solid #E3E7EF;">${esc(D().CO.name)} · ${esc(D().CO.address)} · ${esc(D().CO.phone)} · ${esc(D().CO.web)}</td></tr></table></td></tr></table></body></html>`;
+// the ORIGINAL company logo file (as the deposit-refund e-mail uses it), inline as cid:pcrlogo
+let mailLogoP = null;
+const mailLogo = () => (mailLogoP = mailLogoP || fetch(Brand.pcr).then(r => (r.ok ? r.arrayBuffer() : null)).then(b => {
+  if (!b) return null; const u = new Uint8Array(b); let t = ''; for (let k = 0; k < u.length; k += 0x8000) t += String.fromCharCode.apply(null, u.subarray(k, k + 0x8000));
+  return [{ cid: 'pcrlogo', mime: 'image/png', name: 'pcr_logo.png', b64: btoa(t) }];
+}).catch(() => null));
+// Salik trips / traffic fines with all their parts + payment links of a rental
+const accountOf = async (x, kind) => { if (kind !== 'agreement' || !x.id) return null; try { return await API.call('ra_account', { p_id: x.id }); } catch (e) { return null; } };
+const readyLink = acc => ((acc && acc.links) || []).find(l => l.status === 'ready' && l.link_url) || null;
+// what is still due, grouped for the e-mail: each open invoice, Salik as one line (from – to · trips), fines as one line
+function dueRows(L, acc) {
+  const rows = [];
+  L.invs.filter(i => i.status === 'issued').forEach(i => { const b = r2(Number(i.total) - L.paidInv(i.id)); if (b > 0.005) rows.push([`${esc(i.invoice_no)} · ${esc(headName(i.head || 'rent'))}${i.period_from ? `<br><small style="color:#5B6476">${D().dt(i.period_from)} – ${D().dt(i.period_to)}</small>` : ''}`, 'AED ' + money(b)]); });
+  const open = ik => L.items.filter(r => r.ik === ik && r.net - r.paid > 0.005 && !r.outside);
+  const sk = open('salik'), fn = open('fine');
+  if (sk.length) { const ts = sk.map(r => r.item.at).filter(Boolean).sort(), det = acc ? (acc.salik || []).filter(s => sk.some(r => r.item.id === s.id)) : [];
+    const sum = k => money(det.reduce((t, r) => t + Number(r[k] || 0), 0));
+    rows.push([`Salik · ${sk.length} trip${sk.length === 1 ? '' : 's'}<br><small style="color:#5B6476">${D().dt(ts[0])} – ${D().dt(ts[ts.length - 1])}${det.length ? ` · trips ${sum('amount')} + admin ${sum('admin_fee')} + VAT ${sum('vat')}` : ''}</small>`, 'AED ' + money(sk.reduce((t, r) => t + r.net - r.paid, 0))]); }
+  if (fn.length) { const det = acc ? (acc.fines || []).filter(f => fn.some(r => r.item.id === f.id)) : [], sum = k => money(det.reduce((t, r) => t + Number(r[k] || 0), 0));
+    rows.push([`Traffic fines · ${fn.length}<br><small style="color:#5B6476">${det.length ? `fine ${sum('fine_amount')} + RTA fee ${sum('rta_fee')} + admin ${sum('admin_fee')} + VAT ${sum('vat')}` : ''}</small>`, 'AED ' + money(fn.reduce((t, r) => t + r.net - r.paid, 0))]); }
+  if (L.onAccount > 0.005) rows.push(['Advance / on account', '− AED ' + money(L.onAccount)]);
+  return rows;
+}
+const MAIL_TITLE = { expiring: 'Your rental ends today', overdue: 'Rental return overdue', renewal: 'Your rental renewal', balance: 'Outstanding balance', closing: 'Final invoice', receipt: 'Payment received', pickup: 'Your reservation', welcome: 'Welcome to Premium Car Rentals', greeting: 'Warm greetings', custom: '' };
+// the rich e-mail body (same layout as the refund e-mail) from the message text the user checked
+function mailBody(x, kind, key, body, subject, acc) {
+  const L = ledgerOf(x, kind), v = x.vehicle || {}, c = x.customer || {}, s = settings();
+  let lines = String(body || '').replace(/\r/g, '').split('\n');
+  const end = lines.findIndex(l => /^\s*(kind regards|best regards|regards|thanks & regards|thank you,?)\s*,?\s*$/i.test(l));
+  if (end >= 0) lines = lines.slice(0, end);
+  let first = titleName(c.name).split(' ').slice(0, 3).join(' ');
+  lines = lines.filter(l => { if (/^\s*greetings from premium car rentals!?\s*$/i.test(l)) return false; const d = /^\s*dear\s+(.+?),\s*$/i.exec(l); if (d) { first = d[1]; return false; } return !/^\s*(•|total due:)/i.test(l); });
+  const ps = lines.join('\n').split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+  // the detail cards go where the text says "the following …:"; the rest of the text follows the cards
+  const cut = ps.findIndex(p => /:\s*$/.test(p)), intro = cut >= 0 ? ps.slice(0, cut + 1) : ps.slice(0, 1), after = cut >= 0 ? ps.slice(cut + 1) : ps.slice(1);
+  const bal = Math.max(L.balance, 0), last = L.pays.filter(p => p.status === 'posted').slice(-1)[0];
+  const money3 = ['balance', 'closing', 'overdue', 'renewal'].includes(key);
+  const amount = key === 'receipt' ? (last ? money(last.amount) : '') : key === 'renewal' && x.pending_renewal ? money(bal || x.pending_renewal.total) : money3 && bal > 0.005 ? money(bal) : '';
+  const ref = x.agreement_no || x.contract_no || x.res_no;
+  const cards = [{ title: kind === 'agreement' ? 'Rental details' : 'Reservation details', rows: [['Rental contract no.', `<span style="font-family:Consolas,Menlo,monospace;">${esc(ref)}</span>`],
+    ['Vehicle', esc(`${[v.make, v.model, v.model_year].filter(Boolean).join(' ')}${v.plate ? ' · ' + v.plate : ''}`)], ['Period', esc(`${D().dt(x.open_at)} – ${D().dt(x.close_at)}`)],
+    ...(x.returned_at ? [['Returned', esc(D().dt(x.returned_at))]] : []), ...(key === 'receipt' && last ? [['Receipt', esc(last.receipt_no || '')], ['Paid on', esc(D().d8(last.paid_at))]] : [])] }];
+  const due = dueRows(L, acc);
+  if (bal > 0.005 && due.length && key !== 'greeting' && key !== 'welcome') cards.push({ title: 'Amount due', rows: due, total: ['Total due', 'AED ' + money(bal)] });
+  const link = bal > 0.005 ? readyLink(acc) : null;
+  const html = D().mailCard({ first, title: MAIL_TITLE[key] != null ? MAIL_TITLE[key] || subject : subject, amount, amountNote: key === 'receipt' ? 'Thank you for your payment' : amount ? (x.close_at && key !== 'closing' ? `Rental ${esc(ref)}` : 'Total amount due') : '',
+    chip: v.plate ? `${v.plate} · ${[v.make, v.model].filter(Boolean).join(' ')}` : '', intro, cards,
+    pay: link ? { url: link.link_url, amount: money(link.amount), label: `Pay AED ${money(link.amount)} now` } : null,
+    paras: after,
+    note: bal > 0.005 ? 'If you have already paid, please ignore this reminder and accept our thanks. Questions about any charge? Simply reply to this e-mail.' : '',
+    sign: { name: s.sign_name, title: s.sign_title } });
+  return { html, link };
+}
+// one place that opens an e-mail in Outlook (local helper) or downloads the .eml
+async function openEml(mail, files) {
+  const s = settings(), inline = (await mailLogo()) || [];
+  const eml = D().eml({ from: s.from, to: mail.to, cc: String(s.cc || '').split(/[;,]/).map(y => y.trim()).filter(Boolean), subject: mail.subject, html: mail.html, text: mail.text }, inline, files || []);
+  const name = `${mail.name || mail.subject}`.replace(/[\\/:*?"<>|]/g, '_').slice(0, 90) + '.eml', blob = new Blob([eml], { type: 'message/rfc822' });
+  let opened = false; try { const r = await fetch('http://127.0.0.1:8765/open?name=' + encodeURIComponent(name), { method: 'POST', body: blob }); opened = r.ok; } catch (e) { opened = false; }
+  if (!opened) saveBlob(blob, name);
+  return opened;
 }
 const waNumber = c => String(c.whatsapp || c.mobile || '').replace(/\D/g, '');
 async function composeMessage(x, kind, tplKey) {
   const c = x.customer || {}, isAgr = kind === 'agreement';
   const keys = isAgr ? ['expiring', 'overdue', 'renewal', 'balance', 'closing', 'receipt', 'welcome', 'greeting', 'custom'] : ['pickup', 'balance', 'receipt', 'welcome', 'greeting', 'custom'];
   let key = tplKey && keys.includes(tplKey) ? tplKey : isAgr ? (x.status === 'closed' ? 'closing' : parseTs(x.close_at) < new Date() ? 'overdue' : 'expiring') : 'pickup';
-  const vars = msgVars(x, kind);
+  const vars = msgVars(x, kind), acc = await accountOf(x, kind), link0 = readyLink(acc);
+  if (link0) vars.pay_text = `You can pay securely online with the Pay button in this e-mail (or this link: ${link0.link_url}), by card at our office, or by bank transfer quoting your contract number.`;
   let hist = []; try { hist = await API.call('ra_messages', { p_kind: kind, p_id: x.id }); } catch (e) { /* history is optional */ }
   Modal.open({ title: `Message ${esc(c.name)}`, sub: `${esc(x.agreement_no || x.res_no)} · prepared here, you check it and press Send`, size: 'wide',
     body: `<div class="ra-form"><div class="ra-grid3"><label class="field"><span>Message</span><select class="select" name="tpl">${keys.map(k => `<option value="${k}" ${k === key ? 'selected' : ''}>${esc(tplOf(k).label)}</option>`).join('')}</select></label>
@@ -847,14 +904,10 @@ async function composeMessage(x, kind, tplKey) {
         try {
           const to = nm('to').value.trim(), body = nm('body').value, subject = nm('subject').value;
           if (ch === 'whatsapp' && to.replace(/\D/g, '').length < 8) return Toast.err('Enter the WhatsApp number with the country code.');
-          const atts = $$('[data-att]', m).filter(b => b.checked).map(b => b.dataset.att), files = await messageFiles(x, kind, atts);
+          const atts = $$('[data-att]', m).filter(b => b.checked).map(b => b.dataset.att), files = await messageFiles(x, kind, atts, acc);
           if (ch === 'email') {
-            const lg = await logo(), s = settings();
-            const eml = D().eml({ from: s.from, to, cc: String(s.cc || '').split(/[;,]/).map(y => y.trim()).filter(Boolean), subject, html: mailHtml(body), text: body },
-              lg ? [{ cid: 'pcrlogo', mime: 'image/png', b64: lg.split(',')[1] }] : [], files);
-            const name = `${subject}`.replace(/[\\/:*?"<>|]/g, '_').slice(0, 90) + '.eml', blob = new Blob([eml], { type: 'message/rfc822' });
-            let opened = false; try { const r = await fetch('http://127.0.0.1:8765/open?name=' + encodeURIComponent(name), { method: 'POST', body: blob }); opened = r.ok; } catch (e) { opened = false; }
-            if (!opened) saveBlob(blob, name);
+            const mb = mailBody(x, kind, key, body, subject, acc);
+            const opened = await openEml({ to, subject, html: mb.html, text: body }, files);
             Toast.ok(opened ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml) — open it to send', to ? 'Check it and press Send.' : 'Add the recipient before sending.');
           } else {
             files.forEach(f => saveBlob(new Blob([f.bytes], { type: f.mime }), f.name));
@@ -867,11 +920,11 @@ async function composeMessage(x, kind, tplKey) {
       };
     } });
 }
-async function messageFiles(x, kind, atts) {
+async function messageFiles(x, kind, atts, acc) {
   if (!atts.length) return [];
   const [J, lg, ar] = await Promise.all([pdfLib(), logo(), arabicFont()]);
   const L = ledgerOf(x, kind), out = [], ref = x.agreement_no || x.res_no, pdf = (name, doc) => out.push({ name, mime: 'application/pdf', bytes: new Uint8Array(doc.output('arraybuffer')) });
-  if (atts.includes('statement') && kind === 'agreement') pdf(`${ref} statement.pdf`, D().settlementPdf(J, x, { logo: lg, ledger: L }));
+  if (atts.includes('statement') && kind === 'agreement') pdf(`${ref} statement of account.pdf`, D().settlementPdf(J, x, { logo: lg, ledger: L, account: acc, pay: readyLink(acc) ? { url: readyLink(acc).link_url } : null }));
   if (atts.includes('invoices')) L.invs.filter(i => i.status === 'issued' && (kind === 'reservation' || Number(i.total) - L.paidInv(i.id) > 0.005)).forEach(i => pdf(`${i.invoice_no}.pdf`, D().invoicePdf(J, i, x, { logo: lg, paid: L.paidInv(i.id), ref, payments: L.pays.filter(p => p.invoice_id === i.id && p.status === 'posted') })));
   if (atts.includes('agreement')) pdf(`${ref} rental agreement.pdf`, D().agreementPdf(J, x, { brand: true, logo: lg, arabic: ar, officer: settings().officer || '' }).doc);
   if (atts.includes('receipt')) { const p = L.pays.filter(q => q.status === 'posted').slice(-1)[0]; if (p) { const doc = await receiptDoc(J, lg, p, x, L.balance); pdf(`${p.receipt_no || 'receipt'}.pdf`, doc); } }
@@ -1203,6 +1256,7 @@ async function openRes(id, tab = 'overview') {
   const c = r.calc, active = ['pending', 'confirmed'].includes(r.status);
   mo = mo || { invoices: [], payments: [], paid: 0, deposit_held: 0 };
   r.invoices = mo.invoices; r.payments = mo.payments;
+  if (r.contract_no) r.agreement_no = r.contract_no;   // same contract number as the rental it becomes
   const extras = (r.extras || []).filter(x => Number(x.amount));
   const sub = Number(c.rent) + extras.reduce((s, x) => s + Number(x.amount), 0), v = vat(c.rent) + extras.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
   const resTabs = [['overview', 'Overview'], ['money', 'Ledger', mo.payments.filter(p => p.status === 'posted').length], ['handover', 'Handover', hoDone(r.handover) ? `${hoDone(r.handover)}/${HO_CHECKS.length}` : 0],
@@ -1220,8 +1274,8 @@ async function openRes(id, tab = 'overview') {
     : k === 'handover' ? handoverPanel(r, active && can('ra.reservations', 'edit'))
     : k === 'history' ? `<div class="panel"><h4>${icon('history')}History</h4>${timeline(r.events)}</div>` : '<div data-async></div>';
   let cur = tab;
-  const dr = Panel.open(Panel.head(`Reservation ${esc(r.res_no)}`, `${esc(r.customer.name)} · <span class="ra-plate">${esc(r.vehicle.plate)}</span>${esc([r.vehicle.make, r.vehicle.model].join(' '))}`,
-    `${resStatusChip(r)}${catChip(c.category)}${r.agreement_no ? `<span class="chip t-indigo plain">→ ${esc(r.agreement_no)}</span>` : ''}`, 'calendar') + `
+  const dr = Panel.open(Panel.head(`${esc(r.contract_no || r.res_no)} <small class="muted">reservation ${esc(r.res_no)}</small>`, `${esc(r.customer.name)} · <span class="ra-plate">${esc(r.vehicle.plate)}</span>${esc([r.vehicle.make, r.vehicle.model].join(' '))}`,
+    `${resStatusChip(r)}${catChip(c.category)}${r.agreement_id ? `<span class="chip t-indigo plain">finalised → rental</span>` : ''}`, 'calendar') + `
     <div class="dr-tabs">${resTabs.map(([k, l, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<i>${n}</i>` : ''}</button>`).join('')}</div><div class="dr-body" id="resBody"></div>
 `,
     `${active && can('ra.reservations', 'delete') ? '<button class="btn btn-sm ghost" data-a="cancel">Cancel</button><button class="btn btn-sm ghost" data-a="noshow">No-show</button>' : ''}<span class="spacer"></span>
@@ -1286,7 +1340,7 @@ const timeline = ev => `<div class="timeline">${(ev || []).map(e => `<div class=
 const fmtVal = v => v == null || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 60) : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) ? dmyhm(v) : String(v).slice(0, 60);
 
 async function finalizeRes(r) {
-  const v = await ask(`Finalise ${r.res_no}`, `<p class="muted" style="margin:0 0 10px">The agreement number is given now, the first rental invoice is made and the vehicle is marked rented. Check the handover details:</p>
+  const v = await ask(`Finalise ${r.res_no}`, `<p class="muted" style="margin:0 0 10px">The rental keeps contract number <b>${esc(r.contract_no || '')}</b> (the one already printed), the first rental invoice is made and the vehicle is marked rented. Check the handover details:</p>
     <div class="ra-grid2"><label class="field"><span>Mileage at handover (km)</span><input class="input" type="number" name="km_out" value="${r.km_out ?? ''}"></label><label class="field"><span>Fuel at handover</span><select class="select" name="fuel_out">${fuelOpts(r.fuel_out ?? 100)}</select></label></div>
     <label class="field"><span>Actual handover date &amp; time</span><input class="input" type="datetime-local" name="handover_at" value="${String(r.handover_at || localIso(new Date())).slice(0, 16)}"></label>
     <small class="muted">The agreed opening (${dmyhm(r.open_at)}) and closing (${dmyhm(r.close_at)}) stay as they are.${hoDone(r.handover) < HO_CHECKS.length ? ` Handover checklist: ${hoDone(r.handover)} of ${HO_CHECKS.length} done.` : ''}</small>`, 'Finalise → agreement');
@@ -1331,12 +1385,13 @@ function renderAgr(el) {
       <button class="btn btn-sm btn-primary" data-apply-f>${icon('filter')}Apply filters</button>
       ${activeF().length ? '<button class="btn btn-sm ghost" data-clear-f>Clear</button>' : ''}
       <span class="ra-unapplied" id="agUnapplied" hidden>Changes not applied yet</span>
+      ${S.can.pay ? `<span class="spacer"></span><button class="btn btn-sm" data-links title="Download the payment-link batch file for the provider, and add the links they send back">${icon('link')}Payment links</button>` : ''}
     </div>
     ${activeF().length ? `<div class="ra-active-f">Filters: ${activeF().map(x => `<span class="chip sm t-indigo">${esc(x)}</span>`).join('')}</div>` : ''}
     <div id="agTable"></div>`;
   const edit = S.can.edit;
   const t = new DataTable($('#agTable', el), { title: AG_VIEWS[S.view][0], exportName: `agreements_${S.view}`, rowKey: r => r.id, pageSize: 50, psKey: 'ra_ps', search: false, selectable: ren && edit,
-    canExport: !!S.can.export, bulk: ren && edit ? '<button class="btn btn-xs btn-primary" data-bulk="prepare">Prepare renewals (+30 days)</button><button class="btn btn-xs" data-bulk="mail">E-mail renewals (send all)</button>' : '',
+    canExport: !!S.can.export, bulk: ren && edit ? '<button class="btn btn-xs btn-primary" data-bulk="prepare">Prepare renewals (+30 days)</button><button class="btn btn-xs" data-bulk="links">Payment links (batch file)</button><button class="btn btn-xs" data-bulk="mail">E-mail renewals (send all)</button>' : '',
     sort: { key: 'close_at', dir: S.view === 'closed' || S.view === 'all' ? 'desc' : 'asc' },
     columns: [
       { key: 'agreement_no', label: 'Contract', html: r => `<b class="mono">${esc(r.agreement_no)}</b><span class="ra-sub">${r.res_no ? esc(r.res_no) : ''}${r.version > 1 ? ` · v${r.version}` : ''}</span>` },
@@ -1356,7 +1411,8 @@ function renderAgr(el) {
     if (e.target.closest('[data-apply-f]')) return applyF(el);
     if (e.target.closest('[data-clear-f]')) { S.f = { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '' }; S.fd = { ...S.f }; await loadAgr(); renderAgr(el); return; }
     const b = e.target.closest('[data-bulk]');
-    if (b) { const sel = t.selectedRows(); if (!sel.length) return Toast.warn('Select agreements first.'); try { if (b.dataset.bulk === 'prepare') await prepareRenewals(sel); else await mailRenewals(sel); } catch (err) { Toast.err(err.message); } }
+    if (e.target.closest('[data-links]')) { try { await linkBatch([]); } catch (err) { Toast.err(err.message); } return; }
+    if (b) { const sel = t.selectedRows(); if (!sel.length) return Toast.warn('Select agreements first.'); try { if (b.dataset.bulk === 'prepare') await prepareRenewals(sel); else if (b.dataset.bulk === 'links') await linkBatch(sel); else await mailRenewals(sel); } catch (err) { Toast.err(err.message); } }
   };
   // filters are chosen first and run together with Apply (or Enter in the search box)
   const dirty = () => { const u = $('#agUnapplied', el); if (u) u.hidden = JSON.stringify(S.fd) === JSON.stringify(S.f); };
@@ -1532,23 +1588,113 @@ async function mailRenewals(sel) {
 }
 async function mailRenewal(a, ren, quiet) {
   if (!ren) return false;
-  const s = settings(), J = await pdfLib(), lg = await logo(), ar = await arabicFont();
+  const s = settings(), J = await pdfLib(), lg = await logo(), ar = await arabicFont(), acc = await accountOf(a, 'agreement');
   const inv = (a.invoices || []).find(i => i.id === ren.invoice_id);
   const to = a.customer.email || (a.company && a.company.email) || '';
-  const m = D().renewalEmail(a, ren, inv, s);
-  const files = [];
+  const L = ledgerOf(a, 'agreement'), bal = Math.max(L.balance, 0), ln = readyLink(acc);
+  const others = dueRows(L, acc).filter(r => !(inv && r[0].startsWith(esc(inv.invoice_no))));
+  const m = D().renewalEmail(a, ren, inv, s, { totalDue: bal > 0.005 ? bal : ren.total, pay: ln ? { url: ln.link_url, amount: money(ln.amount), label: `Pay AED ${money(ln.amount)} now` } : null,
+    cards: others.length ? [{ title: 'Other open charges on this rental', rows: others, total: ['Total due incl. renewal', 'AED ' + money(bal)] }] : [] });
+  const files = [{ name: `${a.agreement_no} statement of account.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().settlementPdf(J, a, { logo: lg, ledger: L, account: acc, pay: ln ? { url: ln.link_url } : null }).output('arraybuffer')) }];
   if (inv) files.push({ name: `${inv.invoice_no} renewal invoice.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().invoicePdf(J, inv, a, { logo: lg, arabic: ar }).output('arraybuffer')) });
   files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar }).doc.output('arraybuffer')) });
-  const inline = lg ? [{ cid: 'pcrlogo', mime: 'image/png', b64: lg.split(',')[1] }] : [];
-  const eml = D().eml({ from: s.from, to, cc: String(s.cc || '').split(/[;,]/).map(x => x.trim()).filter(Boolean), subject: m.subject, html: m.html, text: m.text }, inline, files);
-  const name = `Renewal ${a.agreement_no} ${a.customer.name}`.replace(/[\\/:*?"<>|]/g, '_').slice(0, 90) + '.eml';
-  const blob = new Blob([eml], { type: 'message/rfc822' });
-  let opened = false;
-  try { const r = await fetch('http://127.0.0.1:8765/open?name=' + encodeURIComponent(name), { method: 'POST', body: blob }); opened = r.ok; } catch (e) { opened = false; }
-  if (!opened) saveBlob(blob, name);
+  const opened = await openEml({ to, subject: m.subject, html: m.html, text: m.text, name: `Renewal ${a.agreement_no} ${a.customer.name}` }, files);
   await API.call('ra_mark_emailed', { p_id: a.id, p_renewal: ren.id, p_summary: `Renewal e-mail ${opened ? 'opened in Outlook' : 'downloaded'}${to ? ' for ' + to : ' (no e-mail address)'}` });
   if (!quiet) { Toast.ok(opened ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml)', to ? 'Check it and press Send.' : 'The customer has no e-mail — add the recipient in Outlook.'); reopen(a.id, 'renewals'); }
   return true;
+}
+
+/* ---------- payment links (same batch file as Deposit Waiver: eInvoice_Batch_Upload-MM-DD-YYYY.csv) ---------- */
+const LINK_COLUMNS = ['OrderID', 'OrderName', 'OrderInfo', 'Amount', 'Currency', 'EffectiveStartDate', 'ExpiryDate', 'CardHolderName', 'CardHolderEmail', 'CardHolderMobile', 'Language', 'InvoiceType', 'Message'];
+const p2 = n => String(n).padStart(2, '0');
+function linkExpiry(days, time) {
+  const d = new Date(); d.setDate(d.getDate() + (Number(days) || 5));
+  const t = /^\d{1,2}:\d{2}(:\d{2})?$/.test(String(time || '')) ? (String(time).length <= 5 ? time + ':00' : String(time)).padStart(8, '0') : '15:00:00';
+  return `${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${d.getFullYear()} ${t}`;
+}
+const linkMobile = m => { const d = String(m || '').replace(/\D/g, ''); return d.startsWith('971') ? d.slice(3) : d; };   // UAE numbers without 971, as the provider expects
+const linkOrderId = no => { const d = new Date(); return `Cno${String(no || '').replace(/^[A-Za-z]+-?/, '')}-${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}`; };
+function linkInfo(c) {
+  const p = c.parts || {}, out = [];
+  if (p.renewal) out.push('renewal'); if (Number(p.invoiced) - Number(p.paid) > 0.005 && !p.renewal) out.push('rent');
+  if (Number(p.salik) > 0.005) out.push('salik'); if (Number(p.fines) > 0.005) out.push('fines');
+  const t = out.join(' + ') || 'outstanding balance'; return `${t.charAt(0).toUpperCase() + t.slice(1)} · ${c.agreement_no}`;
+}
+const csvOf = rows => { const e = v => { const t = v == null ? '' : String(v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }; return [LINK_COLUMNS.join(','), ...rows.map(r => LINK_COLUMNS.map(c => e(r[c])).join(','))].join('\r\n') + '\r\n'; };
+async function downloadLinkBatch(items) {
+  const st = settings(), exp = linkExpiry(st.link_days || 5, st.link_time || '15:00:00');
+  const rows = items.map(it => ({ OrderID: it.order_id, OrderName: st.link_order_name || 'Rental Payment', OrderInfo: it.order_info, Amount: String(r2(it.amount)), Currency: 'AED', EffectiveStartDate: '', ExpiryDate: exp,
+    CardHolderName: titleName(it.name), CardHolderEmail: it.email || '', CardHolderMobile: linkMobile(it.mobile), Language: 'en', InvoiceType: 'Once', Message: st.link_message || `Payment for rental contract ${it.agreement_no}` }));
+  await API.call('ra_link_batch', { p_items: items.map(it => ({ agreement_id: it.agreement_id, renewal_id: it.renewal_id || null, order_id: it.order_id, amount: r2(it.amount), order_info: it.order_info, expiry: exp })) });
+  const d = new Date(); saveBlob(new Blob([csvOf(rows)], { type: 'text/csv;charset=utf-8' }), `eInvoice_Batch_Upload-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${d.getFullYear()}.csv`);
+}
+// links back from the provider: paste their file / lines — every line with an order id (Cno…) and an https link is matched
+function parseLinks(text) {
+  const out = []; String(text || '').split(/\r?\n/).forEach(l => { const u = /(https?:\/\/[^\s",;]+)/i.exec(l), o = /\b(Cno[0-9A-Za-z-]+)/.exec(l); if (u && o) out.push({ order_id: o[1], url: u[1] }); });
+  return out;
+}
+async function linkBatch(sel) {
+  let list = await API.call('ra_link_candidates', {});
+  const pick = new Set((sel.length ? sel.map(a => a.id) : list.filter(c => c.parts && c.parts.renewal).map(c => c.id)));
+  Modal.open({ title: 'Payment links', sub: 'Download the batch file for the payment provider · add the links they send back · the Pay button in the e-mails then opens the link', size: 'wide',
+    body: `<div class="ra-form"><div class="ra-seg" style="margin-bottom:10px"><button type="button" class="on" data-tab="req">1 · Request links (batch file)</button><button type="button" data-tab="add">2 · Add the links received</button></div>
+      <div data-pane="req"><div class="ra-lbtab"><table class="ra-tbl"><thead><tr><th><input type="checkbox" data-all></th><th>Contract</th><th>Customer</th><th>For</th><th>Links</th><th class="r">Amount (AED)</th></tr></thead><tbody>
+        ${list.map(c => `<tr><td><input type="checkbox" data-c="${c.id}" ${pick.has(c.id) ? 'checked' : ''}></td><td class="mono">${esc(c.agreement_no)}<small class="ra-sub">${esc(c.plate || '')} · ${c.status}</small></td><td>${esc(c.customer)}<small class="ra-sub">${esc(c.email || 'no e-mail')} · ${esc(c.mobile || '')}</small></td>
+          <td><small>${esc(linkInfo(c).split(' · ')[0])}</small></td><td>${(c.links || []).map(l => `<span class="chip sm ${l.status === 'ready' ? 't-green' : 't-amber'}" title="${esc(l.order_id)}">${l.status} ${money(l.amount)}</span>`).join(' ') || '<small class="muted">none</small>'}</td>
+          <td class="r"><input class="input input-sm r" style="width:96px" data-amt="${c.id}" value="${money(c.due).replace(/,/g, '')}"></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing is due on open or recently closed rentals.</td></tr>'}
+      </tbody></table></div><small class="muted">Same file format as Deposit Waiver (eInvoice batch upload). Expiry: ${esc(linkExpiry(settings().link_days || 5, settings().link_time || '15:00:00'))}. Upload it to the provider; they send back a link per order id.</small></div>
+      <div data-pane="add" hidden><label class="field"><span>Paste the provider's file or lines (each line with the order id Cno… and the https link) — or choose the file</span><textarea class="input" rows="9" name="links" placeholder="Cno000010-2612081030,…,https://pay.example/…"></textarea></label>
+        <input type="file" accept=".csv,.txt" data-file><div data-prev class="muted"></div></div></div>`,
+    foot: '<button class="btn" data-close>Close</button><button class="btn btn-primary" id="lkGo">Download batch file</button>',
+    onOpen: m => {
+      let tab = 'req'; const go = $('#lkGo', m), ta = m.querySelector('[name="links"]');
+      const prev = () => { const p = parseLinks(ta.value); $('[data-prev]', m).textContent = p.length ? `${p.length} link(s) found: ${p.slice(0, 4).map(x => x.order_id).join(', ')}${p.length > 4 ? ' …' : ''}` : 'No order id + link found yet.'; };
+      $$('[data-tab]', m).forEach(b => { b.onclick = () => { tab = b.dataset.tab; $$('[data-tab]', m).forEach(y => y.classList.toggle('on', y === b)); $$('[data-pane]', m).forEach(y => { y.hidden = y.dataset.pane !== tab; }); go.textContent = tab === 'req' ? 'Download batch file' : 'Save links'; if (tab === 'add') prev(); }; });
+      const all = $('[data-all]', m); if (all) all.onchange = () => $$('[data-c]', m).forEach(c => { c.checked = all.checked; });
+      ta.oninput = prev;
+      $('[data-file]', m).onchange = async e => { const f = e.target.files[0]; if (f) { ta.value = await f.text(); prev(); } };
+      go.onclick = async () => {
+        try {
+          if (tab === 'req') {
+            const items = $$('[data-c]', m).filter(c => c.checked).map(c => { const r = list.find(y => String(y.id) === c.dataset.c), amt = Number($(`[data-amt="${r.id}"]`, m).value);
+              return { agreement_id: r.id, renewal_id: r.parts && r.parts.renewal ? r.parts.renewal.id : null, order_id: linkOrderId(r.agreement_no), amount: amt, order_info: linkInfo(r), name: r.customer, email: r.email, mobile: r.mobile, agreement_no: r.agreement_no }; }).filter(it => it.amount > 0);
+            if (!items.length) return Toast.warn('Tick at least one rental with an amount.');
+            await downloadLinkBatch(items); Toast.ok(`Batch file downloaded · ${items.length} link(s) requested`, 'Upload it to the payment provider, then add the links they send back (step 2).');
+            $('[data-tab="add"]', m).click();
+          } else {
+            const p = parseLinks(ta.value); if (!p.length) return Toast.warn('No order id + https link found in the text.');
+            let ok = 0; const bad = [];
+            for (const x of p) { try { await API.call('ra_link_save', { p_data: { order_id: x.order_id, url: x.url } }); ok += 1; } catch (err) { bad.push(x.order_id); } }
+            Toast.ok(`${ok} payment link(s) saved`, bad.length ? `Not found: ${bad.join(', ')}` : 'The e-mails now show a Pay button.'); if (!bad.length) Modal.close();
+          }
+        } catch (err) { Toast.err(err.message); }
+      };
+    } });
+}
+// one rental: its links, add one by hand, request one in a batch file
+async function linkDialog(x, after) {
+  const acc = await accountOf(x, 'agreement'), L = ledgerOf(x, 'agreement'), bal = Math.max(L.balance, 0), links = (acc && acc.links) || [];
+  const c = x.customer || {}, ren = x.pending_renewal;
+  Modal.open({ title: `Payment link · ${esc(x.agreement_no)}`, sub: `${esc(c.name)} · balance AED ${money(bal)}`, size: 'wide',
+    body: `<div class="ra-form">${links.map(l => `<div class="ra-li ${['cancelled', 'paid'].includes(l.status) ? 'ra-void' : ''}"><div class="grow"><b class="mono">${esc(l.order_id)}</b> · AED ${money(l.amount)} · ${esc(l.order_info)}<small>${l.link_url ? `<a href="${esc(l.link_url)}" target="_blank" rel="noopener">${esc(l.link_url)}</a>` : 'requested — waiting for the link from the provider'} · ${esc(l.created_by || '')} ${when(l.created_at)}</small></div>
+        <span class="chip sm ${({ ready: 't-green', requested: 't-amber', paid: 't-teal', cancelled: 't-slate' })[l.status]}">${l.status}</span>
+        <span class="ra-lbtn">${l.link_url ? `<button class="btn btn-xs" data-copy="${esc(l.link_url)}">Copy</button>` : ''}${['ready', 'requested'].includes(l.status) ? `<button class="btn btn-xs ghost" data-st="paid" data-l="${l.id}">Paid</button><button class="btn btn-xs ghost" data-st="cancelled" data-l="${l.id}">Cancel</button>` : ''}</span></div>`).join('') || '<p class="muted">No payment link yet.</p>'}
+      <div class="ra-grid3" style="margin-top:12px"><label class="field"><span>Amount (AED)</span><input class="input" name="amt" value="${money(bal || (ren ? ren.total : 0)).replace(/,/g, '')}"></label>
+        <label class="field" style="grid-column:span 2"><span>Link received (paste) — or leave empty and download the batch file</span><input class="input" name="url" placeholder="https://…"></label></div>
+      <small class="muted">The newest ready link is used for the Pay button in e-mails and on the statement.</small></div>`,
+    foot: '<button class="btn" data-close>Close</button><button class="btn" id="lkCsv">Download batch file</button><button class="btn btn-primary" id="lkSave">Save link</button>',
+    onOpen: m => {
+      const val = n => m.querySelector(`[name="${n}"]`).value.trim();
+      const item = () => ({ agreement_id: x.id, renewal_id: ren ? ren.id : null, order_id: linkOrderId(x.agreement_no), amount: Number(val('amt')), order_info: `${ren ? 'Renewal' : 'Outstanding balance'} · ${x.agreement_no}`, name: c.name, email: c.email || (x.company && x.company.email) || '', mobile: c.mobile, agreement_no: x.agreement_no });
+      $('.ra-form', m).onclick = async e => { const b = e.target.closest('[data-copy],[data-st]'); if (!b) return;
+        try { if (b.dataset.copy) { await navigator.clipboard.writeText(b.dataset.copy); Toast.ok('Link copied'); return; }
+          await API.call('ra_link_status', { p_link: Number(b.dataset.l), p_status: b.dataset.st }); Toast.ok(`Link marked ${b.dataset.st}`); Modal.close(); after && after(); } catch (err) { Toast.err(err.message); } };
+      $('#lkCsv', m).onclick = async () => { try { const it = item(); if (!(it.amount > 0)) return Toast.warn('Enter the amount.'); await downloadLinkBatch([it]); Toast.ok('Batch file downloaded', 'Upload it to the provider, then paste the link here.'); Modal.close(); after && after(); } catch (err) { Toast.err(err.message); } };
+      $('#lkSave', m).onclick = async () => { try { const it = item(); if (!/^https?:\/\//i.test(val('url'))) return Toast.warn('Paste the link (starts with https://).');
+        const req = links.find(l => l.status === 'requested' && Math.abs(Number(l.amount) - it.amount) < 0.005);
+        await API.call('ra_link_save', { p_data: req ? { link_id: req.id, url: val('url') } : { agreement_id: x.id, renewal_id: it.renewal_id, amount: it.amount, order_info: it.order_info, url: val('url') } });
+        Toast.ok('Payment link saved', 'E-mails now show the Pay button.'); Modal.close(); after && after(); } catch (err) { Toast.err(err.message); } };
+    } });
 }
 
 /* ---------- correction (post-finalisation edit, audited) ---------- */
@@ -1732,7 +1878,8 @@ function renderSettings(el) {
   const s = settings(), ed = S.can.settings;
   const f = (k, l, type = 'text', wide) => `<label class="field ${wide ? 'ra-wide' : ''}"><span>${l}</span><input class="input" type="${type}" ${type === 'number' ? 'step="any"' : ''} data-k="${k}" value="${esc(s[k] ?? '')}" ${ed ? '' : 'disabled'}></label>`;
   el.innerHTML = `<div class="card ra-settings"><h3>Monthly renewals</h3><div class="ra-grid2">${f('renew_days', 'Show monthly rentals ending within (days)', 'number')}${f('officer', 'Officer name printed on agreements (empty = the signed-in user)')}</div>
-    <h3>Renewal e-mails</h3><div class="ra-grid2">${f('from', 'From (name &lt;address&gt;)', 'text', true)}${f('cc', 'Cc (separate with ;)', 'text', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('payment_text', 'How to pay (sentence in the e-mail)', 'text', true)}</div>
+    <h3>Customer e-mails</h3><div class="ra-grid2">${f('from', 'From (name &lt;address&gt;)', 'text', true)}${f('cc', 'Cc (separate with ;)', 'text', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('payment_text', 'How to pay (sentence in the e-mail)', 'text', true)}</div>
+    <h3>Payment links (batch file for the provider)</h3><div class="ra-grid2">${f('link_days', 'Link valid for (days)', 'number')}${f('link_time', 'Expiry time (HH:MM:SS)')}${f('link_order_name', 'Order name')}${f('link_message', 'Message on the payment page')}</div>
     <h3>Mileage &amp; fuel (standard for new reservations)</h3><div class="ra-grid2">${f('km_day', 'KM allowed per 24-hour day (short-term)', 'number')}${f('km_month', 'KM allowed per 30 days (monthly)', 'number')}${f('km_rate', 'Excess mileage AED per km (+ VAT)', 'number')}${f('fuel_rate', 'Fuel charge AED per 5 % missing (+ VAT)', 'number')}</div>
     <p class="muted">A vehicle's own allowance in the Vehicles Center is used first. Each reservation and contract keeps its own copy of these terms: changing them here affects new reservations only.</p>
     <h3>Message templates (e-mail &amp; WhatsApp)</h3>
