@@ -23,11 +23,11 @@ const hoursBetween = (a, b) => (parseTs(b) - parseTs(a)) / 3600000;
 const today = () => localIso(new Date()).slice(0, 10);
 const uid = () => (global.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
 const DIV = { day: 1, week: 7, month: 30 };
-const calc = (a, b, basis, rate) => { const h = hoursBetween(a, b); const days = Math.max(Math.ceil(h / 24 - 1e-9), 1); return { h, days, cat: h < 720 ? 'short' : 'monthly', rent: Math.round(Number(rate || 0) * days / (DIV[basis] || 1) * 100) / 100 }; };
+const calc = (a, b, basis, rate) => { const h = hoursBetween(a, b); const days = Math.max(Math.ceil(h / 24 - 1e-9), 1); return { h, days, cat: days < 30 ? 'short' : 'monthly', rent: Math.round(Number(rate || 0) * days / (DIV[basis] || 1) * 100) / 100 }; };
 const vat = n => Math.round(Number(n || 0) * 5) / 100;
-// km allowed for a period: under 720 h → km per 24-h day × days; 720 h or more → km per 30 days × days ÷ 30
+// km allowed for a period: under 30 rental days → km per 24-h day × days; 30 days or more → km per 30 days × days ÷ 30
 const allowedKm = (pol, from, to) => { const h = hoursBetween(from, to), days = Math.max(Math.ceil(h / 24 - 1e-9), 1);
-  return h < 720 ? days * Number(pol.km_limit_daily || 200) : Math.round(Number(pol.km_limit_month || 4500) * days / 30); };
+  return days < 30 ? days * Number(pol.km_limit_daily || 200) : Math.round(Number(pol.km_limit_month || 4500) * days / 30); };
 
 const S = { me: null, can: {}, settings: {}, res: null, resView: 'active', resQ: '', agr: null, view: 'today', f: { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '' }, counts: {}, resCounts: {}, openId: null };
 const can = (area, action = 'view') => Perms.can(S.me, area, action);
@@ -46,8 +46,8 @@ const AG_VIEWS = {
   returns: ['Upcoming returns', 'Open rentals ending within the next 3 days'],
   overdue: ['Overdue rentals', 'Past the closing date and time, vehicle not returned'],
   renewals: ['Upcoming renewals', 'Monthly rentals ending soon — prepare the renewal, e-mail the customer, post the payment'],
-  short: ['Daily rentals', 'Rentals shorter than 30 days (720 hours)'],
-  monthly: ['Monthly rentals', 'Rentals of 30 days (720 hours) or more'],
+  short: ['Daily rentals', 'Rentals of less than 30 rental days'],
+  monthly: ['Monthly rentals', 'Rentals of 30 rental days or more'],
   list: ['Rental agreements', 'Departing today — search every rental with the filters: date, open / closed, name, mobile, e-mail, plate…'],
   // older links (#/agreements/open | closed | all) open the Rental agreements list with that status
   open: ['Rental agreements', 'Open rentals'], closed: ['Rental agreements', 'Closed rentals'], all: ['Rental agreements', 'All rentals']
@@ -246,7 +246,7 @@ async function saveHandover(root, kind, id) {
 }
 
 const CARD_NETS = ['VISA', 'Mastercard', 'American Express', 'UnionPay', 'Other'];
-const methodText = p => ({ card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other' })[p.method] || p.method;
+const methodText = p => ({ card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other', credit: 'Customer credit' })[p.method] || p.method;
 const payLine = p => [methodText(p), p.card_last4 ? `${p.card_network || 'card'} ****${p.card_last4}` : '', p.reference, p.gateway_ref ? 'gateway ' + p.gateway_ref : '', p.link_ref ? 'link ' + p.link_ref : '', p.method === 'cash' && p.received_by ? 'received by ' + p.received_by : ''].filter(Boolean).join(' · ');
 // one payment form for reservations and rentals; returns the values or null. Card numbers: last 4 only, never the CVV.
 function payDialog(title, opts, due) {
@@ -294,7 +294,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=59', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=60', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -638,7 +638,7 @@ const headOf = (label = '') => /salik/i.test(label) ? 'salik' : /fine/i.test(lab
   : /mileage|excess km|kilomet/i.test(label) ? 'mileage' : /child seat|additional driver|gps|baby|booster/i.test(label) ? 'extras' : /^rent|extra time|late|renewal|extension|early termination|discount/i.test(label) ? 'rent' : 'other';
 const lineHead = (l, inv) => l.head || (inv.kind === 'rental' || inv.kind === 'renewal' ? (/^rent$/i.test(l.label) || /discount/i.test(l.label) ? 'rent' : headOf(l.label)) : headOf(l.label));
 const r2 = n => Math.round(Number(n || 0) * 100) / 100;
-const METHOD = { card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other' };
+const METHOD = { card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other', credit: 'Customer credit' };
 
 // everything the ledger shows, worked out from the invoices, payments, fines and Salik trips of one record
 function ledgerOf(x, kind) {
@@ -664,7 +664,10 @@ function ledgerOf(x, kind) {
     }));
   }
   Object.values(heads).forEach(h => { h.charged = r2(h.charged); h.paid = r2(h.paid); h.balance = r2(h.charged - h.paid); });
-  const total = r2(Object.values(heads).reduce((s, h) => s + h.charged, 0)), paid = r2(Object.values(heads).reduce((s, h) => s + h.paid, 0));
+  // totals from the invoices and payments themselves (the per-category split above is rounded per line)
+  const issued = invs.filter(i => i.status === 'issued');
+  const total = r2(issued.reduce((t, i) => t + Number(i.total), 0) + items.reduce((t, r) => t + r.net, 0));
+  const paid = r2(issued.reduce((t, i) => t + paidInv(i.id), 0) + items.reduce((t, r) => t + r.paid, 0));
   const dep = posted.filter(p => p.kind === 'deposit').reduce((s, p) => s + Number(p.amount), 0) - posted.filter(p => p.kind === 'deposit_refund').reduce((s, p) => s + Number(p.amount), 0);
   const onAccount = posted.filter(p => p.kind === 'rent' && !p.invoice_id).reduce((s, p) => s + Number(p.amount), 0);
   // receipts: payments posted together share one receipt number
@@ -679,9 +682,10 @@ function ledgerPanel(x, kind, opts = {}) {
   const invHeads = i => [...new Set((i.lines || []).map(l => lineHead(l, i)))];
   const invRow = i => `<div class="ra-li ${i.status !== 'issued' ? 'ra-void' : ''}"><div class="grow"><b class="mono">${esc(i.invoice_no)}</b>${Number(i.total) < 0 ? ' · credit note' : ''} · ${i.created_at ? when(i.created_at) : dmy(i.invoice_date)}${i.rev ? ` · <span class="chip sm t-indigo plain">rev. ${i.rev}</span>` : ''}
       <small>${i.period_from ? `${dmyhm(i.period_from)} – ${dmyhm(i.period_to)} · ` : ''}${esc((i.lines || []).map(l => l.label).join(', '))} · net ${money(i.subtotal)} + VAT ${money(i.vat)}${i.status === 'void' ? ' · VOID: ' + esc(i.void_reason) : i.status === 'deleted' ? ' · DELETED: ' + esc(i.delete_reason || '') : ` · paid ${money(L.paidInv(i.id))}`}</small></div>
-    <b>${money(i.total)}</b>${st(i)}${dots([['Open / download PDF', `data-inv="${i.id}"`], i.status === 'issued' && edit && ['Edit', `data-invedit="${i.id}"`], i.rev && ['History', `data-invhist="${i.id}"`],
+    <b>${money(i.total)}</b>${st(i)}${dots([['Open / download PDF', `data-inv="${i.id}"`], i.status === 'issued' && canPay && Number(i.total) - L.paidInv(i.id) > 0.005 && ['Pay with customer credit', `data-lg="credituse" data-ci="${i.id}"`], i.status === 'issued' && edit && ['Edit', `data-invedit="${i.id}"`], i.rev && ['History', `data-invhist="${i.id}"`],
       i.status === 'issued' && edit && !i.renewal_id && kind === 'agreement' && ['Void', `data-invvoid="${i.id}"`, true], i.status !== 'deleted' && can(areaOf(kind), 'delete') && kind === 'agreement' && ['Delete', `data-invdel="${i.id}"`, true]], 'Invoice actions')}</div>`;
-  const payName = p => ({ rent: 'Payment', deposit: 'Deposit received', deposit_refund: 'Deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[p.kind] || p.kind;
+  const payName = p => p.method === 'credit' ? ({ rent: Number(p.amount) < 0 ? 'Moved to customer credit' : 'Paid from customer credit', deposit: 'Deposit carried over (kept on file)', deposit_refund: 'Deposit kept on customer account' })[p.kind] || p.kind
+    : ({ rent: 'Payment', deposit: 'Deposit received', deposit_refund: 'Deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[p.kind] || p.kind;
   const payRow = p => `<div class="ra-li ${p.status !== 'posted' ? 'ra-void' : ''}"><div class="grow"><b>${esc(payName(p))}</b>${p.receipt_no ? ` · <span class="mono">${esc(p.receipt_no)}</span>` : ''} · ${dmy(p.paid_at)}${p.invoice_id ? ' · ' + esc(((x.invoices || []).find(i => i.id === p.invoice_id) || {}).invoice_no || '') : ''}${p.item_id ? ' · ' + esc((L.items.find(r => r.item.id === p.item_id && r.ik === p.item_kind) || { label: '' }).label) : ''}
       <small>${esc(payLine(p))} · ${esc(p.created_by || '')} ${when(p.created_at)}${p.edited_at ? ` · edited by ${esc(p.edited_by)} ${when(p.edited_at)}` : ''}${p.note ? ' · ' + esc(p.note) : ''}${p.status === 'reversed' ? ' · REVERSED: ' + esc(p.reverse_reason) : ''}${p.status === 'deleted' ? ' · DELETED: ' + esc(p.delete_reason || '') : ''}</small></div>
     <b>${money(p.amount)}</b>${dots([['Receipt (PDF)', `data-rcpt="${p.id}"`], p.status === 'posted' && can('ra.payments', 'edit') && ['Edit', `data-payedit="${p.id}"`], p.status === 'posted' && can('ra.payments', 'edit') && ['Reverse', `data-payrev="${p.id}"`, true],
@@ -703,12 +707,114 @@ function ledgerPanel(x, kind, opts = {}) {
   if (depPays.length || Number(x.deposit)) sections.push(`<details class="ra-lh" data-lh="deposit"><summary><b>Security deposit</b><small>agreed ${money(x.deposit)} · received ${money(depPays.filter(p => p.kind === 'deposit' && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0))}</small><span class="spacer"></span><b>Held ${money(L.deposit)}</b></summary><div class="ra-lbody">${kind === 'agreement' && canPay && L.deposit > 0.005 ? `<div class="ra-depbar"><button class="btn btn-xs" data-lg="deprefund">${icon('out')}Refund deposit</button>${L.balance > 0.005 ? `<button class="btn btn-xs" data-lg="depapply">${icon('swap')}Deduct outstanding (AED ${money(Math.min(L.balance, L.deposit))})</button>` : ''}<small class="muted">Held AED ${money(L.deposit)}${L.balance > 0.005 ? ` · open on the rental AED ${money(L.balance)}` : ''}</small></div>` : ''}${sub('Payments', depPays.map(payRow).join('')) || '<p class="muted">No deposit received yet.</p>'}</div></details>`);
   if (advPays.length) sections.push(`<details class="ra-lh" data-lh="advance"><summary><b>Advance / on account</b><small>not linked to an invoice</small><span class="spacer"></span><b>${money(L.onAccount)}</b></summary><div class="ra-lbody">${sub('Payments', advPays.map(payRow).join(''))}</div></details>`);
   return `<div class="money-grid ra-money"><div class="money"><small>Total charged (incl. VAT)</small><b>${money(L.total)}</b></div><div class="money ok"><small>Received</small><b>${money(L.paid)}</b></div>
-      <div class="money ${L.balance > 0.005 ? 'hl' : 'ok'}"><small>${L.balance < -0.005 ? 'Overpaid' : 'Balance'}</small><b>${money(Math.abs(L.balance))}</b></div><div class="money"><small>Deposit held</small><b>${money(L.deposit)}</b></div></div>
+      <div class="money ${L.balance > 0.005 ? 'hl' : 'ok'}"><small>${L.balance < -0.005 ? 'Overpaid' : 'Balance'}</small><b>${money(Math.abs(L.balance))}</b></div><div class="money"><small>Deposit held</small><b>${money(L.deposit)}</b></div>
+      ${x.customer_id ? `<div class="money ra-cc-card" data-lg="credit" data-credit-cust="${x.customer_id}" role="button" tabindex="0" title="Customer credit: use it on an invoice, add it, history"><small>Customer credit</small><b data-cc-amt>…</b><small class="ra-cc-sub" data-cc-sub></small></div>` : ''}</div>
+    ${kind === 'agreement' && L.balance < -0.005 && canPay ? `<div class="ra-warnbox ra-overpaid">${icon('info')}<span>AED <b>${money(-L.balance)}</b> was paid in excess on this rental.</span><button class="btn btn-xs btn-primary" data-lg="overcredit">Move to customer credit</button></div>` : ''}
     <div class="ra-ledger-bar">${canPay ? `<button class="btn btn-sm btn-primary" data-lg="receive">${icon('cash')}Receive payment</button>` : ''}${edit && x.status !== 'cancelled' ? `<button class="btn btn-sm" data-lg="charge">${icon('plus')}Charge / credit note</button>` : ''}
       ${kind === 'agreement' ? `<button class="btn btn-sm" data-lg="settle">${icon('print')}Statement</button>` : ''}<button class="btn btn-sm" data-lg="message">${icon('mail')}E-mail / WhatsApp</button>${kind === 'agreement' && canPay ? `<button class="btn btn-sm" data-lg="link">${icon('link')}Payment link</button>` : ''}
       <span class="spacer"></span><label class="ra-chk"><input type="checkbox" data-lgdel ${showDel ? 'checked' : ''}>Show deleted</label></div>
     <div class="ra-ledger">${sections.join('')}</div>
     <p class="muted ra-note">Open a category to see its invoices and payments. Every change (edit, reversal, deletion) needs a reason and is kept with the old values; deleted items are hidden, not erased.</p>`;
+}
+// ---- customer credit (SQL_032): one balance per customer, usable on any invoice; deposit kept on file for the next rental ----
+const CC = { cache: new Map() };
+const ccGet = (cust, fresh) => { cust = String(cust); const c = CC.cache.get(cust); if (!fresh && c && Date.now() - c.at < 15000) return c.p;
+  const p = API.call('ra_credit_summary', { p_customer: Number(cust) }); CC.cache.set(cust, { at: Date.now(), p }); p.catch(() => CC.cache.delete(cust)); return p; };
+const ccFill = async el => {
+  el.dataset.ccDone = '1';
+  try { const c = await ccGet(el.dataset.creditCust); const amt = $('[data-cc-amt]', el), sub = $('[data-cc-sub]', el);
+    if (amt) amt.textContent = money(c.credit); el.classList.toggle('ok', Number(c.credit) > 0.005);
+    if (sub) sub.textContent = Number(c.deposit) > 0.005 ? `deposit on file ${money(c.deposit)}` : 'open ›'; }
+  catch (e) { const amt = $('[data-cc-amt]', el); if (amt) amt.textContent = '—'; const sub = $('[data-cc-sub]', el); if (sub) sub.textContent = /function|schema/i.test(e.message) ? 'run SQL_032' : ''; }
+};
+new MutationObserver(() => $$('[data-credit-cust]:not([data-cc-done])').forEach(ccFill)).observe(document.documentElement, { childList: true, subtree: true });
+const CC_SRC = { manual: 'Added by hand', payout: 'Paid out / taken off', early_return: 'Unused days (early return)', overpayment: 'Paid in excess', applied: 'Used to pay',
+  deposit_kept: 'Deposit kept for the next rental', deposit_used: 'Deposit moved to a new rental', deposit_back: 'Deposit back on file' };
+async function creditDialog(x, kind, reload) {
+  const cust = x.customer_id, c = await ccGet(cust, true), L = ledgerOf(x, kind);
+  const canPay = can('ra.payments', 'add') && x.status !== 'cancelled' && (kind === 'agreement' || ['pending', 'confirmed'].includes(x.status)), canEdit = can('ra.payments', 'edit');
+  const ref = e => [e.agreement_no, e.res_no, e.invoice_no, e.receipt_no].filter(Boolean).map(esc).join(' · ');
+  const rows = c.entries.map(e => `<tr class="${e.status !== 'posted' ? 'ra-void' : ''}"><td>${when(e.created_at)}<small>${esc(e.created_by || '')}</small></td><td>${e.kind === 'deposit' ? '<span class="chip sm t-indigo plain">deposit</span> ' : ''}${esc(CC_SRC[e.source] || e.source)}<small>${ref(e)}${e.note ? ' · ' + esc(e.note) : ''}${e.status === 'reversed' ? ' · REVERSED: ' + esc(e.reverse_reason || '') : ''}</small></td>
+    <td class="r"><b class="${Number(e.amount) < 0 ? 'ra-due' : 'ra-okc'}">${Number(e.amount) > 0 ? '+' : ''}${money(e.amount)}</b></td><td class="r">${e.status === 'posted' && canEdit ? `<button class="btn btn-xs ghost" data-ccrev="${e.id}">Reverse</button>` : ''}</td></tr>`).join('');
+  const acts = [
+    canPay && Number(c.credit) > 0.005 && L.balance > 0.005 && `<button class="btn btn-sm btn-primary" data-cc="use">${icon('cash')}Use credit on this ${kind === 'agreement' ? 'rental' : 'reservation'}</button>`,
+    canPay && kind === 'agreement' && L.balance < -0.005 && `<button class="btn btn-sm btn-primary" data-cc="over">Move AED ${money(-L.balance)} paid in excess to credit</button>`,
+    canPay && kind === 'agreement' && L.deposit > 0.005 && `<button class="btn btn-sm" data-cc="keep">Keep deposit (AED ${money(L.deposit)}) for the next rental</button>`,
+    canEdit && `<button class="btn btn-sm" data-cc="add">${icon('plus')}Add credit</button>`,
+    canEdit && (Number(c.credit) > 0.005 || Number(c.deposit) > 0.005) && `<button class="btn btn-sm" data-cc="out">Pay out / take off</button>`].filter(Boolean).join('');
+  Modal.open({ title: `Customer credit · ${esc((x.customer || {}).name || '')}`, sub: 'One balance per customer — usable on any invoice, in full or in part', size: 'wide',
+    body: `<div class="money-grid ra-money"><div class="money ${Number(c.credit) > 0.005 ? 'ok' : ''}"><small>Credit available</small><b>${money(c.credit)}</b></div><div class="money"><small>Deposit on file (for the next rental)</small><b>${money(c.deposit)}</b></div><div class="money ${L.balance > 0.005 ? 'hl' : ''}"><small>Open on this ${kind === 'agreement' ? 'rental' : 'reservation'}</small><b>${money(L.balance)}</b></div></div>
+      <div class="ra-ledger-bar" style="margin:12px 0">${acts || '<small class="muted">Nothing to do here.</small>'}</div>
+      <p class="muted" style="margin:0 0 8px;font-size:12px">A deposit on file moves automatically to the customer's next reservation (up to its agreed deposit) and comes back on file if that reservation is cancelled.</p>
+      <table class="ra-lt"><thead><tr><th>Date</th><th>Movement</th><th class="r">AED</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">No movements yet.</td></tr>'}</tbody></table>`,
+    foot: '<button class="btn" data-close>Close</button>',
+    onOpen: m => m.addEventListener('click', async e => {
+      const b = e.target.closest('[data-cc],[data-ccrev]'); if (!b) return;
+      try {
+        let done = false;
+        Modal.close();
+        if (b.dataset.cc === 'use') done = await creditUse(x, kind, null);
+        if (b.dataset.cc === 'over') done = await creditFromOver(x, L);
+        if (b.dataset.cc === 'keep') done = await creditKeepDeposit(x, L);
+        if (b.dataset.cc === 'add' || b.dataset.cc === 'out') done = await creditManual(x, c, b.dataset.cc === 'out');
+        if (b.dataset.ccrev) { const v = await ask('Reverse credit movement', '<p class="muted" style="margin:0 0 8px">The movement stays in the history, struck through. Payments made with it are reversed too.</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>', 'Reverse');
+          if (v) { await API.call('ra_credit_reverse', { p_entry: Number(b.dataset.ccrev), p_reason: v.reason }); Toast.ok('Reversed'); done = true; } }
+        if (done) { CC.cache.delete(String(cust)); reload(); }
+      } catch (err) { Toast.err(err.message); }
+    }) });
+}
+async function creditUse(x, kind, invId) {
+  const c = await ccGet(x.customer_id, true), L = ledgerOf(x, kind), avail = Number(c.credit);
+  if (avail <= 0.005) { Toast.warn('No customer credit', 'Add credit first, or move an amount paid in excess to the credit.'); return false; }
+  const open = L.invs.filter(i => i.status === 'issued').map(i => ({ i, bal: r2(Number(i.total) - L.paidInv(i.id)) })).filter(o => o.bal > 0.005);
+  if (!open.length && L.balance <= 0.005) { Toast.warn('Nothing is open', 'All invoices are paid.'); return false; }
+  const first = open.find(o => o.i.id === invId) || open[0];
+  const v = await ask('Pay with customer credit', `<p class="muted" style="margin:0 0 8px">Credit available: <b>AED ${money(avail)}</b></p>
+    <label class="field"><span>Pay</span><select class="select" name="inv">${open.map(o => `<option value="${o.i.id}" data-bal="${o.bal}" ${o === first ? 'selected' : ''}>${esc(o.i.invoice_no)} · open AED ${money(o.bal)}</option>`).join('')}${L.balance > 0.005 ? `<option value="" data-bal="${L.balance}" ${!first ? 'selected' : ''}>Open balance on account · AED ${money(L.balance)}</option>` : ''}</select></label>
+    <label class="field"><span>Amount (AED) — full or part</span><input class="input mono" type="number" step="0.01" min="0" name="amount" value="${Math.min(avail, first ? first.bal : L.balance).toFixed(2)}"></label>
+    <label class="field"><span>Note</span><input class="input" name="note" placeholder="optional"></label>`, 'Pay with credit');
+  if (!v) return false;
+  const amt = r2(v.amount); if (!(amt > 0)) { Toast.err('Enter the amount.'); return false; }
+  const r = await API.call('ra_credit_apply', { p_kind: kind, p_id: x.id, p_data: { amount: amt, invoice_id: v.inv ? Number(v.inv) : null, note: v.note || '', idem_key: uid() } });
+  CC.cache.delete(String(x.customer_id));
+  Toast.ok(`AED ${money(amt)} paid from the customer credit`, `Receipt ${r.payment.receipt_no}`); return true;
+}
+async function creditFromOver(x, L, opts = {}) {
+  const over = r2(-L.balance); if (over <= 0.005) { Toast.warn('Nothing was paid in excess.'); return false; }
+  let amt = over, note = opts.note || '';
+  if (!opts.silent) {
+    const v = await ask('Move to customer credit', `<p class="muted" style="margin:0 0 8px">AED <b>${money(over)}</b> was paid in excess on ${esc(x.agreement_no)}. The amount leaves this rental and becomes customer credit, usable on any invoice or the next rental.</p>
+      <label class="field"><span>Amount (AED)</span><input class="input mono" type="number" step="0.01" name="amount" value="${over.toFixed(2)}"></label><label class="field"><span>Note</span><input class="input" name="note" placeholder="optional"></label>`, 'Move to credit');
+    if (!v) return false; amt = r2(v.amount); note = v.note || '';
+  }
+  const r = await API.call('ra_credit_from_overpayment', { p_id: x.id, p_data: { amount: Math.abs(amt - over) < 0.03 ? null : amt, note, source: opts.source || 'overpayment', idem_key: uid() } });
+  amt = Number(r.amount);
+  CC.cache.delete(String(x.customer_id));
+  Toast.ok(`AED ${money(amt)} moved to the customer credit`); return true;
+}
+async function creditKeepDeposit(x, L, opts = {}) {
+  if (L.deposit <= 0.005) { Toast.warn('No deposit is held.'); return false; }
+  let amt = L.deposit;
+  if (!opts.silent) {
+    const v = await ask('Keep the deposit for the next rental', `<p class="muted" style="margin:0 0 8px">AED <b>${money(L.deposit)}</b> is held on ${esc(x.agreement_no)}. It is kept on the customer account and moves automatically to the customer's next reservation. It can still be paid out later from the customer credit.</p>
+      <label class="field"><span>Amount (AED)</span><input class="input mono" type="number" step="0.01" name="amount" value="${L.deposit.toFixed(2)}"></label>`, 'Keep deposit');
+    if (!v) return false; amt = r2(v.amount);
+  }
+  await API.call('ra_credit_deposit_keep', { p_id: x.id, p_data: { amount: amt, idem_key: uid() } });
+  CC.cache.delete(String(x.customer_id));
+  Toast.ok(`Deposit AED ${money(amt)} kept for the next rental`); return true;
+}
+async function creditManual(x, c, out) {
+  const v = await ask(out ? 'Pay out / take off credit' : 'Add customer credit', `<div class="ra-grid2"><label class="field"><span>Type</span><select class="select" name="kind"><option value="credit">Credit (usable on invoices)</option><option value="deposit">Deposit on file</option></select></label>
+    <label class="field"><span>Amount (AED)</span><input class="input mono" type="number" step="0.01" min="0" name="amount"></label></div>
+    ${out ? `<p class="muted" style="margin:0 0 8px">Available: credit AED ${money(c.credit)} · deposit on file AED ${money(c.deposit)}. Record how it was paid out in the reason.</p>` : ''}
+    <label class="field"><span>Reason *</span><input class="input" name="note" placeholder="${out ? 'e.g. Refunded by bank transfer, ref. …' : 'e.g. Goodwill for the breakdown on 05/12'}"></label>`, out ? 'Pay out' : 'Add credit');
+  if (!v) return false;
+  const amt = r2(v.amount); if (!(amt > 0)) { Toast.err('Enter the amount.'); return false; }
+  if (!String(v.note || '').trim()) { Toast.err('Enter the reason.'); return false; }
+  await API.call('ra_credit_add', { p_customer: Number(x.customer_id), p_data: { kind: v.kind, amount: out ? -amt : amt, note: v.note, agreement_id: x.agreement_no && x.open_at && x.status !== 'pending' && x.status !== 'confirmed' ? x.id : null, idem_key: uid() } });
+  CC.cache.delete(String(x.customer_id));
+  Toast.ok(out ? `AED ${money(amt)} taken off` : `AED ${money(amt)} added to the customer credit`); return true;
 }
 // ---- security deposit: refund to the customer, or deduct what is still open on the rental ----
 async function depositRefund(x, L) {
@@ -870,6 +976,9 @@ async function ledgerClick(e, x, kind, reload, box) {
     if (d.lg === 'settle') { await showSettlement(x); return true; }
     if (d.lg === 'link') { await linkDialog(x, () => reload()); return true; }
     if (d.lg === 'deprefund') { if (await depositRefund(x, L)) reload(); return true; }
+    if (d.lg === 'credit') { await creditDialog(x, kind, reload); return true; }
+    if (d.lg === 'credituse') { if (await creditUse(x, kind, d.ci ? Number(d.ci) : null)) reload(); return true; }
+    if (d.lg === 'overcredit') { if (await creditFromOver(x, L)) reload(); return true; }
     if (d.lg === 'depapply') { if (await depositApply(x, L)) reload(); return true; }
     if (d.lg === 'message') { await composeMessage(x, kind, kind === 'agreement' && L.balance > 0.005 ? (x.status === 'closed' ? 'closing' : 'balance') : null); return true; }
     if (d.payedit) { if (await payEditDialog(L.pays.find(p => String(p.id) === d.payedit))) reload(); return true; }
@@ -1121,7 +1230,7 @@ async function resForm(id, preset = {}) {
   const q = sel => $(sel, dr), nm = n => dr.querySelector(`[name="${n}"]`);
   nm('rate_basis').value = F.rate_basis; nm('status').value = F.status === 'confirmed' ? 'confirmed' : 'pending';
   const vehRate = () => F.vehicle ? Number(F.vehicle[{ day: 'rate_daily', week: 'rate_weekly', month: 'rate_monthly' }[F.rate_basis]] || 0) || null : null;
-  const autoBasis = () => { const h = hoursBetween(F.open_at, F.close_at); return h >= 720 ? 'month' : h >= 168 ? 'week' : 'day'; };
+  const autoBasis = () => { const d = calc(F.open_at, F.close_at).days; return d >= 30 ? 'month' : d >= 7 ? 'week' : 'day'; };
   // opening mileage / fuel: the vehicle's last closing reading (or its odometer); the policy from the
   // vehicle, else Settings. Values typed by hand are kept until the vehicle changes.
   function openingDefaults() {
@@ -1190,7 +1299,7 @@ async function resForm(id, preset = {}) {
     if (!q('#raDur')) return;                 // the form was closed
     const ok = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at);
     const c = ok ? calc(F.open_at, F.close_at, F.rate_basis, F.rate) : null;
-    q('#raDur').innerHTML = ok ? `${catChip(c.cat)} <b>${c.days} day(s)</b> <span class="muted">· ${Math.round(c.h * 10) / 10} hours · one day = 24 h · ${c.cat === 'monthly' ? '720 h or more = monthly' : 'under 720 h = short-term'}</span>` : '<span class="ra-warn-t">The closing must be after the opening.</span>';
+    q('#raDur').innerHTML = ok ? `${catChip(c.cat)} <b>${c.days} day(s)</b> <span class="muted">· ${Math.round(c.h * 10) / 10} hours · one day = 24 h · ${c.cat === 'monthly' ? '30 rental days or more = monthly' : 'under 30 rental days = short-term'}</span>` : '<span class="ra-warn-t">The closing must be after the opening.</span>';
     const ex = F.extras.filter(x => Number(x.amount));
     const sub = (c ? c.rent : 0) + ex.reduce((s, x) => s + Number(x.amount), 0);
     const v = vat(c ? c.rent : 0) + ex.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
@@ -1253,6 +1362,11 @@ async function resForm(id, preset = {}) {
     if (!F.company && F.companiesOfCustomer.length === 1) F.company = { id: F.companiesOfCustomer[0].id, name: F.companiesOfCustomer[0].name, trn: F.companiesOfCustomer[0].trn };
     q('#raCustList').innerHTML = ''; q('#raCustQ').value = '';
     paintSel();
+    // customer credit / deposit kept on file from an earlier rental
+    if (!id || (r && r.customer_id !== c.id)) ccGet(c.id, true).then(cc => {
+      const parts = [Number(cc.deposit) > 0.005 && `deposit AED ${money(cc.deposit)} on file — it moves to this reservation when you save it`, Number(cc.credit) > 0.005 && `credit AED ${money(cc.credit)} — usable on the invoice (Ledger → Customer credit)`].filter(Boolean);
+      if (parts.length) Toast.show(`${c.name} has customer credit`, 'info', parts.join(' · '), 9000);
+    }).catch(() => {});
   }
   dr.addEventListener('click', async e => {
     const t = e.target.closest('button'); if (!t) return;
@@ -2008,11 +2122,17 @@ async function closeForm(a) {
     `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="clOk">Close rental</button>`, true);
   const nm = n => dr.querySelector(`[name="${n}"]`);
   let lines = [], manual = [], removed = [], lastKey = '';
+  const opt = { toCredit: true, dep: 'refund' };
   const suggest = () => {
     const ret = nm('returned_at').value, kmIn = nm('km_in').value === '' ? null : Number(nm('km_in').value), fuelIn = Number(nm('fuel_in').value);
     const key = [ret, kmIn, fuelIn].join('|'); if (key === lastKey) return; lastKey = key;   // readings unchanged: keep the edited charges
     const out = [];
     const late = hoursBetween(a.close_at, ret);
+    // returned early: the unused whole days of the paid period come back (rate ÷ 1 / 7 / 30 × days) as a credit note;
+    // what was paid in excess goes to the customer credit after closing
+    const early = hoursBetween(ret, a.close_at);
+    if (early >= 24) { const n = Math.floor(early / 24 + 1e-9), perDay = Number(a.rate) / (DIV[a.rate_basis] || 1), amt = -Math.round(n * perDay * 100) / 100;
+      out.push({ label: 'Unused days (early return)', head: 'rent', detail: `Returned ${dmyhm(ret)}, paid until ${dmyhm(a.close_at)} · ${n} unused day(s) × AED ${money(perDay)} (AED ${money(a.rate)} per ${a.rate_basis}${a.rate_basis === 'day' ? '' : ' ÷ ' + DIV[a.rate_basis]})`, amount: amt, calc: amt, vat: true, auto: true }); }
     if (late > 2) { const days = Math.ceil(late / 24 - 1e-9), perDay = Number(a.rate) / (DIV[a.rate_basis] || 1); out.push({ label: 'Extra time', detail: `Returned ${Math.round(late * 10) / 10} h after ${dmyhm(a.close_at)} · ${days} day(s) × AED ${money(perDay)}`, amount: Math.round(days * perDay * 100) / 100, vat: true, auto: true }); }
     // excess mileage: driven − allowed for the whole period out (policy kept on the contract)
     if (kmIn != null && a.km_out != null) {
@@ -2040,10 +2160,12 @@ async function closeForm(a) {
     const sub = all.reduce((s, l) => s + Number(l.amount || 0), 0), v = all.reduce((s, l) => s + (l.vat === false ? 0 : vat(l.amount)), 0);
     const bal = Number(a.invoiced) - Number(a.paid);
     $('#clSum', dr).innerHTML = `<div class="money-grid ra-money"><div class="money"><small>Closing charges</small><b>${money(sub + v)}</b></div><div class="money"><small>Balance before</small><b>${money(bal)}</b></div><div class="money ${bal + sub + v > 0.005 ? 'hl' : 'ok'}"><small>Balance after closing</small><b>AED ${money(bal + sub + v)}</b></div><div class="money"><small>Deposit held</small><b>${money(a.deposit_held)}</b></div></div>
-      <small class="muted">The rental is closed now; the money side is settled when the balance is 0 (post the payment afterwards). The deposit refund follows the Refunds process.</small>`;
+      <small class="muted">The rental is closed now; the money side is settled when the balance is 0 (post the payment afterwards).</small>
+      <div class="ra-clopts">${bal + sub + v < -0.005 ? `<label class="ra-chk"><input type="checkbox" name="to_credit" ${opt.toCredit ? 'checked' : ''}>Put the AED ${money(-(bal + sub + v))} paid in excess on the <b>customer credit</b> (usable on any invoice or the next rental)</label>` : ''}
+      ${Number(a.deposit_held) > 0.005 ? `<div class="ra-clopt"><b>Deposit AED ${money(a.deposit_held)}</b><label class="ra-chk"><input type="radio" name="dep_opt" value="refund" ${opt.dep === 'refund' ? 'checked' : ''}>Refund it (Refunds process, 30 days after the return)</label><label class="ra-chk"><input type="radio" name="dep_opt" value="keep" ${opt.dep === 'keep' ? 'checked' : ''}>Keep it on the customer account for the next rental</label></div>` : ''}</div>`;
   };
   const all = () => [...lines, ...manual];
-  dr.addEventListener('change', e => { if (['returned_at', 'km_in', 'fuel_in'].includes(e.target.name)) suggest(); if (e.target.dataset.cv != null) { all()[+e.target.dataset.cv].vat = e.target.checked; paint(); } });
+  dr.addEventListener('change', e => { if (e.target.name === 'to_credit') opt.toCredit = e.target.checked; if (e.target.name === 'dep_opt') opt.dep = e.target.value; if (['returned_at', 'km_in', 'fuel_in'].includes(e.target.name)) suggest(); if (e.target.dataset.cv != null) { all()[+e.target.dataset.cv].vat = e.target.checked; paint(); } });
   dr.addEventListener('input', e => { const t = e.target; if (t.dataset.cl != null) all()[+t.dataset.cl].label = t.value; if (t.dataset.ca != null) { all()[+t.dataset.ca].amount = Number(t.value); } if (t.name === 'km_in') { clearTimeout(t._t); t._t = setTimeout(suggest, 400); } });
   dr.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -2067,11 +2189,17 @@ async function closeForm(a) {
           const v = await ask('Reason for changing the calculated charges', `<p class="muted" style="margin:0 0 8px">${[...changed.map(l => `${esc(l.label)}: calculated AED ${money(l.calc)}, now AED ${money(l.amount)}`), ...removed.map(l => `${esc(l.label)}: calculated AED ${money(l.calc)}, removed`)].join('<br>')}</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>`, 'Continue');
           if (!v) return; reason = String(v.reason || '').trim(); if (!reason) return Toast.err('Enter the reason.');
         }
-        const charges = all().filter(l => Number(l.amount)).map(l => ({ label: l.label || 'Other', amount: Number(l.amount), vat: l.vat !== false,
+        const charges = all().filter(l => Number(l.amount)).map(l => ({ label: l.label || 'Other', amount: Number(l.amount), vat: l.vat !== false, ...(l.head ? { head: l.head } : {}),
           detail: (l.detail || '') + (l.calc != null && Math.abs(Number(l.amount) - l.calc) > 0.005 ? ` · calculated AED ${money(l.calc)}, changed: ${reason}` : '') }));
         const notes = [nm('damage_notes').value.trim(), removed.length ? `Calculated charges removed (${removed.map(l => `${l.label} AED ${money(l.calc)}`).join(', ')}): ${reason}` : ''].filter(Boolean).join('\n');
         await API.call('ra_agreement_close', { p_id: a.id, p_data: { returned_at: nm('returned_at').value, km_in: nm('km_in').value === '' ? null : Number(nm('km_in').value), fuel_in: Number(nm('fuel_in').value), damage_notes: notes, charges } });
-        Toast.ok(`${a.agreement_no} closed`, charges.length ? 'A closing invoice was made — post the payment when received. The final settlement statement is in the Ledger (Statement).' : 'The final settlement statement is in the Ledger (Statement).');
+        Toast.ok(`${a.agreement_no} closed`, charges.length ? 'A closing invoice / credit note was made. The final settlement statement is in the Ledger (Statement).' : 'The final settlement statement is in the Ledger (Statement).');
+        // after closing: what was paid in excess → customer credit; the deposit → kept for the next rental (when chosen)
+        try {
+          const fresh = await API.call('ra_get', { p_kind: 'agreement', p_id: a.id }), L2 = ledgerOf(fresh, 'agreement');
+          if (opt.toCredit && L2.balance < -0.005) await creditFromOver(fresh, L2, { silent: true, source: charges.some(c => /early return/i.test(c.label)) ? 'early_return' : 'overpayment' });
+          if (opt.dep === 'keep' && L2.deposit > 0.005) await creditKeepDeposit(fresh, L2, { silent: true });
+        } catch (err2) { Toast.err('Closed, but the customer credit was not updated: ' + err2.message, 'Do it from the Ledger → Customer credit.'); }
         reopen(a.id, 'money');
       } catch (err) { Toast.err(err.message); }
     }
@@ -2135,7 +2263,7 @@ function renderSettings(el) {
       <label class="field ra-wide"><span>Subject (e-mail)</span><input class="input" id="tplSubj" ${ed ? '' : 'disabled'}></label>
       <label class="field ra-wide"><span>Text</span><textarea class="input ra-msgbody" id="tplBody" rows="12" ${ed ? '' : 'disabled'}></textarea></label>
       <small class="muted ra-wide">Fields filled in automatically: {name} {agreement_no} {res_no} {vehicle} {plate} {open_at} {close_at} {returned_at} {balance} {due_list} {balance_line} {renewal_total} {last_payment} {pay_text} {docs} {phone} {sign}. ${ed ? '<button type="button" class="btn btn-xs ghost" id="tplReset">Back to the standard text</button>' : ''}</small></div>
-    <h3>Rules</h3><p class="muted">One rental day = 24 hours (days = hours ÷ 24, rounded up). Under 720 hours = short-term (daily), 720 hours or more = monthly. Rent = agreed rate × days ÷ 1 / 7 / 30. Allowed km: short-term = km per day × days; monthly = km per 30 days × days ÷ 30. Excess km and fuel (each 5 % or part of it) are charged at closing, plus VAT 5%. The agreed rate is kept on each reservation / contract and never follows later changes of the vehicle rates.</p>
+    <h3>Rules</h3><p class="muted">One rental day = 24 hours (days = hours ÷ 24, rounded up). Under 30 rental days = short-term (daily), 30 rental days or more = monthly. Rent = agreed rate × days ÷ 1 / 7 / 30. Allowed km: short-term = km per day × days; monthly = km per 30 days × days ÷ 30. Excess km and fuel (each 5 % or part of it) are charged at closing, plus VAT 5%. The agreed rate is kept on each reservation / contract and never follows later changes of the vehicle rates.</p>
     ${ed ? '<button class="btn btn-primary" id="raSaveSet">Save settings</button>' : ''}</div>`;
   const tpl = Object.assign({}, s.tpl || {});
   const tk = $('#tplKey', el), ts = $('#tplSubj', el), tb = $('#tplBody', el);

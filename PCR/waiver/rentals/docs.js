@@ -53,7 +53,7 @@ const hours = (a, b) => (Date.parse(String(b).replace(' ', 'T')) - Date.parse(St
 const daysOf = (a, b) => Math.max(Math.ceil(hours(a, b) / 24 - 1e-9), 1);
 const per = b => ({ day: 'day', week: 'week', month: 'month' })[b] || b;
 const asc = s => String(s == null ? '' : s).replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF]/g, '').replace(/\s+/g, ' ').trim();
-const cat = (a, b) => hours(a, b) < 720 ? 'Short-term (daily / weekly)' : 'Monthly';
+const cat = (a, b) => daysOf(a, b) < 30 ? 'Short-term (daily / weekly)' : 'Monthly';
 const rent = (a, b, basis, rate) => Math.round(Number(rate || 0) * daysOf(a, b) / ({ day: 1, week: 7, month: 30 }[basis] || 1) * 100) / 100;
 const TERMS = TERMS_EN({ fuel: 18.25, km: 0.5 });
 const vat5 = n => Math.round(Number(n || 0) * 5) / 100;
@@ -150,7 +150,7 @@ function agreementLayout(J, a, o, S) {
   }
   // vehicle + charges
   const vw = CW * 0.56, cx0 = L + vw + 6, chw = CW - vw - 6;
-  const days = daysOf(a.open_at, closeAt), monthly = hours(a.open_at, closeAt) >= 720;
+  const days = daysOf(a.open_at, closeAt), monthly = daysOf(a.open_at, closeAt) >= 30;
   let yv = bar('Vehicle Details', 'بيانات السيارة', L, y, vw);
   yv = grid(L, yv, vw, 3, [
     [['Car', 'سيارة', [v.make, v.model, v.model_year].filter(Boolean).join(' '), 2], ['Type', 'النوع', v.body_type]],
@@ -234,7 +234,7 @@ function agreementLayout(J, a, o, S) {
 }
 
 const HEAD_NAME = { rent: 'Rent', delivery: 'Delivery', pickup: 'Pick-up / collection', insurance: 'CDW & waivers', extras: 'Extras', fuel: 'Fuel', mileage: 'Excess mileage', damages: 'Damages', other: 'Other charges', salik: 'Salik', fines: 'Traffic fines', vat: 'VAT 5%' };
-const METHOD_NAME = { card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other' };
+const METHOD_NAME = { card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other', credit: 'Customer credit' };
 const payText = p => [METHOD_NAME[p.method] || p.method, p.card_last4 ? `${p.card_network || 'Card'} ****${p.card_last4}` : '', p.reference, p.gateway_ref ? 'gateway ' + p.gateway_ref : '', p.link_ref ? 'link ' + p.link_ref : ''].filter(Boolean).join(' · ');
 /* ------------------------------ invoice and receipt: top half of an A4 page ------------------------------ */
 // Printed on A4: the whole document, footer included, stays in the TOP HALF of the sheet (148.5 mm).
@@ -281,8 +281,8 @@ function invoicePdf(J, inv, a, o = {}) {
     const left = [co ? co.name : c.name, co ? `TRN ${co.trn || '-'}` : '', co ? `Attn. ${c.name}` : '', phone(c.mobile), co ? (co.email || c.email) : c.email].filter(Boolean);
     const kindTxt = ({ rental: 'Rental', renewal: 'Renewal / extension', closing: 'Closing / final settlement', adjustment: 'Adjustment' })[inv.kind] || '';
     const right = refLines(a, o).concat([[v.plate, v.make, v.model, v.model_year].filter(Boolean).join(' '),
-      inv.period_from ? `${dt(inv.period_from)} – ${dt(inv.period_to)}` : '',
-      [inv.period_from ? `${daysOf(inv.period_from, inv.period_to)} day(s)` : '', kindTxt, inv.head && inv.head !== 'rent' ? (HEAD_NAME[inv.head] || inv.head) : ''].filter(Boolean).join(' · ')].filter(Boolean));
+      inv.period_from ? (inv.period_to < inv.period_from ? `Returned ${dt(inv.period_to)} · paid until ${dt(inv.period_from)}` : `${dt(inv.period_from)} – ${dt(inv.period_to)}`) : '',
+      [inv.period_from && !(inv.period_to < inv.period_from) ? `${daysOf(inv.period_from, inv.period_to)} day(s)` : '', kindTxt, inv.head && inv.head !== 'rent' ? (HEAD_NAME[inv.head] || inv.head) : ''].filter(Boolean).join(' · ')].filter(Boolean));
     for (let i = 0; i < Math.max(left.length, right.length); i += 1) { T(left[i] || '', L, y, { size: f(7.6), max: MID - L - 10 }); T(right[i] || '', MID, y, { size: f(7.6), max: R - MID, bold: i === 0 && /^Contract/.test(right[0] || '') }); y += f(10.5); }
     y += f(5);
     const cQ = 380, cR = 440, cV = 490;
