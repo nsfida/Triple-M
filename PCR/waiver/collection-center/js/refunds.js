@@ -11,7 +11,7 @@
  *   - the customer can be told by email or WhatsApp with a professional, detailed message.
  */
 
-import { cardBrand } from './daily-reports.js?v=recon-10';
+import { cardBrand } from './daily-reports.js?v=recon-11';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

@@ -795,7 +795,14 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
   groupBy(leftoverCard, voucher => `${voucher.contract}|${voucher.last4}`).forEach(group => {
     const viaLink = group.some(voucher => voucher.viaLink);
     const entry = makeEntry(viaLink ? 'link' : 'card', group, { status: (link || bank) ? 'unmatched' : 'unverified' });
-    if (link || bank) {
+    if (link && !bank) {
+      // No bank POS report (e.g. Sunday: no card-machine sales, only payment links). A card posting that is not in the
+      // link report may be a card-machine sale: flagged amber, not red; the bank report can be imported later and
+      // completes the Received row (auth / ARN / card digits).
+      entry.status = 'unverified';
+      entry.notes.push('Not in the payment-link report. No bank POS report was added — if this was a card-machine sale, import that day\'s bank report later to complete it.');
+      result.exceptions.push({ key: `car:${entry.vouchers.join('+')}`, kind: 'caryaati-unchecked', severity: 'warn', entry, cents: entry.cents, title: 'Card payment not in the link report (no bank report added)', detail: `${entry.name} · CN ${entry.contract} · ****${entry.last4 || '----'} · AED ${(entry.cents / 100).toFixed(2)}` });
+    } else if (link || bank) {
       entry.notes.push(`Not found in the ${[link ? 'payment-link' : '', bank ? 'bank POS' : ''].filter(Boolean).join(' or ')} report.`);
       result.exceptions.push({ key: `car:${entry.vouchers.join('+')}`, kind: 'caryaati-unmatched', severity: 'error', entry, cents: entry.cents, title: `Caryaati card payment not found in ${bank && link ? 'bank or link report' : bank ? 'bank report' : 'link report'}`, detail: `${entry.name} · CN ${entry.contract} · ****${entry.last4 || '----'} · AED ${(entry.cents / 100).toFixed(2)}` });
     }

@@ -8,7 +8,7 @@
  * and can be downloaded as Excel.
  */
 
-import { reconcile, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-10';
+import { reconcile, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-11';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -360,14 +360,15 @@ export function createCollectionsImport(app, { section, footer }) {
   function checklistHtml() {
     const missing = missingReports();
     const dateOf = report => (report?.date ? dmy(report.date) : '');
-    return `<div class="cl-checklist ${missing.length ? 'incomplete' : 'complete'}">
-      <div class="cl-check-head"><strong>${missing.length ? `Add the other ${missing.length === 1 ? 'report' : `${missing.length} reports`} for matching` : '✓ All three daily reports added'}</strong>
+    const onlyBank = missing.length === 1 && missing[0].kind === 'bank' && reports.caryaati;
+    return `<div class="cl-checklist ${missing.length && !onlyBank ? 'incomplete' : 'complete'}">
+      <div class="cl-check-head"><strong>${onlyBank ? '✓ Ready to match — add the bank POS report only if there were card-machine sales' : missing.length ? `Add the other ${missing.length === 1 ? 'report' : `${missing.length} reports`} for matching` : '✓ All three daily reports added'}</strong>
         ${missing.length ? `<button type="button" class="sp-btn sp-btn-small" data-action="add-files">+ Add ${missing.length === 1 ? 'file' : 'files'}</button>` : ''}</div>
       ${REPORT_SLOTS.map(slot => {
         const report = reports[slot.kind];
         return `<div class="cl-slot ${report ? 'on' : 'off'}"><span class="im-badge ${slot.css}">${slot.badge}</span>
           <div><strong>${slot.label}</strong><small>${report ? `${escapeHtml(report.fileName)} · ${escapeHtml(dateOf(report))}` : `Missing (${slot.file}): ${slot.role}`}</small></div>
-          <span class="cl-slot-state">${report ? '✓' : 'Needed'}</span></div>`;
+          <span class="cl-slot-state">${report ? '✓' : slot.kind === 'bank' ? 'Optional — only if there were card-machine sales' : 'Needed'}</span></div>`;
       }).join('')}
     </div>`;
   }
@@ -455,7 +456,8 @@ export function createCollectionsImport(app, { section, footer }) {
     if (busy) return;
     const unresolved = openErrors().length;
     if (unresolved && !window.confirm(`${unresolved} difference${unresolved === 1 ? ' is' : 's are'} not resolved yet (red). Add the entries anyway?\n\nTip: use Resolve or Ignore on each difference first.`)) return;
-    const missing = missingReports();
+    // The bank POS report is optional (no card-machine sales on Sundays): only a missing link report is asked about.
+    const missing = missingReports().filter(slot => slot.kind !== 'bank');
     if (missing.length && !window.confirm(`${missing.map(slot => slot.label).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not added, so the entries cannot be fully matched.\n\nAdd the entries anyway?`)) return;
     busy = true;
     renderFooter();
