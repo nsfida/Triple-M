@@ -8,7 +8,7 @@
  * and can be downloaded as Excel.
  */
 
-import { reconcile, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-11';
+import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-12';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -35,6 +35,8 @@ export function createCollectionsImport(app, { section, footer }) {
   let reports = { caryaati: null, link: null, bank: null };
   let result = null;
   let include = new Map();       // entry key → ticked
+  let leftover = null;           // card postings not in the added report(s): 'link' | 'card' (null = automatic)
+  let chanOverride = new Map();  // entry key → channel switched by hand in the review (Card ⇄ Link)
   let filter = 'all';
   let useWorkDate = false;
   let phase = 'review';          // 'review' | 'done' | 'last'
@@ -55,14 +57,16 @@ export function createCollectionsImport(app, { section, footer }) {
   function addReport(kind, report) {
     const replaced = Boolean(reports[kind]);
     reports[kind] = report;
+    leftover = null;   // a new report: back to the automatic choice
     phase = 'review';
     recompute();
     return replaced;
   }
 
   function recompute() {
-    result = reports.caryaati ? reconcile({ ...reports, tolerance: Math.round((app.matchTolerance?.() ?? 1) * 100) }) : null;
+    result = reports.caryaati ? reconcile({ ...reports, leftover, tolerance: Math.round((app.matchTolerance?.() ?? 1) * 100) }) : null;
     include = new Map();
+    chanOverride = new Map();
     if (result) {
       loadAcks(result.date);
       refreshStatuses(true);
@@ -102,6 +106,8 @@ export function createCollectionsImport(app, { section, footer }) {
   function refreshStatuses(resetTicks = false) {
     const existing = app.existingReceivedVouchers();
     result.entries.forEach(entry => {
+      if (!entry.origChannel) entry.origChannel = entry.channel;
+      entry.channel = chanOverride.get(entry.key) || entry.origChannel;
       entry.uiStatus = entry.status;
       if (entry.status === 'unmatched' && result.exceptions.some(item => item.entry === entry && acks[item.key])) entry.uiStatus = 'resolved';
       if (entry.status === 'matched' && entry.smallDiff) entry.uiStatus = 'small';
@@ -161,6 +167,9 @@ export function createCollectionsImport(app, { section, footer }) {
       if (!name) problems.push(`Choose the Received type for ${CHANNELS[channel].label}.`);
       else if (app.isCashType(name)) problems.push(`“${name}” counts as cash. Choose a non-cash type for ${CHANNELS[channel].label}.`);
     }
+    const used = channelsInUse();
+    if (used.includes('link') && used.includes('card') && typeFor('link') && typeFor('link') === typeFor('card')) problems.push(`Payment link and Card machine are both set to “${typeFor('link')}”. Choose a different Received type for each.`);
+    if (used.includes('link') && typeFor('link') && /card|pos/i.test(typeFor('link')) && !/link/i.test(typeFor('link'))) problems.push(`Payment link is set to “${typeFor('link')}”, a card type. Choose the Link type for payment links.`);
     return problems;
   }
 
@@ -187,7 +196,13 @@ export function createCollectionsImport(app, { section, footer }) {
       savedAt: new Date().toISOString(),
       date: result.date,
       files: Object.values(reports).filter(Boolean).map(report => ({ kind: report.kind, fileName: report.fileName })),
-      totals: result.totals,
+      totals: (() => {   // link / card totals follow any channel switched by hand
+        const by = channel => result.entries.filter(entry => entry.channel === channel).reduce((sum, entry) => sum + entry.cents, 0);
+        const t = { ...result.totals, link: by('link'), pos: by('card') };
+        t.linkDiff = t.linkReport == null ? null : t.link - t.linkReport;
+        t.posDiff = t.posReport == null ? null : t.pos - t.posReport;
+        return t;
+      })(),
       cash: { cents: result.cash.cents, vouchers: result.cash.vouchers.length, customers: result.cash.customers, sheetCents: cash.cents, sheetCount: cash.count },
       warnings: result.warnings,
       exceptions: result.exceptions.map(item => ({ key: item.key, title: item.title, detail: item.detail, severity: item.severity, cents: item.cents, ack: acks[item.key] || null })),
@@ -340,9 +355,12 @@ export function createCollectionsImport(app, { section, footer }) {
       <td><strong class="cl-name">${escapeHtml(entry.name)}</strong>
         <div class="ri-sub">CN ${escapeHtml((entry.contracts || [entry.contract]).filter(Boolean).join('/'))} · ${escapeHtml(entry.vouchers.join(', '))}${(entry.cards || [entry.last4]).filter(Boolean).length ? ` · ${(entry.cards || [entry.last4]).filter(Boolean).map(last4 => `****${escapeHtml(last4)}`).join(' ')}` : ''}${(entry.refs || [entry.ref]).filter(Boolean).length ? ` · ref ${escapeHtml((entry.refs || [entry.ref]).filter(Boolean).join(', '))}` : ''}${entry.merged ? ` · <b>${entry.merged} payments in one row</b>` : ''}</div>
         <div class="ri-sub">${escapeHtml(columnsText(entry.columns))}</div>
-        ${entry.notes.length || entry.others.length ? `<div class="ri-sub ri-note">${[...entry.notes, ...entry.others.map(text => `OTHERS: ${text}`)].map(escapeHtml).join('<br>')}</div>` : ''}</td>
+        ${(() => { const notes = entry.channel !== entry.origChannel ? entry.notes.filter(note => !/→ entered as/.test(note)).concat(`Entered as ${CHANNELS[entry.channel].label} (changed by you).`) : entry.notes;
+          return notes.length || entry.others.length ? `<div class="ri-sub ri-note">${[...notes, ...entry.others.map(text => `OTHERS: ${text}`)].map(escapeHtml).join('<br>')}</div>` : ''; })()}</td>
       <td class="num"><span class="strong">${money(entry.cents)}</span>
-        <div><span class="cl-chan cl-chan-${entry.channel}">${channel}</span></div>
+        <div>${entry.leftover && ['link', 'card'].includes(entry.channel) && canTick
+          ? `<button type="button" class="cl-chan cl-chan-${entry.channel} cl-chan-switch" data-switch="${escapeHtml(entry.key)}" title="Not matched with a report — click to enter it as ${entry.channel === 'link' ? 'Card machine' : 'Payment link'} instead">${channel} ⇄</button>`
+          : `<span class="cl-chan cl-chan-${entry.channel}">${channel}</span>`}${entry.channel !== entry.origChannel ? '<div class="ri-sub">changed by you</div>' : ''}</div>
         <div><span class="ri-pill cl-st-${status.css}">${status.label}</span></div>
         ${entry.split ? '<div><span class="ri-pill cl-st-info" title="One link payment posted over several contracts">Split link</span></div>' : ''}
         ${matchText ? `<div class="ri-sub">${escapeHtml(matchText)}</div>` : ''}</td>
@@ -360,17 +378,29 @@ export function createCollectionsImport(app, { section, footer }) {
   function checklistHtml() {
     const missing = missingReports();
     const dateOf = report => (report?.date ? dmy(report.date) : '');
-    const onlyBank = missing.length === 1 && missing[0].kind === 'bank' && reports.caryaati;
+    const onlyBank = Boolean(reports.caryaati);   // the link and bank reports are optional: matching works with what is there
     return `<div class="cl-checklist ${missing.length && !onlyBank ? 'incomplete' : 'complete'}">
-      <div class="cl-check-head"><strong>${onlyBank ? '✓ Ready to match — add the bank POS report only if there were card-machine sales' : missing.length ? `Add the other ${missing.length === 1 ? 'report' : `${missing.length} reports`} for matching` : '✓ All three daily reports added'}</strong>
+      <div class="cl-check-head"><strong>${onlyBank ? `✓ Ready to match — add ${missing.map(slot => slot.kind === 'bank' ? 'the bank POS report if there were card-machine sales' : 'the payment-link report if there were link payments').join(', and ')}` : missing.length ? `Add the other ${missing.length === 1 ? 'report' : `${missing.length} reports`} for matching` : '✓ All three daily reports added'}</strong>
         ${missing.length ? `<button type="button" class="sp-btn sp-btn-small" data-action="add-files">+ Add ${missing.length === 1 ? 'file' : 'files'}</button>` : ''}</div>
       ${REPORT_SLOTS.map(slot => {
         const report = reports[slot.kind];
         return `<div class="cl-slot ${report ? 'on' : 'off'}"><span class="im-badge ${slot.css}">${slot.badge}</span>
           <div><strong>${slot.label}</strong><small>${report ? `${escapeHtml(report.fileName)} · ${escapeHtml(dateOf(report))}` : `Missing (${slot.file}): ${slot.role}`}</small></div>
-          <span class="cl-slot-state">${report ? '✓' : slot.kind === 'bank' ? 'Optional — only if there were card-machine sales' : 'Needed'}</span></div>`;
+          <span class="cl-slot-state">${report ? '✓' : slot.kind === 'bank' ? 'Optional — only if there were card-machine sales' : slot.kind === 'link' ? 'Optional — only if there were link payments' : 'Needed'}</span></div>`;
       }).join('')}
     </div>`;
+  }
+
+  // Card postings that no added report confirms: how they go into Received (only asked when a report is missing).
+  function leftoverHtml() {
+    if (!result || (reports.link && reports.bank)) return '';
+    const current = result.leftoverAs, n = result.entries.filter(entry => entry.leftover).length;
+    if (!n) return '';
+    const why = reports.bank ? 'No payment-link report: a card payment that is not in the bank POS report was not a card-machine sale.'
+      : reports.link ? 'No bank POS report (no card-machine sales that day): a card payment that is not in the link report is most likely a payment link.'
+        : 'No payment-link and no bank POS report: tell PRS how the card payments of this day were received.';
+    return `<div class="cl-leftover"><div><strong>Card payments not found in ${reports.link || reports.bank ? 'the added report' : 'any report'} (${n})</strong><small>${escapeHtml(why)} You can still switch single rows below (click Link ⇄ / Card ⇄).</small></div>
+      <div class="cl-seg">${[['link', 'Payment link'], ['card', 'Card machine (POS)']].map(([key, label]) => `<button type="button" class="${current === key ? 'on' : ''}" data-leftover="${key}">${label}</button>`).join('')}</div></div>`;
   }
 
   function render() {
@@ -392,6 +422,7 @@ export function createCollectionsImport(app, { section, footer }) {
     section.innerHTML = `
       ${missingReports().length ? checklistHtml() : ''}
       ${reconciliationHtml(snap)}
+      ${leftoverHtml()}
       <div class="sp-toolbar ap-tight"><span class="sp-section-label">RECEIVED TYPE FOR EACH CHANNEL</span></div>
       <div class="cl-types">${Object.keys(CHANNELS).map(typeSelectHtml).join('')}</div>
       <p class="ri-hint">Cash postings are not imported: you enter cash yourself when it is received.</p>
@@ -456,9 +487,11 @@ export function createCollectionsImport(app, { section, footer }) {
     if (busy) return;
     const unresolved = openErrors().length;
     if (unresolved && !window.confirm(`${unresolved} difference${unresolved === 1 ? ' is' : 's are'} not resolved yet (red). Add the entries anyway?\n\nTip: use Resolve or Ignore on each difference first.`)) return;
-    // The bank POS report is optional (no card-machine sales on Sundays): only a missing link report is asked about.
-    const missing = missingReports().filter(slot => slot.kind !== 'bank');
-    if (missing.length && !window.confirm(`${missing.map(slot => slot.label).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not added, so the entries cannot be fully matched.\n\nAdd the entries anyway?`)) return;
+    // The link and bank reports are both optional. Before adding, say plainly what goes in as what.
+    const pick = ticked(), per = channel => pick.filter(entry => entry.channel === channel);
+    const lines = Object.keys(CHANNELS).filter(channel => per(channel).length).map(channel => `• ${per(channel).length} × ${CHANNELS[channel].label} → Received type “${typeFor(channel)}” (AED ${money(per(channel).reduce((t, e) => t + e.cents, 0))})`);
+    const notConfirmed = pick.filter(entry => entry.leftover).length;
+    if (pick.length && !window.confirm(`Add ${pick.length} entr${pick.length === 1 ? 'y' : 'ies'} to Received?\n\n${lines.join('\n')}${notConfirmed ? `\n\n${notConfirmed} of them ${notConfirmed === 1 ? 'is' : 'are'} not confirmed by a report — check the Link / Card choice of ${notConfirmed === 1 ? 'that row' : 'those rows'}.` : ''}${missingReports().length ? `\n\nNot added: ${missingReports().map(slot => slot.label).join(', ')}.` : ''}`)) return;
     busy = true;
     renderFooter();
     try {
@@ -558,6 +591,10 @@ export function createCollectionsImport(app, { section, footer }) {
       } else setAck(ackIgnore, { status: 'ignored', note: '', at: new Date().toISOString(), by: app.userName?.() || '' });
       return;
     }
+    const lo = event.target.closest('[data-leftover]');
+    if (lo) { leftover = lo.dataset.leftover; recompute(); render(); return; }
+    const sw = event.target.closest('[data-switch]');
+    if (sw) { const entry = result.entries.find(item => item.key === sw.dataset.switch); if (entry) { const next = entry.channel === 'link' ? 'card' : 'link'; if (next === entry.origChannel) chanOverride.delete(entry.key); else chanOverride.set(entry.key, next); } render(); return; }
     const target = event.target.closest('[data-action], [data-filter]');
     if (!target) return;
     if (target.dataset.filter) { filter = target.dataset.filter; render(); return; }
@@ -619,6 +656,8 @@ export function createCollectionsImport(app, { section, footer }) {
     reset() {
       reports = { caryaati: null, link: null, bank: null };
       result = null;
+      leftover = null;
+      chanOverride = new Map();
       include = new Map();
       filter = 'all';
       useWorkDate = false;

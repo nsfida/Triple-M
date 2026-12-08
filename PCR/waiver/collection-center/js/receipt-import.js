@@ -17,9 +17,9 @@
  */
 
 import { parseRtaReceiptPdf } from './rta-receipt-parser.js?v=recon-8';
-import { createCollectionsImport } from './collections-import.js?v=52';
+import { createCollectionsImport } from './collections-import.js?v=53';
 import { createRefundsImport } from './refunds.js?v=37';
-import { parseDelimitedText, isCaryaatiRows, parseCaryaati, isLinkReportRows, parseLinkReport, isBankPosPdf, parseBankPosPdf } from './daily-reports.js?v=recon-11';
+import { parseDelimitedText, isCaryaatiRows, parseCaryaati, isLinkReportRows, parseLinkReport, isBankPosPdf, parseBankPosPdf } from './daily-reports.js?v=recon-12';
 
 const PDFJS_URL = new URL('./vendor/pdfjs/pdf.min.js', import.meta.url).href;
 const PDFJS_WORKER_URL = new URL('./vendor/pdfjs/pdf.worker.min.js', import.meta.url).href;
@@ -436,7 +436,8 @@ export function setupReceiptImport(app) {
     // Ask for the related reports that are still missing (they are used for matching).
     const names = { caryaati: 'Caryaati report', link: 'payment-link report', bank: 'bank POS report' };
     const missing = collections.missingKinds();
-    if (missing.length) app.showToast(`${KIND_LABEL[report.kind]} added. Now add the ${missing.map(kind => names[kind] + (kind === 'bank' ? ' (if there were card-machine sales that day)' : '')).join(' and ')} for matching.`);
+    if (missing.length) app.showToast(missing.includes('caryaati') ? `${KIND_LABEL[report.kind]} added. Now add the Caryaati report.`
+      : `${KIND_LABEL[report.kind]} added. Add the ${missing.map(kind => names[kind] + (kind === 'bank' ? ' (only if there were card-machine sales)' : ' (only if there were link payments)')).join(' and ')} — or match now without ${missing.length === 1 ? 'it' : 'them'}.`);
   }
 
   async function readPdf(entry) {

@@ -596,7 +596,13 @@ export function mergeByCustomer(entries) {
  * @param {{caryaati?, link?, bank?}} reports parsed reports (any may be missing)
  * @returns reconciliation result: entries to add, matches, exceptions and totals
  */
-export function reconcile({ caryaati = null, link = null, bank = null, tolerance = 100 }) {
+// leftover: how a Caryaati card posting that is NOT found in the added report(s) is entered when a report is missing —
+//   'link' or 'card'. Default: bank report only → 'link' (not a card-machine sale, so it was a payment link);
+//   link report only → 'link' (no bank report = no card-machine sales, e.g. Sunday); no report → 'card'.
+//   With both reports such a posting stays 'card' and is flagged red (not found in either report).
+export function defaultLeftover({ link = null, bank = null } = {}) { return (bank && !link) || (link && !bank) ? 'link' : 'card'; }
+export function reconcile({ caryaati = null, link = null, bank = null, tolerance = 100, leftover = null }) {
+  const leftoverAs = (link && bank) ? 'card' : (leftover || defaultLeftover({ link, bank }));
   const result = {
     date: caryaati?.date || link?.date || bank?.date || '',
     entries: [],
@@ -755,6 +761,11 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
       || customers.has(norm(voucher.customer)));
     let chosen = related.length ? findSubset(related, txn.cents) : null;
     let how = chosen ? ['related contract / card / customer', 'amount'] : null;
+    if (!chosen) {   // one posting (or one contract's postings) with exactly this amount, nothing else the same
+      const singles = pool.filter(voucher => voucher.cents === txn.cents);
+      const sameLink = pendingLinks.filter(other => other.cents === txn.cents).length;
+      if (singles.length === 1 && sameLink === 1) { chosen = singles; how = ['amount only']; }
+    }
     if (!chosen && pool.length && pool.length <= 18) {
       chosen = findSubset(pool, txn.cents);
       how = chosen ? ['amount only'] : null;
@@ -794,8 +805,19 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
   const leftoverCard = free(card);
   groupBy(leftoverCard, voucher => `${voucher.contract}|${voucher.last4}`).forEach(group => {
     const viaLink = group.some(voucher => voucher.viaLink);
-    const entry = makeEntry(viaLink ? 'link' : 'card', group, { status: (link || bank) ? 'unmatched' : 'unverified' });
-    if (link && !bank) {
+    const asLink = viaLink || (!(link && bank) && leftoverAs === 'link');
+    const entry = makeEntry(asLink ? 'link' : 'card', group, { status: (link || bank) ? 'unmatched' : 'unverified' });
+    entry.leftover = true;   // not matched with any report: the channel can be switched in the review
+    if (asLink && !viaLink && !(link && bank)) {
+      entry.status = 'unverified';
+      entry.notes.push(bank
+        ? 'Not in the bank POS report (so not a card-machine sale) and no payment-link report was added → entered as Payment link.'
+        : link ? 'Not in the payment-link report; no bank POS report was added (no card-machine sales) → entered as Payment link. Please check it.'
+          : 'No payment-link or bank POS report was added → entered as Payment link (as chosen).');
+      if (link || bank) result.exceptions.push({ key: `car:${entry.vouchers.join('+')}`, kind: 'caryaati-as-link', severity: 'warn', entry, cents: entry.cents, title: `Entered as Payment link: ${link ? 'not in the link report' : 'not in the bank report'}`, detail: `${entry.name} · CN ${entry.contract} · ****${entry.last4 || '----'} · AED ${(entry.cents / 100).toFixed(2)}` });
+    } else if (!asLink && !link && !bank) {
+      entry.notes.push('No payment-link or bank POS report was added → entered as Card machine (as chosen).');
+    } else if (link && !bank) {
       // No bank POS report (e.g. Sunday: no card-machine sales, only payment links). A card posting that is not in the
       // link report may be a card-machine sale: flagged amber, not red; the bank report can be imported later and
       // completes the Received row (auth / ARN / card digits).
@@ -873,8 +895,10 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
   }
   if (bank && caryaati.date && bank.date && bank.date !== caryaati.date) result.warnings.push(`The bank report is for ${iso(bank.date)} but the Caryaati report is for ${iso(caryaati.date)}.`);
   if (caryaati.dates.length > 1) result.warnings.push(`The Caryaati report contains several dates: ${caryaati.dates.map(iso).join(', ')}.`);
-  if (!link) result.warnings.push('No payment-link report: link payments cannot be told apart from card-machine payments.');
-  if (!bank) result.warnings.push('No bank POS report: card payments are entered without bank verification.');
+  if (!link && !bank) result.warnings.push(`No payment-link or bank POS report: card payments are entered as ${leftoverAs === 'link' ? 'Payment link' : 'Card machine'} without verification.`);
+  else if (!link) result.warnings.push('No payment-link report: card payments that are not in the bank POS report are entered as Payment link.');
+  else if (!bank) result.warnings.push('No bank POS report: card payments that are not in the payment-link report are entered as Payment link (no card-machine sales).');
+  result.leftoverAs = leftoverAs;
   if (result.refunds.length) result.warnings.push(`The bank report also contains ${result.refunds.length} card refund${result.refunds.length === 1 ? '' : 's'} / reversal${result.refunds.length === 1 ? '' : 's'} of earlier payments (AED ${(refundTotals.refunds / 100).toFixed(2)}): see Refunds.`);
   return result;
 }

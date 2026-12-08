@@ -1914,3 +1914,12 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .cc-root .dpr-kv dd small { color: var(--muted); font-size: 11px; }
 .cc-root .dpr-warn-t { color: var(--amber) !important; font-weight: 600; }
 @media (max-width: 640px) { .cc-root .dpr-kv { grid-template-columns: 1fr; } .cc-root .dpr-kv dt { margin-top: 4px; } }
+
+/* v53 · card payments not confirmed by a report: Payment link / Card machine choice, per-row switch */
+.cc-root .cl-leftover { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 10px 12px; margin: 8px 0; border: 1px solid var(--amber, #f59e0b); border-radius: 10px; background: color-mix(in srgb, var(--amber, #f59e0b) 8%, transparent)}
+.cc-root .cl-leftover small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px}
+.cc-root .cl-seg { display: inline-flex; border: 1px solid var(--line, #d0d5dd); border-radius: 8px; overflow: hidden; flex: none}
+.cc-root .cl-seg button { border: 0; background: transparent; padding: 6px 10px; font: 600 12px var(--sans, inherit); cursor: pointer; color: inherit}
+.cc-root .cl-seg button.on { background: var(--brand); color: #fff}
+.cc-root .cl-chan-switch { border: 0; cursor: pointer}
+.cc-root .cl-chan-switch:hover { outline: 2px solid color-mix(in srgb, var(--brand) 35%, transparent)}
