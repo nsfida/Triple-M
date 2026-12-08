@@ -282,7 +282,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=49', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=51', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -808,7 +808,7 @@ function msgVars(x, kind) {
     renewal_total: x.pending_renewal ? money(x.pending_renewal.total) : '', last_payment: last ? money(last.amount) : '', phone: D().CO.phone,
     docs: c.category === 'tourist' ? 'passport, visit visa page and driving licence' : 'Emirates ID and UAE driving licence',
     pay_text: s.payment_text || 'You can pay by card at our office, through a secure payment link we can send you, or by bank transfer quoting your agreement number.',
-    sign: `${s.sign_name || 'Accounts Department'}\n${s.sign_title || D().CO.name}\n${D().CO.phone} · ${D().CO.web}` };
+    sign: (global.PCRMailSig && PCRMailSig.lines()) ? PCRMailSig.lines().join('\n') : `${s.sign_name || 'Accounts Department'}\n${s.sign_title || D().CO.name}\n${D().CO.phone} · ${D().CO.web}` };
 }
 const fillTpl = (t, vars) => String(t).replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
 // the ORIGINAL company logo file (as the deposit-refund e-mail uses it), inline as cid:pcrlogo
@@ -861,7 +861,7 @@ function mailBody(x, kind, key, body, subject, acc) {
     pay: link ? { url: link.link_url, amount: money(link.amount), label: `Pay AED ${money(link.amount)} now` } : null,
     paras: after,
     note: bal > 0.005 ? 'If you have already paid, please ignore this reminder and accept our thanks. Questions about any charge? Simply reply to this e-mail.' : '',
-    sign: { name: s.sign_name, title: s.sign_title } });
+    sign: (global.PCRMailSig && PCRMailSig.sign()) || { name: s.sign_name, title: s.sign_title } });
   return { html, link };
 }
 // one place that opens an e-mail in Outlook (local helper) or downloads the .eml
@@ -875,6 +875,7 @@ async function openEml(mail, files) {
 }
 const waNumber = c => String(c.whatsapp || c.mobile || '').replace(/\D/g, '');
 async function composeMessage(x, kind, tplKey) {
+  if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;   // each user's own signature, set once
   const c = x.customer || {}, isAgr = kind === 'agreement';
   const keys = isAgr ? ['expiring', 'overdue', 'renewal', 'balance', 'closing', 'receipt', 'welcome', 'greeting', 'custom'] : ['pickup', 'balance', 'receipt', 'welcome', 'greeting', 'custom'];
   let key = tplKey && keys.includes(tplKey) ? tplKey : isAgr ? (x.status === 'closed' ? 'closing' : parseTs(x.close_at) < new Date() ? 'overdue' : 'expiring') : 'pickup';
@@ -890,7 +891,7 @@ async function composeMessage(x, kind, tplKey) {
       <div class="ra-atts" data-atts><span class="muted">Attach:</span>${isAgr ? '<label class="ra-chk"><input type="checkbox" data-att="statement">Statement (ledger)</label><label class="ra-chk"><input type="checkbox" data-att="invoices">Open invoices</label><label class="ra-chk"><input type="checkbox" data-att="agreement">Rental agreement</label><label class="ra-chk"><input type="checkbox" data-att="receipt">Last receipt</label>' : '<label class="ra-chk"><input type="checkbox" data-att="invoices">Invoice</label><label class="ra-chk"><input type="checkbox" data-att="agreement">Rental agreement</label>'}</div>
       <small class="muted" data-wanote hidden>WhatsApp opens with this text ready to send. Files can not be attached automatically — tick them to download them, then drop them into the chat.</small>
       ${hist.length ? `<details class="ra-msghist"><summary>${hist.length} earlier message(s)</summary>${hist.slice(0, 15).map(h => `<div class="mini-item"><div class="grow"><b>${h.channel === 'email' ? 'E-mail' : 'WhatsApp'}</b> · ${esc(tplOf(h.template).label)} · ${when(h.created_at)} · ${esc(h.created_by || '')}<small class="muted" style="display:block">${esc(h.recipient)} · ${esc(h.subject || h.body.slice(0, 90))}</small></div></div>`).join('')}</details>` : ''}</div>`,
-    foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="msgGo">Open e-mail</button>',
+    foot: `${global.PCRMailSig ? `<button class="btn ghost" id="msgSig" style="margin-right:auto">${icon('edit')}My signature</button>` : ''}<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="msgGo">Open e-mail</button>`,
     onOpen: m => {
       const nm = n => m.querySelector(`[name="${n}"]`); let ch = 'email';
       const defAtt = { closing: ['statement'], balance: ['statement', 'invoices'], renewal: ['invoices'], receipt: ['receipt'], pickup: [] };
@@ -898,6 +899,7 @@ async function composeMessage(x, kind, tplKey) {
       const chan = () => { $$('[data-ch]', m).forEach(b => b.classList.toggle('on', b.dataset.ch === ch)); $('[data-subj]', m).hidden = ch !== 'email'; $('[data-wanote]', m).hidden = ch !== 'whatsapp';
         $('[data-rcl]', m).textContent = ch === 'email' ? 'To (e-mail)' : 'To (WhatsApp number)'; nm('to').value = ch === 'email' ? (c.email || (x.company && x.company.email) || '') : waNumber(c); $('#msgGo', m).textContent = ch === 'email' ? 'Open e-mail' : 'Open WhatsApp'; };
       fill(); chan();
+      const sb = $('#msgSig', m); if (sb) sb.onclick = async () => { Modal.close(); await PCRMailSig.editor(); composeMessage(x, kind, key); };
       nm('tpl').onchange = () => { key = nm('tpl').value; fill(); };
       $$('[data-ch]', m).forEach(b => { b.onclick = () => { ch = b.dataset.ch; chan(); }; });
       $('#msgGo', m).onclick = async () => {
@@ -1593,7 +1595,8 @@ async function mailRenewal(a, ren, quiet) {
   const to = a.customer.email || (a.company && a.company.email) || '';
   const L = ledgerOf(a, 'agreement'), bal = Math.max(L.balance, 0), ln = readyLink(acc);
   const others = dueRows(L, acc).filter(r => !(inv && r[0].startsWith(esc(inv.invoice_no))));
-  const m = D().renewalEmail(a, ren, inv, s, { totalDue: bal > 0.005 ? bal : ren.total, pay: ln ? { url: ln.link_url, amount: money(ln.amount), label: `Pay AED ${money(ln.amount)} now` } : null,
+  if (global.PCRMailSig && !(await PCRMailSig.ensure())) return false;
+  const m = D().renewalEmail(a, ren, inv, s, { sign: global.PCRMailSig ? PCRMailSig.sign() : null, totalDue: bal > 0.005 ? bal : ren.total, pay: ln ? { url: ln.link_url, amount: money(ln.amount), label: `Pay AED ${money(ln.amount)} now` } : null,
     cards: others.length ? [{ title: 'Other open charges on this rental', rows: others, total: ['Total due incl. renewal', 'AED ' + money(bal)] }] : [] });
   const files = [{ name: `${a.agreement_no} statement of account.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().settlementPdf(J, a, { logo: lg, ledger: L, account: acc, pay: ln ? { url: ln.link_url } : null }).output('arraybuffer')) }];
   if (inv) files.push({ name: `${inv.invoice_no} renewal invoice.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().invoicePdf(J, inv, a, { logo: lg, arabic: ar }).output('arraybuffer')) });
@@ -1878,7 +1881,7 @@ function renderSettings(el) {
   const s = settings(), ed = S.can.settings;
   const f = (k, l, type = 'text', wide) => `<label class="field ${wide ? 'ra-wide' : ''}"><span>${l}</span><input class="input" type="${type}" ${type === 'number' ? 'step="any"' : ''} data-k="${k}" value="${esc(s[k] ?? '')}" ${ed ? '' : 'disabled'}></label>`;
   el.innerHTML = `<div class="card ra-settings"><h3>Monthly renewals</h3><div class="ra-grid2">${f('renew_days', 'Show monthly rentals ending within (days)', 'number')}${f('officer', 'Officer name printed on agreements (empty = the signed-in user)')}</div>
-    <h3>Customer e-mails</h3><div class="ra-grid2">${f('from', 'From (name &lt;address&gt;)', 'text', true)}${f('cc', 'Cc (separate with ;)', 'text', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('payment_text', 'How to pay (sentence in the e-mail)', 'text', true)}${f('cu_sign_name', 'Signature for reminders, offers and greetings (Customers Base)')}</div>
+    <h3>Customer e-mails</h3><div class="ra-grid2">${f('cc', 'Cc (separate with ;)', 'text', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('payment_text', 'How to pay (sentence in the e-mail)', 'text', true)}${f('cu_sign_name', 'Signature for reminders, offers and greetings (Customers Base)')}</div>
     <h3>Payment links (batch file for the provider)</h3><div class="ra-grid2">${f('link_days', 'Link valid for (days)', 'number')}${f('link_time', 'Expiry time (HH:MM:SS)')}${f('link_order_name', 'Order name')}${f('link_message', 'Message on the payment page')}</div>
     <h3>Mileage &amp; fuel (standard for new reservations)</h3><div class="ra-grid2">${f('km_day', 'KM allowed per 24-hour day (short-term)', 'number')}${f('km_month', 'KM allowed per 30 days (monthly)', 'number')}${f('km_rate', 'Excess mileage AED per km (+ VAT)', 'number')}${f('fuel_rate', 'Fuel charge AED per 5 % missing (+ VAT)', 'number')}</div>
     <p class="muted">A vehicle's own allowance in the Vehicles Center is used first. Each reservation and contract keeps its own copy of these terms: changing them here affects new reservations only.</p>

@@ -325,3 +325,21 @@ body.cu-side-open { overflow: hidden; }
 
 #view-reminders .filter-chips select { width: auto; }
 #view-reminders .filter-chips { align-items: center; gap: 6px; }
+
+/* v51 · signature in compose, document updates from customers */
+.co-sigbox { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+.co-sigbox summary { cursor: pointer; font-size: 12.5px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.co-sigbox summary svg { width: 14px; height: 14px; }
+.co-sigbox .sig-grid { grid-template-columns: 1fr 1fr; margin: 8px 0; }
+.co-sigrow { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; }
+.co-sigrow svg { width: 15px; height: 15px; }
+.co-reqs { display: flex; flex-direction: column; gap: 12px; }
+.co-reqs-in .card { box-shadow: none; }
+.co-files { display: flex; flex-wrap: wrap; gap: 10px; }
+.co-file { border: 1px solid var(--border); background: var(--surface, #fff); border-radius: 10px; padding: 6px; width: 132px; cursor: pointer; display: flex; flex-direction: column; gap: 5px; color: inherit; font: inherit; }
+.co-file small { font-size: 11px; color: var(--muted, #64748b); text-align: left; }
+.co-thumb { display: flex; align-items: center; justify-content: center; height: 84px; border-radius: 7px; background: #e9edf3 center / cover no-repeat; font-weight: 700; color: #b91c1c; font-size: 13px; }
+.co-typed { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.co-big { text-align: center; max-height: 70vh; overflow: auto; }
+.co-big img { max-width: 100%; max-height: 68vh; transition: transform .2s; }
+.co-acc { display: flex; flex-direction: column; gap: 12px; }

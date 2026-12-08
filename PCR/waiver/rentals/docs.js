@@ -444,7 +444,9 @@ ${pay}
 ${(o.paras || []).filter(Boolean).map(p => `<tr><td class="pcr-pad" style="${F}padding:16px 34px 0 34px;font-size:13px;line-height:20px;color:${ink};">${txt(p)}</td></tr>`).join('')}
 ${o.note ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="${F}background:#F5F7FB;border-radius:10px;padding:12px 14px;font-size:13px;line-height:19px;color:${ink};">${txt(o.note)}</td></tr></table></td></tr>` : ''}
 <tr><td class="pcr-pad" style="${F}padding:20px 34px 28px 34px;font-size:13px;line-height:19px;color:${ink};">
-  Thanks &amp; Regards,<br><b>${esc((o.sign && o.sign.name) || 'Accounts Department')}</b><br><span style="color:${soft};">${esc((o.sign && o.sign.title) || CO.name)} · ${esc(CO.phone)} · ${esc(CO.web)}</span>
+  Thanks &amp; Regards,<br>${o.sign && o.sign.lines && o.sign.lines.length
+    ? o.sign.lines.map((l, i) => (i === (o.sign.bold != null ? o.sign.bold : 0) ? `<b>${esc(l)}</b>` : /@/.test(l) ? `<a href="mailto:${esc(l)}" style="color:#1F5FBF;">${esc(l)}</a>` : `<span>${esc(l)}</span>`)).join('<br>')
+    : `<b>${esc((o.sign && o.sign.name) || 'Accounts Department')}</b><br><span style="color:${soft};">${esc((o.sign && o.sign.title) || CO.name)} · ${esc(CO.phone)} · ${esc(CO.web)}</span>`}
 </td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
@@ -466,7 +468,7 @@ function renewalEmail(a, ren, inv, s, extra = {}) {
     cards, pay: extra.pay,
     paras: [`*How to pay:* ${s.payment_text || 'by card at our office, through the secure payment link, or by bank transfer quoting your contract number.'}`,
       `The renewal becomes effective once the payment is received. If you plan to return the vehicle instead, kindly let us know before *${dt(a.close_at)}* to arrange the return. The statement of account, the renewal invoice and the updated rental agreement are attached.`],
-    note: 'Questions about any charge? Simply reply to this e-mail — we are happy to help.', sign: { name: s.sign_name, title: s.sign_title } });
+    note: 'Questions about any charge? Simply reply to this e-mail — we are happy to help.', sign: extra.sign || { name: s.sign_name, title: s.sign_title } });
   const text = [`Dear ${first},`, '', `Your rental period under contract ${a.agreement_no} ends on ${dt(a.close_at)}.`, `New period: ${dt(ren.from_at)} – ${dt(ren.to_at)} (${ren.days} days)`,
     `Rate: AED ${money(ren.rate)} per ${per(ren.rate_basis)} · Rent AED ${money(ren.rent)} + VAT AED ${money(ren.vat)} = AED ${money(ren.total)}`, extra.pay && extra.pay.url ? `Pay securely: ${extra.pay.url}` : '', '',
     'The renewal becomes effective once the payment is received. The statement, invoice and updated agreement are attached.', '', 'Kind regards,', s.sign_name || 'Accounts Department', CO.name].join('\r\n');
@@ -480,7 +482,7 @@ const word = s => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64bytes(utf8(s))}
 function eml(mail, inline, files) {
   const k = Date.now().toString(36) + Math.random().toString(36).slice(2, 7), bm = 'pcr_m_' + k, br = 'pcr_r_' + k;
   const out = ['X-Unsent: 1', 'MIME-Version: 1.0'];
-  if (mail.from) out.push('From: ' + mail.from);
+  // no From header: Outlook uses the default account of the person who opens the e-mail (each team member sends as themselves)
   if (mail.to) out.push('To: ' + mail.to);
   if (mail.cc && mail.cc.length) out.push('Cc: ' + mail.cc.join(', '));
   out.push('Subject: ' + word(mail.subject));

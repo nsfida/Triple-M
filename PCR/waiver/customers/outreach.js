@@ -72,17 +72,45 @@ async function render(msg, c) {
   const first = c ? firstName(c.name) : 'Valued Customer';
   const html = D().mailCard({ first, hello: msg.hello, title: msg.title, amount: msg.amount, amountNote: msg.amountNote, chip: msg.chip, intro: msg.intro, cards: msg.cards,
     pay: msg.cta ? { url: msg.cta.url, label: msg.cta.label, note: msg.cta.note || 'Reply to this e-mail or message us on WhatsApp to book' } : null, paras: msg.paras, note: msg.note,
-    sign: { name: s.sign_name, title: s.sign_title } });
+    sign: (global.PCRMailSig && PCRMailSig.sign()) || { name: s.sign_name, title: s.sign_title } });
   const strip = t => String(t || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
   const lines = [`Dear ${first},`, '', msg.hello || 'Greetings from Premium Car Rentals. Hope you are doing well.', ''];
   if (msg.title) lines.push(`*${msg.title}*`, '');
   (msg.intro || []).forEach(p => lines.push(p, ''));
   (msg.cards || []).forEach(cd => { lines.push(`*${cd.title}*`); (cd.rows || []).forEach(r => { if (r.text) lines.push(r.text); else if (r.sub) lines.push(`_${r.sub}_`); else lines.push(`• ${strip(r[0])}: ${strip(r[1])}`); }); if (cd.total) lines.push(`*${cd.total[0]}: ${cd.total[1]}*`); lines.push(''); });
-  if (msg.cta) lines.push(`${msg.cta.label}: ${msg.cta.url}`, '');
+  if (msg.cta) lines.push(`*${msg.cta.label}:* ${msg.cta.url}`, msg.cta.note ? `_${msg.cta.note}_` : '', '');
   (msg.paras || []).forEach(p => lines.push(p, ''));
   if (msg.note) lines.push(msg.note, '');
-  lines.push('Thanks & Regards,', s.sign_name || 'Customer Care', `${s.sign_title || 'Premium Car Rentals DMCC'} · ${D().CO.phone} · ${D().CO.web}`);
+  const my = global.PCRMailSig && PCRMailSig.lines();
+  if (my) lines.push('Thanks & Regards,', ...my); else lines.push('Thanks & Regards,', s.sign_name || 'Customer Care', `${s.sign_title || 'Premium Car Rentals DMCC'} · ${D().CO.phone} · ${D().CO.web}`);
   return { html, text: lines.join('\n') };
+}
+
+/* ------------------------------ secure document-update links ------------------------------ */
+// One link per customer (cu_doc_link): a 256-bit key in the part after "#" (never sent to any server log), the
+// database keeps only its hash. The customer page is /upload/ (public, works only with a valid, open key).
+const uploadBase = () => new URL(global.PCR.ROOT + 'upload/', location.href).href;
+const PLACEHOLDER = () => uploadBase() + '#k=· · · (made when you send)';
+async function makeLink(c, docs) {
+  const r = await API.call('cu_doc_link', { p_customer: c.id, p_docs: docs && docs.length ? docs : null, p_days: 7 });
+  return { url: uploadBase() + '#k=' + r.key, expires_at: r.expires_at, request_id: r.request_id };
+}
+const linkCta = (url, exp) => ({ url, label: 'Update my documents', note: `Secure link for you only${exp ? ' · valid until ' + fmtD(String(exp).slice(0, 10)) : ''} · photos from your phone gallery or camera` });
+// builds the reminder WITH a fresh secure link (falls back to no link when the user may not create links)
+async function docMsgWithLink(c, issues, active, opts = {}) {
+  let ln = null;
+  if (opts.link !== false && canEdit()) { try { ln = await makeLink(c, [...new Set(issues.map(i => i.k))]); } catch (e) { Toast.warn('No upload link', e.message); } }
+  const m = issues.length ? docMessage(c, issues, active, ln) : docRequestMessage(c, ln);
+  return m;
+}
+// "please send your documents" without an expiry reason (missing documents / profile update)
+function docRequestMessage(c, ln) {
+  const tourist = c.category === 'tourist', list = tourist ? 'passport and international driving licence' : 'Emirates ID (both sides) and UAE driving licence (both sides)';
+  return { kind: 'doc', template: 'doc_request', subject: 'Please update your documents · Premium Car Rentals', title: 'Update your documents',
+    intro: [`To keep your customer file up to date and make your next rental quick and easy, please send us a clear copy of your *${list}*.`],
+    cta: ln ? linkCta(ln.url, ln.expires_at) : null,
+    paras: [ln ? 'Press the button above, take a photo or choose it from your gallery, one side at a time, and press Submit — it takes less than a minute. The link works only for you.' : 'Simply reply to this e-mail or send the photos to us on WhatsApp.'],
+    note: 'Your documents are kept confidential and used only for your rental agreement and as required by UAE regulations.' };
 }
 
 /* ------------------------------ document reminders ------------------------------ */
@@ -98,7 +126,7 @@ function docIssues(c, soonDays = 30) {
     if (d < 0) out.push({ k, label: DOCDEF[k][0], exp, days: d, state: 'expired' }); else if (d <= soonDays) out.push({ k, label: DOCDEF[k][0], exp, days: d, state: 'soon' }); });
   return out;
 }
-function docMessage(c, issues, active) {
+function docMessage(c, issues, active, ln) {
   const s = st(c), expired = issues.filter(i => i.state === 'expired'), names = issues.map(i => i.label);
   const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
   const tourist = c.category === 'tourist';
@@ -110,12 +138,13 @@ function docMessage(c, issues, active) {
   const paras = [];
   if (active) {
     paras.push(`As per UAE traffic regulations and the terms of your rental agreement, the hirer and every authorised driver must hold a valid ${tourist ? 'passport and a valid international driving licence (or a licence accepted in the UAE)' : 'Emirates ID and a valid UAE driving licence'} for the full rental period. Driving with an expired document may affect your insurance cover in the event of an accident.`);
-    paras.push(`*What we need from you:* please reply to this e-mail or send us on WhatsApp a clear copy (front and back) of your renewed ${list}${expired.length ? ' at your earliest convenience, and in any case within 48 hours' : ' as soon as you have it'}. If the renewal is in progress, simply send us the application receipt and we will update your file.`);
+    paras.push(`*What we need from you:* ${ln ? 'press *Update my documents* above and add a clear photo (front and back)' : 'please reply to this e-mail or send us on WhatsApp a clear copy (front and back)'} of your renewed ${list}${expired.length ? ' at your earliest convenience, and in any case within 48 hours' : ' as soon as you have it'}. If the renewal is in progress, simply send us the application receipt and we will update your file.`);
   } else {
-    paras.push(`Please reply to this e-mail or send us on WhatsApp a copy of your renewed ${list} whenever it is convenient. Keeping your profile up to date means faster check-in and no delays at delivery when you next rent with us.`);
+    paras.push(`${ln ? 'Press *Update my documents* above and add a photo of' : 'Please reply to this e-mail or send us on WhatsApp a copy of'} your renewed ${list} whenever it is convenient. Keeping your profile up to date means faster check-in and no delays at delivery when you next rent with us.`);
   }
   return { kind: 'doc', template: 'doc_' + (expired.length ? 'expired' : 'soon') + (active ? '_active' : ''), subject, title: expired.length ? 'Document update required' : 'Document expiry reminder',
     chip: active && s.ref ? `Active rental · contract ${s.ref.replace(/^Caryaati #/, '')}` : '', intro, cards: [{ title: 'Documents on file', rows }], paras,
+    cta: ln ? linkCta(ln.url, ln.expires_at) : null,
     note: 'Your documents are kept confidential and used only for your rental agreement and as required by UAE regulations.' };
 }
 
@@ -226,11 +255,13 @@ async function compose(c, preset = {}) {
   await Promise.all([loadStats(), loadOffers()]);
   const issues = docIssues(c, 60), active = st(c).active, offers = (O.offers || []).filter(o => o.status === 'active');
   const year = new Date().getMonth() === 11 ? new Date().getFullYear() + 1 : new Date().getFullYear();
-  const opts = [...(issues.length ? [['doc', 'Document reminder (' + issues.map(i => i.label).join(', ') + ')']] : []), ...Object.keys(GREETINGS).map(k => ['g:' + k, 'Greeting · ' + GREETINGS[k].name]),
+  if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;
+  const opts = [...(issues.length ? [['doc', 'Document reminder (' + issues.map(i => i.label).join(', ') + ')']] : []), ['doclink', 'Request documents (secure upload link)'], ...Object.keys(GREETINGS).map(k => ['g:' + k, 'Greeting · ' + GREETINGS[k].name]),
     ...offers.map(o => ['o:' + o.id, `Offer · ${o.title} (until ${fmtD(o.ends_on)})`]), ['custom', 'Custom message']];
   let key = preset.key || (issues.length ? 'doc' : opts[0][0]);
   const link0 = (() => { try { return localStorage.getItem('cu_book_link') || 'https://www.pcr.ae'; } catch (e) { return 'https://www.pcr.ae'; } })();
-  const build = (k, link) => k === 'doc' ? docMessage(c, issues, active) : k.startsWith('g:') ? greetingMessage(k.slice(2), year) : k.startsWith('o:') ? offerMessage(offers.find(o => 'o:' + o.id === k), link)
+  const ph = { url: PLACEHOLDER(), expires_at: new Date(Date.now() + 7 * DAY).toISOString() };
+  const build = (k, link) => k === 'doc' ? docMessage(c, issues, active, canEdit() ? ph : null) : k === 'doclink' ? docRequestMessage(c, canEdit() ? ph : null) : k.startsWith('g:') ? greetingMessage(k.slice(2), year) : k.startsWith('o:') ? offerMessage(offers.find(o => 'o:' + o.id === k), link)
     : { kind: 'custom', template: 'custom', subject: 'Premium Car Rentals', title: '', intro: [''], paras: [] };
   Modal.open({ title: `Message ${esc(c.name)}`, sub: `${active ? `Active rental · ${esc(st(c).ref || '')}` : 'No active rental'} · you check it and press Send`, size: 'wide co-xl',
     body: `<div class="co-compose"><div class="co-left">
@@ -240,6 +271,8 @@ async function compose(c, preset = {}) {
         <label class="field" data-subj><span>Subject</span><input class="input" name="subject"></label>
         <label class="field" data-link hidden><span>"Book" button link</span><input class="input" name="link" value="${esc(link0)}"></label>
         <label class="field"><span>Text (first paragraph — edit freely)</span><textarea class="input" name="intro" rows="6"></textarea></label>
+        <small class="muted" data-linknote hidden>${canEdit() ? 'A secure upload link only for this customer is made when you press Open — valid 7 days. Their photos arrive in <b>Document updates</b>.' : 'You may not create upload links (Customers: edit) — the e-mail asks them to reply with the photos.'}</small>
+        <details class="co-sigbox"><summary>${icon('edit')}My signature</summary>${global.PCRMailSig ? PCRMailSig.fieldsHtml() + '<button type="button" class="btn btn-xs" data-sigsave>Save signature</button>' : ''}</details>
         <small class="muted">The greeting, detail cards, terms and signature are added in the company layout. Preview on the right.</small></div>
       <div class="co-right"><iframe class="co-prev" title="Preview"></iframe></div></div>`,
     foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="coGo">Open e-mail</button>',
@@ -247,7 +280,14 @@ async function compose(c, preset = {}) {
       const nm = n => m.querySelector(`[name="${n}"]`); let ch = 'email', msg = null;
       const preview = async () => { const r = await render(cur(), c); const f = $('.co-prev', m); f.srcdoc = ch === 'email' ? r.html.replace(/cid:pcrlogo/g, Brand.pcr) : `<pre style="font:13px/1.5 'Segoe UI',Arial;white-space:pre-wrap;padding:14px">${esc(r.text)}</pre>`; };
       const cur = () => Object.assign({}, msg, { subject: nm('subject').value, intro: [nm('intro').value, ...((msg.intro || []).slice(1))] , cta: msg.cta ? Object.assign({}, msg.cta, { url: nm('link').value.trim() }) : msg.cta });
-      const fill = () => { msg = build(key, nm('link').value.trim()); nm('subject').value = msg.subject; nm('intro').value = (msg.intro || [''])[0]; $('[data-link]', m).hidden = !key.startsWith('o:'); preview(); };
+      const fill = () => { msg = build(key, nm('link').value.trim()); nm('subject').value = msg.subject; nm('intro').value = (msg.intro || [''])[0]; $('[data-link]', m).hidden = !key.startsWith('o:'); $('[data-linknote]', m).hidden = !key.startsWith('doc'); preview(); };
+      const sigBox = $('.co-sigbox', m);
+      const saved0 = global.PCRMailSig ? Object.assign({}, PCRMailSig.cached()) : null;   // the saved signature (restored when the window closes unsaved)
+      if (sigBox && saved0) {
+        sigBox.oninput = U.debounce(() => { Object.assign(PCRMailSig.cached(), PCRMailSig.read(sigBox)); preview(); }, 300);   // preview only
+        $('[data-sigsave]', sigBox).onclick = async () => { try { Object.assign(saved0, await PCRMailSig.save(PCRMailSig.read(sigBox))); Toast.ok('Signature saved', 'Used in all your customer e-mails.'); preview(); } catch (e) { Toast.err(e.message); } };
+        Modal._onClose = () => { const cch = PCRMailSig.cached(); if (cch) Object.assign(cch, saved0); };
+      }
       const chan = () => { $$('[data-ch]', m).forEach(b => b.classList.toggle('on', b.dataset.ch === ch)); $('[data-subj]', m).hidden = ch !== 'email';
         $('[data-tol]', m).textContent = ch === 'email' ? 'To (e-mail)' : 'To (WhatsApp number with country code)'; nm('to').value = ch === 'email' ? (c.email || '') : waOf(c); $('#coGo', m).textContent = ch === 'email' ? 'Open e-mail' : 'Open WhatsApp'; preview(); };
       nm('key').onchange = () => { key = nm('key').value; fill(); };
@@ -256,7 +296,14 @@ async function compose(c, preset = {}) {
       fill(); chan();
       $('#coGo', m).onclick = async () => {
         try {
-          const to = nm('to').value.trim(), x = cur(), r = await render(x, c);
+          let x = cur();
+          if (sigBox && saved0) { const sv = PCRMailSig.read(sigBox); if (['company', 'title', 'full_name', 'phone', 'email'].some(k => (saved0[k] || '') !== (sv[k] || ''))) Object.assign(saved0, await PCRMailSig.save(sv)); }
+          if (key === 'doc' || key === 'doclink') {   // the real, personal link — made now
+            const edited = nm('intro').value, subj = nm('subject').value;
+            const real = key === 'doc' ? await docMsgWithLink(c, issues, active) : await docMsgWithLink(c, [], active);
+            x = Object.assign({}, real, { subject: subj, intro: [edited, ...((real.intro || []).slice(1))] });
+          }
+          const to = nm('to').value.trim(), r = await render(x, c);
           if (ch === 'email') { if (!/@/.test(to)) return Toast.warn('Enter the e-mail address.'); const op = await openEml({ to, subject: x.subject, html: r.html, text: r.text, name: `${x.subject} ${c.name}` }); Toast.ok(op ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml)', 'Check it and press Send.'); }
           else { if (to.replace(/\D/g, '').length < 8) return Toast.warn('Enter the WhatsApp number with the country code.'); openWa(to, r.text); Toast.ok('WhatsApp opened with the message'); }
           if (key.startsWith('o:') || key.startsWith('g:')) try { localStorage.setItem('cu_book_link', nm('link').value.trim()); } catch (e) { /* */ }
@@ -282,6 +329,11 @@ async function profile(el, c) {
       <div class="co-kv"><span>Messages</span><b>${msgs.length ? msgs.slice(0, 4).map(mm => `<small class="co-msg">${mm.channel === 'whatsapp' ? 'WhatsApp' : 'E-mail'} · ${esc(mm.subject || mm.template || '')} · ${esc(mm.created_by || '')} ${ago(mm.created_at)}</small>`).join('') : '<span class="muted">none yet</span>'}</b></div>
       <small class="muted">Rentals from PRS and from the Caryaati report (Customers → Rental check).</small></div>`;
   const d = $('[data-co-doc]', box); if (d) d.onclick = () => compose(row, { key: 'doc', after: () => M.App.refreshView() });
+  try {
+    const reqs = await API.call('cu_doc_inbox', { p_status: 'all', p_customer: c.id });
+    if (reqs.length) { const sec = document.createElement('div'); sec.className = 'card co-card'; sec.innerHTML = `<div class="card-head"><h3>${icon('upload')}Documents sent by the customer</h3><span class="spacer"></span>${canEdit() ? `<button class="btn btn-xs" data-again="${c.id}">${icon('send')}New upload link</button>` : ''}</div><div class="card-body co-reqs co-reqs-in"></div>`;
+      box.after(sec); const inner = $('.co-reqs', sec); inner.innerHTML = reqs.slice(0, 4).map(reqCard).join(''); bindReqs(sec, reqs.slice(0, 4), () => M.App.refreshView()); }
+  } catch (e) { /* view only */ }
 }
 
 /* ------------------------------ #/reminders ------------------------------ */
@@ -314,26 +366,29 @@ async function remindersView(el) {
     if (one) { e.stopPropagation(); const r = rows.find(x => String(x.c.id) === (one.dataset.mail || one.dataset.wa)); return quickDoc(r, one.dataset.mail ? 'email' : 'whatsapp', () => remindersView(el)); }
     const b = e.target.closest('[data-bulk]'); if (!b) return;
     const sel = t.selectedRows(); if (!sel.length) return Toast.warn('Tick the customers first.');
-    if (b.dataset.bulk === 'mail') return bulkPersonal(sel.filter(r => hasMail(r.c)).map(r => ({ c: r.c, msg: docMessage(r.c, r.is, r.x.active) })), 'doc-reminders', () => remindersView(el));
-    return exportList(sel.map(r => ({ c: r.c, msg: docMessage(r.c, r.is, r.x.active) })), 'document_reminders', 'doc-reminders');
+    if (b.dataset.bulk === 'mail') return bulkPersonal(sel.filter(r => hasMail(r.c)).map(r => ({ c: r.c, msg: () => docMsgWithLink(r.c, r.is, r.x.active) })), 'doc-reminders', () => remindersView(el));
+    return exportList(sel.map(r => ({ c: r.c, msg: () => docMsgWithLink(r.c, r.is, r.x.active) })), 'document_reminders', 'doc-reminders');
   };
   el.onchange = e => { if (e.target.matches('[data-state]')) { f.state = e.target.value; remindersView(el); } if (e.target.matches('[data-days]')) { f.days = Number(e.target.value); remindersView(el); } };
 }
 async function quickDoc(r, ch, after) {
-  const msg = docMessage(r.c, r.is, r.x.active), out = await render(msg, r.c);
+  if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;
+  const msg = await docMsgWithLink(r.c, r.is, r.x.active), out = await render(msg, r.c);
   if (ch === 'email') { const op = await openEml({ to: r.c.email, subject: msg.subject, html: out.html, text: out.text, name: `${msg.subject} ${r.c.name}` }); Toast.ok(op ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml)', 'Check it and press Send.'); }
   else openWa(waOf(r.c), out.text);
   await logMsgs([{ customer_id: r.c.id, channel: ch, kind: 'doc', template: msg.template, subject: ch === 'email' ? msg.subject : '', recipient: ch === 'email' ? r.c.email : waOf(r.c), campaign: 'doc-reminders' }]);
   O.statsAt = 0; after && after();
 }
 // one personal e-mail per customer, opened one after another (max 30 at a time)
+const msgOf = async it => { if (typeof it.msg === 'function') it.msg = await it.msg(); return it.msg; };
 async function bulkPersonal(list, campaign, after) {
   if (!list.length) return Toast.warn('None of them has an e-mail address.');
+  if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;
   const take = list.slice(0, 30);
   if (!(await Modal.confirm(`Prepare ${take.length} personal e-mail${take.length === 1 ? '' : 's'}?`, `Each customer gets their own e-mail, opened in Outlook (or downloaded) for you to check and press Send.${list.length > 30 ? ` Only the first 30 of ${list.length} — run again for the rest, or use the BCC / Excel options for large groups.` : ''}`, 'Prepare e-mails'))) return;
   let ok = 0;
   for (const it of take) {
-    try { const r = await render(it.msg, it.c); await openEml({ to: it.c.email, subject: it.msg.subject, html: r.html, text: r.text, name: `${it.msg.subject} ${it.c.name}` });
+    try { await msgOf(it); const r = await render(it.msg, it.c); await openEml({ to: it.c.email, subject: it.msg.subject, html: r.html, text: r.text, name: `${it.msg.subject} ${it.c.name}` });
       await logMsgs([{ customer_id: it.c.id, channel: 'email', kind: it.msg.kind, template: it.msg.template, offer_id: it.msg.offer_id || null, subject: it.msg.subject, recipient: it.c.email, campaign }]); ok += 1;
       await new Promise(res => setTimeout(res, 350)); } catch (e) { Toast.err(`${it.c.name}: ${e.message}`); }
   }
@@ -341,9 +396,10 @@ async function bulkPersonal(list, campaign, after) {
 }
 // Excel for WhatsApp Business broadcast / mail merge: one row per customer with the personal text
 async function exportList(list, file, campaign, logIt = true) {
+  if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;
   await Libs.load('xlsx');
   const rows = [];
-  for (const it of list) { const r = await render(it.msg, it.c); rows.push({ Name: it.c.name, 'First name': firstName(it.c.name), WhatsApp: waOf(it.c) ? '+' + waOf(it.c) : '', 'E-mail': it.c.email || '', Category: (it.c.category || ''), Subject: it.msg.subject, Message: r.text,
+  for (const it of list) { await msgOf(it); const r = await render(it.msg, it.c); rows.push({ Name: it.c.name, 'First name': firstName(it.c.name), WhatsApp: waOf(it.c) ? '+' + waOf(it.c) : '', 'E-mail': it.c.email || '', Category: (it.c.category || ''), Subject: it.msg.subject, Message: r.text,
     'WhatsApp link': waOf(it.c) ? `https://wa.me/${waOf(it.c)}?text=${encodeURIComponent(r.text)}` : '' }); }
   const wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(rows); ws['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 16 }, { wch: 30 }, { wch: 10 }, { wch: 50 }, { wch: 80 }, { wch: 40 }];
   XLSX.utils.book_append_sheet(wb, ws, 'Messages'); XLSX.writeFile(wb, `${file}_${U.todayISO()}.xlsx`, { compression: true });
@@ -382,7 +438,7 @@ function audience(a, campaign) {
 }
 async function campaignsView(el) {
   el.innerHTML = '<div class="skeleton" style="height:160px"></div>';
-  await Promise.all([loadStats(), loadOffers(true)]);
+  await Promise.all([loadStats(), loadOffers(true), global.PCRMailSig ? PCRMailSig.get() : null]);
   const offers = O.offers || [], active = offers.filter(o => o.status === 'active');
   const C = S.filters.camp = Object.assign({ type: active.length ? 'o:' + active[0].id : 'g:newyear', add: '', link: (() => { try { return localStorage.getItem('cu_book_link') || 'https://www.pcr.ae'; } catch (e) { return 'https://www.pcr.ae'; } })() }, S.filters.camp || {}, { aud: Object.assign({}, AUD_DEF, (S.filters.camp || {}).aud || {}) });
   if (C.type.startsWith('o:') && !active.some(o => 'o:' + o.id === C.type)) C.type = 'g:newyear';
@@ -396,6 +452,7 @@ async function campaignsView(el) {
     <div class="card"><div class="card-head"><div><h3>${icon('tag')}Offers</h3><p>Limited-time offers with an end date — ended offers stop showing automatically</p></div><span class="spacer"></span>${canEdit() ? `<button class="btn btn-sm btn-primary" data-new-offer>${icon('plus')}New offer</button>` : ''}</div>
       <div class="card-body co-offers">${offers.map(o => { const d = daysTo(o.ends_on); return `<div class="co-offer ${o.status}"><div class="grow"><b>${esc(o.title)}</b><small>${esc((OFFERS[o.kind] || OFFERS.custom).name)} · ${o.status === 'active' ? `ends ${fmtD(o.ends_on)} (${d === 0 ? 'today' : d + ' days left'})` : 'ended ' + fmtD(o.ends_on)} · sent to ${U.int(o.sent || 0)}</small></div>
         <span class="chip sm ${o.status === 'active' ? 't-green' : 't-slate'}">${o.status}</span>${canEdit() ? `<button class="btn btn-xs ghost" data-edit-offer="${o.id}">Edit</button>${o.status === 'active' ? `<button class="btn btn-xs ghost" data-end-offer="${o.id}">End now</button>` : `<button class="btn btn-xs ghost" data-arch-offer="${o.id}">Hide</button>`}` : ''}</div>`; }).join('') || '<p class="muted">No offers yet. Create one with its end date — e.g. the 2 + 1 Monthly Offer.</p>'}</div></div>
+    <div class="co-sigrow mt">${icon('edit')}<span>Your signature: <b>${esc(((global.PCRMailSig && PCRMailSig.lines()) || ['not set yet']).join(' · '))}</b></span><button class="btn btn-xs" data-mysig>Change</button></div>
     <div class="co-camp mt">
       <div class="card"><div class="card-head"><h3>${icon('send')}Campaign</h3></div><div class="card-body co-form">
         <label class="field"><span>Send</span><select class="select" data-c="type"><optgroup label="Offers">${active.map(o => `<option value="o:${o.id}" ${C.type === 'o:' + o.id ? 'selected' : ''}>${esc(o.title)} — until ${fmtD(o.ends_on)}</option>`).join('') || '<option disabled>no active offer</option>'}</optgroup>
@@ -436,12 +493,14 @@ async function campaignsView(el) {
   el.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     try {
+      if (b.dataset.mysig != null) { await PCRMailSig.editor(); return campaignsView(el); }
       if (b.dataset.newOffer != null) return offerForm(null, () => campaignsView(el));
       if (b.dataset.editOffer) return offerForm(offers.find(o => String(o.id) === b.dataset.editOffer), () => campaignsView(el));
       if (b.dataset.endOffer) { if (!(await Modal.confirm('End this offer now?', 'It will no longer be offered in new messages. Messages already sent stay as they are.', 'End offer'))) return; await API.call('cu_offer_save', { p_id: Number(b.dataset.endOffer), p_data: { status: 'ended' } }); return campaignsView(el); }
       if (b.dataset.archOffer) { await API.call('cu_offer_save', { p_id: Number(b.dataset.archOffer), p_data: { status: 'archived' } }); return campaignsView(el); }
       const how = b.dataset.send; if (!how) return;
       if (!list.length) return Toast.warn('Nobody matches — change who receives it.');
+      if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;
       const ck = campaignKey(), mark = cs => cs.forEach(c => O.sent.add(ck + ':' + c.id));
       if (how === 'personal') { const l = list.filter(hasMail).slice(0, 30); await bulkPersonal(l.map(c => ({ c, msg })), ck); mark(l); return campaignsView(el); }
       if (how === 'excel') { await exportList(list.map(c => ({ c, msg })), 'campaign_' + ck.replace(/[^\w]+/g, '_'), ck); mark(list); return campaignsView(el); }
@@ -449,8 +508,8 @@ async function campaignsView(el) {
       if (how === 'bcc') {
         const l = list.filter(hasMail), batches = []; for (let i = 0; i < l.length; i += 50) batches.push(l.slice(i, i + 50));
         if (!(await Modal.confirm(`Prepare ${batches.length} BCC e-mail${batches.length === 1 ? '' : 's'}?`, `${l.length} recipients in batches of 50 (Bcc, hidden from each other), "Dear Valued Customer". Each e-mail opens in Outlook for you to send.`, 'Prepare'))) return;
-        const r = await render(msg, null), s = await mailSettings(), self = (String(s.from).match(/<([^>]+)>/) || [])[1] || '';
-        for (const [i, bt] of batches.entries()) { await openEml({ to: self, bcc: bt.map(c => c.email.trim()), subject: msg.subject, html: r.html, text: r.text, name: `${msg.subject} (${i + 1} of ${batches.length})` }); await new Promise(res => setTimeout(res, 400)); }
+        const r = await render(msg, null);
+        for (const [i, bt] of batches.entries()) { await openEml({ to: '', bcc: bt.map(c => c.email.trim()), subject: msg.subject, html: r.html, text: r.text, name: `${msg.subject} (${i + 1} of ${batches.length})` }); await new Promise(res => setTimeout(res, 400)); }
         await logMsgs(l.map(c => ({ customer_id: c.id, channel: 'email_bcc', kind: msg.kind, template: msg.template, offer_id: msg.offer_id || null, subject: msg.subject, recipient: c.email, campaign: ck })));
         mark(l); O.statsAt = 0; Toast.ok(`${batches.length} BCC e-mail${batches.length === 1 ? '' : 's'} prepared`, 'Check each and press Send.'); return campaignsView(el);
       }
@@ -458,7 +517,8 @@ async function campaignsView(el) {
   };
 }
 // WhatsApp one by one: a list with one button per customer (each opens WhatsApp with the personal text)
-function waQueue(list, msg, ck, after) {
+async function waQueue(list, msg, ck, after) {
+  if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;
   Modal.open({ title: `WhatsApp · ${list.length} customer${list.length === 1 ? '' : 's'}`, sub: 'Press Open for each customer — WhatsApp opens with the personal text ready; press Send there', size: 'wide',
     body: `<div class="co-waq">${list.slice(0, 300).map(c => `<div class="co-waqi" data-id="${c.id}"><span class="grow"><b>${esc(c.name)}</b><small>+${esc(waOf(c))}</small></span><button class="btn btn-xs" data-open="${c.id}">${icon('whatsapp')}Open</button></div>`).join('')}</div>${list.length > 300 ? '<small class="muted">First 300 shown — use the Excel option for more.</small>' : ''}`,
     foot: '<button class="btn" data-close>Done</button>',
@@ -572,12 +632,102 @@ function linkDialog(r, after) {
     } });
 }
 
+/* ------------------------------ #/doc-updates (documents sent by customers through the secure link) ------------------------------ */
+const SLOT_LABEL = { eid_front: 'Emirates ID · front', eid_back: 'Emirates ID · back', dl_front: 'UAE licence · front', dl_back: 'UAE licence · back', passport: 'Passport · photo page', visa: 'Visa / entry stamp',
+  idl_front: 'Int. licence · front', idl_back: 'Int. licence · back', other: 'Other' };
+const DOC_FIELDS = { eid: [['eid_no', 'Emirates ID number'], ['eid_expiry', 'Emirates ID expiry']], dl: [['dl_no', 'UAE licence number'], ['dl_expiry', 'UAE licence expiry']],
+  passport: [['passport_no', 'Passport number'], ['passport_expiry', 'Passport expiry']], idl: [['idl_no', 'Int. licence number'], ['idl_expiry', 'Int. licence expiry']] };
+const STATUS_CHIP = { submitted: ['t-amber', 'Waiting for review'], accepted: ['t-green', 'Accepted'], rejected: ['t-rose', 'Rejected'], open: ['t-sky', 'Link sent'], expired: ['t-slate', 'Link expired'], replaced: ['t-slate', 'Replaced by a newer link'] };
+const fileCache = new Map();
+async function fileUrl(id) {
+  if (fileCache.has(id)) return fileCache.get(id);
+  const f = await API.call('cu_doc_file', { p_upload: id }); const bin = atob(f.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const v = { url: URL.createObjectURL(new Blob([u8], { type: f.mime })), mime: f.mime }; fileCache.set(id, v); return v;
+}
+function reqCard(r) {
+  const chip = STATUS_CHIP[r.status] || ['t-slate', r.status], det = r.details || {};
+  const typed = Object.entries(det).filter(([k]) => k !== 'note').map(([k, v]) => `<span class="chip sm plain">${esc((Object.values(DOC_FIELDS).flat().find(f => f[0] === k) || [k, k])[1])}: <b>${esc(/expiry/.test(k) ? fmtD(v) : v)}</b></span>`).join(' ');
+  return `<div class="card co-req" data-req="${r.id}"><div class="card-head"><div><h3><a href="#/customer/${r.customer_id}" class="cu-link">${esc(r.customer)}</a></h3>
+      <p>${esc(r.docs.map(d => ({ eid: 'Emirates ID', dl: 'UAE licence', passport: 'Passport', idl: 'International licence' })[d] || d).join(' · '))} · ${r.submitted_at ? 'received ' + ago(r.submitted_at) + ' (' + new Date(r.submitted_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) + ')' : 'link sent ' + ago(r.created_at) + ' by ' + esc(r.created_by || '') + (r.opened_at ? ' · opened ' + ago(r.opened_at) : ' · not opened yet')}</p></div>
+      <span class="spacer"></span><span class="chip ${chip[0]}">${chip[1]}</span></div>
+    <div class="card-body">${r.files.length ? `<div class="co-files">${r.files.map(f => `<button type="button" class="co-file" data-file="${f.id}" title="${esc(SLOT_LABEL[f.slot] || f.slot)}"><span class="co-thumb" data-thumb="${f.id}">${f.mime === 'application/pdf' ? 'PDF' : ''}</span><small>${esc(SLOT_LABEL[f.slot] || f.slot)}</small></button>`).join('')}</div>` : ''}
+      ${typed ? `<div class="co-typed"><small class="muted">Typed by the customer (check against the photo):</small> ${typed}</div>` : ''}${det.note ? `<div class="co-typed"><small class="muted">Note:</small> ${esc(det.note)}</div>` : ''}
+      ${r.review_note || r.reviewed_by ? `<small class="muted">${r.status === 'rejected' ? 'Rejected' : 'Reviewed'} by ${esc(r.reviewed_by || '')} ${ago(r.reviewed_at)}${r.review_note ? ' · ' + esc(r.review_note) : ''}</small>` : ''}
+      ${r.status === 'submitted' && canEdit() ? `<div class="co-send mt-sm"><button class="btn btn-sm btn-primary" data-accept="${r.id}">${icon('check')}Accept &amp; update profile</button><button class="btn btn-sm" data-reject="${r.id}">${icon('x')}Reject</button></div>` : ''}
+      ${['rejected', 'expired'].includes(r.status) && canEdit() ? `<div class="co-send mt-sm"><button class="btn btn-sm" data-again="${r.customer_id}">${icon('send')}Send a new link</button></div>` : ''}</div></div>`;
+}
+async function bindReqs(box, list, reload) {
+  // thumbnails
+  for (const r of list) for (const f of r.files) { if (f.mime === 'application/pdf') continue; const t = $(`[data-thumb="${f.id}"]`, box); if (!t) continue; fileUrl(f.id).then(v => { t.style.backgroundImage = `url("${v.url}")`; }).catch(() => {}); }
+  box.onclick = async e => {
+    const fb = e.target.closest('[data-file]');
+    if (fb) { e.stopPropagation(); const v = await fileUrl(Number(fb.dataset.file)); if (v.mime === 'application/pdf' || v.mime === 'image/heic') { window.open(v.url, '_blank', 'noopener'); return; }
+      Modal.open({ title: esc(fb.title), size: 'wide', body: `<div class="co-big"><img src="${v.url}" alt=""></div>`, foot: `<a class="btn" href="${v.url}" download="${esc(fb.title)}.jpg">${icon('download')}Download</a><button class="btn" data-rot>Rotate</button><button class="btn btn-primary" data-close>Close</button>`,
+        onOpen: m => { let a = 0; $('[data-rot]', m).onclick = () => { a = (a + 90) % 360; $('img', m).style.transform = `rotate(${a}deg)`; }; } }); return; }
+    const ac = e.target.closest('[data-accept]'), rj = e.target.closest('[data-reject]'), ag = e.target.closest('[data-again]');
+    if (ac) return acceptReq(list.find(r => String(r.id) === ac.dataset.accept), reload);
+    if (rj) { const r = list.find(x => String(x.id) === rj.dataset.reject);
+      Modal.open({ title: `Reject · ${esc(r.customer)}`, sub: 'e.g. photo not readable, wrong document, still expired', body: '<label class="field"><span>Reason *</span><input class="input" name="why"></label>',
+        foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rjGo">Reject</button>',
+        onOpen: m => { $('#rjGo', m).onclick = async () => { try { await API.call('cu_doc_review', { p_request: r.id, p_decision: 'rejected', p_note: m.querySelector('[name=why]').value }); Toast.ok('Rejected', 'Send a new link when you have told the customer what to change.'); Modal.close(); reload(); } catch (err) { Toast.err(err.message); } }; } });
+      return; }
+    if (ag) { const c = S.byId.get(Number(ag.dataset.again)); if (c) compose(c, { key: docIssues(c, 60).length ? 'doc' : 'doclink', after: reload }); }
+  };
+}
+// accept: check the numbers / dates against the photos, update the customer (cu_save, same checks as the form), close the request
+function acceptReq(r, reload) {
+  const det = r.details || {}, cur = r.current || {}, fields = ['eid', 'dl', 'passport', 'idl'].filter(d => r.docs.includes(d)).flatMap(d => DOC_FIELDS[d]);
+  Modal.open({ title: `Accept documents · ${esc(r.customer)}`, sub: 'Check each value against the photos, then save — the customer profile is updated', size: 'wide',
+    body: `<div class="co-acc"><div class="co-files">${r.files.map(f => `<button type="button" class="co-file" data-file="${f.id}" title="${esc(SLOT_LABEL[f.slot] || f.slot)}"><span class="co-thumb" data-thumb="${f.id}">${f.mime === 'application/pdf' ? 'PDF' : ''}</span><small>${esc(SLOT_LABEL[f.slot] || f.slot)}</small></button>`).join('')}</div>
+      <div class="co-grid">${fields.map(([k, l]) => `<label class="field"><span>${l}${cur[k] ? ` <small class="muted">(now: ${esc(/expiry/.test(k) ? fmtD(cur[k]) : cur[k])})</small>` : ''}</span><input class="input" ${/expiry/.test(k) ? 'type="date"' : ''} data-k="${k}" value="${esc(det[k] || (/expiry/.test(k) ? '' : cur[k] || ''))}"></label>`).join('')}</div>
+      <label class="field"><span>Note (optional)</span><input class="input" name="note"></label><div class="notice amber" data-warn hidden></div></div>`,
+    foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="acGo">Accept &amp; update profile</button>',
+    onOpen: m => {
+      r.files.forEach(f => { if (f.mime !== 'application/pdf') fileUrl(f.id).then(v => { const t = $(`[data-thumb="${f.id}"]`, m); if (t) t.style.backgroundImage = `url("${v.url}")`; }); });
+      $('.co-files', m).onclick = async e => { const fb = e.target.closest('[data-file]'); if (fb) window.open((await fileUrl(Number(fb.dataset.file))).url, '_blank', 'noopener'); };
+      $('#acGo', m).onclick = async () => {
+        try {
+          const patch = {}; $$('[data-k]', m).forEach(i => { const v = i.value.trim(); if (v && v !== String(cur[i.dataset.k] || '').slice(0, /expiry/.test(i.dataset.k) ? 10 : 99)) patch[i.dataset.k] = v; });
+          const noExp = r.docs.filter(d => DOC_FIELDS[d] && !$(`[data-k="${DOC_FIELDS[d][1][0]}"]`, m).value);
+          if (noExp.length && !m.dataset.warned) { m.dataset.warned = '1'; const w = $('[data-warn]', m); w.hidden = false; w.textContent = `No new expiry date for: ${noExp.map(d => DOC_FIELDS[d][1][1].replace(' expiry', '')).join(', ')}. Enter it from the photo, or press Accept again to accept without it.`; return; }
+          if (Object.keys(patch).length) { const full = await API.call('cu_save', { p_id: r.customer_id, p_data: patch }); M.Data.upsert(full); }
+          await API.call('cu_doc_review', { p_request: r.id, p_decision: 'accepted', p_note: m.querySelector('[name=note]').value || (Object.keys(patch).length ? 'Profile updated: ' + Object.keys(patch).join(', ') : '') });
+          Toast.ok('Documents accepted', Object.keys(patch).length ? 'The customer profile is updated.' : ''); Modal.close(); pollDocs(true); reload();
+        } catch (err) { Toast.err(err.message); }
+      };
+    } });
+}
+async function docUpdatesView(el) {
+  const f = S.filters.du = Object.assign({ st: 'submitted' }, S.filters.du || {});
+  pollDocs(true);
+  el.innerHTML = '<div class="skeleton" style="height:140px"></div>';
+  let list = []; try { list = await API.call('cu_doc_inbox', { p_status: f.st }); } catch (e) { el.innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`; return; }
+  el.innerHTML = `<div class="notice">${icon('shield')}<span>Customers send their documents through a <b>secure link made only for them</b> (in the document reminder e-mail / WhatsApp). The link opens one upload page for that customer only, expires after 7 days and closes once they submit. Their photos are visible only here, to PRS users with access to the Customers Base.</span></div>
+    <div class="filter-chips mt">${[['submitted', 'Waiting for review'], ['reviewed', 'Reviewed'], ['open', 'Links sent, not submitted'], ['all', 'All']].map(([k, l]) => `<a class="fchip ${f.st === k ? 'active' : ''}" data-st="${k}">${l}</a>`).join('')}</div>
+    <div class="co-reqs mt">${list.map(reqCard).join('') || `<div class="card empty-state"><div class="dz-ico">${icon('check')}</div><h3>Nothing here</h3><p>${f.st === 'submitted' ? 'No documents waiting for review.' : 'No document updates in this list.'}</p></div>`}</div>`;
+  $$('[data-st]', el).forEach(a => { a.onclick = () => { f.st = a.dataset.st; docUpdatesView(el); }; });
+  bindReqs($('.co-reqs', el), list, () => docUpdatesView(el));
+}
+// menu badge + notification when new documents arrive (checked every minute while Customers Base is open)
+let lastDocN = null;
+async function pollDocs(quiet) {
+  try {
+    const r = await API.call('cu_doc_count'), n = r.submitted || 0, b = $('[data-badge="docupd"]'); if (b) b.textContent = n ? U.int(n) : '';
+    let seen = 0; try { seen = Number(localStorage.getItem('cu_docupd_seen') || 0); } catch (e) { /* */ }
+    if (!quiet && lastDocN != null && n > lastDocN) Toast.ok(`New documents received from ${n - lastDocN} customer${n - lastDocN === 1 ? '' : 's'}`, 'Open Messages → Document updates to review them.');
+    else if (!quiet && lastDocN == null && n > 0 && r.latest && new Date(r.latest).getTime() > seen) Toast.ok(`${n} document update${n === 1 ? '' : 's'} waiting for review`, 'Messages → Document updates');
+    lastDocN = n; try { localStorage.setItem('cu_docupd_seen', String(Date.now())); } catch (e) { /* */ }
+  } catch (e) { /* no permission / offline */ }
+}
+document.addEventListener('DOMContentLoaded', () => { setTimeout(() => pollDocs(false), 2500); setInterval(() => pollDocs(false), 60000); });
+
 /* ------------------------------ register ------------------------------ */
 Object.assign(M.VIEW_META, {
   reminders: ['Document reminders', 'Expired and expiring Emirates ID, UAE licence, passport and international licence — customers with an active rental first'],
   campaigns: ['Offers & greetings', 'Limited-time offers and seasonal greetings for customers — mostly those without an active rental'],
+  'doc-updates': ['Document updates', 'Documents customers sent through their secure link — check and accept them here'],
   'rental-check': ['Rental check (Caryaati)', 'Which customers have a rental open in Caryaati — from the Contract Details report, kept apart']
 });
-Object.assign(M.Views, { reminders: remindersView, campaigns: campaignsView, 'rental-check': rentalCheckView });
+Object.assign(M.Views, { 'doc-updates': docUpdatesView, reminders: remindersView, campaigns: campaignsView, 'rental-check': rentalCheckView });
 global.CuOutreach = { profile, compose, docIssues, OFFERS, GREETINGS, loadStats, stats: () => O.stats };
 })(window);

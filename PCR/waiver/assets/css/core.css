@@ -1192,3 +1192,7 @@ a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
 .mt-del-list small { color: var(--muted); font-size: 11px; }
 .icon-btn.mt-del:hover { color: var(--rose); background: var(--rose-bg); }
 
+
+/* v51 · my e-mail signature (assets/js/mail-signature.js) */
+.sig-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.sig-prev { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2, rgba(99,102,241,.06)); font-size: 13px; line-height: 19px; }
