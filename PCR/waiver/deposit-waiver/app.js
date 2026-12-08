@@ -510,6 +510,39 @@ const Engine = {
     return ds;
   },
 
+  /* ---------- PRS rentals with a deposit waiver (v61) ----------
+     They are added to a COPY of the dataset only (never saved with the Caryaati data or sent back by an import).
+     A PRS rental that is also in Caryaati (linked, or same plate within a day) is shown once, from Caryaati,
+     with "also in PRS CNo-…" under the contract number. Otherwise it gets the number of its contract
+     (CNo-000123 → 123, which is how Cardoo bookings of CNo-000123 are read); if Caryaati already uses that
+     number, 90000000 + number. */
+  withPrs(ds, prs) {
+    if (!ds || !prs || !prs.length) return ds;
+    const waivers = (ds.waivers || []).slice(), contracts = (ds.contracts || []).slice();
+    const taken = new Set([...waivers, ...contracts].map(x => +x.contract_no));
+    const wIdx = new Map(waivers.map((w, i) => [+w.contract_no, i]));
+    for (const p of prs) {
+      const cy = +p.cy_contract_no || 0;
+      if (cy && (wIdx.has(cy) || contracts.some(c => +c.contract_no === cy))) {
+        // the same contract is in Caryaati: show it once; note the PRS number on it
+        if (wIdx.has(cy)) { const i = wIdx.get(cy); waivers[i] = Object.assign({}, waivers[i], { source_tag: [waivers[i].source_tag, `also in PRS ${p.agreement_no}`].filter(Boolean).join(' · ') }); }
+        continue;
+      }
+      let no = +p.no || 0; if (!no) continue;
+      if (taken.has(no)) no = 90000000 + no;
+      if (taken.has(no)) continue;
+      taken.add(no);
+      waivers.push({ contract_no: no, customer_name: p.customer_name, raw_customer: p.customer_name, raw_contract: p.agreement_no, source_tag: `PRS ${p.agreement_no}`,
+        vehicle: p.vehicle, plate: p.plate, open_date: p.open_date, close_date: p.close_date, status: p.status, waiver_amount: +p.waiver_amount || 0,
+        ledger_balance: Math.max(+p.balance || 0, 0), _prs: p });
+      contracts.push({ contract_no: no, customer_name: p.driver_name || p.customer_name, email: p.email || null, mobile_raw: p.mobile || null, mobile: p.mobile || null,
+        vehicle: p.vehicle, plate: p.plate, pickup_at: p.open_at, dropoff_at: p.status === 'Closed' ? (p.returned_at || p.close_at) : p.close_at,
+        days: +p.days || null, total_amount: +p.invoiced || 0, paid_amount: +p.paid || 0, balance: +p.balance || 0, status: p.status, rental_type: p.rental_type,
+        source: 'PRS', company_name: p.customer_name !== p.driver_name ? p.customer_name : null, _prs: p });
+    }
+    return Object.assign({}, ds, { waivers, contracts });
+  },
+
   /* ---------- unification: DB dataset → working model ---------- */
   buildModel(ds) {
     const settings = {
@@ -2187,7 +2220,9 @@ const App = {
     const btn = $('#refreshBtn');
     btn.disabled = true; btn.firstElementChild && (btn.firstElementChild.style.animation = 'spin .8s linear infinite');
     try {
-      const [ds, cd] = await Promise.all([API.call('dw_get_dataset'), API.call('dw_get_cardoo').catch(e => { if (!/not set up/i.test(e.message)) Toast.warn('Cardoo invoices not loaded', e.message); return null; })]);
+      const [ds, cd, prs] = await Promise.all([API.call('dw_get_dataset'), API.call('dw_get_cardoo').catch(e => { if (!/not set up/i.test(e.message)) Toast.warn('Cardoo invoices not loaded', e.message); return null; }),
+        API.call('dw_prs_waivers').catch(() => null)]);
+      State.prs = prs || [];   // PRS rentals with a deposit waiver (SQL_033); kept apart from the Caryaati data
       State.user = ds.user || State.user;
       State.cd = cd || { invoices: [], lines: [], settlements: [], missing: !cd };
       this.setData(ds, 'db', !initial);
@@ -2204,7 +2239,7 @@ const App = {
   /** Recompute the unified model (fast) and refresh what is visible */
   rebuild(rerender = true) {
     const t0 = performance.now();
-    this.model = State.model = Engine.buildModel(State.ds);
+    this.model = State.model = Engine.buildModel(Engine.withPrs(State.ds, State.prs));
     Search.index = null;   // rebuilt on the next search
     this.model.cardoo = Engine.cardoo(this.model, State.cd);
     // Cardoo statement checks (need the Cardoo model, so added after it is built)

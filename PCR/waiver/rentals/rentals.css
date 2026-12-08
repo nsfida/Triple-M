@@ -299,3 +299,7 @@
 .ra-clopts { display: grid; gap: 8px; margin-top: 10px; }
 .ra-clopts:empty { display: none; }
 .ra-clopt { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2, transparent); }
+/* create invoice (v61) */
+.ra-ci { display: grid; grid-template-columns: 1.3fr 1.4fr 1.4fr .9fr auto 28px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.ra-ci-h small { color: var(--muted); font-size: 11px; }
+@media (max-width: 760px) { .ra-ci { grid-template-columns: 1fr 1fr; } }
