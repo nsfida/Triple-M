@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '57';   // set by the build (cache-busting)
+const ASSET_V = '58';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -954,8 +954,39 @@ const Theme = {
 };
 if (document.body) mountShell(); else document.addEventListener('DOMContentLoaded', mountShell);
 
+// Dropdowns (.dd > .dd-menu) are placed with fixed coordinates while open, so a card, table, panel or side panel
+// with hidden overflow can not clip them; they open upwards / shift left when there is no room below / right.
+// Works with every module's own open/close code: only the position is set here (v58).
+const DDFloat = (() => {
+  const pad = 8, gap = 6;
+  const place = menu => {
+    const dd = menu.closest('.dd'), btn = dd && (dd.querySelector(':scope > .btn, :scope > button') || dd);
+    if (!btn) return;
+    if (!menu.classList.contains('dd-float')) menu.classList.add('dd-float'); menu.style.left = '0px'; menu.style.top = '0px'; menu.style.maxHeight = '';
+    // an ancestor with transform / filter makes "fixed" relative to it: measure and correct
+    const probe = document.createElement('i'); probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden';
+    dd.appendChild(probe); const o = probe.getBoundingClientRect(); probe.remove();
+    const r = btn.getBoundingClientRect(), vw = innerWidth, vh = innerHeight, w = menu.offsetWidth;
+    let h = menu.offsetHeight;
+    if (h > vh - pad * 2) { menu.style.maxHeight = (vh - pad * 2) + 'px'; h = vh - pad * 2; }
+    let left = r.right - w; if (left < pad) left = Math.min(r.left, vw - w - pad); left = Math.max(pad, left);
+    let top = r.bottom + gap;
+    if (top + h > vh - pad) { const up = r.top - gap - h; top = up >= pad ? up : Math.max(pad, vh - pad - h); }
+    menu.style.left = (left - o.left) + 'px'; menu.style.top = (top - o.top) + 'px';
+  };
+  const reset = menu => { if (!menu.classList.contains('dd-float')) return; menu.classList.remove('dd-float'); menu.style.left = menu.style.top = menu.style.maxHeight = ''; };
+  const sync = () => $$('.dd-menu').forEach(m => { const dd = m.closest('.dd'); if (dd && dd.classList.contains('open')) place(m); else reset(m); });
+  let raf = 0; const later = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(sync); };
+  document.addEventListener('click', e => { if (!(e.target.closest && e.target.closest('.dd'))) $$('.dd.open').forEach(d => d.classList.remove('open')); later(); }, true);
+  document.addEventListener('keydown', later, true);
+  window.addEventListener('resize', () => $$('.dd.open').forEach(d => d.classList.remove('open')) || later());
+  document.addEventListener('scroll', e => { if (e.target.closest && e.target.closest('.dd-menu')) return; if ($('.dd.open')) { $$('.dd.open').forEach(d => d.classList.remove('open')); later(); } }, true);
+  new MutationObserver(later).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  return { sync };
+})();
+
 // Older module code calls these names (shared/apps.js); keep them working
 const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen(id, u), appsFor: u => Apps.forUser(u), norm: u => Apps.norm(u) };
 
-global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

@@ -294,7 +294,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=57', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=58', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -331,11 +331,45 @@ const catName = k => (ATT_CATS.find(c => c[0] === k) || [k, k])[1];
 // a small ⋮ menu: items = [[html, 'data-x="…"', danger?]] — the buttons keep their data-* so the existing click handlers work
 const dots = (items, label = 'More actions') => { const it = items.filter(Boolean); if (!it.length) return '';
   return `<span class="ra-dots"><button type="button" class="btn btn-xs ghost ra-dots-btn" data-dots aria-label="${esc(label)}" title="${esc(label)}">${icon('more')}</button><span class="ra-dots-menu" hidden>${it.map(([h, attr, danger]) => `<button type="button" ${attr} class="${danger ? 'danger' : ''}">${h}</button>`).join('')}</span></span>`; };
+// The open menu is moved to <body> and placed with fixed coordinates, so no panel, card or table can clip it;
+// it opens upwards / shifts left when there is no room. Choosing an item puts the menu back where it came from
+// and clicks the item there, so every existing click handler (panel, ledger, files…) keeps working.
+const dotsMenu = { m: null, home: null, btn: null };
+function dotsClose() {
+  const { m, home, btn } = dotsMenu; if (!m) return;
+  m.hidden = true; m.classList.remove('float'); m.style.cssText = '';
+  if (home && home.isConnected) home.appendChild(m); else m.remove();
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+  dotsMenu.m = dotsMenu.home = dotsMenu.btn = null;
+}
+function dotsPlace() {
+  const { m, btn } = dotsMenu; if (!m || !btn) return;
+  if (!btn.isConnected) return dotsClose();
+  const r = btn.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight, gap = 4, pad = 8;
+  const w = m.offsetWidth, h = m.offsetHeight;
+  let left = r.right - w; if (left < pad) left = Math.min(r.left, vw - w - pad); left = Math.max(pad, left);
+  let top = r.bottom + gap;
+  if (top + h > vh - pad) { const up = r.top - gap - h; top = up >= pad ? up : Math.max(pad, vh - pad - h); }
+  m.style.left = left + 'px'; m.style.top = top + 'px';
+  m.style.maxHeight = (vh - pad * 2) + 'px';
+}
 document.addEventListener('click', e => {
+  const item = dotsMenu.m && e.target.closest('.ra-dots-menu.float button');
+  if (item) { e.preventDefault(); e.stopPropagation(); dotsClose(); if (item.isConnected) item.click(); return; }
   const b = e.target.closest('[data-dots]');
-  $$('.ra-dots-menu').forEach(m => { if (!b || m !== b.nextElementSibling) m.hidden = true; });
-  if (b) { e.preventDefault(); const m = b.nextElementSibling; m.hidden = !m.hidden; if (!m.hidden) { const r = b.getBoundingClientRect(); m.classList.toggle('up', r.bottom + 220 > window.innerHeight); } }
+  const same = b && dotsMenu.btn === b;
+  if (dotsMenu.m && !(dotsMenu.m.contains(e.target))) dotsClose();
+  $$('.ra-dots-menu:not(.float)').forEach(m => { m.hidden = true; });
+  if (!b || same) { if (b) e.preventDefault(); return; }
+  e.preventDefault();
+  const m = b.nextElementSibling; if (!m || !m.classList.contains('ra-dots-menu')) return;
+  dotsMenu.m = m; dotsMenu.home = b.parentElement; dotsMenu.btn = b; b.setAttribute('aria-expanded', 'true');
+  m.classList.add('float'); document.body.appendChild(m); m.hidden = false; dotsPlace();
 }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && dotsMenu.m) { e.stopPropagation(); dotsClose(); } }, true);
+window.addEventListener('resize', dotsClose);
+document.addEventListener('scroll', e => { if (dotsMenu.m && !dotsMenu.m.contains(e.target)) dotsClose(); }, true);
+window.addEventListener('hashchange', dotsClose);
 const kb = n => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const areaOf = kind => (kind === 'reservation' ? 'ra.reservations' : 'ra.agreements');
 const b64of = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
