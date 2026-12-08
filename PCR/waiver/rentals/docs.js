@@ -421,9 +421,10 @@ function mailCard(o) {
       ${c.total ? `<tr><td style="${F}padding:10px 0 4px;font-size:14px;font-weight:700;color:${ink};">${esc(c.total[0])}</td><td align="right" style="${F}padding:10px 0 4px;font-size:15px;font-weight:700;color:${red};white-space:nowrap;">${esc(c.total[1])}</td></tr>` : ''}
     </table></td></tr></table></td></tr>`;
   const pay = o.pay && o.pay.url ? `<tr><td class="pcr-pad" align="center" style="padding:22px 34px 0 34px;">
-    <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${esc(o.pay.url)}" style="height:46px;v-text-anchor:middle;width:300px;" arcsize="18%" stroke="f" fillcolor="#D7141A"><center style="color:#ffffff;font-family:Segoe UI,Arial,sans-serif;font-size:15px;font-weight:bold;">${esc(o.pay.label || 'Pay now')}</center></v:roundrect><![endif]-->
-    <!--[if !mso]><!--><a href="${esc(o.pay.url)}" target="_blank" style="${F}display:inline-block;background:#D7141A;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;padding:13px 34px;border-radius:9px;">${esc(o.pay.label || 'Pay now')}</a><!--<![endif]-->
-    <div style="${F}font-size:11px;color:${soft};margin-top:8px;">${o.pay.note ? esc(o.pay.note) : `Secure card payment${o.pay.amount ? ` · AED ${esc(o.pay.amount)}` : ''}`} · or open: <a href="${esc(o.pay.url)}" style="color:#1F5FBF;">${esc(o.pay.url.length > 60 ? o.pay.url.slice(0, 57) + '…' : o.pay.url)}</a></div></td></tr>` : '';
+    <!-- one plain link, styled as a button: works in Outlook (desktop / web / mobile), Gmail and Apple Mail -->
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center"><tr><td align="center" bgcolor="#D7141A" style="background:#D7141A;border-radius:9px;mso-padding-alt:13px 34px;">
+      <a href="${esc(o.pay.url)}" target="_blank" style="${F}display:inline-block;padding:13px 34px;font-size:15px;font-weight:700;line-height:20px;color:#ffffff;text-decoration:none;border-radius:9px;">${esc(o.pay.label || 'Pay now')}</a></td></tr></table>
+    <div style="${F}font-size:11px;color:${soft};margin-top:8px;">${o.pay.note ? esc(o.pay.note) : `Secure card payment${o.pay.amount ? ` · AED ${esc(o.pay.amount)}` : ''}`}</div></td></tr>` : '';
   const html = `<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="x-apple-disable-message-reformatting">
 <style>@media only screen and (max-width:620px){.pcr-card{width:100% !important;}.pcr-pad{padding-left:18px !important;padding-right:18px !important;}.pcr-amt{font-size:30px !important;}}</style></head>
 <body style="margin:0;padding:0;background:#EEF1F6;">

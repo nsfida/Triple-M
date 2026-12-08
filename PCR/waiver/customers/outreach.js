@@ -654,7 +654,7 @@ function reqCard(r) {
       ${typed ? `<div class="co-typed"><small class="muted">Typed by the customer (check against the photo):</small> ${typed}</div>` : ''}${det.note ? `<div class="co-typed"><small class="muted">Note:</small> ${esc(det.note)}</div>` : ''}
       ${r.review_note || r.reviewed_by ? `<small class="muted">${r.status === 'rejected' ? 'Rejected' : 'Reviewed'} by ${esc(r.reviewed_by || '')} ${ago(r.reviewed_at)}${r.review_note ? ' · ' + esc(r.review_note) : ''}</small>` : ''}
       ${r.status === 'submitted' && canEdit() ? `<div class="co-send mt-sm"><button class="btn btn-sm btn-primary" data-accept="${r.id}">${icon('check')}Accept &amp; update profile</button><button class="btn btn-sm" data-reject="${r.id}">${icon('x')}Reject</button></div>` : ''}
-      ${['rejected', 'expired'].includes(r.status) && canEdit() ? `<div class="co-send mt-sm"><button class="btn btn-sm" data-again="${r.customer_id}">${icon('send')}Send a new link</button></div>` : ''}</div></div>`;
+      ${['rejected', 'expired', 'replaced'].includes(r.status) && (canEdit() || M.canC('delete')) ? `<div class="co-send mt-sm">${canEdit() && r.status !== 'replaced' ? `<button class="btn btn-sm" data-again="${r.customer_id}">${icon('send')}Send a new link</button>` : ''}${M.canC('delete') ? `<button class="btn btn-sm co-del" data-del="${r.id}">${icon('trash')}Delete permanently</button>` : ''}</div>` : ''}</div></div>`;
 }
 async function bindReqs(box, list, reload) {
   // thumbnails
@@ -664,7 +664,12 @@ async function bindReqs(box, list, reload) {
     if (fb) { e.stopPropagation(); const v = await fileUrl(Number(fb.dataset.file)); if (v.mime === 'application/pdf' || v.mime === 'image/heic') { window.open(v.url, '_blank', 'noopener'); return; }
       Modal.open({ title: esc(fb.title), size: 'wide', body: `<div class="co-big"><img src="${v.url}" alt=""></div>`, foot: `<a class="btn" href="${v.url}" download="${esc(fb.title)}.jpg">${icon('download')}Download</a><button class="btn" data-rot>Rotate</button><button class="btn btn-primary" data-close>Close</button>`,
         onOpen: m => { let a = 0; $('[data-rot]', m).onclick = () => { a = (a + 90) % 360; $('img', m).style.transform = `rotate(${a}deg)`; }; } }); return; }
-    const ac = e.target.closest('[data-accept]'), rj = e.target.closest('[data-reject]'), ag = e.target.closest('[data-again]');
+    const ac = e.target.closest('[data-accept]'), rj = e.target.closest('[data-reject]'), ag = e.target.closest('[data-again]'), dl = e.target.closest('[data-del]');
+    if (dl) { const r = list.find(x => String(x.id) === dl.dataset.del);
+      if (!(await Modal.confirm(`Delete this document update of ${esc(r.customer)}?`, `The ${r.files.length} photo${r.files.length === 1 ? '' : 's'} / file${r.files.length === 1 ? '' : 's'}, the request and its activity lines are removed permanently — nothing is kept and it can not be undone.`, 'Delete permanently', true))) return;
+      try { const x = await API.call('cu_doc_delete', { p_request: r.id }); r.files.forEach(f => { const v = fileCache.get(f.id); if (v) { URL.revokeObjectURL(v.url); fileCache.delete(f.id); } });
+        Toast.ok('Deleted permanently', `${x.files} file${x.files === 1 ? '' : 's'} removed`); reload(); } catch (err) { Toast.err(err.message); }
+      return; }
     if (ac) return acceptReq(list.find(r => String(r.id) === ac.dataset.accept), reload);
     if (rj) { const r = list.find(x => String(x.id) === rj.dataset.reject);
       Modal.open({ title: `Reject · ${esc(r.customer)}`, sub: 'e.g. photo not readable, wrong document, still expired', body: '<label class="field"><span>Reason *</span><input class="input" name="why"></label>',
