@@ -294,7 +294,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=58', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=59', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -309,15 +309,17 @@ function pdfModal(title, sub, make, file, extra = '') {
       $('#raDl', m).onclick = () => saveBlob(new Blob([build().output('arraybuffer')], { type: 'application/pdf' }), file);
     } });
 }
+// security deposit of a reservation / rental for the invoice: agreed amount and what is held now
+const depOf = x => ({ agreed: Number(x.deposit || 0), held: Number(x.deposit_held ?? (x.money && x.money.deposit_held) ?? 0) });
 async function showInvoice(inv, x, paid, payments) {
   const J = await pdfLib(), lg = await logo();
   const ref = [x.agreement_no, x.res_no].filter(Boolean).join(' / ');
   const pays = payments || (x.payments || []).filter(p => p.invoice_id === inv.id && p.status === 'posted');
-  pdfModal(`${Number(inv.total) < 0 ? 'Credit note' : 'Invoice'} ${esc(inv.invoice_no)}`, 'A5', () => D().invoicePdf(J, inv, x, { logo: lg, paid, ref, payments: pays }), `${inv.invoice_no} ${x.agreement_no || x.res_no}.pdf`);
+  pdfModal(`${Number(inv.total) < 0 ? 'Credit note' : 'Invoice'} ${esc(inv.invoice_no)}`, 'Top half of an A4 page', () => D().invoicePdf(J, inv, x, { logo: lg, paid, ref, payments: pays, deposit: depOf(x) }), `${inv.invoice_no} ${x.agreement_no || x.res_no}.pdf`);
 }
 async function showReceipt(p, x, balance) {
   const J = await pdfLib(), lg = await logo(), doc = await receiptDoc(J, lg, p, x, balance);
-  pdfModal(`Receipt ${esc(p.receipt_no || p.id)}`, 'A5', () => doc, `${p.receipt_no || 'receipt-' + p.id} ${x.agreement_no || x.res_no}.pdf`);
+  pdfModal(`Receipt ${esc(p.receipt_no || p.id)}`, 'Top half of an A4 page', () => doc, `${p.receipt_no || 'receipt-' + p.id} ${x.agreement_no || x.res_no}.pdf`);
 }
 async function showSettlement(a) {
   const [J, lg, acc] = await Promise.all([pdfLib(), logo(), accountOf(a, 'agreement')]), L = ledgerOf(a, 'agreement'), ln = readyLink(acc);
@@ -1038,7 +1040,7 @@ async function messageFiles(x, kind, atts, acc) {
   const [J, lg, ar] = await Promise.all([pdfLib(), logo(), arabicFont()]);
   const L = ledgerOf(x, kind), out = [], ref = x.agreement_no || x.res_no, pdf = (name, doc) => out.push({ name, mime: 'application/pdf', bytes: new Uint8Array(doc.output('arraybuffer')) });
   if (atts.includes('statement') && kind === 'agreement') pdf(`${ref} statement of account.pdf`, D().settlementPdf(J, x, { logo: lg, ledger: L, account: acc, pay: readyLink(acc) ? { url: readyLink(acc).link_url } : null }));
-  if (atts.includes('invoices')) L.invs.filter(i => i.status === 'issued' && (kind === 'reservation' || Number(i.total) - L.paidInv(i.id) > 0.005)).forEach(i => pdf(`${i.invoice_no}.pdf`, D().invoicePdf(J, i, x, { logo: lg, paid: L.paidInv(i.id), ref, payments: L.pays.filter(p => p.invoice_id === i.id && p.status === 'posted') })));
+  if (atts.includes('invoices')) L.invs.filter(i => i.status === 'issued' && (kind === 'reservation' || Number(i.total) - L.paidInv(i.id) > 0.005)).forEach(i => pdf(`${i.invoice_no}.pdf`, D().invoicePdf(J, i, x, { logo: lg, deposit: depOf(x), paid: L.paidInv(i.id), ref, payments: L.pays.filter(p => p.invoice_id === i.id && p.status === 'posted') })));
   if (atts.includes('agreement')) pdf(`${ref} rental agreement.pdf`, D().agreementPdf(J, x, { brand: true, logo: lg, arabic: ar, officer: settings().officer || '' }).doc);
   if (atts.includes('receipt')) { const p = L.pays.filter(q => q.status === 'posted').slice(-1)[0]; if (p) { const doc = await receiptDoc(J, lg, p, x, L.balance); pdf(`${p.receipt_no || 'receipt'}.pdf`, doc); } }
   return out;
@@ -1300,7 +1302,13 @@ async function resForm(id, preset = {}) {
   });
   dr.addEventListener('change', e => {
     const t = e.target;
-    if (t.name === 'rate_basis') { F.rate_basis = t.value; F.basisTouched = true; F.rateTouched = false; syncRate(); summary(); }
+    if (t.name === 'rate_basis') {
+      F.rate_basis = t.value; F.basisTouched = true; F.rateTouched = false;
+      // a monthly / weekly rate with a shorter period would charge only a part of it: set the closing date to one month / week
+      const need = { month: 30, week: 7 }[t.value], hrs = (Date.parse(F.close_at) - Date.parse(F.open_at)) / 3600000;
+      if (need && F.open_at && !(hrs >= need * 24)) { F.close_at = addDays(F.open_at, need); nm('close_date').value = F.close_at.slice(0, 10); Toast.show(`Closing date set to ${F.close_at.slice(8, 10)}/${F.close_at.slice(5, 7)}/${F.close_at.slice(0, 4)}`, 'info', `${need === 30 ? 'One month' : 'One week'} for the ${t.value === 'month' ? 'monthly' : 'weekly'} rate — change it if needed.`); loadVehicles(); recheckVehicle(); }
+      syncRate(); summary();
+    }
     if (t.name === 'fuel_out') { F.fuel_out = Number(t.value); F.fuelTouched = true; q('#raFuelSrc').textContent = 'entered by hand'; }
     if (t.dataset.xv != null) { F.extras[+t.dataset.xv].vat = t.checked; summary(); }
   });
@@ -1309,6 +1317,14 @@ async function resForm(id, preset = {}) {
     const wv = F.extras.find(x => /w(?:ai|ie|ia)ver/i.test(x.label || '') && !x.discount);
     if (wv && !(Number(wv.amount) > 0)) { const i = dr.querySelector(`[data-xa="${F.extras.indexOf(wv)}"]`); if (i) i.focus(); return Toast.err('Enter the deposit waiver fee.', 'With a deposit waiver there is no security deposit — the waiver fee is charged instead.'); }
     if (!F.customer) return Toast.err('Choose or create the customer.');
+    // a monthly / weekly rate for a shorter period: only that part is charged — make sure it is meant
+    { const per = { month: 30, week: 7 }[F.rate_basis], hrs = (Date.parse(F.close_at) - Date.parse(F.open_at)) / 3600000;
+      if (per && hrs < per * 24 && !force) {
+        const days = Math.max(Math.ceil(hrs / 24 - 1e-9), 1), part = Math.round(Number(F.rate || 0) * days / per * 100) / 100;
+        const ok = await Modal.confirm(`Only ${days} day(s) at a ${F.rate_basis === 'month' ? 'monthly' : 'weekly'} rate?`,
+          `The period ${esc(F.open_at.replace('T', ' '))} → ${esc(F.close_at.replace('T', ' '))} is ${days} day(s), so the rent is ${days}/${per} of AED ${money(F.rate)} = <b>AED ${money(part)}</b> + VAT, not the full ${F.rate_basis === 'month' ? 'month' : 'week'}.<br>For a full ${F.rate_basis === 'month' ? 'month' : 'week'}, cancel and set the closing date (or use the “1 ${F.rate_basis}” button).`, `Save ${days} day(s)`);
+        if (!ok) return;
+      } }
     const data = { vehicle_id: F.vehicle.id, customer_id: F.customer.id, company_id: F.company ? F.company.id : null, drivers: F.drivers.map(d => d.id), open_at: F.open_at, close_at: F.close_at,
       rate_basis: F.rate_basis, rate: F.rate, deposit: F.deposit, extras: F.extras.filter(x => x.label || Number(x.amount)).map(x => ({ label: x.label || 'Other', amount: Number(x.amount || 0), vat: x.vat !== false })),
       km_out: F.km_out, fuel_out: F.fuel_out, notes: nm('notes').value.trim(), status: nm('status').value, force: !!force,
@@ -1385,7 +1401,7 @@ async function openRes(id, tab = 'overview') {
   let r, mo; try { [r, mo] = await Promise.all([API.call('ra_get', { p_kind: 'reservation', p_id: id }), API.call('ra_res_money', { p_id: id }).catch(() => null)]); } catch (e) { return Toast.err(e.message); }
   const c = r.calc, active = ['pending', 'confirmed'].includes(r.status);
   mo = mo || { invoices: [], payments: [], paid: 0, deposit_held: 0 };
-  r.invoices = mo.invoices; r.payments = mo.payments;
+  r.invoices = mo.invoices; r.payments = mo.payments; r.deposit_held = Number(mo.deposit_held || 0);
   if (r.contract_no) r.agreement_no = r.contract_no;   // same contract number as the rental it becomes
   const extras = (r.extras || []).filter(x => Number(x.amount));
   const sub = Number(c.rent) + extras.reduce((s, x) => s + Number(x.amount), 0), v = vat(c.rent) + extras.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
