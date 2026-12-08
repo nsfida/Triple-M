@@ -235,3 +235,11 @@
 .ra-dash-wide { grid-column: 1 / -1; }
 @media (max-width: 760px) { .ra-ie { grid-template-columns: 1fr 1fr; } .ra-tpl { grid-template-columns: 1fr; } }
 .ra-pdfwrap { display: grid; gap: 10px; }
+/* v46 · ledger: categories with their invoices and payments inside */
+.ra-lbody { padding: 4px 12px 10px; }
+.ra-lsub { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #64748b); font-weight: 600; }
+.ra-li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 12.5px; }
+.ra-li .grow { flex: 1; min-width: 0; }
+.ra-li small { display: block; color: var(--muted, #64748b); font-size: 11px; }
+.ra-lbtn { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.ra-ledger-bar .spacer { flex: 1; }

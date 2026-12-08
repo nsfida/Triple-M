@@ -390,7 +390,7 @@ button { cursor: pointer; }
 .filters input[type="date"] { width: 150px; }
 
 /* ------------------------------ data table ------------------------------ */
-.dt { overflow: hidden; }
+.dt { overflow: hidden; flex-shrink: 0; }  /* a table card is never squeezed shorter than its content: the page scrolls instead */
 .dt-bar { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .dt-bar .spacer { flex: 1; }
 .dt-search { position: relative; display: flex; align-items: center; }

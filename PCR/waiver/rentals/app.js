@@ -282,7 +282,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=45', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=46', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -617,28 +617,40 @@ function ledgerOf(x, kind) {
 function ledgerPanel(x, kind, opts = {}) {
   const L = ledgerOf(x, kind), canPay = can('ra.payments', 'add') && x.status !== 'cancelled' && (kind === 'agreement' || ['pending', 'confirmed'].includes(x.status));
   const showDel = !!opts.showDeleted, edit = can(areaOf(kind), 'edit');
-  const st = i => i.status === 'void' ? '<span class="chip sm t-slate">void</span>' : Math.abs(Number(i.total) - L.paidInv(i.id)) < 0.005 ? '<span class="chip sm t-green">paid</span>' : L.paidInv(i.id) > 0 ? '<span class="chip sm t-amber">part paid</span>' : '<span class="chip sm t-rose">unpaid</span>';
-  const order = [...HEADS.map(h => h[0]), 'vat'].filter(k => L.heads[k].rows.length || k === 'rent');
+  const allInv = (x.invoices || []).filter(i => showDel || i.status !== 'deleted');
+  const st = i => i.status === 'void' ? '<span class="chip sm t-slate">void</span>' : i.status === 'deleted' ? '<span class="chip sm t-slate">deleted</span>' : Math.abs(Number(i.total) - L.paidInv(i.id)) < 0.005 ? '<span class="chip sm t-green">paid</span>' : L.paidInv(i.id) > 0 ? '<span class="chip sm t-amber">part paid</span>' : '<span class="chip sm t-rose">unpaid</span>';
+  const invHeads = i => [...new Set((i.lines || []).map(l => lineHead(l, i)))];
+  const invRow = i => `<div class="ra-li ${i.status !== 'issued' ? 'ra-void' : ''}"><div class="grow"><b class="mono">${esc(i.invoice_no)}</b>${Number(i.total) < 0 ? ' · credit note' : ''} · ${i.created_at ? when(i.created_at) : dmy(i.invoice_date)}${i.rev ? ` · <span class="chip sm t-indigo plain">rev. ${i.rev}</span>` : ''}
+      <small>${i.period_from ? `${dmyhm(i.period_from)} – ${dmyhm(i.period_to)} · ` : ''}${esc((i.lines || []).map(l => l.label).join(', '))} · net ${money(i.subtotal)} + VAT ${money(i.vat)}${i.status === 'void' ? ' · VOID: ' + esc(i.void_reason) : i.status === 'deleted' ? ' · DELETED: ' + esc(i.delete_reason || '') : ` · paid ${money(L.paidInv(i.id))}`}</small></div>
+    <b>${money(i.total)}</b>${st(i)}<span class="ra-lbtn"><button class="btn btn-xs" data-inv="${i.id}">PDF</button>${i.status === 'issued' && edit ? `<button class="btn btn-xs ghost" data-invedit="${i.id}">Edit</button>` : ''}${i.rev ? `<button class="btn btn-xs ghost" data-invhist="${i.id}">History</button>` : ''}
+    ${i.status === 'issued' && edit && !i.renewal_id && kind === 'agreement' ? `<button class="btn btn-xs ghost" data-invvoid="${i.id}">Void</button>` : ''}${i.status !== 'deleted' && can(areaOf(kind), 'delete') && kind === 'agreement' ? `<button class="btn btn-xs ghost" data-invdel="${i.id}">Delete</button>` : ''}</span></div>`;
+  const payName = p => ({ rent: 'Payment', deposit: 'Deposit received', deposit_refund: 'Deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[p.kind] || p.kind;
+  const payRow = p => `<div class="ra-li ${p.status !== 'posted' ? 'ra-void' : ''}"><div class="grow"><b>${esc(payName(p))}</b>${p.receipt_no ? ` · <span class="mono">${esc(p.receipt_no)}</span>` : ''} · ${dmy(p.paid_at)}${p.invoice_id ? ' · ' + esc(((x.invoices || []).find(i => i.id === p.invoice_id) || {}).invoice_no || '') : ''}${p.item_id ? ' · ' + esc((L.items.find(r => r.item.id === p.item_id && r.ik === p.item_kind) || { label: '' }).label) : ''}
+      <small>${esc(payLine(p))} · ${esc(p.created_by || '')} ${when(p.created_at)}${p.edited_at ? ` · edited by ${esc(p.edited_by)} ${when(p.edited_at)}` : ''}${p.note ? ' · ' + esc(p.note) : ''}${p.status === 'reversed' ? ' · REVERSED: ' + esc(p.reverse_reason) : ''}${p.status === 'deleted' ? ' · DELETED: ' + esc(p.delete_reason || '') : ''}</small></div>
+    <b>${money(p.amount)}</b><span class="ra-lbtn"><button class="btn btn-xs" data-rcpt="${p.id}">Receipt</button>${p.status === 'posted' && can('ra.payments', 'edit') ? `<button class="btn btn-xs ghost" data-payedit="${p.id}">Edit</button><button class="btn btn-xs ghost" data-payrev="${p.id}">Reverse</button>` : ''}${p.status !== 'deleted' && can('ra.payments', 'delete') ? `<button class="btn btn-xs ghost" data-paydel="${p.id}">Delete</button>` : ''}</span></div>`;
+  const pays = L.pays.filter(p => showDel || p.status !== 'deleted');
+  const sub = (title, html) => html ? `<h6 class="ra-lsub">${title}</h6>${html}` : '';
+  // one section per category; inside: what was charged, the invoices and the payments of that category
+  const sections = [...HEADS.map(h => h[0]), 'vat'].filter(k => L.heads[k].rows.length || allInv.some(i => invHeads(i).includes(k)) || k === 'rent').map(k => {
+    const h = L.heads[k], noVat = k === 'vat' || k === 'salik' || k === 'fines';
+    const invs = k === 'vat' ? allInv.filter(i => Number(i.vat)) : allInv.filter(i => invHeads(i).includes(k));
+    const ids = new Set(invs.map(i => i.id));
+    const ps = k === 'salik' || k === 'fines' ? pays.filter(p => p.item_kind === (k === 'salik' ? 'salik' : 'fine')) : pays.filter(p => p.invoice_id && ids.has(p.invoice_id));
+    return `<details class="ra-lh" ${opts.open && opts.open.includes(k) ? 'open' : ''} data-lh="${k}"><summary><b>${k === 'vat' ? 'VAT 5%' : headName(k)}</b><small>charged ${money(h.charged)} · paid ${money(h.paid)}</small><span class="spacer"></span><b class="${h.balance > 0.005 ? 'ra-due' : 'ra-okc'}">Balance ${money(h.balance)}</b></summary><div class="ra-lbody">
+      <table class="ra-lt"><thead><tr><th>Charge</th><th class="r">Amount</th>${noVat ? '' : '<th class="r">VAT</th>'}<th class="r">Paid</th><th class="r">Balance</th></tr></thead><tbody>
+      ${h.rows.map(r => `<tr><td>${esc(r.label)}<small>${r.inv ? esc(r.inv.invoice_no) + ' · ' : ''}${esc(r.detail || '')}${r.item ? ` · ${esc(r.item.status)}${r.outside ? ' (settled in Traffic)' : ''}` : ''}</small></td><td class="r">${money(r.net)}</td>${noVat ? '' : `<td class="r">${money(r.vat)}</td>`}<td class="r">${money(r.paid)}</td><td class="r"><b>${money(r.net - r.paid)}</b></td></tr>`).join('') || `<tr><td colspan="5" class="muted">Nothing charged.</td></tr>`}</tbody></table>
+      ${sub('Invoices', invs.map(invRow).join(''))}${sub('Payments', ps.map(payRow).join(''))}</div></details>`;
+  });
+  const depPays = pays.filter(p => p.kind === 'deposit' || p.kind === 'deposit_refund'), advPays = pays.filter(p => p.kind === 'rent' && !p.invoice_id);
+  if (depPays.length || Number(x.deposit)) sections.push(`<details class="ra-lh" data-lh="deposit"><summary><b>Security deposit</b><small>agreed ${money(x.deposit)} · received ${money(depPays.filter(p => p.kind === 'deposit' && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0))}</small><span class="spacer"></span><b>Held ${money(L.deposit)}</b></summary><div class="ra-lbody">${sub('Payments', depPays.map(payRow).join('')) || '<p class="muted">No deposit received yet.</p>'}</div></details>`);
+  if (advPays.length) sections.push(`<details class="ra-lh" data-lh="advance"><summary><b>Advance / on account</b><small>not linked to an invoice</small><span class="spacer"></span><b>${money(L.onAccount)}</b></summary><div class="ra-lbody">${sub('Payments', advPays.map(payRow).join(''))}</div></details>`);
   return `<div class="money-grid ra-money"><div class="money"><small>Total charged (incl. VAT)</small><b>${money(L.total)}</b></div><div class="money ok"><small>Received</small><b>${money(L.paid)}</b></div>
       <div class="money ${L.balance > 0.005 ? 'hl' : 'ok'}"><small>${L.balance < -0.005 ? 'Overpaid' : 'Balance'}</small><b>${money(Math.abs(L.balance))}</b></div><div class="money"><small>Deposit held</small><b>${money(L.deposit)}</b></div></div>
     <div class="ra-ledger-bar">${canPay ? `<button class="btn btn-sm btn-primary" data-lg="receive">${icon('cash')}Receive payment</button>` : ''}${edit && x.status !== 'cancelled' ? `<button class="btn btn-sm" data-lg="charge">${icon('plus')}Charge / credit note</button>` : ''}
-      ${kind === 'agreement' ? `<button class="btn btn-sm" data-lg="settle">${icon('print')}Statement</button>` : ''}<button class="btn btn-sm" data-lg="message">${icon('mail')}E-mail / WhatsApp</button></div>
-    <div class="ra-ledger">${order.map(k => { const h = L.heads[k]; return `<details class="ra-lh" ${opts.open && opts.open.includes(k) ? 'open' : ''} data-lh="${k}"><summary><b>${k === 'vat' ? 'VAT 5%' : headName(k)}</b><small>${h.rows.length} item(s) · charged ${money(h.charged)} · paid ${money(h.paid)}</small><span class="spacer"></span><b class="${h.balance > 0.005 ? 'ra-due' : 'ra-okc'}">Balance ${money(h.balance)}</b></summary>
-      <table class="ra-lt"><thead><tr><th>Document</th><th>Description</th><th class="r">Amount</th>${k === 'vat' || k === 'salik' || k === 'fines' ? '' : '<th class="r">VAT</th>'}<th class="r">Paid</th><th class="r">Balance</th><th></th></tr></thead><tbody>
-      ${h.rows.map(r => `<tr>${r.inv ? `<td><b class="mono">${esc(r.inv.invoice_no)}</b>${Number(r.inv.total) < 0 ? ' <span class="chip sm t-violet">credit note</span>' : ''}<small>${(r.inv.created_at ? when(r.inv.created_at) : dmy(r.inv.invoice_date))}</small></td>` : `<td><span class="chip sm ${r.item.status === 'paid' ? 't-green' : 't-amber'}">${esc(r.item.status)}</span>${r.outside ? '<small>settled in Traffic</small>' : ''}</td>`}
-        <td>${esc(r.label)}<small>${esc(r.detail || '')}</small></td><td class="r">${money(r.net)}</td>${k === 'vat' || k === 'salik' || k === 'fines' ? '' : `<td class="r">${money(r.vat)}</td>`}<td class="r">${money(r.paid)}</td><td class="r"><b>${money(r.net + (k === 'vat' || k === 'salik' || k === 'fines' ? 0 : 0) - r.paid)}</b></td>
-        <td class="ra-lact">${r.inv ? `${st(r.inv)}<button class="btn btn-xs ghost" data-inv="${r.inv.id}">PDF</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nothing charged.</td></tr>'}</tbody></table></details>`; }).join('')}</div>
-    <div class="panel"><h4>${icon('receipt')}Invoices <span class="spacer"></span><label class="ra-chk"><input type="checkbox" data-lgdel ${showDel ? 'checked' : ''}>Show deleted</label></h4>
-      ${L.invs.concat(showDel ? (x.invoices || []).filter(i => i.status === 'deleted') : []).map(i => `<div class="mini-item ${i.status !== 'issued' ? 'ra-void' : ''}"><div class="grow"><b class="mono">${esc(i.invoice_no)}</b> · ${esc(headName(i.head || 'rent'))}${Number(i.total) < 0 ? ' · credit note' : ''} · ${(i.created_at ? when(i.created_at) : dmy(i.invoice_date))}${i.rev ? ` · <span class="chip sm t-indigo plain">rev. ${i.rev}</span>` : ''}
-        <small class="muted" style="display:block">${i.period_from ? `${dmyhm(i.period_from)} – ${dmyhm(i.period_to)} · ` : ''}${esc((i.lines || []).map(l => l.label).join(', '))} · net ${money(i.subtotal)} + VAT ${money(i.vat)}${i.status === 'void' ? ' · VOID: ' + esc(i.void_reason) : i.status === 'deleted' ? ' · DELETED: ' + esc(i.delete_reason || '') : ` · paid ${money(L.paidInv(i.id))}`}</small></div>
-        <b>${money(i.total)}</b>${st(i)}<button class="btn btn-xs" data-inv="${i.id}">PDF</button>${i.status === 'issued' && edit ? `<button class="btn btn-xs ghost" data-invedit="${i.id}">Edit</button>` : ''}${i.rev ? `<button class="btn btn-xs ghost" data-invhist="${i.id}">History</button>` : ''}
-        ${i.status === 'issued' && edit && !i.renewal_id && kind === 'agreement' ? `<button class="btn btn-xs ghost" data-invvoid="${i.id}">Void</button>` : ''}${i.status !== 'deleted' && can(areaOf(kind), 'delete') && kind === 'agreement' ? `<button class="btn btn-xs ghost" data-invdel="${i.id}">Delete</button>` : ''}</div>`).join('') || '<small class="muted">No invoices.</small>'}</div>
-    <div class="panel"><h4>${icon('cash')}Receipts &amp; payments</h4>${L.receipts.map(rc => { const rows = rc.rows.filter(p => showDel || p.status !== 'deleted'); if (!rows.length) return ''; const p0 = rows[0], tot = rows.filter(p => p.status === 'posted').reduce((s, p) => s + Number(p.amount), 0);
-      return `<div class="ra-rcpt"><div class="ra-rcpt-h"><b class="mono">${esc(rc.no || 'payment')}</b> · ${dmy(p0.paid_at)} · ${esc(payLine(p0))}<span class="spacer"></span><b>${money(tot)}</b><button class="btn btn-xs" data-rcpt="${p0.id}">Receipt</button></div>
-        ${rows.map(p => `<div class="ra-rcpt-l ${p.status !== 'posted' ? 'ra-void' : ''}"><span class="grow">${esc(({ rent: 'Payment', deposit: 'Deposit received', deposit_refund: 'Deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[p.kind] || p.kind)}${p.invoice_id ? ' · ' + esc((L.invs.find(i => i.id === p.invoice_id) || (x.invoices || []).find(i => i.id === p.invoice_id) || {}).invoice_no || '') : p.kind === 'rent' ? ' · on account' : ''}${p.item_id ? ' · ' + esc((L.items.find(r => r.item.id === p.item_id && r.ik === p.item_kind) || { label: '' }).label) : ''}
-          <small>${esc(p.created_by || '')} ${when(p.created_at)}${p.edited_at ? ` · edited by ${esc(p.edited_by)} ${when(p.edited_at)}` : ''}${p.note ? ' · ' + esc(p.note) : ''}${p.status === 'reversed' ? ' · REVERSED: ' + esc(p.reverse_reason) : ''}${p.status === 'deleted' ? ' · DELETED: ' + esc(p.delete_reason || '') : ''}</small></span><b>${money(p.amount)}</b>
-          ${p.status === 'posted' && can('ra.payments', 'edit') ? `<button class="btn btn-xs ghost" data-payedit="${p.id}">Edit</button><button class="btn btn-xs ghost" data-payrev="${p.id}">Reverse</button>` : ''}${p.status !== 'deleted' && can('ra.payments', 'delete') ? `<button class="btn btn-xs ghost" data-paydel="${p.id}">Delete</button>` : ''}</div>`).join('')}</div>`; }).join('') || '<small class="muted">No payments yet.</small>'}</div>
-    <p class="muted ra-note">Every change (edit, reversal, deletion) needs a reason and is kept in the history with the old values. Deleted payments and invoices are hidden, not erased.</p>`;
+      ${kind === 'agreement' ? `<button class="btn btn-sm" data-lg="settle">${icon('print')}Statement</button>` : ''}<button class="btn btn-sm" data-lg="message">${icon('mail')}E-mail / WhatsApp</button>
+      <span class="spacer"></span><label class="ra-chk"><input type="checkbox" data-lgdel ${showDel ? 'checked' : ''}>Show deleted</label></div>
+    <div class="ra-ledger">${sections.join('')}</div>
+    <p class="muted ra-note">Open a category to see its invoices and payments. Every change (edit, reversal, deletion) needs a reason and is kept with the old values; deleted items are hidden, not erased.</p>`;
 }
 // receive one or more payments in one go (one receipt)
 async function receiveDialog(x, kind, after) {
@@ -751,7 +763,7 @@ async function ledgerClick(e, x, kind, reload, box) {
   const d = b.dataset, L = ledgerOf(x, kind);
   e.stopPropagation();
   try {
-    if (d.lgdel != null && b.matches('[data-lgdel]')) { box.innerHTML = ledgerPanel(x, kind, { showDeleted: b.checked }); return true; }
+    if (b.matches('[data-lgdel]')) { const open = $$('details.ra-lh[open]', box).map(e => e.dataset.lh); box.innerHTML = ledgerPanel(x, kind, { showDeleted: b.checked, open }); return true; }
     if (d.lg === 'receive') { await receiveDialog(x, kind, () => reload()); return true; }
     if (d.lg === 'charge') { if (await chargeDialog(x, kind)) reload(); return true; }
     if (d.lg === 'settle') { await showSettlement(x); return true; }
@@ -914,7 +926,7 @@ async function resForm(id, preset = {}) {
     <section class="panel"><h4>${icon('coins')}Rate &amp; charges</h4>
       <div class="ra-grid3"><label class="field"><span>Rate per</span><select class="select" name="rate_basis"><option value="day">day</option><option value="week">week</option><option value="month">month (30 days)</option></select></label>
       <label class="field"><span>Agreed rate (AED, excl. VAT)</span><input class="input" type="number" step="0.01" min="0" name="rate" ${rateOk ? '' : 'readonly'}><small id="raRateHint"></small></label>
-      <label class="field"><span>Security deposit (AED)</span><input class="input" type="number" step="0.01" min="0" name="deposit"></label></div>
+      <label class="field"><span>Security deposit (AED)</span><input class="input" type="number" step="0.01" min="0" name="deposit"><small id="raDepHint"></small></label></div>
       <div class="ra-sub2"><b>Extra charges</b></div><div id="raExtras"></div>
       <div class="ra-presets">${['Delivery', 'Pick-up', 'CDW', 'Deposit waiver', 'Child seat', 'Additional driver', 'Other', ...(can('ra.rates', 'edit') ? ['Discount'] : [])].map(p => `<button type="button" class="ra-preset ${p === 'Discount' ? 'disc' : ''}" data-extra="${p}">${p === 'Discount' ? '− ' : '+ '}${p}</button>`).join('')}</div></section>
     <section class="panel"><h4>${icon('gauge')}Opening mileage &amp; fuel</h4>
@@ -953,13 +965,29 @@ async function resForm(id, preset = {}) {
     const ok = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at);
     el.textContent = ok ? `Allowed for this period: ${allowedKm(F.pol, F.open_at, F.close_at).toLocaleString()} km · excess AED ${money(F.pol.extra_km_rate)}/km · fuel AED ${money(F.pol.fuel_rate)} per 5 % missing (+ VAT)` : '';
   }
+  // Security deposit: AED 1,000 by default (or the vehicle's own deposit). With a deposit waiver there is no deposit:
+  // it is set to 0 and the waiver fee has to be entered instead. Removing the waiver brings the deposit back.
+  const DEP_DEFAULT = () => Number(settings().deposit_default || 1000);
+  const hasWaiver = () => F.extras.some(x => /w(?:ai|ie|ia)ver/i.test(x.label || '') && !x.discount);
+  function depositRule() {
+    const box = nm('deposit'), hint = q('#raDepHint');
+    if (hasWaiver()) {
+      F.deposit = 0; box.value = 0; box.readOnly = true;
+      if (hint) hint.innerHTML = '<span class="ra-warn-t">Deposit waiver chosen — no security deposit. Enter the waiver fee in the charges.</span>';
+      return;
+    }
+    box.readOnly = false;
+    if (F.deposit == null || (F.depAuto && !F.depTouched)) { F.deposit = F.vehicle && Number(F.vehicle.deposit_amount) > 0 ? Number(F.vehicle.deposit_amount) : DEP_DEFAULT(); F.depAuto = true; }
+    box.value = F.deposit;
+    if (hint) hint.textContent = F.depTouched ? '' : `Standard deposit${F.vehicle && Number(F.vehicle.deposit_amount) > 0 ? ' of this vehicle' : ''} — a deposit waiver sets it to 0`;
+  }
   function syncRate() {
     if (!F.basisTouched) { F.rate_basis = autoBasis(); nm('rate_basis').value = F.rate_basis; }
     if (!F.rateTouched || !rateOk) F.rate = vehRate();
     nm('rate').value = F.rate != null ? F.rate : '';
     const vr = vehRate();
     q('#raRateHint').innerHTML = F.vehicle ? (vr ? `Vehicle rate: AED ${money(vr)} per ${F.rate_basis}${F.rate != null && Number(F.rate) !== vr ? ' · <b>agreed rate differs</b>' : ''}` : `<span class="ra-warn-t">The vehicle has no ${F.rate_basis} rate — enter the agreed rate</span>`) : 'Choose the vehicle';
-    if (F.deposit == null && F.vehicle) { F.deposit = Number(F.vehicle.deposit_amount || 0); nm('deposit').value = F.deposit; }
+    depositRule();
     openingDefaults();
   }
   function paintSel() {
@@ -1058,7 +1086,7 @@ async function resForm(id, preset = {}) {
         if (!v.selectable) return Toast.warn(`${v.plate} can not be reserved`, v.reason || 'Only Available vehicles free for these dates can be chosen.');
         if ((F.kmTouched || F.fuelTouched) && F.vehicle && !(await Modal.confirm('Replace the opening mileage and fuel?', `The opening readings entered for ${esc(F.vehicle.plate)} are replaced by the last readings of ${esc(v.plate)}.`, 'Replace'))) return;
         const hadVehicle = !!F.vehicle;
-        F.vehicle = v; F.vehicleBad = ''; F.deposit = null; F.km_out = null; F.kmTouched = false; F.fuelTouched = false; if (hadVehicle && !(F.polSaved)) F.pol = null; q('#raVehQ').value = ''; syncRate(); paintSel();
+        F.vehicle = v; F.vehicleBad = ''; if (!F.depTouched) F.deposit = null; F.km_out = null; F.kmTouched = false; F.fuelTouched = false; if (hadVehicle && !(F.polSaved)) F.pol = null; q('#raVehQ').value = ''; syncRate(); paintSel();
       }
       else if (t.dataset.cust) await pickCustomer(t.dataset.cust);
       else if (t.dataset.company) { const co = await API.call('cu_company_get', { p_id: Number(t.dataset.company) }); F.company = co.company; q('#raCustList').innerHTML = ''; paintSel(); }
@@ -1071,8 +1099,8 @@ async function resForm(id, preset = {}) {
       else if (t.dataset.linkco) { await API.call('cu_assign', { p_company: F.company.id, p_customers: [F.customer.id] }); Toast.ok(`${F.customer.name} linked to ${F.company.name}`, 'Customers Base'); await pickCustomer(F.customer.id); }
       else if (t.id === 'raNewComp') { const co = await cuForm().company(null, { preset: { name: q('#raCustQ').value.trim() } }); if (co) { F.company = co; if (F.customer) { const ok = await Modal.confirm('Link the customer to this company?', `${F.customer.name} becomes a member of ${co.name} in the Customers Base.`, 'Link'); if (ok) { await API.call('cu_assign', { p_company: co.id, p_customers: [F.customer.id] }); await pickCustomer(F.customer.id); } } paintSel(); } }
       else if (t.id === 'raNewDrv') { if (!F.customer) return Toast.warn('Choose the customer first', 'An additional driver belongs to the main customer.'); const d = await cuForm().driver({ id: F.customer.id, name: F.customer.name }); if (d) { F.drivers.push((await API.call('cu_get', { p_id: d.id })).customer); await pickCustomer(F.customer.id); } }
-      else if (t.dataset.extra) { F.extras.push(t.dataset.extra === 'Discount' ? { label: 'Discount: ', amount: '', vat: true, discount: true } : { label: t.dataset.extra === 'Other' ? '' : t.dataset.extra, amount: '', vat: true }); paintSel(); const i = dr.querySelector(`[data-xa="${F.extras.length - 1}"]`); if (i) i.focus(); }
-      else if (t.dataset.xr) { F.extras.splice(Number(t.dataset.xr), 1); paintSel(); }
+      else if (t.dataset.extra) { F.extras.push(t.dataset.extra === 'Discount' ? { label: 'Discount: ', amount: '', vat: true, discount: true } : { label: t.dataset.extra === 'Other' ? '' : t.dataset.extra, amount: '', vat: true }); depositRule(); paintSel(); const i = dr.querySelector(`[data-xa="${F.extras.length - 1}"]`); if (i) i.focus(); }
+      else if (t.dataset.xr) { F.extras.splice(Number(t.dataset.xr), 1); depositRule(); paintSel(); }
       else if (t.id === 'raNewCust') { const typed = q('#raCustQ').value.trim(); const c = await cuForm().customer(null, { preset: /\d{5,}|@/.test(typed) ? {} : { name: typed.toUpperCase() } }); if (c) await pickCustomer(c.id); }
       else if (t.id === 'raSave' || t.id === 'raSaveFin') await save(t.id === 'raSaveFin');
     } catch (err) { Toast.err(err.message); }
@@ -1081,10 +1109,10 @@ async function resForm(id, preset = {}) {
     const t = e.target;
     if (t.name === 'open_at' || t.name === 'close_at') { F[t.name] = t.value; syncRate(); summary(); allowText(); clearTimeout(vehTimer); vehTimer = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400); }
     if (t.name === 'rate') { F.rate = t.value === '' ? null : Number(t.value); F.rateTouched = true; syncRate(); summary(); }
-    if (t.name === 'deposit') { F.deposit = Number(t.value || 0); summary(); }
+    if (t.name === 'deposit') { F.deposit = Number(t.value || 0); F.depTouched = true; summary(); }
     if (t.name === 'km_out') { F.km_out = t.value === '' ? null : Number(t.value); F.kmTouched = true; q('#raKmSrc').textContent = 'entered by hand'; }
     if (['km_limit_daily', 'km_limit_month', 'extra_km_rate', 'fuel_rate'].includes(t.name)) { F.pol = Object.assign({}, F.pol, { [t.name]: t.value === '' ? null : Number(t.value) }); allowText(); }
-    if (t.dataset.xl != null) F.extras[+t.dataset.xl].label = t.value;
+    if (t.dataset.xl != null) { const had = hasWaiver(); F.extras[+t.dataset.xl].label = t.value; if (had !== hasWaiver()) { depositRule(); summary(); } }
     if (t.dataset.xa != null) { const x = F.extras[+t.dataset.xa]; x.amount = x.discount && t.value !== '' ? -Math.abs(Number(t.value)) : t.value; summary(); }
   });
   dr.addEventListener('change', e => {
@@ -1095,6 +1123,8 @@ async function resForm(id, preset = {}) {
   });
   async function save(finalize, force) {
     if (!F.vehicle) return Toast.err('Choose the vehicle.');
+    const wv = F.extras.find(x => /w(?:ai|ie|ia)ver/i.test(x.label || '') && !x.discount);
+    if (wv && !(Number(wv.amount) > 0)) { const i = dr.querySelector(`[data-xa="${F.extras.indexOf(wv)}"]`); if (i) i.focus(); return Toast.err('Enter the deposit waiver fee.', 'With a deposit waiver there is no security deposit — the waiver fee is charged instead.'); }
     if (!F.customer) return Toast.err('Choose or create the customer.');
     const data = { vehicle_id: F.vehicle.id, customer_id: F.customer.id, company_id: F.company ? F.company.id : null, drivers: F.drivers.map(d => d.id), open_at: F.open_at, close_at: F.close_at,
       rate_basis: F.rate_basis, rate: F.rate, deposit: F.deposit, extras: F.extras.filter(x => x.label || Number(x.amount)).map(x => ({ label: x.label || 'Other', amount: Number(x.amount || 0), vat: x.vat !== false })),
