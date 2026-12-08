@@ -294,7 +294,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=56', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=57', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -1030,6 +1030,13 @@ const fuelOpts = v => Array.from({ length: 21 }, (_, i) => i * 5).map(n => `<opt
 /* =============================== reservation form =============================== */
 // one reservation form for every entry point: Reservations (nothing chosen), Vehicles Center
 // (preset.vehicle_id) and Customers Base (preset.customer_id) — same checks, same database function
+// vehicle search for the reservation form: the reservation being edited does not block its own vehicle
+// (SQL_031; falls back to the older function until that SQL is run)
+let vsFor = true;
+async function vehSearch(args, skipRes) {
+  if (vsFor) { try { return await API.call('ra_vehicle_search_for', Object.assign({ p_skip_res: skipRes || null }, args)); } catch (e) { if (!/could not find|does not exist|schema cache/i.test(e.message)) throw e; vsFor = false; } }
+  return API.call('ra_vehicle_search', args);
+}
 async function resForm(id, preset = {}) {
   let r = id ? await API.call('ra_get', { p_kind: 'reservation', p_id: id }) : null;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
@@ -1125,8 +1132,10 @@ async function resForm(id, preset = {}) {
   function paintSel() {
     const v = F.vehicle, c = F.customer;
     q('#raVehSel').innerHTML = v ? `<div class="ra-selected ${F.vehicleBad ? 'bad' : ''}"><span class="ra-plate">${esc(v.plate)}</span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b>${vehStatusChip(v.status)}<span class="muted">${esc([v.color, v.body_type].filter(Boolean).join(' · '))}</span>
-      <span class="muted">Day ${money(v.rate_daily)} · Week ${money(v.rate_weekly)} · Month ${money(v.rate_monthly)}</span>${id && r && r.vehicle && r.vehicle.id === v.id ? '' : `<button type="button" class="icon-btn sm ghost" data-unset="vehicle" title="Choose another vehicle">${icon('x')}</button>`}
+      <span class="muted">Day ${money(v.rate_daily)} · Week ${money(v.rate_weekly)} · Month ${money(v.rate_monthly)}</span><span class="spacer"></span><button type="button" class="btn btn-xs" data-unset="vehicle" title="Choose another vehicle">${icon('refresh')}Change vehicle</button>
       ${F.vehicleBad ? `<span class="ra-selnote">${esc(F.vehicleBad)}</span>` : ''}</div>` : '';
+    const was = id && r && r.vehicle, changed = was && (!v || v.id !== r.vehicle.id);
+    q('#raVehSel').insertAdjacentHTML('beforeend', changed ? `<div class="ra-vehswap">${icon('info')}<span>Reserved now: <span class="ra-plate">${esc(r.vehicle.plate)}</span> ${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))} — ${v ? 'it becomes <b>available again</b> when you save.' : 'search the vehicle to give instead. It becomes available again when you save.'}</span><button type="button" class="btn btn-xs ghost" data-keepveh="1">Keep ${esc(r.vehicle.plate)}</button></div>` : '');
     q('#raVehBox').hidden = !!v; if (v) q('#raVehList').innerHTML = '';
     q('#raCustSel').innerHTML = c ? custCard(c) : '';
     q('#raCustBox').hidden = !!c; if (c) q('#raCustList').innerHTML = '';
@@ -1171,7 +1180,7 @@ async function resForm(id, preset = {}) {
     if (!text) { box.innerHTML = ''; return; }
     const seq = ++vehSeq;
     box.innerHTML = '<div class="ra-loading">Searching…</div>';
-    const list = await API.call('ra_vehicle_search', { p_q: text, p_open: F.open_at || null, p_close: F.close_at || null });
+    const list = await vehSearch({ p_q: text, p_open: F.open_at || null, p_close: F.close_at || null }, id);
     if (seq !== vehSeq || !q('#raVehList')) return;
     box.innerHTML = list.map(v => `<button type="button" class="ra-item ${v.selectable ? '' : 'busy'}" data-veh="${v.id}" ${v.selectable ? '' : 'aria-disabled="true"'}><span class="ra-plate">${esc(v.plate)}</span><span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b><small>${esc([v.color, v.fleet_no ? 'fleet ' + v.fleet_no : ''].filter(Boolean).join(' · '))}${v.rate_daily ? ` · day ${money(v.rate_daily)}` : ''}${v.rate_monthly ? ` · month ${money(v.rate_monthly)}` : ''}</small>${v.reason ? `<small class="ra-why">${esc(v.reason)}</small>` : ''}</span>
       ${vehStatusChip(v.status)}${v.selectable ? '<span class="chip t-green">free for these dates</span>' : v.status === 'available' ? '<span class="chip t-rose">booked</span>' : ''}</button>`).join('')
@@ -1182,7 +1191,7 @@ async function resForm(id, preset = {}) {
   async function recheckVehicle() {
     if (!F.vehicle) return;
     try {
-      const [v] = await API.call('ra_vehicle_search', { p_id: F.vehicle.id, p_open: F.open_at || null, p_close: F.close_at || null });
+      const [v] = await vehSearch({ p_id: F.vehicle.id, p_open: F.open_at || null, p_close: F.close_at || null }, id);
       const own = id && r && r.vehicle && r.vehicle.id === F.vehicle.id;
       F.vehicleBad = !v ? 'This vehicle can no longer be rented (Vehicles Center).' : v.selectable ? '' : own && v.status !== 'available' && !(v.conflicts || []).some(x => x.block) ? '' : v.reason;
       paintSel();
@@ -1220,6 +1229,7 @@ async function resForm(id, preset = {}) {
         const hadVehicle = !!F.vehicle;
         F.vehicle = v; F.vehicleBad = ''; if (!F.depTouched) F.deposit = null; F.km_out = null; F.kmTouched = false; F.fuelTouched = false; if (hadVehicle && !(F.polSaved)) F.pol = null; q('#raVehQ').value = ''; syncRate(); paintSel();
       }
+      else if (t.dataset.keepveh) { const [v] = await vehSearch({ p_id: r.vehicle.id, p_open: F.open_at || null, p_close: F.close_at || null }, id); F.vehicle = v || r.vehicle; F.vehicleBad = ''; F.km_out = r.km_out; F.fuel_out = r.fuel_out; F.kmTouched = true; F.fuelTouched = true; if (!F.depTouched) F.deposit = r.deposit; q('#raVehQ').value = ''; syncRate(); paintSel(); recheckVehicle(); }
       else if (t.dataset.cust) await pickCustomer(t.dataset.cust);
       else if (t.dataset.company) { const co = await API.call('cu_company_get', { p_id: Number(t.dataset.company) }); F.company = co.company; q('#raCustList').innerHTML = ''; paintSel(); }
       else if (t.dataset.comp) { const co = F.companiesOfCustomer.find(x => String(x.id) === t.dataset.comp); F.company = { id: co.id, name: co.name, trn: co.trn }; paintSel(); }
@@ -1280,7 +1290,7 @@ async function resForm(id, preset = {}) {
       saved = Object.assign(saved, await API.call('ra_policy_save', { p_kind: 'reservation', p_id: saved.id, p_data: { km_limit_month: F.pol.km_limit_month, fuel_rate: F.pol.fuel_rate } }));
     }
     S.res = null;
-    Toast.ok(`${saved.res_no} saved`);
+    Toast.ok(`${saved.res_no} saved`, id && r && r.vehicle && r.vehicle.id !== saved.vehicle_id ? `Vehicle changed to ${saved.vehicle.plate} · ${r.vehicle.plate} is available again` : '');
     if (finalize) return finalizeRes(saved);
     openRes(saved.id);
   }
