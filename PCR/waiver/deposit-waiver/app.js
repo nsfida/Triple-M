@@ -107,7 +107,7 @@ const REPORT_ORDER = ['waivers', 'contracts', 'payments', 'bookings', 'claims'];
 
 const DEFAULT_SETTINGS = {
   general: {
-    company_name: 'Premium Car Rentals', company_phone: '', currency: 'AED', min_outstanding: 5,
+    company_name: 'Premium Car Rentals', company_phone: '', currency: 'AED', min_outstanding: 5, attention_open_amount: 3000,
     claim_after_days: 3, claim_after_reminders: 2, claim_deadline_days: 60, expiring_soon_days: 10, default_country_code: '971',
     link_order_name: 'Outstanding Balance', link_message: 'Please pay the amount.', link_expiry_days: 5, link_expiry_time: '15:00:00',
     link_language: 'en', link_invoice_type: 'Once',
@@ -2345,6 +2345,7 @@ Views.dashboard = {
         ${this.kpi('t-violet', 'car', 'Open-contract cover', `<small>${cur}</small>${U.compact(k.coveredExposure)}`, `${k.noBookingOpen ? `<span class="chip sm t-rose">${k.noBookingOpen} without booking</span>` : 'All open contracts booked'}`)}
         ${this.kpi('t-rose', 'clock', 'Claim window expired', `<small>${cur}</small>${U.compact(k.expiredAmount)}`, `${U.plural(k.expiredCount, 'contract')} past ${g.claim_deadline_days} days · collect directly`, '#/claims')}
       </div>
+      <div class="card dw-attn" style="margin-bottom:14px" id="dbAttn"></div>
       <div class="card" style="margin-bottom:14px"><div class="card-head"><div><h3>Today's tasks</h3><p>${U.fmtDate(U.todayISO())} · click a task to open the list</p></div></div>
         <div class="card-body"><div class="pf-grid" id="tasks"></div></div></div>
       <div class="grid g-12">
@@ -2362,7 +2363,42 @@ Views.dashboard = {
         <div class="card-body" style="padding:10px 0 0"><div id="dbTop"></div></div></div>`;
     el.querySelectorAll('[data-href]').forEach(c => c.addEventListener('click', () => { location.hash = c.dataset.href; }));
     const rb = $('#dbRemind', el); if (rb) rb.addEventListener('click', () => { State.ui.collections.chip = 'to_contact'; location.hash = '#/collections'; });
-    this.pipeline(); this.attention(); this.top(); this.charts(); this.tasks();
+    this.needAttention(); this.pipeline(); this.attention(); this.top(); this.charts(); this.tasks();
+  },
+  // Open in Caryaati AND in Cardoo, owing more than the limit (Settings, default 3,000). Recomputed from the latest
+  // reports on every import; the change against the previous reports is shown (kept per browser).
+  needAttention() {
+    const m = App.model, g = m.settings.general, cur = g.currency || 'AED', lim = +(g.attention_open_amount ?? 3000);
+    const rows = m.records.filter(r => r.status !== 'Closed' && r.close_sync === 'both_open' && r.outstanding > lim).sort((a, b) => b.outstanding - a.outstanding);
+    // previous upload's amounts: the snapshot moves on only when the data changes
+    const now = {}; m.records.filter(r => r.status !== 'Closed').forEach(r => { now[r.contract_no] = r.outstanding; });
+    const list = rows.map(r => String(r.contract_no)), sig = JSON.stringify([now, list]), key = 'dw_attn_snap';
+    let snap = {}; try { snap = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { snap = {}; }
+    if (snap.sig !== sig) { snap = { sig, map: now, list, prev: snap.map || null, prevList: snap.list || null, at: new Date().toISOString(), prevAt: snap.at || null }; try { localStorage.setItem(key, JSON.stringify(snap)); } catch (e) { /* */ } }
+    const prev = snap.prev || {}, hasPrev = !!snap.prev;
+    const was = (snap.prevList || Object.keys(prev).filter(no => prev[no] > lim)).filter(no => !list.includes(String(no)));
+    const box = $('#dbAttn'); if (!box) return;
+    box.innerHTML = `<div class="card-head"><div><h3>${icon('alert')} Need attention</h3><p>Open in Caryaati and in Cardoo · outstanding above ${cur} ${U.money(lim)} · updated with every import${hasPrev && snap.prevAt ? ` · compared with the reports before (${U.fmtDate(snap.prevAt.slice(0, 10))})` : ''}</p></div><span class="spacer"></span>
+        ${rows.length ? `<span class="chip t-rose">${rows.length} contract${rows.length === 1 ? '' : 's'} · ${cur} ${U.money(U.sum(rows, r => r.outstanding))}</span>` : '<span class="chip t-green">none</span>'}</div>
+      <div class="card-body" style="padding:10px 0 0">${rows.length ? '<div id="dbAttnT"></div>' : `<p class="muted" style="padding:0 18px 14px">No open contract owes more than ${cur} ${U.money(lim)} ✅</p>`}
+      ${was.length ? `<p class="muted" style="padding:0 18px 12px">${was.length} contract${was.length === 1 ? '' : 's'} left this list since the previous reports (paid down, closed or no longer open in both): ${was.slice(0, 12).map(U.esc).join(', ')}${was.length > 12 ? ' …' : ''}</p>` : ''}</div>`;
+    if (!rows.length) return;
+    const t = new DataTable($('#dbAttnT', box), {
+      search: false, pageSize: 10, title: 'Need attention', exportName: 'need_attention_open_contracts', totals: false,
+      columns: [
+        ...Views.recordColumns(),
+        { key: 'open_date', label: 'Opened', type: 'date', get: r => r.open_date, html: r => R.date(r.open_date) },
+        { key: 'outstanding', label: 'Outstanding', align: 'right', type: 'num', numeric: true, get: r => r.outstanding, html: r => R.owe(r.outstanding) },
+        { key: 'change', label: 'Since last reports', align: 'right', type: 'num', numeric: true, get: r => (hasPrev && prev[r.contract_no] != null ? r.outstanding - prev[r.contract_no] : 0),
+          html: r => { if (!hasPrev || prev[r.contract_no] == null) return `<span class="chip sm t-amber">${hasPrev ? 'new' : '—'}</span>`; const d = U.r2(r.outstanding - prev[r.contract_no]);
+            return Math.abs(d) < 0.01 ? '<span class="muted">no change</span>' : `<span style="font-weight:600;color:${d < 0 ? '#0F8A4B' : '#D7141A'}">${d < 0 ? '▼' : '▲'} ${U.money(Math.abs(d))}</span><small class="muted" style="display:block">was ${U.money(prev[r.contract_no])}</small>`; } },
+        { key: 'coverage', label: 'Cardoo cover', align: 'right', type: 'num', numeric: true, get: r => r.coverage || 0, html: r => r.coverage ? U.money(r.coverage) : '<span class="muted">—</span>' },
+        { key: 'phone', label: 'Contact', get: r => r.phone_display || '', html: r => r.phone_valid ? `<span class="mono">${U.esc(r.phone_display)}</span>` : '<span class="chip sm t-amber">no phone</span>' }
+      ],
+      onRowClick: r => Drawer.open(r.contract_no)
+    });
+    t.el.classList.remove('card'); t.el.style.boxShadow = 'none';
+    t.setRows(rows);
   },
   kpi(tone, ic, label, value, sub, href) {
     return `<div class="card kpi ${tone} ${href ? 'click' : ''}" ${href ? `data-href="${href}"` : ''}><div class="kpi-top"><span class="kpi-ico">${icon(ic)}</span><span class="kpi-label">${label}</span></div>
@@ -3792,6 +3828,7 @@ Views.settings = {
             <label class="field"><span>…or days after first reminder</span><input class="input" type="number" min="0" id="sDays" value="${g.claim_after_days}"></label>
             <label class="field"><span>Claim window (days after close)</span><input class="input" type="number" min="1" id="sDead" value="${g.claim_deadline_days}"><small>Cardoo accepts claims up to this many days after close</small></label>
             <label class="field"><span>“Closing soon” warning (days left)</span><input class="input" type="number" min="1" id="sSoon" value="${g.expiring_soon_days || 10}"></label>
+            <label class="field"><span>Need attention: open contracts owing more than</span><input class="input" type="number" min="0" step="100" id="sAttn" value="${g.attention_open_amount ?? 3000}"><small>Open in Caryaati and in Cardoo — shown on the Dashboard</small></label>
           </div>
           <label class="check"><input type="checkbox" id="sPosted" ${g.claims_posted_in_ledger ? 'checked' : ''}><span></span>Cardoo claim payments are already posted in the Caryaati customer ledger</label>
           <small class="muted" style="margin-top:-8px">Off (default): amount due from a customer = ledger balance − approved Cardoo claim. On: the ledger balance is already net of Cardoo payments.</small>
@@ -3837,6 +3874,7 @@ Views.settings = {
       const v = Object.assign({}, g, { company_name: $('#sCo', el).value.trim(), company_phone: $('#sCoPh', el).value.trim(), currency: $('#sCur', el).value.trim() || 'AED',
         default_country_code: $('#sCc', el).value.replace(/\D/g, '') || '971', min_outstanding: +$('#sMin', el).value || 0, claim_after_reminders: Math.max(1, +$('#sRem', el).value || 1),
         claim_after_days: Math.max(0, +$('#sDays', el).value || 0), claim_deadline_days: Math.max(1, +$('#sDead', el).value || 60), expiring_soon_days: Math.max(1, +$('#sSoon', el).value || 10),
+        attention_open_amount: Math.max(0, +$('#sAttn', el).value || 0),
         tags: this.tags, remark_categories: this.cats, claims_posted_in_ledger: $('#sPosted', el).checked,
         link_order_name: $('#lOrder', el).value.trim() || 'Outstanding Balance', link_message: $('#lMsg', el).value.trim(), link_expiry_days: Math.max(1, +$('#lDays', el).value || 5),
         link_expiry_time: $('#lTime', el).value.trim() || '15:00:00', link_language: $('#lLang', el).value.trim() || 'en', link_invoice_type: $('#lType', el).value.trim() || 'Once' });
