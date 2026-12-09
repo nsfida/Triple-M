@@ -300,15 +300,33 @@ function invoicePdf(J, inv, a, o = {}) {
   const doc = halfDoc(J, o, (doc, K, S, H) => {
     const { T, SOFT, BRAND } = K, L = 28, R = HALF.W - 28, f = n => n * S, MID = 318;
     const credit = Number(inv.total) < 0;
-    let y = halfHead(doc, K, o, S, inv.status === 'void' ? 'VOID' : credit ? 'TAX CREDIT NOTE' : 'TAX INVOICE', credit ? 'إشعار دائن ضريبي' : 'فاتورة ضريبية', inv.invoice_no, inv.created_at ? ldt(inv.created_at) : d8(inv.invoice_date));
+    // header: logo + title / number / date; the company and the customer side by side in From / To
+    const title = inv.status === 'void' ? 'VOID' : credit ? 'TAX CREDIT NOTE' : 'TAX INVOICE';
+    drawLogo(doc, o.logo, L, f(14), f(86), f(30));
+    T(title, R, f(25), { bold: true, size: f(13), align: 'right', color: title === 'VOID' ? [200, 30, 30] : BRAND }); K.AR(credit ? 'إشعار دائن ضريبي' : 'فاتورة ضريبية', R, f(37), { size: f(8.4), color: BRAND });
+    T(inv.invoice_no, R, f(50), { bold: true, size: f(10), align: 'right' }); T(`Date ${inv.created_at ? ldt(inv.created_at) : d8(inv.invoice_date)}`, R, f(60), { size: f(7), align: 'right', color: SOFT });
+    let y = f(68);
     const c = a.customer || {}, co = a.company, v = a.vehicle || {};
-    T('BILL TO', L, y, { bold: true, size: f(6.4), color: SOFT }); T('RENTAL', MID, y, { bold: true, size: f(6.4), color: SOFT }); y += f(11);
-    const left = [co ? co.name : c.name, co ? `TRN ${co.trn || '-'}` : '', co ? `Attn. ${c.name}` : '', phone(c.mobile), co ? (co.email || c.email) : c.email].filter(Boolean);
     const kindTxt = ({ rental: 'Rental', renewal: 'Renewal / extension', closing: 'Closing / final settlement', adjustment: 'Adjustment' })[inv.kind] || '';
-    const right = refLines(a, o).concat([[v.plate, v.make, v.model, v.model_year].filter(Boolean).join(' '),
+    const gap = f(12), bw = (R - L - gap) / 2, lh = f(9.6);
+    const addr = co ? (co.address || c.address) : c.address, mail = co ? (co.email || c.email) : c.email;
+    const fromL = [[CO.name, 1], [`TRN ${CO.trn}`], ...K.wrap(CO.address, bw - 16, f(7)).map(t => [t]), [`Tel ${CO.phone} · ${CO.email}`], [CO.web]];
+    const toL = [[co ? co.name : (c.name || ''), 1], co ? [`TRN ${co.trn || '-'} · Attn. ${c.name || ''}`] : null,
+      [`Contract No. ${[o.contract || a.agreement_no || a.contract_no, a.res_no && a.res_no !== (o.contract || a.agreement_no) ? a.res_no : ''].filter(Boolean).join(' / ')}`, 2],
+      c.mobile ? [`Mobile ${phone(c.mobile)}`] : null, mail ? [`E-mail ${mail}`] : null,
+      ...(addr ? K.wrap(`Address ${addr}`, bw - 16, f(7)).map(t => [t]) : [])].filter(Boolean);
+    const bh = Math.max(fromL.length, toL.length) * lh + f(20);
+    [['FROM', fromL, L], ['TO', toL, L + bw + gap]].forEach(([t, lines, x]) => {
+      doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.setLineWidth(0.6); doc.roundedRect(x, y, bw, bh, 3, 3); doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(x, y, 2.5, bh, 'F');
+      T(t, x + 9, y + f(10), { bold: true, size: f(6.4), color: BRAND });
+      lines.forEach((l, j) => T(l[0], x + 9, y + f(20) + j * lh, { size: l[1] === 1 ? f(8) : f(7), bold: !!l[1], max: bw - 14 }));
+    });
+    y += bh + f(8);
+    // the rental this invoice is for: vehicle, period, kind
+    const rent = [[v.plate, v.make, v.model, v.model_year].filter(Boolean).join(' '),
       inv.period_from ? (inv.period_to < inv.period_from ? `Returned ${dt(inv.period_to)} · paid until ${dt(inv.period_from)}` : `${dt(inv.period_from)} – ${dt(inv.period_to)}`) : '',
-      [inv.period_from && !(inv.period_to < inv.period_from) ? `${daysOf(inv.period_from, inv.period_to)} day(s)` : '', kindTxt, inv.head && inv.head !== 'rent' ? (HEAD_NAME[inv.head] || inv.head) : ''].filter(Boolean).join(' · ')].filter(Boolean));
-    for (let i = 0; i < Math.max(left.length, right.length); i += 1) { T(left[i] || '', L, y, { size: f(7.6), max: MID - L - 10 }); T(right[i] || '', MID, y, { size: f(7.6), max: R - MID, bold: i === 0 && /^Contract/.test(right[0] || '') }); y += f(10.5); }
+      inv.period_from && !(inv.period_to < inv.period_from) ? `${daysOf(inv.period_from, inv.period_to)} day(s)` : '', kindTxt, inv.head && inv.head !== 'rent' ? (HEAD_NAME[inv.head] || inv.head) : ''].filter(Boolean).join(' · ');
+    if (rent) { T('RENTAL', L, y + f(2), { bold: true, size: f(6.4), color: SOFT }); T(rent, L + f(40), y + f(2), { size: f(7.4), max: R - L - f(40) }); y += f(10); }
     y += f(5);
     const cQ = 380, cR = 440, cV = 490;
     const thead = () => { doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, f(15), 'F');
@@ -497,6 +515,100 @@ function settlementPdf(J, a, o = {}) {
   return doc;
 }
 
+/* ------------------------------ Salik trips / traffic fines list (A4) ------------------------------ */
+// o: {kind: 'salik' | 'fines', filter: 'all' | 'paid' | 'unpaid', account (ra_account), logo, arabic}
+// From (company) / To (customer and contract), one line per trip / fine with amount, admin fee, VAT and total,
+// totals at the bottom, company footer and page numbers on every page.
+function partyBoxes(doc, K, a, y, L, R) {
+  const { T, wrap, SOFT, BRAND } = K, c = a.customer || {}, co = a.company || null, v = a.vehicle || {};
+  const gap = 14, w = (R - L - gap) / 2, xs = [L, L + w + gap];
+  const from = [[CO.name, true], [`TRN ${CO.trn}`], ...wrap(CO.address, w - 16, 7.6).map(t => [t]), [`Tel ${CO.phone}`], [`${CO.email} · ${CO.web}`]];
+  const to = [[co ? co.name : (c.name || ''), true], co ? [`Attn. ${c.name || ''}${co.trn ? ' · TRN ' + co.trn : ''}`] : null,
+    [`Contract No. ${[a.agreement_no, a.res_no && a.res_no !== a.agreement_no ? a.res_no : ''].filter(Boolean).join(' / ')}`],
+    c.mobile ? [`Mobile ${phone(c.mobile)}`] : null, (co ? co.email || c.email : c.email) ? [`E-mail ${co ? co.email || c.email : c.email}`] : null,
+    ...((co ? co.address || c.address : c.address) ? wrap(`Address ${co ? co.address || c.address : c.address}`, w - 16, 7.6).map(t => [t]) : []),
+    [`Vehicle ${[v.plate, v.make, v.model, v.model_year].filter(Boolean).join(' ')}`]].filter(Boolean);
+  const h = Math.max(from.length, to.length) * 11 + 26;
+  [['FROM', from], ['TO', to]].forEach(([ttl, lines], i) => {
+    const x = xs[i]; doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.setLineWidth(0.6); doc.roundedRect(x, y, w, h, 4, 4);
+    doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(x, y, 3, h, 'F');
+    T(ttl, x + 10, y + 13, { bold: true, size: 7, color: BRAND });
+    lines.forEach((l, j) => T(l[0], x + 10, y + 26 + j * 11, { size: l[1] ? 8.6 : 7.6, bold: !!l[1], color: l[1] ? K.INK : [40, 46, 60], max: w - 16 }));
+  });
+  return y + h;
+}
+function trafficPdf(J, a, o = {}) {
+  const doc = new J({ unit: 'pt', format: 'a4', compress: true });
+  const K = kit(doc, o), { T, AR, SOFT, BRAND } = K, W = 595.28, H = 841.89, L = 32, R = W - 32;
+  const salik = o.kind !== 'fines', f = o.filter || 'all', A = o.account || {};
+  const paidAmt = r => r.status === 'paid' ? Number(r.total) : Math.min(Number(r.paid || 0), Number(r.total));
+  const isPaid = r => r.status === 'paid' || paidAmt(r) >= Number(r.total) - 0.005;
+  const all = (salik ? A.salik : A.fines) || [], at = r => (salik ? r.trip_at : r.fine_at) || '';
+  const rows = all.filter(r => !['waived', 'cancelled'].includes(r.status)).filter(r => f === 'all' || (f === 'paid' ? isPaid(r) : !isPaid(r))).sort((x, y2) => String(at(x)).localeCompare(String(at(y2))));
+  const what = salik ? 'trips' : 'fines', fname = { all: `All ${what} (paid and unpaid)`, paid: `Paid ${what}`, unpaid: `Unpaid ${what}` }[f];
+  // header
+  drawLogo(doc, o.logo, L, 24, 104, 40);
+  const ttl = salik ? ['SALIK TRIPS STATEMENT', 'كشف رحلات سالك'] : ['TRAFFIC FINES STATEMENT', 'كشف المخالفات المرورية'];
+  T(ttl[0], R, 38, { bold: true, size: 13.5, align: 'right', color: BRAND }); AR(ttl[1], R, 53, { size: 8.6, color: BRAND });
+  T(fname, R, 68, { bold: true, size: 8.6, align: 'right' });
+  const now = new Date(), p2 = n => String(n).padStart(2, '0');
+  T(`Printed ${dt(`${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}T${p2(now.getHours())}:${p2(now.getMinutes())}`)}`, R, 79, { size: 7, align: 'right', color: SOFT });
+  let y = partyBoxes(doc, K, a, 92, L, R) + 16;
+  // table
+  const cols = salik
+    ? [['#', 18, 'l'], ['Date & time', 70, 'l'], ['Plate', 52, 'l'], ['Gate · direction', 122, 'l'], ['Trip ID', 62, 'l'], ['Status', 40, 'l'], ['Amount', 38, 'r'], ['Admin', 34, 'r'], ['VAT 5%', 38, 'r'], ['Total', 57.28, 'r']]
+    : [['#', 18, 'l'], ['Date & time', 68, 'l'], ['Ticket', 58, 'l'], ['Plate', 46, 'l'], ['Offence · source', 112, 'l'], ['Status', 38, 'l'], ['Fine', 38, 'r'], ['RTA', 30, 'r'], ['Admin', 34, 'r'], ['VAT 5%', 34, 'r'], ['Total', 57.28, 'r']];
+  const xs = []; let x0 = L; cols.forEach(c => { xs.push(x0); x0 += c[1]; });
+  const px = i => cols[i][2] === 'r' ? xs[i] + cols[i][1] - 5 : xs[i] + 5;
+  const cell = (t, i, yy, opt = {}) => { doc.setFont('helvetica', opt.bold ? 'bold' : 'normal'); doc.setFontSize(opt.size || 7.3); let s2 = asc(String(t == null ? '' : t)); const mw = cols[i][1] - 8;
+    if (doc.getTextWidth(s2) > mw) { while (s2.length > 1 && doc.getTextWidth(s2 + '...') > mw) s2 = s2.slice(0, -1); s2 = s2.trimEnd() + '...'; }
+    T(s2, px(i), yy, { size: opt.size || 7.3, bold: opt.bold, align: cols[i][2] === 'r' ? 'right' : 'left', color: opt.color }); };
+  const head = () => { doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, 16, 'F'); cols.forEach((c, i) => cell(c[0], i, y + 11, { bold: true, size: 7, color: [255, 255, 255] })); y += 16; };
+  const BOTTOM = H - 46;
+  head();
+  const amt = r => salik ? [r.amount, r.admin_fee, r.vat, r.total] : [r.fine_amount, r.rta_fee, r.admin_fee, r.vat, r.total];
+  const stTxt = r => isPaid(r) ? 'Paid' : paidAmt(r) > 0.005 ? 'Part paid' : 'Unpaid';
+  // date and time as 06/05/2026 10:40 (local); the gate / offence wraps to 2 lines, nothing else is cut
+  const dtm = v => { const d = new Date(v); if (isNaN(d)) return d8(v); const q = n => String(n).padStart(2, '0'); return `${q(d.getDate())}/${q(d.getMonth() + 1)}/${d.getFullYear()} ${q(d.getHours())}:${q(d.getMinutes())}`; };
+  const wi = salik ? 3 : 4;
+  rows.forEach((r, k) => {
+    const base = salik ? [String(k + 1), dtm(r.trip_at), r.plate || '', [r.gate, r.direction].filter(Boolean).join(' · '), r.txn_id || '', stTxt(r)]
+      : [String(k + 1), dtm(r.fine_at), r.ticket_no || '', r.plate || '', [asc(r.offense || '').replace(/^[\s.\/·]+/, ''), r.source].filter(Boolean).join(' · '), stTxt(r)];
+    const wl = K.wrap(base[wi], cols[wi][1] - 8, 7.3).slice(0, 2), rh = 15 + (wl.length - 1) * 8.5;
+    if (y + rh > BOTTOM) { doc.addPage(); y = 40; head(); }
+    if (k % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, rh, 'F'); }
+    base.concat(amt(r).map(money)).forEach((t, i) => { if (i === wi) return; cell(t, i, y + 10.5, { bold: i === cols.length - 1, color: i === base.length - 1 ? (isPaid(r) ? [21, 128, 61] : [190, 24, 93]) : undefined }); });
+    wl.forEach((t, j) => cell(t, wi, y + 10.5 + j * 8.5));
+    y += rh;
+  });
+  if (!rows.length) { T(`No ${f === 'all' ? '' : f + ' '}${what} on this rental.`, L + 5, y + 14, { size: 8, color: SOFT }); y += 22; }
+  // totals row
+  const sums = rows.reduce((t, r) => amt(r).map((v, i) => t[i] + Number(v || 0)), amt({}).map(() => 0));
+  if (y + 18 > BOTTOM) { doc.addPage(); y = 40; head(); }
+  doc.setDrawColor(120, 125, 135); doc.setLineWidth(0.8); doc.line(L, y, R, y);
+  const nb = cols.length - sums.length;
+  cell(`Total · ${rows.length} ${rows.length === 1 ? what.slice(0, -1) : what}`, 1, y + 11.5, { bold: true, size: 7.6 });
+  sums.forEach((v, i) => cell(money(v), nb + i, y + 11.5, { bold: true, size: 7.6 }));
+  y += 22;
+  // summary
+  const tot = rows.reduce((t, r) => t + Number(r.total || 0), 0), pd = rows.reduce((t, r) => t + paidAmt(r), 0), due = tot - pd;
+  if (y + 70 > BOTTOM) { doc.addPage(); y = 40; }
+  const bx = R - 210;
+  [[`Total ${what} (incl. VAT)`, tot], ['Paid', pd]].forEach(r => { T(r[0], bx, y + 10, { size: 8.2, color: SOFT }); T(`AED ${money(r[1])}`, R - 5, y + 10, { size: 8.4, align: 'right' }); y += 14; });
+  doc.setFillColor(31, 42, 68); doc.rect(bx - 6, y, R - bx + 6, 20, 'F');
+  T('BALANCE DUE (AED)', bx, y + 13.5, { bold: true, size: 8.2, color: [255, 255, 255] }); T(money(due), R - 5, y + 13.5, { bold: true, size: 9.6, align: 'right', color: [255, 255, 255] });
+  y += 32;
+  T(salik ? 'Each Salik trip: toll amount + AED 1 admin fee + 5% VAT on both. Trips with no toll charged (AED 0) carry no fee.'
+          : 'Each fine: fine + RTA fee + admin fee (10% of fine + RTA fee) + 5% VAT on the admin fee.', L, Math.min(y, BOTTOM - 4), { size: 6.8, color: SOFT, max: R - L });
+  // footer on every page
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.setLineWidth(0.5); doc.line(L, H - 30, R, H - 30);
+    T(`${CO.name} · TRN ${CO.trn} · Tel ${CO.phone} · ${CO.email} · ${CO.web}`, L, H - 18, { size: 6.4, color: SOFT });
+    T(`${a.agreement_no || ''} · page ${i} / ${n}`, R, H - 18, { size: 6.4, align: 'right', color: SOFT }); }
+  doc.setProperties({ title: `${ttl[0]} ${a.agreement_no || ''}`, author: CO.name });
+  return doc;
+}
+
 /* ------------------------------ renewal e-mail ------------------------------ */
 const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // One e-mail layout for every customer e-mail (renewals, reminders, balances, closing, receipts …), the same as the
@@ -677,5 +789,5 @@ function eml(mail, inline, files) {
   return out.join('\r\n');
 }
 
-root.RaDocs = { TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+root.RaDocs = { trafficPdf, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

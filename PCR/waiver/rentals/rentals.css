@@ -372,3 +372,18 @@
 .ra-term-btns { display: flex; flex-direction: column; gap: 4px; }
 .ra-terms-act { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
 @media (max-width: 760px) { .ra-term { grid-template-columns: 22px minmax(0, 1fr) auto; } .ra-term textarea[dir="rtl"] { grid-column: 2; } }
+
+/* v67: Salik & Fines tab — unpaid / paid groups, scrolling lists, download menu */
+.ra-tr-grp { margin-top: 8px; }
+.ra-tr-gh { display: flex; align-items: center; gap: 8px; padding: 4px 2px 6px; font-size: 12.5px; }
+.ra-tr-gh .mono { color: var(--muted); font-size: 12px; }
+.ra-tr-grp .ra-tr-list { max-height: 264px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.ra-tr-none { display: block; padding: 2px 2px 4px; }
+details.ra-tr-paid { border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 12px; }
+details.ra-tr-paid > summary { cursor: pointer; list-style: none; user-select: none; border-radius: 8px; }
+details.ra-tr-paid > summary::-webkit-details-marker { display: none; }
+details.ra-tr-paid > summary:hover { background: var(--surface-3); }
+.ra-tr-caret { width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); margin: 0 6px 0 2px; transition: transform .15s; }
+details.ra-tr-paid[open] .ra-tr-caret { transform: rotate(45deg); }
+.panel h4 .dd { margin-right: 6px; }
+.panel h4 .dd-menu { min-width: 220px; font-weight: 500; text-transform: none; letter-spacing: 0; }
