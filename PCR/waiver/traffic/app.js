@@ -10,7 +10,7 @@
    ===================================================================== */
 (function (global) {
 'use strict';
-const { U, API, $, $$, icon, Toast, Modal, DataTable, Libs, Perms, Shell, Theme, ROOT } = global.PCR;
+const { U, API, $, $$, icon, Toast, Modal, DataTable, Libs, Perms, Shell, Theme, ROOT, Skel } = global.PCR;
 const esc = U.esc;
 const money = n => (Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -298,8 +298,8 @@ async function assignToRental(kind, ids, no) {
 const VIEWS = {
   fines: ['Traffic Fines', 'Dubai Police fines matched to the rental at the time of the fine'],
   'fines-invoices': ['Fine invoices', 'Invoices made for traffic fines'],
-  salik: ['Salik Trips', 'Salik toll trips matched to the rental at the time of the trip'],
-  'salik-invoices': ['Salik invoices', 'Invoices made for Salik trips'],
+  salik: ['Salik Trips', 'Salik toll trips and parking matched to the rental at that time'],
+  'salik-invoices': ['Salik invoices', 'Invoices made for Salik trips (SK-) and parking (PK-)'],
   imports: ['Import history', 'Every Dubai Police and Salik report uploaded'],
   settings: ['Settings', 'E-mail sender, Cc and signature for fine and Salik e-mails']
 };
@@ -322,6 +322,7 @@ async function route(force) {
   $('#pageTitle').textContent = VIEWS[v][0]; setPageSub(VIEWS[v][1]); Shell.title(VIEWS[v][0]);
   $('#importBtn').hidden = !(['fines', 'salik'].includes(v) && can(AREA[S.kind], 'import'));
   $('#importBtn span').textContent = S.kind === 'salik' ? 'Import Salik report' : 'Import fines report';
+  const rb = $('#robotBtn'); if (rb) { const was = rb.hidden; rb.hidden = !(v === 'salik' && can('tr.salik', 'import')); if (!rb.hidden && was) robotBadge(); }
   const el = $('#view-' + sec);
   try {
     if (v === 'fines' || v === 'salik') { if (!S.data[S.kind] || force) el.innerHTML = skeleton(); await load(S.kind, force); renderList(el, S.kind); }
@@ -345,7 +346,10 @@ function renderList(el, kind) {
   const sum = list => list.reduce((s, r) => s + Number(r.total || 0), 0);
   const st = S.stage[kind];
   const stages = [['review', 'Review'], ['assigned', 'To invoice'], ['invoiced', 'To e-mail'], ['emailed', 'E-mailed'], ...(S.scope[kind] === 'all' ? [['paid', 'Paid'], ['waived', 'Waived']] : []), ['all', 'All']];
-  const list = st === 'all' ? rows : rows.filter(r => r.status === st);
+  const svc = kind === 'salik' ? (S.svc || 'all') : 'all';
+  const inSvc = r => svc === 'all' || (svc === 'parking' ? r.service === 'parking' : r.service !== 'parking');
+  const list = (st === 'all' ? rows : rows.filter(r => r.status === st)).filter(inSvc);
+  const nPark = kind === 'salik' ? rows.filter(r => r.service === 'parking').length : 0;
   const synced = S.contractsSynced ? new Date(S.contractsSynced) : null;
   el.innerHTML = `
     <div class="kpis tr-kpis">
@@ -356,6 +360,7 @@ function renderList(el, kind) {
     </div>
     <div class="tr-bar">
       <div class="filter-chips" style="margin:0">${stages.map(([k, l]) => `<button class="fchip ${st === k ? 'active' : ''}" data-stage="${k}">${l}<i>${k === 'all' ? rows.length : of(k).length}</i></button>`).join('')}</div>
+      ${kind === 'salik' ? `<div class="filter-chips" style="margin:0">${[['all', 'Tolls + parking'], ['toll', 'Toll trips'], ['parking', 'Parking']].map(([k, l]) => `<button class="fchip ${svc === k ? 'active' : ''}" data-svc="${k}">${l}${k === 'parking' ? `<i>${nPark}</i>` : ''}</button>`).join('')}</div>` : ''}
       <span class="spacer"></span>
       <label class="tr-scope">${S.scope[kind] === 'all' ? `<input type="date" class="input input-sm" data-range="from" value="${esc(S.range[kind].from)}" title="From"><input type="date" class="input input-sm" data-range="to" value="${esc(S.range[kind].to)}" title="To">` : ''}
         <select class="select input-sm" data-scope><option value="open" ${S.scope[kind] === 'open' ? 'selected' : ''}>Open ${w[1]}</option><option value="all" ${S.scope[kind] === 'all' ? 'selected' : ''}>All, incl. paid (history)</option></select></label>
@@ -374,10 +379,10 @@ function renderList(el, kind) {
     { key: 'status', label: 'Status', html: statusCell, get: r => STATUS[r.status][0] }
   ] : [
     { key: 'trip_at', label: 'Date & time', html: r => `<span class="mono">${dmyhm(r.trip_at)}</span>`, get: r => r.trip_at || '' },
-    { key: 'gate', label: 'Toll gate', html: r => `${esc(r.gate)}<span class="tr-sub">${esc(r.direction)}</span>` },
+    { key: 'gate', label: 'Toll gate · parking', html: r => `${r.service === 'parking' ? '<span class="tr-svc">Parking</span>' : ''}${esc(r.gate)}<span class="tr-sub">${esc(r.direction)}</span>`, get: r => `${r.service === 'parking' ? 'Parking ' : ''}${r.gate}` },
     { key: 'plate_key', label: 'Plate', html: r => `<span class="tr-plate">${esc(r.plate_code)} ${esc(r.plate_no)}</span><span class="tr-sub">${esc(r.vehicle || r.plate_emirate)}</span>` },
     { key: 'customer_name', label: 'Customer · contract', html: custCell, get: r => `${r.customer_name} ${r.contract_no || ''}` },
-    { key: 'amount', label: 'Trip', align: 'right', numeric: true, html: r => money(r.amount), get: r => Number(r.amount) },
+    { key: 'amount', label: 'Amount', align: 'right', numeric: true, html: r => money(r.amount), get: r => Number(r.amount) },
     { key: 'total', label: 'To charge', align: 'right', numeric: true, html: r => `<b>${money(r.total)}</b>`, get: r => Number(r.total) },
     { key: 'txn_id', label: 'Transaction', html: r => `<span class="mono tr-sub" style="margin:0">${esc(r.txn_id)}</span>` },
     { key: 'status', label: 'Status', html: statusCell, get: r => STATUS[r.status][0] }
@@ -399,6 +404,7 @@ function renderList(el, kind) {
   }, true);
   el.onclick = async e => {
     const sg = e.target.closest('[data-stage]'); if (sg && !e.target.closest('#trTable')) { S.stage[kind] = sg.dataset.stage; renderList(el, kind); return; }
+    const sv = e.target.closest('[data-svc]'); if (sv) { S.svc = sv.dataset.svc; renderList(el, kind); return; }
     const a = e.target.closest('[data-act]');
     if (a && a.dataset.act === 'rematch') {
       try { const r = await API.call('tr_rematch_all', { p_kind: kind }); let pr = null; try { pr = await API.call('tr_process', { p_kind: kind }); } catch (e2) { /* billing needs the permission */ } await load(kind, true); renderList(el, kind);
@@ -441,7 +447,7 @@ const Panel = {
 async function openRecord(kind, id) {
   S.openId = id;
   const base = (S.data[kind] || []).find(r => r.id === id) || {};
-  Panel.open(`<div class="dr-head"><div class="dr-id"><span class="avatar">${icon(kind === 'fines' ? 'alert' : 'tag')}</span><div><h2>${esc(kind === 'fines' ? `Fine ${base.ticket_no}` : `Salik ${base.txn_id}`)}</h2><p><span class="skeleton" style="display:inline-block;height:11px;width:160px"></span></p></div></div><button class="icon-btn ghost close" data-close>${icon('x')}</button></div><div class="dr-body"><div class="skeleton" style="height:300px"></div></div>`);
+  Panel.open(`<div class="dr-head"><div class="dr-id"><span class="avatar">${icon(kind === 'fines' ? 'alert' : 'tag')}</span><div><h2>${esc(kind === 'fines' ? `Fine ${base.ticket_no}` : `${base.service === 'parking' ? 'Parking' : 'Salik'} ${base.txn_id}`)}</h2><p><span class="skeleton" style="display:inline-block;height:11px;width:160px"></span></p></div></div><button class="icon-btn ghost close" data-close>${icon('x')}</button></div><div class="dr-body"><div class="skeleton" style="height:300px"></div></div>`);
   let r;
   try { r = await API.call('tr_get', { p_kind: kind, p_id: id }); } catch (e) { Toast.err(e.message); return Panel.close(); }
   if (S.openId !== id) return;
@@ -457,10 +463,11 @@ function renderRecord(kind, r) {
   const locked = !!r.invoice_id;
   const breakdown = fines
     ? [['Fine amount', r.fine_amount], ['RTA fee', r.rta_fee], ['Admin fee 10%', r.admin_fee], ['VAT 5% of admin', r.vat]]
+    : r.service === 'parking' ? [['Parking amount', r.amount], ['Admin fee', r.admin_fee], ['VAT 5% of admin', r.vat]]
     : [['Trip amount', r.amount], ['Admin fee', r.admin_fee], ['VAT 5%', r.vat]];
   const html = `
     <div class="dr-head"><div class="dr-id"><span class="avatar">${icon(fines ? 'alert' : 'tag')}</span><div style="min-width:0">
-      <h2>${esc(fines ? `Fine ${r.ticket_no}` : `Salik trip ${r.txn_id}`)}</h2>
+      <h2>${esc(fines ? `Fine ${r.ticket_no}` : `${r.service === 'parking' ? 'Parking' : 'Salik trip'} ${r.txn_id}`)}</h2>
       <p><span class="tr-plate">${esc(r.plate_code)} ${esc(r.plate_no)}</span>${esc(r.vehicle || '')} · ${esc(dmyhm(fines ? r.fine_at : r.trip_at) || r.fine_when || '')}</p></div></div>
       <div class="dr-chips"><span class="chip ${s[1]}">${s[0]}</span><span class="chip ${m[1]}">${m[0]}</span>${r.invoice_no ? `<span class="chip t-violet plain mono">${esc(r.invoice_no)}</span>` : ''}${r.caryaati_invoice_no ? `<span class="chip t-slate plain">Caryaati inv ${esc(r.caryaati_invoice_no)}</span>` : ''}</div>
       <button class="icon-btn ghost close" data-close>${icon('x')}</button></div>
@@ -481,9 +488,11 @@ function renderRecord(kind, r) {
         ${!locked && edit ? `<div class="tr-assign"><input class="input input-sm" id="trCno" placeholder="CNo-000123 or contract no." value=""><button class="btn btn-sm" data-act="assign-no">Assign to rental</button>
           <button class="btn btn-sm ghost" data-act="near">Show contracts of this plate</button>${r.match_kind === 'manual' ? '<button class="btn btn-sm ghost" data-act="auto">Match automatically again</button>' : ''}</div><div id="trNear"></div>` : ''}
       </div>
-      <div class="panel"><h4>${icon('doc')}${fines ? 'Fine details' : 'Trip details'}</h4><dl class="kv">
+      <div class="panel"><h4>${icon('doc')}${fines ? 'Fine details' : r.service === 'parking' ? 'Parking details' : 'Trip details'}</h4><dl class="kv">
         ${fines ? `<dt>Source</dt><dd>${esc(r.source || '—')}</dd><dt>Violation</dt><dd>${esc(r.offense || '—')}</dd><dt>In the report</dt><dd>AED ${money(r.report_fee)} · ${r.rta_included ? 'includes the AED 20 RTA fee' : 'no RTA fee included'}${edit && !locked ? ` <button class="btn btn-xs ghost" data-act="rta">${r.rta_included ? 'No RTA fee' : 'Contains AED 20 RTA fee'}</button>` : ''}</dd>
           <dt>Ticket status</dt><dd>${esc(r.ticket_status || '—')}</dd>${r.booking_days ? `<dt>Booking days</dt><dd>${esc(r.booking_days)}</dd>` : ''}<dt>Traffic file</dt><dd>${esc(r.traffic_file_no || '—')}</dd>`
+          : r.service === 'parking'
+          ? `<dt>Parking</dt><dd>${esc(r.park_location)}${r.park_zone ? ' · ' + esc(r.park_zone) : ''}</dd><dt>Time in → out</dt><dd>${dmyhm(r.park_in) || '—'} → ${dmyhm(r.park_out) || '—'}${r.duration ? ' (' + esc(r.duration) + ')' : ''}</dd><dt>Tag</dt><dd class="mono">${esc(r.tag_no || '—')}</dd><dt>Deducted by Salik</dt><dd>AED ${money(r.amount)} (VAT included)</dd>`
           : `<dt>Toll gate</dt><dd>${esc(r.gate)} ${r.direction ? '(' + esc(r.direction) + ')' : ''}</dd><dt>Tag</dt><dd class="mono">${esc(r.tag_no || '—')}</dd><dt>Posted</dt><dd>${dmy(r.post_date)}</dd><dt>In the report</dt><dd>AED ${money(r.amount)} + VAT ${money(r.report_vat)}</dd>`}
         <dt>First imported</dt><dd>${new Date(r.first_seen_at).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</dd>${r.paid_at ? `<dt>Paid</dt><dd>${dmy(r.paid_at)} ${esc(r.paid_ref || '')}</dd>` : ''}
       </dl>${fines ? `<div class="tr-ticket"><canvas id="trTicket"></canvas></div>` : ''}</div>
@@ -644,7 +653,7 @@ async function emailInvoices(kind, invs) {
       const items = (inv.lines || []).map(l => kind === 'fines'
         ? { ref: l.ref, when: whenText(l.date) || l.when || '', plate: l.plate, amount: l.total }
         : { ref: l.ref, when: dmyhm(l.date), plate: l.plate, label: `${l.gate}${l.plate ? ' · ' + l.plate : ''}`, amount: l.total });
-      const d = { kind, name: inv.customer_name, contract: inv.contract_no || inv.agreement_no || '', total: inv.total, count: items.length, items, to: inv.email || '',
+      const d = { kind, parking: kind === 'salik' && /^PK-/.test(inv.invoice_no || ''), name: inv.customer_name, contract: inv.contract_no || inv.agreement_no || '', total: inv.total, count: items.length, items, to: inv.email || '',
         from: s.from, cc: String(s.cc || '').split(/[;,]/).map(x => x.trim()).filter(Boolean), sign: { name: s.sign_name, title: s.sign_title }, web: s.web, phone: s.phone, address: s.address };
       const atts = [{ name: `${inv.invoice_no} ${safe(inv.customer_name)}.pdf`, mime: 'application/pdf', bytes: new Uint8Array(global.TrDocs.invoicePdf(J, inv).output('arraybuffer')) }];
       if (kind === 'fines') {
@@ -653,7 +662,7 @@ async function emailInvoices(kind, invs) {
         atts.push({ name: `Fine ticket${fr.length > 1 ? 's' : ''} ${fr.map(r => r.ticket_no).join(', ').slice(0, 60)}.pdf`, mime: 'application/pdf', bytes: new Uint8Array(tk.output('arraybuffer')) });
       }
       const eml = global.TrDocs.makeEml(d, atts);
-      const blob = new Blob([eml], { type: 'message/rfc822' }), fname = `${kind === 'fines' ? 'Fines' : 'Salik'} ${inv.invoice_no} ${safe(inv.customer_name)}.eml`;
+      const blob = new Blob([eml], { type: 'message/rfc822' }), fname = `${kind === 'fines' ? 'Fines' : /^PK-/.test(inv.invoice_no || '') ? 'Parking' : 'Salik'} ${inv.invoice_no} ${safe(inv.customer_name)}.eml`;
       if (await helperOpen(blob, fname)) opened += 1; else { saveBlob(blob, fname); saved += 1; }
       await API.call('tr_update', { p_kind: kind, p_ids: inv.item_ids, p_action: 'emailed', p_data: { summary: `E-mail ${inv.invoice_no} prepared for ${inv.email || 'no recipient'}` } });
       if (invs.length > 1) await new Promise(r => setTimeout(r, 400));
@@ -725,13 +734,190 @@ function renderSettings(el) {
   const f = (k, label, wide) => `<label class="field ${wide ? 'tr-wide' : ''}"><span>${label}</span><input class="input" data-k="${k}" value="${esc(s[k] || '')}" ${editable ? '' : 'disabled'}></label>`;
   el.innerHTML = `<div class="card tr-settings"><h3>E-mails to customers</h3><p class="muted">Used in the fine and Salik e-mails. The e-mails open in Outlook as drafts (Outlook helper) — nothing is sent by itself.</p>
     <div class="tr-grid">${f('cc', 'Cc (separate with ;)', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('web', 'Website')}${f('phone', 'Phone')}${f('address', 'Address line', true)}${f('emirate', 'Emirate on the ticket plate')}</div>
-    <h3 style="margin-top:18px">Charges</h3><p class="muted">Fines: fine + RTA fee AED 20 (only Dubai Police and RTA parking fines, where the report amount already includes it) + admin fee 10% of (fine + RTA fee) + VAT 5% of the admin fee.<br>Salik: trip amount (without the report VAT) + admin fee AED 1.00 per trip + VAT 5% of (trip + admin fee).</p>
-    ${editable ? '<div style="margin-top:14px"><button class="btn btn-primary" id="trSaveSettings">Save settings</button></div>' : ''}</div>`;
+    <h3 style="margin-top:18px">Charges</h3><p class="muted">Fines: fine + RTA fee AED 20 (only Dubai Police and RTA parking fines, where the report amount already includes it) + admin fee 10% of (fine + RTA fee) + VAT 5% of the admin fee.<br>Salik: trip amount (without the report VAT) + admin fee AED 1.00 per trip + VAT 5% of (trip + admin fee).<br>Parking (Salik website): the parking amount Salik deducted (VAT already in it) + admin fee AED 1.00 + VAT 5% of the admin fee. An amount of AED 0 is not charged.</p>
+    ${editable ? '<div style="margin-top:14px"><button class="btn btn-primary" id="trSaveSettings">Save settings</button></div>' : ''}</div>${robotSettings()}`;
+  robotSettingsBind(el);
   const b = $('#trSaveSettings', el);
   if (b) b.onclick = async () => {
     const v = {}; $$('[data-k]', el).forEach(i => { v[i.dataset.k] = i.value.trim(); });
     try { S.settings = await API.call('tr_settings_save', { p_value: v }); Toast.ok('Settings saved'); } catch (e) { Toast.err(e.message); }
   };
+}
+
+/* ================================ Salik website robot: the Run button ================================ */
+// Run → the Edge Function "prs-salik" starts the robot (GitHub Actions). It signs in to the Salik website with the
+// saved Salik login, reads the toll trips (Excel report) and the parking (Non-Toll Transactions) and sends them to
+// PRS, where they are matched to the rentals and billed like an import. The page follows the run every few seconds.
+const ROBOT_PERIODS = [[1, 'Last 24 hours'], [3, 'Last 3 days'], [7, 'Last 7 days'], [30, 'Last 30 days']];
+const RUN_ST = { queued: ['Starting', 't-amber'], running: ['Running', 't-blue'], done: ['Done', 't-green'], failed: ['Stopped', 't-rose'] };
+const Robot = {
+  url() { return global.PCR.CONFIG.SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/prs-salik'; },
+  token() { return API.token || (API.loadSession() || {}).token || null; },
+  async post(body) {
+    let r; try { r = await fetch(this.url(), { method: 'POST', headers: { 'content-type': 'application/json', apikey: global.PCR.CONFIG.SUPABASE_KEY }, body: JSON.stringify({ ...body, token: this.token() }) }); }
+    catch (e) { throw new Error('The Salik robot cannot be reached. Check your connection.'); }
+    let j = {}; try { j = await r.json(); } catch (e) { /* */ }
+    if (r.status === 401 && /session/i.test(j.error || '')) { if (API.onExpired) API.onExpired(); }
+    if (!r.ok || j.error) throw new Error(r.status === 404 ? 'The Salik robot (Edge Function “prs-salik”) is not deployed yet — see Settings → Salik website.' : (j.error || `Salik robot error (${r.status})`));
+    return j;
+  },
+  status(run) { return API.call('tr_robot_status', { p_run: run || null }); },
+  active(st) { return (st.runs || []).find(r => r.status === 'queued' || r.status === 'running') || null; },
+  timer: null, watching: null, modalOpen: false
+};
+const runWhen = iso => iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+function runSummary(r) {
+  const x = r.result || {}, t = x.trips, p = x.parking, b = x.billed || [];
+  const parts = [];
+  if (t) parts.push(`Toll trips: <b>${t.new}</b> new${t.known ? ` · ${t.known} known` : ''}`);
+  if (p) parts.push(`Parking: <b>${p.new}</b> new${p.known ? ` · ${p.known} known` : ''}`);
+  if (r.status === 'done') parts.push(b.length ? `billed to <b>${new Set(b.map(i => i.agreement_id)).size}</b> rental account(s)` : 'nothing new to bill');
+  if (r.status === 'done' && x.review) parts.push(`<span class="tr-warn-t">${x.review} in Review</span>`);
+  return parts.join(' · ') || (r.status === 'failed' ? '' : esc(r.progress || ''));
+}
+function runChip(r) { const s = RUN_ST[r.status] || [r.status, 't-slate']; return `<span class="chip sm ${s[1]}">${s[0]}</span>`; }
+async function robotBadge() {
+  const b = $('#robotBtn'); if (!b || b.hidden) return;
+  try {
+    const st = await Robot.status(); const act = Robot.active(st);
+    b.classList.toggle('is-running', !!act); $('span', b).textContent = act ? 'Running…' : 'Run';
+    if (act && !Robot.timer) robotWatch(act.id);
+  } catch (e) { /* the Run dialog shows the error */ }
+}
+// follow a run (dialog open: every 3 s, closed: every 6 s); at the end: refresh the list and say what happened
+function robotWatch(id) {
+  clearTimeout(Robot.timer); Robot.watching = id;
+  const tick = async () => {
+    let st; try { st = await Robot.status(id); } catch (e) { Robot.timer = setTimeout(tick, 8000); return; }
+    const r = st.run;
+    if (Robot.modalOpen && $('#rbBody')) robotRender($('#rbBody').closest('.modal') || document, st);
+    if (r && (r.status === 'done' || r.status === 'failed')) {
+      Robot.timer = null; Robot.watching = null;
+      const b = $('#robotBtn'); if (b) { b.classList.remove('is-running'); $('span', b).textContent = 'Run'; }
+      if (r.status === 'done') {
+        S.data.salik = null; S.invoices.salik = null;
+        if (S.view === 'salik') { await load('salik', true); renderList($('#view-salik'), 'salik'); }
+        if (!Robot.modalOpen) Toast.ok('Salik website: finished', runSummary(r).replace(/<[^>]+>/g, ''));
+      } else if (!Robot.modalOpen) Toast.err('Salik website: the run stopped', r.error || '');
+      return;
+    }
+    Robot.timer = setTimeout(tick, Robot.modalOpen ? 3000 : 6000);
+  };
+  tick();
+}
+function robotLogin(st, back) {
+  const had = st && st.login;
+  return `<div class="rb-login"><h4>${icon('lock')}${had ? 'Change the Salik login' : 'Salik website login'}</h4>
+    <p class="muted">The username and password of the company account on <b>salik.ae</b>. Saved once and used for every Run — the password is encrypted and is never shown again; it can only be replaced.</p>
+    <div class="tr-grid"><label class="field"><span>Salik username</span><input class="input" id="rbUser" autocomplete="off" value="${esc(had ? st.login.username : '')}"></label>
+    <label class="field"><span>Salik password</span><div class="rb-pw"><input class="input" id="rbPass" type="password" autocomplete="new-password"><button type="button" class="icon-btn ghost" id="rbEye" title="Show">${icon('eye')}</button></div></label></div>
+    <div class="rb-actions">${back ? '<button class="btn" id="rbBack">Back</button>' : ''}<button class="btn btn-primary" id="rbSave">${icon('check')}Save login</button></div></div>`;
+}
+function robotRender(m, st) {
+  const body = $('#rbBody', m); if (!body) return;
+  const foot = $('#rbFoot', m);
+  if (!st.login) { body.innerHTML = robotLogin(st, false); if (foot) foot.innerHTML = '<button class="btn" data-close>Close</button>'; robotBind(m, st); return; }
+  const act = Robot.active(st), cur = st.run && Robot.watching === st.run.id ? st.run : null;
+  const login = `<div class="rb-acc">${icon('user')}<div><b>${esc(st.login.username)}</b><small class="muted">Salik login · saved ${runWhen(st.login.saved_at)}${st.login.saved_by ? ' by ' + esc(st.login.saved_by) : ''}</small></div><span class="spacer"></span>${st.can_run ? '<button class="btn btn-xs" id="rbChange">Change login</button>' : ''}</div>`;
+  let main;
+  const r = cur || act;
+  if (r && (r.status === 'queued' || r.status === 'running' || cur)) {
+    const log = (cur && cur.log) || [];
+    const done = r.status === 'done', failed = r.status === 'failed';
+    const b = (r.result && r.result.billed) || [];
+    main = `<div class="rb-run ${r.status}"><div class="rb-run-h">${runChip(r)}<b>Run #${r.id}</b><span class="muted">${esc(r.parts.map(p => p === 'trips' ? 'toll trips' : 'parking').join(' + '))} · ${esc((ROBOT_PERIODS.find(p => p[0] === r.days) || [0, `last ${r.days} days`])[1].toLowerCase())}</span><span class="spacer"></span>${!done && !failed ? '<span class="fv-spin"></span>' : ''}</div>
+      ${!done && !failed ? `<p class="rb-prog">${esc(r.progress || 'Starting the robot…')}</p>` : ''}
+      ${failed ? `<div class="notice rose">${icon('alert')}<span>${esc(r.error || 'The run stopped.')}</span></div>` : ''}
+      ${done ? `<p class="rb-sum">${runSummary(r)}</p>` : ''}
+      ${done && b.length ? `<div class="tr-pv"><table class="tr-tbl"><thead><tr><th>Rental</th><th>Customer</th><th>What</th><th class="r">Count</th><th>Invoice</th><th class="r">AED</th></tr></thead><tbody>
+        ${b.map(x => `<tr><td class="mono"><b>${esc(x.agreement_no)}</b></td><td>${esc(x.customer_name || '')}</td><td>${x.service === 'parking' ? 'Parking' : 'Toll trips'}</td><td class="r">${x.count}</td><td class="mono">${esc(x.invoice_no)}</td><td class="r"><b>${money(x.total)}</b></td></tr>`).join('')}</tbody>
+        <tfoot><tr><td colspan="3">${b.length} invoice(s)</td><td class="r">${b.reduce((t, x) => t + Number(x.count), 0)}</td><td></td><td class="r"><b>${money(b.reduce((t, x) => t + Number(x.total), 0))}</b></td></tr></tfoot></table></div>` : ''}
+      ${log.length ? `<details class="rb-log" ${!done ? 'open' : ''}><summary>Steps (${log.length})</summary><ol>${log.map(l => `<li><span class="mono">${new Date(l.at).toLocaleTimeString('en-GB')}</span>${esc(l.msg)}</li>`).join('')}</ol></details>` : ''}
+      ${(r.diag || []).length ? `<div class="rb-files"><span class="muted">Saved from the Salik page:</span>${r.diag.map(d => `<button class="btn btn-xs" data-diag="${esc(d)}" data-run="${r.id}">${icon(/screen/.test(d) ? 'eye' : 'download')}${esc(d.replace(/-/g, ' '))}</button>`).join('')}</div>` : ''}</div>`;
+  } else main = '';
+  const last = Number(localStorage.getItem('tr_rb_days')) || 7;
+  const form = !act ? `<div class="rb-form"><label class="field"><span>Period</span><select class="select" id="rbDays">${ROBOT_PERIODS.map(([d, l]) => `<option value="${d}" ${d === last ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="ra-chk"><input type="checkbox" id="rbTrips" checked>Toll trips</label><label class="ra-chk"><input type="checkbox" id="rbPark" checked>Parking</label>
+      <p class="muted rb-note">Trips and parking already in PRS are recognised by their transaction number and are not added or charged again — a longer period is safe. Each new one goes to the rental of that car at that moment and is billed to that customer's account (parking on its own PK- invoice).</p></div>` : '';
+  const hist = (st.runs || []).filter(x => !r || x.id !== r.id).slice(0, 8);
+  body.innerHTML = `${login}${main}${form}
+    ${hist.length ? `<div class="rb-hist"><h4>${icon('history')}Recent runs</h4>${hist.map(x => `<div class="rb-h"><span class="mono">#${x.id}</span>${runChip(x)}<span class="grow"><small>${runWhen(x.requested_at)} · ${esc(x.requested_name || x.requested_by)}</small><small class="muted">${x.status === 'failed' ? esc(x.error) : runSummary(x)}</small></span>${x.diag.length ? `<button class="btn btn-xs" data-open-run="${x.id}">Details</button>` : `<button class="btn btn-xs ghost" data-open-run="${x.id}">Details</button>`}</div>`).join('')}</div>` : ''}`;
+  if (foot) foot.innerHTML = `<button class="btn" data-close>Close</button>${act ? '<span class="muted rb-bg">You can close this — the run continues and the list updates when it finishes.</span>' : (st.can_run ? `<button class="btn btn-primary" id="rbGo">${icon('download')}Run now</button>` : '')}`;
+  robotBind(m, st);
+}
+function robotBind(m, st) {
+  $$('[data-close]', m).forEach(b => { b.onclick = () => Modal.close(); });
+  const eye = $('#rbEye', m); if (eye) eye.onclick = () => { const i = $('#rbPass', m); i.type = i.type === 'password' ? 'text' : 'password'; };
+  const back = $('#rbBack', m); if (back) back.onclick = () => robotRender(m, st);
+  const ch = $('#rbChange', m); if (ch) ch.onclick = () => { $('#rbBody', m).innerHTML = robotLogin(st, true); $('#rbFoot', m).innerHTML = '<button class="btn" data-close>Close</button>'; robotBind(m, st); $('#rbPass', m).focus(); };
+  const save = $('#rbSave', m);
+  if (save) save.onclick = async () => {
+    const u = $('#rbUser', m).value.trim(), p = $('#rbPass', m).value;
+    if (!u || !p) return Toast.warn('Enter the Salik username and password.');
+    save.disabled = true;
+    try { await Robot.post({ action: 'save_login', username: u, password: p }); Toast.ok('Salik login saved', 'It is used for every Run from now on.'); robotRender(m, await Robot.status(Robot.watching)); }
+    catch (e) { Toast.err(e.message); save.disabled = false; }
+  };
+  const go = $('#rbGo', m);
+  if (go) go.onclick = async () => {
+    const days = +$('#rbDays', m).value, parts = [$('#rbTrips', m).checked && 'trips', $('#rbPark', m).checked && 'parking'].filter(Boolean);
+    if (!parts.length) return Toast.warn('Tick toll trips, parking or both.');
+    try { localStorage.setItem('tr_rb_days', String(days)); } catch (e) { /* */ }
+    go.disabled = true; go.innerHTML = '<span class="fv-spin"></span>Starting…';
+    try {
+      const r = await Robot.post({ action: 'run', days, parts });
+      const b = $('#robotBtn'); if (b) { b.classList.add('is-running'); $('span', b).textContent = 'Running…'; }
+      Robot.watching = r.run.id; robotWatch(r.run.id);
+    } catch (e) { Toast.err(e.message); robotRender(m, await Robot.status().catch(() => st)); }
+  };
+  $$('[data-open-run]', m).forEach(b => { b.onclick = async () => { Robot.watching = +b.dataset.openRun; robotRender(m, await Robot.status(Robot.watching)); }; });
+  $$('[data-diag]', m).forEach(b => { b.onclick = async () => {
+    const which = b.dataset.diag, run = +b.dataset.run;
+    try {
+      const res = await API.call('tr_robot_diag', { p_run: run, p_which: which });
+      const blob = new Blob([await global.PCR.Files.bytes(res)], { type: res.mime || 'application/octet-stream' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = res.name || which; document.body.appendChild(a); a.click(); a.remove();
+    } catch (e) { Toast.err(e.message); }
+  }; });
+}
+async function robotOpen() {
+  Robot.modalOpen = true;
+  const m = Modal.open({ title: 'Get trips from the Salik website', sub: 'Toll trips and parking — read from salik.ae and billed to the rentals', size: 'wide',
+    body: `<div id="rbBody">${Skel.lines([52, 14, 14, 120])}</div>`, foot: '<div id="rbFoot" class="rb-foot"><button class="btn" data-close>Close</button></div>' });
+  const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden || !$('#rbBody')) { obs.disconnect(); Robot.modalOpen = false; } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'], subtree: true, childList: true });
+  try {
+    const st = await Robot.status(Robot.watching);
+    const act = Robot.active(st);
+    if (act && Robot.watching !== act.id) { Robot.watching = act.id; robotRender(m, await Robot.status(act.id)); robotWatch(act.id); return; }
+    robotRender(m, st);
+  } catch (e) { $('#rbBody', m).innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(/tr_robot_status|Could not find/i.test(e.message) ? 'Run migrations/SQL_042.sql in Supabase first.' : e.message)}</span></div>`; }
+}
+// Settings → Salik website: the login, and a check of the robot setup (Edge Function secrets)
+function robotSettings() {
+  if (!can('tr.salik', 'import')) return '';
+  return `<div class="card tr-settings" id="rbSet"><h3>Salik website (Run button)</h3>
+    <p class="muted">The Run button in Salik Trips signs in to salik.ae, reads the toll trips and the parking, and bills them like an import. It runs on GitHub Actions — the setup steps are in SALIK_ROBOT_SETUP.md (in the full source).</p>
+    <div id="rbSetBody">${Skel.lines(2)}</div></div>`;
+}
+async function robotSettingsBind(el) {
+  const box = $('#rbSetBody', el); if (!box) return;
+  const draw = async () => {
+    let st = null, su = null, err = '';
+    try { st = await Robot.status(); } catch (e) { err = e.message; }
+    try { su = await Robot.post({ action: 'setup' }); } catch (e) { err = err || e.message; }
+    const ok = (v, l, hint) => `<li class="${v ? 'ok' : 'no'}">${icon(v ? 'check' : 'x')}<b>${l}</b>${v ? '' : `<small class="muted">${hint}</small>`}</li>`;
+    box.innerHTML = `<div class="rb-acc">${icon('user')}<div>${st && st.login ? `<b>${esc(st.login.username)}</b><small class="muted">Salik login · saved ${runWhen(st.login.saved_at)} by ${esc(st.login.saved_by || '')}</small>` : '<b>No Salik login saved yet</b>'}</div><span class="spacer"></span><button class="btn btn-xs" id="rbSetLogin">${st && st.login ? 'Change login' : 'Enter login'}</button></div>
+      <ul class="rb-check">${su ? ok(su.github_token, 'GITHUB_TOKEN', 'Supabase → Edge Functions → Secrets') + ok(!!su.github_repo, 'GITHUB_REPO' + (su.github_repo ? ' · ' + esc(su.github_repo) : ''), 'owner/name of the website repository') + ok(su.robot_key, 'PRS_ROBOT_KEY', 'the same value in Supabase secrets and in GitHub → Settings → Secrets → Actions') : `<li class="no">${icon('x')}<b>${esc(err || 'Not checked')}</b></li>`}</ul>
+      <div class="rb-actions"><button class="btn btn-xs" id="rbKey">${icon('key')}Make a robot key</button><button class="btn btn-xs" id="rbRecheck">${icon('refresh')}Check again</button></div><div id="rbKeyOut"></div>`;
+    $('#rbSetLogin', box).onclick = () => robotOpen().then(() => { const b = $('#rbChange'); if (b) b.click(); });
+    $('#rbRecheck', box).onclick = () => { box.innerHTML = Skel.lines(2); draw(); };
+    $('#rbKey', box).onclick = () => {
+      const a = new Uint8Array(30); crypto.getRandomValues(a); const k = Array.from(a, x => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'[x % 57]).join('');
+      $('#rbKeyOut', box).innerHTML = `<div class="rb-key"><code>${k}</code><button class="btn btn-xs" id="rbCopy">${icon('copy')}Copy</button></div><small class="muted">Save this same value as PRS_ROBOT_KEY in Supabase (Edge Functions → Secrets) and in GitHub (Settings → Secrets and variables → Actions). It is not stored here.</small>`;
+      $('#rbCopy', box).onclick = () => { navigator.clipboard.writeText(k).then(() => Toast.ok('Copied')); };
+    };
+  };
+  draw();
 }
 
 /* ================================ boot ================================ */
@@ -757,6 +943,7 @@ async function boot() {
   $('#menuBtn').addEventListener('click', () => $('#app').classList.toggle('menu-open'));
   $('#nav').addEventListener('click', () => $('#app').classList.remove('menu-open'));
   $('#importBtn').addEventListener('click', () => $('#fileIn').click());
+  const rbb = $('#robotBtn'); if (rbb) rbb.addEventListener('click', () => robotOpen());
   $('#fileIn').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importFile(f); });
   await route();
   const b = $('#boot'); if (b) { b.classList.add('out'); setTimeout(() => b.remove(), 350); }

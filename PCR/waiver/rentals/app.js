@@ -306,7 +306,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=69', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=70', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -641,7 +641,7 @@ async function renderCal(el) {
 
 /* =============================== v42: ledger · receipts · editing · messages =============================== */
 const HEADS = [['rent', 'Rent'], ['delivery', 'Delivery'], ['pickup', 'Pick-up / collection'], ['insurance', 'CDW & waivers'], ['extras', 'Extras'], ['fuel', 'Fuel'],
-  ['mileage', 'Excess mileage'], ['damages', 'Damages'], ['cleaning', 'Cleaning'], ['other', 'Other charges'], ['salik', 'Salik'], ['fines', 'Traffic fines']];
+  ['mileage', 'Excess mileage'], ['damages', 'Damages'], ['cleaning', 'Cleaning'], ['other', 'Other charges'], ['salik', 'Salik & parking'], ['fines', 'Traffic fines']];
 // invoice categories added by users (SQL_033, shared by all): head key "ct<id>"
 const CT = { list: [], p: null };
 const ctLoad = (fresh) => { if (fresh || !CT.p) CT.p = API.call('ra_charge_types').then(l => { CT.list = l || []; return CT.list; }).catch(() => CT.list); return CT.p; };
@@ -674,7 +674,7 @@ function ledgerOf(x, kind) {
     [['fine', 'fines', x.fines || []], ['salik', 'salik', x.salik || []]].forEach(([ik, hk, list]) => list.filter(f => !['waived', 'cancelled'].includes(f.status)).forEach(f => {
       const pd = posted.filter(p => p.item_kind === ik && p.item_id === f.id).reduce((s, p) => s + Number(p.amount), 0);
       const paidOutside = f.status === 'paid' && pd < Number(f.total) - 0.005;   // paid / settled in Traffic Fines / Salik Trips
-      const row = { item: f, ik, label: ik === 'fine' ? `Fine ${f.ref || ''}` : `Salik ${f.gate || ''}`, detail: ik === 'fine' ? `${dmyhm(f.at)} · ${f.offense || ''}` : dmyhm(f.at), net: Number(f.total), vat: 0, paid: paidOutside ? Number(f.total) : pd, outside: paidOutside };
+      const row = { item: f, ik, label: ik === 'fine' ? `Fine ${f.ref || ''}` : `${/^PK-/.test(String(f.ref || '')) ? 'Parking' : 'Salik'} ${f.gate || ''}`, detail: ik === 'fine' ? `${dmyhm(f.at)} · ${f.offense || ''}` : dmyhm(f.at), net: Number(f.total), vat: 0, paid: paidOutside ? Number(f.total) : pd, outside: paidOutside };
       heads[hk].rows.push(row); heads[hk].charged += row.net; heads[hk].paid += row.paid; items.push(row);
     }));
   }
@@ -731,7 +731,7 @@ function ledgerPanel(x, kind, opts = {}) {
     <div class="ra-ledger">${sections.join('')}</div>
     <p class="muted ra-note">Open a category to see its invoices and payments. Every change (edit, reversal, deletion) needs a reason and is kept with the old values; deleted items are hidden, not erased.</p>`;
 }
-// Salik & Fines tab: "Select all not paid"
+// Tolls, Parking & Fines tab: "Select all not paid"
 document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.trall; if (k) $$(`[data-trsel="${k}"]:not(:disabled)`).forEach(c => { c.checked = e.target.checked; }); });
 // ---- security deposit ⇄ deposit waiver after finalising (SQL_033) ----
 const hasWaiver = x => (x.extras || []).some(e => /w(?:ai|ie|ia)ver/i.test(e.label || '') && Number(e.amount) > 0)
@@ -919,11 +919,11 @@ async function receiveDialog(x, kind, after) {
   const L = ledgerOf(x, kind), me = (S.me && (S.me.full_name || S.me.username)) || '';
   const rows = [];
   L.invs.filter(i => i.status === 'issued').forEach(i => { const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal > 0.005) { const hs = [...new Set((i.lines || []).map(l => headName(lineHead(l, i))))]; rows.push({ g: 'inv', kind: 'rent', invoice_id: i.id, renewal_id: i.renewal_id || null, head: Number(i.total) < 0 ? 'Credit note' : hs.join(' + ') || 'Invoice', desc: `${i.period_from ? `${dmy(i.period_from)} – ${dmy(i.period_to)} · ` : ''}${(i.lines || []).map(l => l.label).slice(0, 2).join(', ')}`, doc: i.invoice_no, bal }); } });
-  L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ g: r.ik === 'fine' ? 'fine' : 'salik', kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : 'Salik', desc: `${r.label} · ${r.detail}`, doc: r.item.ref || '', bal }); });
+  L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ g: r.ik === 'fine' ? 'fine' : /^PK-/.test(String(r.item.ref || '')) ? 'parking' : 'salik', kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : /^PK-/.test(String(r.item.ref || '')) ? 'Parking' : 'Salik', desc: `${r.label} · ${r.detail}`, doc: r.item.ref || '', bal }); });
   rows.push({ g: 'other', kind: 'deposit', head: 'Security deposit', desc: 'Deposit received', doc: '', bal: null });
   if (kind === 'agreement' && L.deposit > 0.005) rows.push({ g: 'other', kind: 'deposit_refund', head: 'Deposit refund', desc: `Refund of the deposit held (AED ${money(L.deposit)}) — money going out`, doc: '', bal: L.deposit });
   rows.push({ g: 'other', kind: 'advance', head: 'Advance / on account', desc: 'Not for a specific invoice yet', doc: '', bal: null });
-  const GROUPS = [['inv', 'Invoices'], ['salik', 'Salik trips'], ['fine', 'Traffic fines'], ['other', 'Deposit & advance']];
+  const GROUPS = [['inv', 'Invoices'], ['salik', 'Salik trips'], ['parking', 'Parking'], ['fine', 'Traffic fines'], ['other', 'Deposit & advance']];
   const parts = [{ method: 'card', amount: '', auto: true }];
   const partHtml = (p, k) => `<div class="ra-part" data-part="${k}">
       <label class="field"><span>${parts.length > 1 ? `Method ${k + 1}` : 'Payment method'}</span><select class="select" data-pm="${k}">${PAY_METHODS.map(([v, l]) => `<option value="${v}" ${p.method === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -1209,7 +1209,10 @@ function dueRows(L, acc) {
   const rows = [];
   L.invs.filter(i => i.status === 'issued').forEach(i => { const b = r2(Number(i.total) - L.paidInv(i.id)); if (b > 0.005) rows.push([`${esc(i.invoice_no)} · ${esc(headName(i.head || 'rent'))}${i.period_from ? `<br><small style="color:#5B6476">${D().dt(i.period_from)} – ${D().dt(i.period_to)}</small>` : ''}`, 'AED ' + money(b)]); });
   const open = ik => L.items.filter(r => r.ik === ik && r.net - r.paid > 0.005 && !r.outside);
-  const sk = open('salik'), fn = open('fine');
+  const isPkR = r => /^PK-/.test(String(r.item.ref || ''));
+  const sk = open('salik').filter(r => !isPkR(r)), pk = open('salik').filter(isPkR), fn = open('fine');
+  if (pk.length) { const ts = pk.map(r => r.item.at).filter(Boolean).sort();
+    rows.push([`Parking · ${pk.length}<br><small style="color:#5B6476">${D().dt(ts[0])} – ${D().dt(ts[ts.length - 1])} · paid through Salik + admin + VAT</small>`, 'AED ' + money(pk.reduce((t, r) => t + r.net - r.paid, 0))]); }
   if (sk.length) { const ts = sk.map(r => r.item.at).filter(Boolean).sort(), det = acc ? (acc.salik || []).filter(s => sk.some(r => r.item.id === s.id)) : [];
     const sum = k => money(det.reduce((t, r) => t + Number(r[k] || 0), 0));
     rows.push([`Salik · ${sk.length} trip${sk.length === 1 ? '' : 's'}<br><small style="color:#5B6476">${D().dt(ts[0])} – ${D().dt(ts[ts.length - 1])}${det.length ? ` · trips ${sum('amount')} + admin ${sum('admin_fee')} + VAT ${sum('vat')}` : ''}</small>`, 'AED ' + money(sk.reduce((t, r) => t + r.net - r.paid, 0))]); }
@@ -2007,7 +2010,7 @@ async function openAgr(id, tab = 'overview') {
   if (S.openId !== id) return;   // closed (or another opened) while loading
   const bal = balOf(a), open = a.status === 'open', ren = a.pending_renewal;
   if (['handover', 'customer', 'notes'].includes(tab)) tab = 'overview';
-  const tabs = [['overview', 'Overview'], ['files', 'Files', Number(a.att_count) || 0], ['renewals', 'Renewals', (a.renewals || []).length], ['vehicle', 'Vehicle', (a.exchanges || []).length], ['fines', 'Salik & Fines', (a.fines || []).length + (a.salik || []).length],
+  const tabs = [['overview', 'Overview'], ['files', 'Files', Number(a.att_count) || 0], ['renewals', 'Renewals', (a.renewals || []).length], ['vehicle', 'Vehicle', (a.exchanges || []).length], ['fines', 'Tolls, Parking & Fines', (a.fines || []).length + (a.salik || []).length],
     ['money', 'Ledger', (a.invoices || []).filter(i => i.status === 'issued').length], ['condition', 'Condition'], ['history', 'History', (a.versions || []).length]];
   const dr = Panel.open(Panel.head(`${esc(a.agreement_no)} <small class="muted">v${a.version}</small>`, `${esc(a.customer.name)}${a.company ? ' · ' + esc(a.company.name) : ''} · <span class="ra-plate">${esc(a.vehicle.plate)}</span>${esc([a.vehicle.make, a.vehicle.model, a.vehicle.model_year].filter(Boolean).join(' '))}`,
     `<span class="chip ${({ open: 't-teal', closed: 't-slate', cancelled: 't-rose' })[a.status]}">${a.status}</span>${catChip(a.category)}${open && parseTs(a.close_at) < new Date() ? '<span class="chip t-rose">overdue</span>' : ''}${ren ? '<span class="chip t-amber">renewal waiting for payment</span>' : ''}${bal > 0.005 ? `<span class="chip t-rose">balance AED ${money(bal)}</span>` : '<span class="chip t-green">settled</span>'}`) +
@@ -2056,9 +2059,10 @@ async function openAgr(id, tab = 'overview') {
       if (act === 'close') return closeForm(a);
       if (act === 'addinv') return extraInvoice(a);
       if (act === 'trtake') {
-        const kind = e.target.closest('[data-a]').dataset.kind, ids = $$(`[data-trsel="${kind}"]:checked`, body).map(c => Number(c.value));
-        if (!ids.length) return Toast.warn(`Tick the ${kind === 'salik' ? 'trips' : 'fines'} to take off first.`);
-        const v = await ask(`Take ${ids.length} ${kind === 'salik' ? 'Salik trip(s)' : 'fine(s)'} off ${esc(a.agreement_no)}`, `<p class="muted" style="margin:0 0 8px">They leave this customer's account and go back to Review in ${kind === 'salik' ? 'Salik Trips' : 'Traffic Fines'}, where you assign them to the right rental (they are billed there). Their invoice here is voided and re-made for the others.</p><label class="field"><span>Reason *</span><input class="input" name="reason" placeholder="e.g. vehicle exchange entered late — belongs to the next customer"></label>`, 'Take off');
+        const grp = e.target.closest('[data-a]').dataset.kind, kind = grp === 'parking' ? 'salik' : grp, ids = $$(`[data-trsel="${grp}"]:checked`, body).map(c => Number(c.value));
+        const wd = { salik: ['trips', 'Salik trip(s)', 'Salik Trips'], parking: ['parkings', 'parking(s)', 'Salik Trips'], fines: ['fines', 'fine(s)', 'Traffic Fines'] }[grp] || ['items', 'item(s)', 'Traffic'];
+        if (!ids.length) return Toast.warn(`Tick the ${wd[0]} to take off first.`);
+        const v = await ask(`Take ${ids.length} ${wd[1]} off ${esc(a.agreement_no)}`, `<p class="muted" style="margin:0 0 8px">They leave this customer's account and go back to Review in ${wd[2]}, where you assign them to the right rental (they are billed there). Their invoice here is voided and re-made for the others.</p><label class="field"><span>Reason *</span><input class="input" name="reason" placeholder="e.g. vehicle exchange entered late — belongs to the next customer"></label>`, 'Take off');
         if (!v) return; if (!String(v.reason || '').trim()) return Toast.err('Enter the reason.');
         const r = await API.call('tr_unassign', { p_kind: kind, p_ids: ids, p_reason: v.reason });
         Toast.ok(`${r.updated} taken off — back in Review`, (r.invoices || []).map(i => i.new ? `${i.voided} → ${i.new}` : `${i.voided} voided`).join(', '));
@@ -2120,25 +2124,29 @@ function agTab(a, k) {
     const st = x => { const v = ST[x] || [x, 't-slate']; return `<span class="chip sm ${v[1]}">${v[0]}</span>`; };
     const can2 = S.can.edit && a.status !== 'cancelled';
     const isDone = x => ['paid', 'waived', 'cancelled'].includes(x.status);
+    const isPk = x => /^PK-/.test(String(x.ref || x.txn_id || ''));
+    const WORD = { salik: ['trip', 'Salik trip', 'Salik Trips', 'trips'], parking: ['parking', 'parking', 'Salik Trips (Parking)', 'parkings'], fines: ['fine', 'fine', 'Traffic Fines', 'fines'] };
     const rowHtml = (kind, x, line) => `<label class="ra-tr-row ${isDone(x) ? 'is-done' : ''}">${can2 && !isDone(x) ? `<input type="checkbox" data-trsel="${kind}" value="${x.id}">` : ''}<span class="grow">${line(x)}</span>${st(x.status)}<b class="mono">${money(x.total)}</b></label>`;
     // unpaid open on top (scrolls), paid / waived below in a closed group (opens on click)
     const list = (kind, rows, line) => {
       const newest = rows.slice().reverse(), open = newest.filter(x => !isDone(x)), done = newest.filter(isDone);
       const due = open.reduce((t, x) => t + Number(x.total), 0), paidSum = done.filter(x => x.status === 'paid').reduce((t, x) => t + Number(x.total), 0);
-      const word = kind === 'salik' ? 'trip' : 'fine';
-      if (!rows.length) return `<small class="muted">No ${kind === 'salik' ? 'Salik trip' : 'fine'} on this rental.</small>`;
+      const word = WORD[kind][0];
+      if (!rows.length) return `<small class="muted">No ${WORD[kind][1]} on this rental.</small>`;
       return `<div class="ra-tr-sum"><span><b>${rows.length}</b> ${word}(s)</span><span>AED <b>${money(rows.reduce((t, x) => t + Number(x.total), 0))}</b></span><span class="${due > 0.005 ? 'ra-due' : 'ra-okc'}">${open.length} not paid · AED ${money(due)}</span><span class="ra-okc">${done.length} paid · AED ${money(paidSum)}</span></div>
         <div class="ra-tr-grp"><div class="ra-tr-gh"><b>Unpaid</b><span class="chip sm ${open.length ? 't-rose' : 't-green'}">${open.length}</span><span class="spacer"></span><span class="mono">AED ${money(due)}</span></div>
           ${open.length ? `<div class="ra-tr-list">${open.map(x => rowHtml(kind, x, line)).join('')}</div>` : `<small class="muted ra-tr-none">Nothing unpaid.</small>`}</div>
-        ${open.length && can2 ? `<div class="ra-tr-bar"><label class="ra-chk"><input type="checkbox" data-trall="${kind}">Select all not paid</label><span class="spacer"></span><button class="btn btn-xs" data-a="trtake" data-kind="${kind}" title="Wrong customer — e.g. the vehicle exchange was entered late. It goes back to Review in ${kind === 'salik' ? 'Salik Trips' : 'Traffic Fines'}, where you assign it to the right rental.">${icon('out')}Take off this rental</button></div>` : ''}
+        ${open.length && can2 ? `<div class="ra-tr-bar"><label class="ra-chk"><input type="checkbox" data-trall="${kind}">Select all not paid</label><span class="spacer"></span><button class="btn btn-xs" data-a="trtake" data-kind="${kind}" title="Wrong customer — e.g. the vehicle exchange was entered late. It goes back to Review in ${WORD[kind][2]}, where you assign it to the right rental.">${icon('out')}Take off this rental</button></div>` : ''}
         ${done.length ? `<details class="ra-tr-grp ra-tr-paid"><summary class="ra-tr-gh"><b>Paid</b><span class="chip sm t-green">${done.length}</span><span class="spacer"></span><span class="mono">AED ${money(paidSum)}</span><span class="ra-tr-caret"></span></summary>
           <div class="ra-tr-list">${done.map(x => rowHtml(kind, x, line)).join('')}</div></details>` : ''}`;
     };
-    const dl = kind => (kind === 'salik' ? (a.salik || []) : (a.fines || [])).length ? `<div class="dd" data-dd><button class="btn btn-xs" type="button" data-a="trdl">${icon('download')}Download PDF ▾</button><div class="dd-menu">
-        <button type="button" data-trpdf="${kind}" data-f="all">All ${kind === 'salik' ? 'trips' : 'fines'} (paid and unpaid)</button><button type="button" data-trpdf="${kind}" data-f="paid">Paid only</button><button type="button" data-trpdf="${kind}" data-f="unpaid">Unpaid only</button></div></div>` : '';
-    return `<div class="panel"><h4>${icon('tag')}Salik trips<span class="spacer"></span>${dl('salik')}<a class="btn btn-xs" href="../traffic/#/salik" target="_blank" rel="noopener">Salik Trips ↗</a></h4>${list('salik', a.salik || [], x => `<span class="mono">${dmyhm(x.at)}</span> · ${esc(x.gate || '')}`)}</div>
+    const tolls = (a.salik || []).filter(x => !isPk(x)), parks = (a.salik || []).filter(isPk);
+    const dl = kind => (kind === 'salik' ? tolls : kind === 'parking' ? parks : (a.fines || [])).length ? `<div class="dd" data-dd><button class="btn btn-xs" type="button" data-a="trdl">${icon('download')}Download PDF ▾</button><div class="dd-menu">
+        <button type="button" data-trpdf="${kind}" data-f="all">All ${WORD[kind][3]} (paid and unpaid)</button><button type="button" data-trpdf="${kind}" data-f="paid">Paid only</button><button type="button" data-trpdf="${kind}" data-f="unpaid">Unpaid only</button></div></div>` : '';
+    return `<div class="panel"><h4>${icon('tag')}Salik toll trips<span class="spacer"></span>${dl('salik')}<a class="btn btn-xs" href="../traffic/#/salik" target="_blank" rel="noopener">Salik Trips ↗</a></h4>${list('salik', tolls, x => `<span class="mono">${dmyhm(x.at)}</span> · ${esc(x.gate || '')}`)}</div>
+      <div class="panel"><h4>${icon('car')}Parking<span class="spacer"></span>${dl('parking')}</h4>${list('parking', parks, x => `<span class="mono">${dmyhm(x.at)}</span> · ${esc(x.gate || '')}<small class="muted" style="display:block">${esc(x.ref || '')}</small>`)}</div>
       <div class="panel"><h4>${icon('alert')}Traffic fines<span class="spacer"></span>${dl('fines')}<a class="btn btn-xs" href="../traffic/#/fines" target="_blank" rel="noopener">Traffic Fines ↗</a></h4>${list('fines', a.fines || [], x => `<b class="mono">${esc(x.ref)}</b> · <span class="mono">${dmyhm(x.at)}</span><small class="muted" style="display:block">${esc(x.source || '')}${x.offense ? ' · ' + esc(x.offense) : ''}</small>`)}</div>
-      <p class="muted ra-note">Every Salik / fines upload puts each trip and fine on the rental of that car at that moment and bills it to this account automatically (one Salik / fine invoice per upload). A trip on the old car before a vehicle exchange counts too. Wrong one? Tick it and use “Take off this rental”: it goes back to Review in Salik Trips / Traffic Fines, to be assigned to the right rental.</p>`;
+      <p class="muted ra-note">Every Salik / fines upload and every Run from the Salik website puts each trip, parking and fine on the rental of that car at that moment and bills it to this account automatically (one Salik / fine invoice per upload). A trip on the old car before a vehicle exchange counts too. Wrong one? Tick it and use “Take off this rental”: it goes back to Review in Salik Trips / Traffic Fines, to be assigned to the right rental.</p>`;
   }
   return `<div class="panel"><h4>${icon('doc')}Agreement versions</h4>${(a.versions || []).slice().reverse().map(v => `<div class="mini-item"><div class="grow"><b>Version ${v.version}</b> · ${esc(v.reason)}<small class="muted" style="display:block">${when(v.at)} · ${esc(v.username || '')}</small></div><button class="btn btn-xs" data-ver="${v.version}">${icon('print')}PDF</button></div>`).join('')}</div>
     <div class="panel"><h4>${icon('history')}Activity</h4>${timeline(a.events)}</div>`;
@@ -2219,7 +2227,7 @@ async function mailRenewals(sel) {
 // which documents go with the billing e-mail (the choice is remembered on this computer)
 const BILL_ATT = [['summary', 'Billing summary', 'one line per invoice; Salik trips and traffic fines as one line each (from – to, amount, admin fee, VAT)', true, true],
   ['renewal', 'Renewal tax invoice', 'the RI- invoice of the new period', true], ['invoices', 'Other open tax invoices', 'each open rental invoice (delivery, damage, cleaning…) as its own PDF', false],
-  ['salik', 'Salik trips report', 'every trip with date, time, gate, admin fee and VAT — when there are Salik trips', true], ['fines', 'Traffic fine tickets', 'each fine ticket with the charge — when there are fines', true],
+  ['salik', 'Salik trips & parking reports', 'every trip / parking with date, time, gate or location, admin fee and VAT — when there are any', true], ['fines', 'Traffic fine tickets', 'each fine ticket with the charge — when there are fines', true],
   ['statement', 'Statement of account', 'the full ledger of the rental', false], ['agreement', 'Rental agreement (renewal)', 'the agreement with the new period', true]];
 function billingAttachDialog(n) {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('ra_bill_att') || '{}'); } catch (e) { /* */ }
@@ -2248,12 +2256,14 @@ async function mailRenewal(a, ren, quiet, att) {
   const m = D().renewalEmail(a, ren, inv, s, { sign: global.PCRMailSig ? PCRMailSig.sign() : null, totalDue: bal > 0.005 ? bal : ren.total, pay: pg ? payCta(pg, money(bal > 0.005 ? bal : ren.total)) : null,
     cards: others.length ? [{ title: 'Other open charges on this rental', rows: others, total: ['Total due incl. renewal', 'AED ' + money(bal)] }] : [] });
   const pdf = d => new Uint8Array(d.output('arraybuffer')), files = [];
-  const hasSk = acc && (acc.salik || []).some(x => !['paid', 'waived', 'cancelled'].includes(x.status)), hasFn = acc && (acc.fines || []).some(x => !['paid', 'waived', 'cancelled'].includes(x.status));
+  const pkX = x => /^PK-/.test(String(x.txn_id || ''));
+  const hasSk = acc && (acc.salik || []).some(x => !pkX(x) && !['paid', 'waived', 'cancelled'].includes(x.status)), hasPk = acc && (acc.salik || []).some(x => pkX(x) && !['paid', 'waived', 'cancelled'].includes(x.status)), hasFn = acc && (acc.fines || []).some(x => !['paid', 'waived', 'cancelled'].includes(x.status));
   files.push({ name: `${a.agreement_no} billing summary.pdf`, mime: 'application/pdf', bytes: pdf(D().billingPdf(J, a, { logo: lg, arabic: ar, ledger: L, account: acc, renewal: ren, renInv: inv, pay: ln ? { url: ln.link_url } : null })) });
   if (att.renewal && inv) files.push({ name: `${inv.invoice_no} renewal invoice.pdf`, mime: 'application/pdf', bytes: pdf(D().invoicePdf(J, inv, a, { logo: lg, arabic: ar, deposit: depOf(a) })) });
   if (att.invoices) L.invs.filter(i => i.status === 'issued' && (!inv || i.id !== inv.id) && Number(i.total) - L.paidInv(i.id) > 0.005)
     .forEach(i => files.push({ name: `${i.invoice_no} invoice.pdf`, mime: 'application/pdf', bytes: pdf(D().invoicePdf(J, i, a, { logo: lg, arabic: ar, paid: L.paidInv(i.id), deposit: depOf(a) })) }));
   if (att.salik && hasSk) files.push({ name: `${a.agreement_no} Salik trips.pdf`, mime: 'application/pdf', bytes: pdf(D().trafficPdf(J, a, { kind: 'salik', filter: 'unpaid', account: acc, logo: lg, arabic: ar })) });
+  if (att.salik && hasPk) files.push({ name: `${a.agreement_no} parking.pdf`, mime: 'application/pdf', bytes: pdf(D().trafficPdf(J, a, { kind: 'parking', filter: 'unpaid', account: acc, logo: lg, arabic: ar })) });
   if (att.fines && hasFn) files.push({ name: `${a.agreement_no} traffic fines (tickets).pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'fines', pay: ln ? { url: ln.link_url } : null })) });
   if (att.statement) files.push({ name: `${a.agreement_no} statement of account.pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, ledger: L, account: acc, pay: ln ? { url: ln.link_url } : null })) });
   if (att.agreement) files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, Object.assign(await agrOpts(a), { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar })).doc.output('arraybuffer')) });
@@ -2440,7 +2450,7 @@ async function closeForm(a) {
     <div class="panel"><h4>${icon('receipt')}Closing charges <span class="spacer"></span><small class="muted">suggested from the agreement terms — check and change</small></h4><div id="clLines"></div>
       <div class="ra-presets">${['Damage', 'Cleaning', 'Smoking (min. AED 500)', 'Lost key', 'Early termination', 'Other'].map(p => `<button type="button" class="ra-preset" data-add="${p}">+ ${p}</button>`).join('')}</div></div>
     <div class="panel" id="clSum"></div>
-    <div class="panel"><h4>${icon('alert')}Fines &amp; Salik</h4><p class="muted" style="margin:0">${(a.fines || []).length} fine(s) and ${(a.salik || []).length} Salik trip(s) are assigned to this agreement so far (billed from Traffic Fines / Salik Trips). Fines and trips reported later are still matched to this agreement by date and time.</p></div></div>`,
+    <div class="panel"><h4>${icon('alert')}Tolls, parking &amp; fines</h4><p class="muted" style="margin:0">${(a.fines || []).length} fine(s), ${(a.salik || []).filter(x => !/^PK-/.test(String(x.ref || ''))).length} Salik trip(s) and ${(a.salik || []).filter(x => /^PK-/.test(String(x.ref || ''))).length} parking(s) are assigned to this agreement so far (billed from Traffic Fines / Salik Trips). Fines and trips reported later are still matched to this agreement by date and time.</p></div></div>`,
     `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="clOk">Close rental</button>`, true);
   const nm = n => dr.querySelector(`[name="${n}"]`);
   let lines = [], manual = [], removed = [], lastKey = '';
@@ -2579,7 +2589,7 @@ async function trafficPdfDialog(a, kind, filter) {
   $$('.dd.open').forEach(x => x.classList.remove('open'));
   let acc; try { acc = await API.call('ra_account', { p_id: a.id }); } catch (e) { return Toast.err(e.message); }
   const [J, lg, ar] = await Promise.all([pdfLib(), logo(), arabicFont()]);
-  const what = kind === 'salik' ? 'Salik trips' : 'Traffic fines', fl = { all: 'all', paid: 'paid', unpaid: 'unpaid' }[filter] || 'all';
+  const what = kind === 'parking' ? 'Parking' : kind === 'salik' ? 'Salik trips' : 'Traffic fines', fl = { all: 'all', paid: 'paid', unpaid: 'unpaid' }[filter] || 'all';
   pdfModal(`${what} · ${esc(a.agreement_no)}`, `${fl === 'all' ? 'Paid and unpaid' : fl === 'paid' ? 'Paid only' : 'Unpaid only'} · A4`, () => D().trafficPdf(J, a, { kind, filter: fl, account: acc, logo: lg, arabic: ar }),
     `${a.agreement_no} ${what.toLowerCase()} (${fl}).pdf`);
 }
