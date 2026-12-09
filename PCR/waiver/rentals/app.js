@@ -8,7 +8,7 @@
    ===================================================================== */
 (function (global) {
 'use strict';
-const { U, API, $, $$, icon, Toast, Modal, DataTable, Libs, Perms, Shell, Theme, ROOT, Brand, Skel, FileView } = global.PCR;
+const { U, API, $, $$, icon, Toast, Modal, DataTable, Libs, Perms, Shell, Theme, ROOT, Brand, Skel, FileView, Files } = global.PCR;
 const esc = U.esc;
 const D = () => global.RaDocs;
 const money = n => (Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -306,7 +306,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=68', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=69', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -425,7 +425,7 @@ async function prepareFile(file) {
 }
 async function fileBlob(id) {
   const f = await API.call('ra_att_get', { p_att: id });
-  let u = unb64(f.data); if (f.gz) u = await gunzip(u);
+  let u = await Files.bytes(f, 'data'); if (f.gz) u = await gunzip(u);   // database or Storage
   return { f, blob: new Blob([u], { type: f.mime }) };
 }
 let lastCat = 'id_doc';
@@ -455,7 +455,7 @@ async function filesTab(box, kind, id, onChange) {
         ok += 1;
       } catch (e) { Toast.err(`${file.name}: ${e.message}`); }
     }
-    if (ok) Toast.ok(`${ok} file(s) added`);
+    if (ok) { Toast.ok(`${ok} file(s) added`); Files.sweep({ force: true }); }   // moved to Storage right away
     filesTab(box, kind, id, onChange); if (onChange) onChange();
   };
   const drop = $('[data-fdrop]', box);
@@ -471,9 +471,6 @@ async function filesTab(box, kind, id, onChange) {
     const d = b.dataset, t = list.find(x => String(x.id) === (d.fview || d.fopen || d.fdl || d.fedit || d.fdel));
     try {
       if (d.fview) { return FileView.open({ key: 'ra' + t.id, title: esc(catName(t.category)), sub: `${esc(fileExt(t))} · ${kb(t.size)}${t.remarks ? ' · ' + esc(t.remarks) : ''}`, name: t.name, mime: t.mime, thumb: t.thumb, load: async () => (await fileBlob(t.id)).blob }); }
-      if (false) { const { blob } = await fileBlob(t.id); const url = URL.createObjectURL(blob);
-        Modal.open({ title: esc(catName(t.category)), sub: `${esc(fileExt(t))} · ${kb(t.size)}${t.remarks ? ' · ' + esc(t.remarks) : ''}`, size: 'wide ra-print', body: /^image\//.test(t.mime) ? `<div class="ra-imgview"><img src="${url}" alt=""></div>` : t.mime === 'application/pdf' ? `<iframe src="${url}"></iframe>` : '<p class="muted">No preview for this kind of file — download it.</p>',
-          foot: `<button class="btn" data-close>Close</button><a class="btn btn-primary" href="${url}" download="${esc(t.name)}">${icon('download')}Download</a>` }); return; }
       if (d.fopen) { const w = window.open('', '_blank'); const { blob } = await fileBlob(t.id); const url = URL.createObjectURL(blob); if (w) w.location = url; else saveBlob(blob, t.name); return; }
       if (d.fdl) { const { blob } = await fileBlob(t.id); return saveBlob(blob, t.name); }
       if (d.fedit) {
@@ -577,8 +574,8 @@ async function conditionTab(box, a) {
       ${col('At return' + (ex.length ? ` · ${esc(a.vehicle.plate)}` : ''), a.returned_at, a.km_in, a.fuel_in, a.damage_notes, ph(['return', 'damage']))}</div>
       ${ex.length ? `<h5 class="ra-sub-h">Exchanges</h5>${ex.map(e => `<div class="mini-item"><div class="grow"><b>${dmyhm(e.at)}</b> · <span class="ra-plate">${esc(e.old_plate)}</span> returned km ${e.old_km_in}, fuel ${e.old_fuel_in}%${e.damage_notes ? ' · ' + esc(e.damage_notes) : ''} → <span class="ra-plate">${esc(e.new_plate)}</span> out km ${e.new_km_out}, fuel ${e.new_fuel_out}%</div></div>`).join('')}<div class="ra-thumbs">${ph(['exchange'])}</div>` : ''}
       ${a.returned_at && a.km_in != null ? `<p class="muted">Driven: ${(Number(a.km_prior || 0) + a.km_in - a.km_out).toLocaleString()} km in total · fuel ${a.fuel_out}% → ${a.fuel_in}% on the last vehicle.</p>` : '<p class="muted">The return side is filled when the rental is closed. Add photos in Files (categories “Handover photos”, “Return photos”, “Damage”).</p>'}</div>`;
-  box.onclick = async e => { const b = e.target.closest('[data-fview]'); if (!b) return; e.stopPropagation(); try { const t = list.find(x => String(x.id) === b.dataset.fview); const { blob } = await fileBlob(t.id); const url = URL.createObjectURL(blob);
-    Modal.open({ title: esc(t.name), sub: esc(catName(t.category)), size: 'wide ra-print', body: `<div class="ra-imgview"><img src="${url}" alt=""></div>`, foot: '<button class="btn" data-close>Close</button>' }); } catch (err) { Toast.err(err.message); } };
+  box.onclick = e => { const b = e.target.closest('[data-fview]'); if (!b) return; e.stopPropagation(); const t = list.find(x => String(x.id) === b.dataset.fview); if (!t) return;
+    FileView.open({ key: 'ra' + t.id, title: esc(t.name), sub: esc(catName(t.category)), name: t.name, mime: t.mime, thumb: t.thumb, load: async () => (await fileBlob(t.id)).blob }); };
 }
 // delivery at the start is tracked on the reservation stages; collection at the end here
 function collectionPanel(a) {
@@ -1969,7 +1966,7 @@ async function renderPayIn(el) {
         x.status === 'new' && x.kind !== 'card' && ['Post the payment…', `data-pipost="${x.id}"`], x.status === 'new' && ['Mark done', `data-pidone="${x.id}"`], x.status === 'new' && ['Reject…', `data-pirej="${x.id}"`, true],
         x.kind === 'card' && x.has_number && canEditPay && ['Erase card number', `data-pierase="${x.id}"`, true]], 'Actions')}</div>`; }).join('') || `<div class="card empty-state"><h3>Nothing here</h3><p>${st === 'new' ? 'Nothing waiting to be checked.' : 'No items in this list.'}</p></div>`}</div>`;
   // receipt thumbnails
-  list.filter(x => x.kind !== 'card' && /^image\/(jpeg|png|webp)/.test(x.file_mime || '')).forEach(async x => { try { const f = await API.call('ra_pay_file', { p_id: x.id }); const t = $(`.ra-pi-thumb[data-pifile="${x.id}"]`, el); if (t) t.style.backgroundImage = `url("data:${f.mime};base64,${f.b64}")`; } catch (e) { /* */ } });
+  list.filter(x => x.kind !== 'card' && /^image\/(jpeg|png|webp)/.test(x.file_mime || '')).forEach(async x => { try { const f = await API.call('ra_pay_file', { p_id: x.id }); const t = $(`.ra-pi-thumb[data-pifile="${x.id}"]`, el); if (t) t.style.backgroundImage = `url("${URL.createObjectURL(new Blob([await Files.bytes(f, 'b64')], { type: f.mime }))}")`; } catch (e) { /* */ } });
   el.onclick = async e => {
     const f = e.target.closest('[data-pist]'); if (f) { S.piSt = f.dataset.pist; return renderPayIn(el); }
     const oa = e.target.closest('[data-openagr]'); if (oa) { e.preventDefault(); return openAgr(Number(oa.dataset.openagr), 'money'); }
@@ -1978,8 +1975,8 @@ async function renderPayIn(el) {
     try {
       if (d.pifile && /^image\/(jpeg|png|webp)|pdf/.test(x.file_mime || '')) { const th = $(`.ra-pi-thumb[data-pifile="${id}"] img, [data-pifile="${id}"] img`, el);
         return FileView.open({ key: 'pi' + id, title: `${PI_KIND[x.kind][0]} · ${esc(x.agreement_no)}`, name: x.file_name || 'receipt', mime: x.file_mime, thumb: th ? th.src : null,
-          load: async () => { const r = await API.call('ra_pay_file', { p_id: id }); return new Blob([unb64(r.b64)], { type: r.mime }); } }); }
-      if (d.pifile) { const r = await API.call('ra_pay_file', { p_id: id }), bin = atob(r.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          load: async () => { const r = await API.call('ra_pay_file', { p_id: id }); return new Blob([await Files.bytes(r, 'b64')], { type: r.mime }); } }); }
+      if (d.pifile) { const r = await API.call('ra_pay_file', { p_id: id }), u8 = await Files.bytes(r, 'b64');
         const url = URL.createObjectURL(new Blob([u8], { type: r.mime }));
         if (/^image\/(jpeg|png|webp)/.test(r.mime)) Modal.open({ title: `${PI_KIND[x.kind][0]} · ${esc(x.agreement_no)}`, size: 'wide ra-print', body: `<div class="ra-imgview"><img src="${url}" alt=""></div>`, foot: `<button class="btn" data-close>Close</button><a class="btn btn-primary" href="${url}" download="receipt-${esc(x.agreement_no)}">${icon('download')}Download</a>` });
         else window.open(url, '_blank', 'noopener'); return; }

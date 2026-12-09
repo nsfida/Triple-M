@@ -8,7 +8,7 @@
    ===================================================================== */
 (function (global) {
 'use strict';
-const { U, API, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Apps, Theme, ROOT, FileView, Skel } = global.PCR;
+const { U, API, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Apps, Theme, ROOT, FileView, Skel, Files } = global.PCR;
 
 /* ------------------------------ vocabularies ------------------------------ */
 const STATUS = {
@@ -264,10 +264,10 @@ const Cards = {
     await Libs.load('pdflib');
     const f = await API.call('vc_reg_card_file', { p_id: cardId });
     for (const sha of f.assets || []) {
-      if (!this.assetCache.has(sha)) { const a = await API.call('vc_card_asset', { p_sha: sha }); this.assetCache.set(sha, this.b64ToBytes(a.data)); }
+      if (!this.assetCache.has(sha)) { const a = await API.call('vc_card_asset', { p_sha: sha }); this.assetCache.set(sha, await Files.bytes(a, 'data')); }   // database or Storage
     }
     const { PDFDocument, PDFName, PDFRawStream } = global.PDFLib;
-    let stored = this.b64ToBytes(f.pdf);
+    let stored = await Files.bytes(f, 'pdf');
     if (stored[0] === 0x1f && stored[1] === 0x8b) stored = await this.gunzip(stored);   // v28+: gzip-compressed
     const doc = await PDFDocument.load(stored, { updateMetadata: false });
     for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
@@ -2109,6 +2109,7 @@ Views.import = {
         if (batch.length >= 8) await flush();
       }
       await flush();
+      Files.sweep({ force: true, rounds: 3 });   // the new cards go to Storage
       await App.load(false);
       this.plan = null;
       const box = $('#imPlan');

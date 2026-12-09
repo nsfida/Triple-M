@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '68';   // set by the build (cache-busting)
+const ASSET_V = '69';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -280,6 +280,38 @@ const Cache = {
   async del(key) { try { const db = await this.db(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(key); t.oncomplete = res; t.onerror = res; }); } catch (e) { /* */ } },
   /** all cached lists go when the user signs out */
   async clear() { try { const db = await this.db(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; t.onerror = res; }); } catch (e) { /* */ } }
+};
+
+/* ---------- Files: kept in the private Storage bucket (SQL_041 + Edge Function prs-files) ---------- */
+// A reading function (ra_att_get, cu_doc_file, …) returns the bytes (file still in the database) or
+// { storage: { ticket } } (file in Storage). Files.bytes() handles both.
+const Files = {
+  fn() { return CONFIG.SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/prs-files'; },
+  async post(body) {
+    let r; try { r = await fetch(this.fn(), { method: 'POST', headers: { 'content-type': 'application/json', apikey: CONFIG.SUPABASE_KEY }, body: JSON.stringify(body) }); }
+    catch (e) { throw new Error('The file service cannot be reached. Check your connection.'); }
+    let j = {}; try { j = await r.json(); } catch (e) { /* */ }
+    if (!r.ok || j.error) throw new Error(r.status === 404 ? 'The file service (Edge Function prs-files) is not deployed yet.' : (j.error || `File service error (${r.status})`));
+    return j;
+  },
+  b64(s) { const b = atob(String(s || '').replace(/\s+/g, '')), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i += 1) u[i] = b.charCodeAt(i); return u; },
+  /** the bytes of a file returned by a reading function: field = where the base64 is when still in the database */
+  async bytes(res, field) {
+    if (res && res.storage && res.storage.ticket) {
+      const { url } = await this.post({ action: 'url', ticket: res.storage.ticket });
+      const r = await fetch(url); if (!r.ok) throw new Error('The file could not be downloaded. Open it again.');
+      return new Uint8Array(await r.arrayBuffer());
+    }
+    if (!res || res[field] == null) throw new Error('The file is not available.');
+    return this.b64(res[field]);
+  },
+  /** move waiting files to Storage (after an upload, and now and then in the background). opts: { key, force, rounds } */
+  sweep(opts = {}) {
+    const k = 'prs_sweep_at'; let last = 0; try { last = +localStorage.getItem(k) || 0; } catch (e) { /* */ }
+    if (!opts.force && Date.now() - last < 10 * 60 * 1000) return Promise.resolve(null);
+    try { localStorage.setItem(k, String(Date.now())); } catch (e) { /* */ }
+    return this.post({ action: 'sweep', token: opts.key ? null : (API.token || (API.loadSession() || {}).token || null), key: opts.key || null, rounds: opts.rounds || 1 }).catch(() => null);
+  }
 };
 
 /* ---------- skeletons: something is always moving while data loads ---------- */
@@ -888,6 +920,7 @@ const Shell = {
     this.switcher(); this.userCard();
     const na = $('#navApps'); if (na) na.innerHTML = '';
     (window.requestIdleCallback || (f => setTimeout(f, 800)))(() => Brand.loadLogo());
+    setTimeout(() => Files.sweep(), 6000);   // files still in the database move to Storage, a few at a time
     if (!this._keys) { this._keys = true; this.bindGlobal(); }
     return this.user;
   },
@@ -1074,5 +1107,5 @@ const DDFloat = (() => {
 // Older module code calls these names (shared/apps.js); keep them working
 const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen(id, u), appsFor: u => Apps.forUser(u), norm: u => Apps.norm(u) };
 
-global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, DataTable, Exporter, Libs, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Exporter, Libs, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

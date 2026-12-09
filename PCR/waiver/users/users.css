@@ -138,3 +138,8 @@
 .us-guide-mod { margin-top: 14px; }
 .us-guide-mod .tbl { margin-top: 10px; }
 .card + .card, .card + .us-two, .us-two + .card { margin-top: 0; }
+
+/* v69: File storage */
+.us-move { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.us-prog { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; margin-top: 10px; }
+.us-prog i { display: block; height: 100%; background: var(--brand); transition: width .3s ease; }

@@ -112,6 +112,7 @@ async function start() {
       sr.disabled = true; sr.innerHTML = '<span class="up-spin"></span> Sending…';
       try { const s = await shrink(f), data = await b64(s.blob);
         await call('pub_pay_receipt', { p_key: key, p_kind: sr.dataset.sendrc, p_b64: data, p_amount: Number(pane.querySelector('[data-amt]').value || 0), p_reference: pane.querySelector('[data-ref]').value.trim(), p_note: pane.querySelector('[data-note]').value.trim() });
+        if (global.PCR.Files) global.PCR.Files.sweep({ key, force: true });   // the receipt goes on to the private file storage
         done('Receipt received', `Thank you — we will check your payment for contract ${d.contract} and send you the receipt.`); }
       catch (e) { err(e.message); sr.disabled = false; sr.textContent = 'Send receipt'; }
     };

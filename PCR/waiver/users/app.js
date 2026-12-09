@@ -106,7 +106,8 @@ const VIEW_META = {
   activity: ['Sign-in & change log', 'Sign-ins, user changes and important actions'],
   me: ['My account', 'Your name, photo and what you can do'],
   password: ['Password & devices', 'Change your password and sign out other devices'],
-  guide: ['How access works', 'Areas, actions and good practice']
+  guide: ['How access works', 'Areas, actions and good practice'],
+  files: ['File storage', 'Where uploaded files are kept: the private Storage bucket, not the database']
 };
 const App = {
   async boot() {
@@ -158,7 +159,7 @@ const App = {
     const parts = location.hash.replace(/^#\/?/, '').split('/');
     let v = parts[0] || (isAdmin() ? 'users' : 'me');
     if (!VIEW_META[v]) v = isAdmin() ? 'users' : 'me';
-    if (['users', 'user', 'matrix', 'activity'].includes(v) && !isAdmin()) { location.replace('#/me'); return; }
+    if (['users', 'user', 'matrix', 'activity', 'files'].includes(v) && !isAdmin()) { location.replace('#/me'); return; }
     // leaving an editor with unsaved changes?
     const target = location.hash;
     if (S.dirty && S.view === 'user' && (v !== 'user' || parts[1] !== String(S.E && (S.E.id || 'new')))) {
@@ -188,6 +189,43 @@ function missingHtml() {
    Views
    --------------------------------------------------------------------- */
 const Views = {
+  /* File storage (v69): files move from the database (500 MB) to the private Storage bucket "prs-files" */
+  async files(el) {
+    const esc = U.esc;
+    const P = window.PCR, F = P.Files, kb = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
+    el.innerHTML = `<div class="card" style="padding:16px">${P.Skel.lines([18, 14, 40, 40, 40, 40])}</div>`;
+    const [st, ping] = await Promise.all([API.call('files_status').catch(e => ({ error: e.message })), F.post({ action: 'ping' }).then(() => true).catch(e => e.message)]);
+    if (st.error) { el.innerHTML = `<div class="card empty-state us-empty"><div class="dz-ico">${icon('database')}</div><h3>Run migrations/SQL_041.sql first</h3><p>${esc(st.error)}</p></div>`; return; }
+    const k = st.kinds || [], dbN = k.reduce((t, x) => t + x.db_n, 0), dbB = k.reduce((t, x) => t + Number(x.db_bytes), 0), stN = k.reduce((t, x) => t + x.st_n, 0);
+    const ready = ping === true && st.bucket;
+    el.innerHTML = `
+      ${!st.bucket ? `<div class="notice rose">${icon('alert')}<span><b>The Storage bucket "prs-files" is missing.</b> Run migrations/SQL_041.sql in Supabase → SQL Editor.</span></div>` : ''}
+      ${ping !== true ? `<div class="notice rose">${icon('alert')}<span><b>The Edge Function "prs-files" is not reachable</b> — ${esc(String(ping))}<br>Deploy it once: Supabase → Edge Functions → Deploy a new function → name <code>prs-files</code> → paste <code>supabase/functions/prs-files/index.ts</code> → Deploy, then in its settings turn <b>off</b> “Verify JWT”.</span></div>` : ''}
+      <div class="card"><div class="card-head"><h3>${icon('database')}Files</h3><span class="spacer"></span><span class="chip ${ready ? 't-green' : 't-rose'}">${ready ? 'Storage ready' : 'Storage not ready'}</span></div>
+        <div class="card-body"><table class="tbl"><thead><tr><th>Kind</th><th class="right">Still in the database</th><th class="right">Size</th><th class="right">In Storage</th></tr></thead>
+          <tbody>${k.map(x => `<tr><td>${esc(x.kind)}</td><td class="right">${x.db_n}</td><td class="right">${x.db_n ? kb(Number(x.db_bytes)) : '—'}</td><td class="right">${x.st_n}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td><b>Total</b></td><td class="right"><b>${dbN}</b></td><td class="right"><b>${dbN ? kb(dbB) : '—'}</b></td><td class="right"><b>${stN}</b></td></tr></tfoot></table>
+          <p class="muted small mt">New files go to Storage right after they are uploaded. Each copy is read back and compared (SHA-256) before the database copy is cleared — a file is never only half moved. Database size now: ${kb(Number(st.db_size || 0))} of 500 MB.${st.trash ? ` · ${st.trash} deleted file(s) waiting to be removed from Storage.` : ''}</p>
+          <div class="us-move"><button class="btn btn-primary" id="fsMove" ${ready && (dbN || st.trash) ? '' : 'disabled'}>${icon('upload')}Move now</button><span class="muted small" id="fsMsg">${dbN ? `${dbN} file(s) · ${kb(dbB)} to move` : 'Everything is in Storage.'}</span></div>
+          <div class="us-prog" id="fsProg" hidden><i style="width:0%"></i></div><div id="fsErr"></div></div></div>`;
+    const btn = $('#fsMove', el); if (!btn) return;
+    btn.onclick = async () => {
+      btn.disabled = true; const prog = $('#fsProg', el), bar = prog.querySelector('i'), msg = $('#fsMsg', el); prog.hidden = false;
+      let moved = 0, failed = 0, errs = [], guard = 0;
+      try {
+        for (;;) {
+          const r = await F.post({ action: 'sweep', token: API.token, rounds: 3 });
+          moved += r.moved; failed += r.failed; errs = errs.concat(r.errors || []);
+          const done = moved, total = moved + r.left; bar.style.width = (total ? Math.round(done / total * 100) : 100) + '%';
+          msg.textContent = `${moved} moved${failed ? ` · ${failed} not moved (kept in the database)` : ''} · ${r.left} left`;
+          if ((!r.moved && !r.trashed) || r.left <= 0 || ++guard > 400) break;
+        }
+        Toast.ok('Files moved to Storage', `${moved} file(s)${failed ? ` · ${failed} kept in the database` : ''}`);
+      } catch (e) { Toast.err('Moving stopped', e.message); }
+      if (errs.length) $('#fsErr', el).innerHTML = `<div class="notice amber mt">${icon('alert')}<span>${errs.slice(0, 5).map(esc).join('<br>')}</span></div>`;
+      setTimeout(() => Views.files(el), 1200);
+    };
+  },
   /* ---------------- users list ---------------- */
   users(el) {
     const all = S.users;

@@ -16,7 +16,7 @@
 (function (global) {
 'use strict';
 if (global.PCR_CUSTOMERS_EMBED || !global.PCRCustomers) return;
-const { U, API, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Brand } = global.PCR;
+const { U, API, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Brand, Files } = global.PCR;
 const M = global.PCRCustomers, S = M.S, esc = U.esc;
 const D = () => global.RaDocs;
 
@@ -652,7 +652,7 @@ const STATUS_CHIP = { submitted: ['t-amber', 'Waiting for review'], accepted: ['
 const fileCache = new Map();
 async function fileUrl(id) {
   if (fileCache.has(id)) return fileCache.get(id);
-  const f = await API.call('cu_doc_file', { p_upload: id }); const bin = atob(f.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const f = await API.call('cu_doc_file', { p_upload: id }); const u8 = await Files.bytes(f, 'b64');   // database or Storage
   const v = { url: URL.createObjectURL(new Blob([u8], { type: f.mime })), mime: f.mime }; fileCache.set(id, v); return v;
 }
 function reqCard(r) {

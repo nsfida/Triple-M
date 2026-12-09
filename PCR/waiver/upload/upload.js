@@ -69,6 +69,7 @@ async function start() {
       try {
         const s = await shrink(f), data = await b64(s.blob);
         await call('pub_doc_upload', { p_key: key, p_slot: el.dataset.slot, p_mime: s.mime, p_b64: data });
+        if (global.PCR.Files) global.PCR.Files.sweep({ key, force: true });   // the photo goes on to the private file storage
         done.add(el.dataset.slot); el.classList.add('done'); el.querySelector('.up-ok').hidden = false; lbl.textContent = 'Replace photo';
         prev.hidden = false; if (s.mime === 'application/pdf') prev.textContent = 'PDF'; else { prev.textContent = ''; prev.style.backgroundImage = `url("${URL.createObjectURL(s.blob)}")`; }
       } catch (e) { el.classList.add('err'); msg.textContent = e.message; msg.hidden = false; lbl.textContent = done.has(el.dataset.slot) ? 'Replace photo' : 'Add photo'; }
@@ -80,6 +81,7 @@ async function start() {
     const det = {}; box.querySelectorAll('[data-exp]').forEach(i => { if (i.value) det[i.dataset.exp] = i.value; }); const note = box.querySelector('[data-note]').value.trim(); if (note) det.note = note;
     try {
       await call('pub_doc_submit', { p_key: key, p_details: det });
+      if (global.PCR.Files) global.PCR.Files.sweep({ key, force: true, rounds: 3 });
       try { sessionStorage.removeItem(SS); sessionStorage.setItem(SS + '_done', '1'); } catch (e) { /* */ }
       box.innerHTML = `<div class="up-done"><div class="up-tick">✓</div><h1>Thank you${d.first_name ? ', ' + esc(d.first_name) : ''}!</h1><p>We have received your documents. Our team will check them and update your file. If anything else is needed we will contact you.</p><p class="up-muted">You can close this page now.</p></div>`;
     } catch (e) { err.textContent = e.message; err.hidden = false; send.textContent = 'Submit documents'; ready(); }
