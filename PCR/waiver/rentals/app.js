@@ -298,7 +298,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=62', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=63', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -904,60 +904,115 @@ async function depositApply(x, L) {
   });
 }
 // receive one or more payments in one go (one receipt)
+// Receive payment: tick what is paid (whole groups at once: all invoices, all Salik trips, all fines), then how it was
+// paid — one method by default, or split over several (e.g. half card, half cash): one receipt per method, posted together.
+const PAY_METHODS = [['card', 'Card (POS)'], ['cash', 'Cash'], ['bank', 'Bank transfer'], ['link', 'Payment link (paid)'], ['other', 'Other']];
 async function receiveDialog(x, kind, after) {
   const L = ledgerOf(x, kind), me = (S.me && (S.me.full_name || S.me.username)) || '';
   const rows = [];
-  L.invs.filter(i => i.status === 'issued').forEach(i => { const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal > 0.005) { const hs = [...new Set((i.lines || []).map(l => headName(lineHead(l, i))))]; rows.push({ kind: 'rent', invoice_id: i.id, renewal_id: i.renewal_id || null, head: Number(i.total) < 0 ? 'Credit note' : hs.length > 1 ? hs.join(' · ') : (hs[0] || headName(i.head || 'rent')), desc: `${(i.lines || []).map(l => l.label).join(', ')}${i.period_from ? ` · ${dmy(i.period_from)} – ${dmy(i.period_to)}` : ''}`, doc: i.invoice_no, bal }); } });
-  L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : 'Salik', desc: `${r.label} · ${r.detail}`, doc: r.item.ref || '', bal }); });
-  rows.push({ kind: 'deposit', head: 'Security deposit', desc: 'Deposit received', doc: '', bal: null });
-  if (kind === 'agreement' && L.deposit > 0.005) rows.push({ kind: 'deposit_refund', head: 'Deposit refund', desc: `Refund of the deposit held (AED ${money(L.deposit)})`, doc: '', bal: L.deposit });
-  rows.push({ kind: 'advance', head: 'Advance / on account', desc: 'Not for a specific invoice yet', doc: '', bal: null });
+  L.invs.filter(i => i.status === 'issued').forEach(i => { const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal > 0.005) { const hs = [...new Set((i.lines || []).map(l => headName(lineHead(l, i))))]; rows.push({ g: 'inv', kind: 'rent', invoice_id: i.id, renewal_id: i.renewal_id || null, head: Number(i.total) < 0 ? 'Credit note' : hs.join(' + ') || 'Invoice', desc: `${i.period_from ? `${dmy(i.period_from)} – ${dmy(i.period_to)} · ` : ''}${(i.lines || []).map(l => l.label).slice(0, 2).join(', ')}`, doc: i.invoice_no, bal }); } });
+  L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ g: r.ik === 'fine' ? 'fine' : 'salik', kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : 'Salik', desc: `${r.label} · ${r.detail}`, doc: r.item.ref || '', bal }); });
+  rows.push({ g: 'other', kind: 'deposit', head: 'Security deposit', desc: 'Deposit received', doc: '', bal: null });
+  if (kind === 'agreement' && L.deposit > 0.005) rows.push({ g: 'other', kind: 'deposit_refund', head: 'Deposit refund', desc: `Refund of the deposit held (AED ${money(L.deposit)}) — money going out`, doc: '', bal: L.deposit });
+  rows.push({ g: 'other', kind: 'advance', head: 'Advance / on account', desc: 'Not for a specific invoice yet', doc: '', bal: null });
+  const GROUPS = [['inv', 'Invoices'], ['salik', 'Salik trips'], ['fine', 'Traffic fines'], ['other', 'Deposit & advance']];
+  const parts = [{ method: 'card', amount: '', auto: true }];
+  const partHtml = (p, k) => `<div class="ra-part" data-part="${k}">
+      <label class="field"><span>${parts.length > 1 ? `Method ${k + 1}` : 'Payment method'}</span><select class="select" data-pm="${k}">${PAY_METHODS.map(([v, l]) => `<option value="${v}" ${p.method === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field"><span>Amount (AED)</span><input class="input mono" type="number" step="0.01" min="0" data-pa="${k}" value="${p.amount}"></label>
+      ${p.method === 'card' || p.method === 'link' ? `<label class="field"><span>Card</span><select class="select" data-pf="${k}:card_network">${CARD_NETS.map(n => `<option ${p.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label class="field"><span>Last 4 digits</span><input class="input mono" data-pf="${k}:card_last4" maxlength="4" inputmode="numeric" autocomplete="off" value="${esc(p.card_last4 || '')}"></label>` : ''}
+      ${p.method === 'card' ? `<label class="field"><span>Auth code / POS ref.</span><input class="input" data-pf="${k}:reference" autocomplete="off" value="${esc(p.reference || '')}"></label>` : ''}
+      ${p.method === 'link' ? `<label class="field"><span>Gateway reference</span><input class="input" data-pf="${k}:gateway_ref" value="${esc(p.gateway_ref || '')}"></label><label class="field"><span>Link reference</span><input class="input" data-pf="${k}:link_ref" value="${esc(p.link_ref || '')}"></label>` : ''}
+      ${p.method === 'cash' ? `<label class="field"><span>Received by</span><input class="input" data-pf="${k}:received_by" value="${esc(p.received_by ?? me)}"></label>` : ''}
+      ${['cash', 'bank', 'other'].includes(p.method) ? `<label class="field"><span>Reference / confirmation</span><input class="input" data-pf="${k}:reference" value="${esc(p.reference || '')}"></label>` : ''}
+      ${parts.length > 1 ? `<button type="button" class="icon-btn sm ghost ra-part-x" data-prm="${k}" title="Remove this method">${icon('x')}</button>` : ''}</div>`;
   return new Promise(resolve => {
     let done = false;
-    Modal.open({ title: `Receive payment · ${esc(x.agreement_no || x.res_no)}`, sub: `${esc(x.customer.name)} · one receipt for everything entered below`, size: 'wide',
-      body: `<div class="ra-form ra-payf"><div class="ra-grid3"><label class="field"><span>Date</span><input class="input" type="date" name="paid_at" value="${today()}"></label>
-          <label class="field"><span>Payment mode</span><select class="select" name="method"><option value="card">Card (POS)</option><option value="cash">Cash</option><option value="bank">Bank transfer</option><option value="link">Payment link (paid)</option><option value="other">Other</option></select></label>
-          <label class="field" data-m="card link"><span>Card</span><select class="select" name="card_network">${CARD_NETS.map(n => `<option>${n}</option>`).join('')}</select></label>
-          <label class="field" data-m="card link"><span>Last 4 digits</span><input class="input mono" name="card_last4" maxlength="4" inputmode="numeric" autocomplete="off"></label>
-          <label class="field" data-m="card"><span>Auth code / POS ref.</span><input class="input" name="reference" autocomplete="off"></label>
-          <label class="field" data-m="link"><span>Gateway reference</span><input class="input" name="gateway_ref"></label><label class="field" data-m="link"><span>Link reference</span><input class="input" name="link_ref"></label>
-          <label class="field" data-m="cash"><span>Received by</span><input class="input" name="received_by" value="${esc(me)}"></label><label class="field" data-m="cash bank other"><span>Reference / confirmation</span><input class="input" name="ref2"></label>
-          <label class="field"><span>Notes</span><input class="input" name="note"></label></div>
-        <table class="ra-rt"><thead><tr><th>Payment head</th><th>Description</th><th>Invoice / ref.</th><th class="r">Balance</th><th class="r">Amount</th><th class="r">Final balance</th></tr></thead><tbody>
-          ${rows.map((r, i) => `<tr><td><b>${esc(r.head)}</b></td><td><small>${esc(r.desc)}</small></td><td class="mono">${esc(r.doc)}</td><td class="r">${r.bal != null ? money(r.bal) : '—'}</td>
-            <td class="r"><input class="input input-sm mono" type="number" step="0.01" min="0" ${r.bal != null && r.kind !== 'deposit_refund' ? `max="${r.bal}"` : ''} data-ra="${i}" placeholder="0.00"></td><td class="r" data-rf="${i}">${r.bal != null ? money(r.bal) : '—'}</td></tr>`).join('')}
-        </tbody><tfoot><tr><td colspan="3">${rows.some(r => r.bal && r.kind !== 'deposit_refund') ? '<button type="button" class="btn btn-xs" data-payall>Pay all balances</button>' : ''}</td><td class="r"><b>${money(rows.filter(r => r.bal && r.kind !== 'deposit_refund').reduce((s, r) => s + r.bal, 0))}</b></td><td class="r"><b data-rtot>0.00</b></td><td></td></tr></tfoot></table>
-        <small class="muted">Never enter a full card number or CVV. A payment link counts only once it is paid.</small></div>`,
+    Modal.open({ title: `Receive payment · ${esc(x.agreement_no || x.res_no)}`, sub: `${esc(x.customer.name)} · tick what is paid, then how it was paid`, size: 'wide',
+      body: `<div class="ra-form ra-payf">
+        <div class="ra-pay-top"><label class="field"><span>Date</span><input class="input" type="date" name="paid_at" value="${today()}"></label><label class="field grow"><span>Notes</span><input class="input" name="note" placeholder="optional"></label></div>
+        <div class="ra-rt-wrap"><table class="ra-rt"><thead><tr><th class="cb"></th><th>Payment head</th><th>Description</th><th>Invoice / ref.</th><th class="r">Balance</th><th class="r">Amount</th><th class="r">Final balance</th></tr></thead>
+          ${GROUPS.map(([g, label]) => { const gr = rows.map((r, i) => [r, i]).filter(([r]) => r.g === g); if (!gr.length) return ''; const tick = gr.filter(([r]) => r.bal && r.kind !== 'deposit_refund');
+            return `<tbody data-grp="${g}"><tr class="ra-rt-g"><td class="cb">${tick.length ? `<input type="checkbox" data-gall="${g}" title="Tick all">` : ''}</td><td colspan="3"><b>${label}</b>${tick.length ? ` <small class="muted">${tick.length} open · AED ${money(tick.reduce((t, [r]) => t + r.bal, 0))}</small>` : ''}</td><td colspan="3" class="r">${tick.length > 1 ? `<button type="button" class="btn btn-xs ghost" data-gall-btn="${g}">Pay all ${label.toLowerCase()}</button>` : ''}</td></tr>
+              ${gr.map(([r, i]) => `<tr data-row="${i}"><td class="cb">${r.bal != null && r.kind !== 'deposit_refund' ? `<input type="checkbox" data-rc="${i}">` : ''}</td><td><b>${esc(r.head)}</b></td><td><small>${esc(r.desc)}</small></td><td class="mono">${esc(r.doc)}</td><td class="r">${r.bal != null ? money(r.bal) : '—'}</td>
+                <td class="r"><input class="input input-sm mono" type="number" step="0.01" min="0" ${r.bal != null && r.kind !== 'deposit_refund' ? `max="${r.bal}"` : ''} data-ra="${i}" placeholder="0.00"></td><td class="r" data-rf="${i}">${r.bal != null ? money(r.bal) : '—'}</td></tr>`).join('')}</tbody>`; }).join('')}
+          <tfoot><tr><td></td><td colspan="3">${rows.some(r => r.bal && r.kind !== 'deposit_refund') ? '<button type="button" class="btn btn-xs" data-payall>Pay all balances</button>' : ''}</td><td class="r"><b>${money(rows.filter(r => r.bal && r.kind !== 'deposit_refund').reduce((s, r) => s + r.bal, 0))}</b></td><td class="r"><b data-rtot>0.00</b></td><td></td></tr></tfoot></table></div>
+        <div class="ra-paybox"><div class="ra-paybox-h"><b>How it was paid</b><span class="spacer"></span><span data-pstat class="ra-pstat"></span><button type="button" class="btn btn-xs" data-padd>${icon('plus')}Add another method</button></div><div data-parts></div></div>
+        <small class="muted">One method by default. Received part by card and part in cash (or bank)? Add another method and enter each amount — one receipt per method. Never enter a full card number or CVV; a payment link counts only once it is paid.</small></div>`,
       foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rcOk">Post &amp; make receipt</button>',
       onOpen: m => {
         const nm = n => m.querySelector(`[name="${n}"]`);
-        const show = () => { const mt = nm('method').value; $$('[data-m]', m).forEach(e => { e.hidden = !e.dataset.m.split(' ').includes(mt); }); };
-        nm('method').onchange = show; show();
-        nm('card_last4').oninput = e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); };
-        const sum = () => { let t = 0; rows.forEach((r, i) => { const v = Number($(`[data-ra="${i}"]`, m).value || 0); t += r.kind === 'deposit_refund' ? 0 : v; if (r.bal != null) $(`[data-rf="${i}"]`, m).textContent = money(r.bal - v); }); $('[data-rtot]', m).textContent = money(t); };
-        $('.ra-rt', m).addEventListener('input', e => { if (e.target.dataset.ra != null) sum(); });
-        const pa = $('[data-payall]', m); if (pa) pa.onclick = () => { rows.forEach((r, i) => { if (r.bal && r.kind !== 'deposit_refund') $(`[data-ra="${i}"]`, m).value = r.bal.toFixed(2); }); sum(); };
-        $('#rcOk', m).onclick = () => {
+        const total = () => rows.reduce((t, r, i) => t + (r.kind === 'deposit_refund' ? 0 : Number($(`[data-ra="${i}"]`, m).value || 0)), 0);
+        const paintParts = () => { $('[data-parts]', m).innerHTML = parts.map(partHtml).join(''); status(); };
+        const status = () => {
+          const t = r2(total()), pt = r2(parts.reduce((s2, p) => s2 + Number(p.amount || 0), 0)), d = r2(t - pt), el = $('[data-pstat]', m);
+          el.className = 'ra-pstat ' + (Math.abs(d) < 0.005 ? 'ok' : 'bad');
+          el.textContent = parts.length === 1 && Math.abs(d) < 0.005 ? '' : Math.abs(d) < 0.005 ? `AED ${money(pt)} — matches` : d > 0 ? `AED ${money(d)} still to split` : `AED ${money(-d)} too much`;
+        };
+        const sum = () => {
+          let t = 0; rows.forEach((r, i) => { const v = Number($(`[data-ra="${i}"]`, m).value || 0); t += r.kind === 'deposit_refund' ? 0 : v; if (r.bal != null) $(`[data-rf="${i}"]`, m).textContent = money(r.bal - v); const cb = $(`[data-rc="${i}"]`, m); if (cb) cb.checked = v > 0.005; });
+          GROUPS.forEach(([g]) => { const ga = $(`[data-gall="${g}"]`, m); if (!ga) return; const cbs = $$(`[data-grp="${g}"] [data-rc]`, m); ga.checked = cbs.length && cbs.every(c => c.checked); ga.indeterminate = !ga.checked && cbs.some(c => c.checked); });
+          $('[data-rtot]', m).textContent = money(t);
+          // one method: its amount follows the total; several: the last one takes what is left
+          if (parts.length === 1 && parts[0].auto) { parts[0].amount = t ? r2(t).toFixed(2) : ''; const pa = $('[data-pa="0"]', m); if (pa) pa.value = parts[0].amount; }
+          else if (parts.length > 1 && parts[parts.length - 1].auto) { const k = parts.length - 1, rest = r2(t - parts.slice(0, k).reduce((s2, p) => s2 + Number(p.amount || 0), 0)); parts[k].amount = rest > 0 ? rest.toFixed(2) : ''; const pa = $(`[data-pa="${k}"]`, m); if (pa) pa.value = parts[k].amount; }
+          status();
+        };
+        const setRow = (i, on) => { const r = rows[i]; $(`[data-ra="${i}"]`, m).value = on && r.bal ? r.bal.toFixed(2) : ''; };
+        paintParts();
+        m.addEventListener('input', e => { const t = e.target;
+          if (t.dataset.ra != null) sum();
+          if (t.dataset.pa != null) { const k = +t.dataset.pa; parts[k].amount = t.value; parts[k].auto = false; if (parts.length > 1 && k < parts.length - 1) parts[parts.length - 1].auto = true; sum(); }
+          if (t.dataset.pf) { const [k, f] = t.dataset.pf.split(':'); if (f === 'card_last4') t.value = t.value.replace(/\D/g, '').slice(0, 4); parts[+k][f] = t.value; } });
+        m.addEventListener('change', e => { const t = e.target;
+          if (t.dataset.rc != null) { setRow(+t.dataset.rc, t.checked); sum(); }
+          if (t.dataset.gall) { $$(`[data-grp="${t.dataset.gall}"] [data-rc]`, m).forEach(c => setRow(+c.dataset.rc, t.checked)); sum(); }
+          if (t.dataset.pm != null) { parts[+t.dataset.pm].method = t.value; paintParts(); }
+          if (t.dataset.pf) { const [k, f] = t.dataset.pf.split(':'); parts[+k][f] = t.value; } });
+        m.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+          if (b.dataset.gallBtn) { $$(`[data-grp="${b.dataset.gallBtn}"] [data-rc]`, m).forEach(c => setRow(+c.dataset.rc, true)); sum(); }
+          if (b.dataset.payall != null) { rows.forEach((r, i) => { if (r.bal && r.kind !== 'deposit_refund') setRow(i, true); }); sum(); }
+          if (b.dataset.padd != null) { if (parts.length >= 4) return Toast.warn('At most 4 methods.'); parts.forEach(p => { p.auto = false; }); parts.push({ method: parts[0].method === 'cash' ? 'card' : 'cash', amount: '', auto: true }); paintParts(); sum(); }
+          if (b.dataset.prm != null) { parts.splice(+b.dataset.prm, 1); parts[parts.length - 1].auto = true; paintParts(); sum(); }
+          if (b.id === 'rcOk') post(); });
+        const post = () => {
           const items = []; let bad = '';
-          rows.forEach((r, i) => { const v = r2($(`[data-ra="${i}"]`, m).value || 0); if (v <= 0) return; if (r.bal != null && v > r.bal + 0.005) bad = `${r.head}: more than the balance (${money(r.bal)}).`;
+          rows.forEach((r, i) => { const v = r2($(`[data-ra="${i}"]`, m).value || 0); if (v <= 0) return; if (r.bal != null && v > r.bal + 0.005) bad = `${r.head} ${r.doc}: more than the balance (${money(r.bal)}).`;
             const it = { kind: r.kind === 'advance' ? 'rent' : r.kind, amount: v }; if (r.invoice_id) it.invoice_id = r.invoice_id; if (r.renewal_id) it.renewal_id = r.renewal_id; if (r.item_id) it.item_id = r.item_id; items.push(it); });
-          if (bad) return Toast.err(bad); if (!items.length) return Toast.err('Enter at least one amount.');
-          const mt = nm('method').value, l4 = nm('card_last4').value.trim();
-          if ((mt === 'card' || mt === 'link') && l4 && !/^\d{4}$/.test(l4)) return Toast.err('Enter only the last 4 digits of the card.');
-          const d = { idem_key: uid(), paid_at: nm('paid_at').value, method: mt, note: nm('note').value.trim(), items };
-          if (mt === 'card' || mt === 'link') Object.assign(d, { card_network: nm('card_network').value, card_last4: l4 });
-          if (mt === 'card') d.reference = nm('reference').value.trim();
-          if (mt === 'link') Object.assign(d, { gateway_ref: nm('gateway_ref').value.trim(), link_ref: nm('link_ref').value.trim() });
-          if (mt === 'cash') Object.assign(d, { received_by: nm('received_by').value.trim(), reference: nm('ref2').value.trim() });
-          if (mt === 'bank' || mt === 'other') d.reference = nm('ref2').value.trim();
-          done = true; Modal.close(); resolve(d);
+          if (bad) return Toast.err(bad); if (!items.length) return Toast.err('Tick or enter at least one amount.');
+          const t = r2(items.filter(it => it.kind !== 'deposit_refund').reduce((s2, it) => s2 + it.amount, 0));
+          const ps = parts.map(p => ({ ...p, amount: r2(p.amount || 0) })).filter(p => p.amount > 0 || parts.length === 1);
+          for (const p of ps) if ((p.method === 'card' || p.method === 'link') && p.card_last4 && !/^\d{4}$/.test(p.card_last4)) return Toast.err('Enter only the last 4 digits of the card.');
+          const pt = r2(ps.reduce((s2, p) => s2 + p.amount, 0));
+          if (t > 0 && Math.abs(pt - t) > 0.005) return Toast.err(`The methods add up to AED ${money(pt)} but the amounts ticked are AED ${money(t)}.`);
+          if (ps.length > 1 && new Set(ps.map(p => p.method + (p.card_last4 || ''))).size < ps.length && !confirm('Two parts have the same method — post them as separate receipts anyway?')) return;
+          // share the items over the methods, in order (an item can be split between two methods)
+          const left = items.filter(it => it.kind !== 'deposit_refund').map(it => ({ ...it, rest: Math.round(it.amount * 100) }));
+          const out = ps.map((p, k) => {
+            let need = Math.round(p.amount * 100); const its = [];
+            for (const it of left) { if (need <= 0) break; if (it.rest <= 0) continue; const take = Math.min(need, it.rest); it.rest -= take; need -= take; const { rest, ...base } = it; its.push({ ...base, amount: take / 100 }); }
+            if (k === 0) items.filter(it => it.kind === 'deposit_refund').forEach(it => its.push(it));
+            const d = { idem_key: uid(), paid_at: nm('paid_at').value, method: p.method, note: nm('note').value.trim(), items: its };
+            if (p.method === 'card' || p.method === 'link') Object.assign(d, { card_network: p.card_network || CARD_NETS[0], card_last4: (p.card_last4 || '').trim() });
+            if (['card', 'bank', 'other', 'cash'].includes(p.method)) d.reference = (p.reference || '').trim();
+            if (p.method === 'link') Object.assign(d, { gateway_ref: (p.gateway_ref || '').trim(), link_ref: (p.link_ref || '').trim() });
+            if (p.method === 'cash') d.received_by = (p.received_by ?? me).trim();
+            return d;
+          }).filter(d => d.items.length);
+          done = true; Modal.close(); resolve(out);
         };
       } });
     const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(null); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
-  }).then(async d => {
-    if (!d) return;
-    const r = await API.call('ra_receipt_post', { p_kind: kind, p_id: x.id, p_data: d });
-    Toast.ok(r.duplicate ? 'This receipt was already posted' : `Receipt ${r.receipt.receipt_no} · AED ${money(r.total)}`, r.activated ? 'The renewal is now active.' : `${r.count} payment(s) posted.`);
+  }).then(async list => {
+    if (!list || !list.length) return;
+    if (list.length === 1) {
+      const r = await API.call('ra_receipt_post', { p_kind: kind, p_id: x.id, p_data: list[0] });
+      Toast.ok(r.duplicate ? 'This receipt was already posted' : `Receipt ${r.receipt.receipt_no} · AED ${money(r.total)}`, r.activated ? 'The renewal is now active.' : `${r.count} payment(s) posted.`);
+      if (after) after(r); return;
+    }
+    const r = await API.call('ra_receipt_post_split', { p_kind: kind, p_id: x.id, p_parts: list });
+    Toast.ok(`${r.receipts.length} receipts · AED ${money(r.total)}`, `${r.receipts.map(z => `${z.receipt.receipt_no} ${METHOD[z.receipt.method] || z.receipt.method} AED ${money(z.total)}`).join(' · ')}${r.activated ? ' · the renewal is now active.' : ''}`);
     if (after) after(r);
   });
 }
@@ -1302,8 +1357,8 @@ async function resForm(id, preset = {}) {
   const dr = Panel.open(Panel.head(id ? `Edit ${esc(r.res_no)}` : 'New reservation', 'Vehicle · customer · dates · agreed rate', '', 'calendar') + `<div class="dr-body ra-form">
     <section class="panel"><h4>${icon('clock')}Rental period</h4>
       <div class="ra-grid3"><label class="field"><span>Opening date &amp; time</span><input class="input" type="datetime-local" name="open_at" value="${F.open_at}"></label>
-      <label class="field"><span>Closing date <small class="muted" data-ctime>· time ${esc(String(F.open_at).slice(11, 16))} (same as the opening — rentals run in 24 h)</small></span><input class="input" type="date" name="close_date" value="${String(F.close_at).slice(0, 10)}"></label>
-      <div class="field"><span>Quick length</span><div class="ra-quick">${[1, 3, 7, 30].map(n => `<button type="button" class="btn btn-xs" data-len="${n}">${n === 30 ? '1 month' : n === 7 ? '1 week' : n + ' day' + (n > 1 ? 's' : '')}</button>`).join('')}</div></div></div>
+      <label class="field"><span>Closing date</span><input class="input" type="date" name="close_date" value="${String(F.close_at).slice(0, 10)}"><small data-ctime>Closes at ${esc(String(F.open_at).slice(11, 16))}, the opening time — rentals run in 24 h</small></label>
+      <div class="field"><span>Quick length</span><div class="ra-quick ra-quick-in">${[1, 3, 7, 30].map(n => `<button type="button" class="btn btn-xs" data-len="${n}">${n === 30 ? '1 month' : n === 7 ? '1 week' : n + ' day' + (n > 1 ? 's' : '')}</button>`).join('')}</div></div></div>
       <div class="ra-durbar" id="raDur"></div></section>
     <section class="panel"><h4>${icon('car')}Vehicle <span class="spacer"></span><small class="muted">Vehicles Center · only Available vehicles free for the period can be chosen</small></h4>
       <div id="raVehSel"></div>
@@ -1513,7 +1568,7 @@ async function resForm(id, preset = {}) {
       if (t.name === 'open_at') F.open_at = t.value;
       const cd = nm('close_date').value || String(F.close_at || '').slice(0, 10), tm = String(F.open_at).slice(11, 16) || '10:00';
       if (cd) F.close_at = `${cd}T${tm}`;
-      const ct = $('[data-ctime]', dr); if (ct) ct.textContent = `· time ${tm} (same as the opening — rentals run in 24 h)`;
+      const ct = $('[data-ctime]', dr); if (ct) ct.textContent = `Closes at ${tm}, the opening time — rentals run in 24 h`;
       syncRate(); summary(); allowText(); clearTimeout(vehTimer); vehTimer = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400);
     }
     if (t.name === 'rate') { F.rate = t.value === '' ? null : Number(t.value); F.rateTouched = true; syncRate(); summary(); }

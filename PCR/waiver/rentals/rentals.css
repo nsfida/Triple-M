@@ -343,3 +343,22 @@
 .rb-range .select, .rb-range .input { width: auto; min-width: 0; flex: 0 0 auto; }
 .rb-range .select { min-width: 170px; }
 .rb-range .input[type="date"] { width: 150px; }
+/* Receive payment (v63): groups + split methods */
+.ra-pay-top { display: flex; gap: 12px; align-items: flex-end; }
+.ra-pay-top .field { margin: 0; } .ra-pay-top .field.grow { flex: 1; }
+.ra-rt-wrap { max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; margin: 12px 0; }
+.ra-rt-wrap .ra-rt { margin: 0; }
+.ra-rt-wrap thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2, var(--surface)); }
+.ra-rt-wrap tfoot td { position: sticky; bottom: 0; background: var(--surface-2, var(--surface)); z-index: 2; }
+.ra-rt .cb { width: 30px; text-align: center; }
+.ra-rt tr.ra-rt-g td { background: color-mix(in srgb, var(--primary, #6366f1) 6%, var(--surface)); border-top: 1px solid var(--border); }
+.ra-paybox { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.ra-paybox-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.ra-pstat { font-size: 12px; font-weight: 600; } .ra-pstat.ok { color: #0F8A4B; } .ra-pstat.bad { color: #be123c; }
+.ra-part { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 10px; align-items: end; padding: 8px 32px 8px 0; position: relative; }
+.ra-part + .ra-part { border-top: 1px dashed var(--border); }
+.ra-part .field { margin: 0; }
+.ra-part-x { position: absolute; right: 0; bottom: 10px; }
+/* v63: quick buttons sit on the same line as the inputs beside them */
+.ra-quick-in { min-height: 40px; align-content: center; }
+.ra-quick-in .btn { height: 32px; }

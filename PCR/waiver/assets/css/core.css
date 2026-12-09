@@ -1197,3 +1197,5 @@ a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
 /* v51 · my e-mail signature (assets/js/mail-signature.js) */
 .sig-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .sig-prev { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2, rgba(99,102,241,.06)); font-size: 13px; line-height: 19px; }
+/* v63: fields in a grid row keep their input right under the label (a longer neighbour no longer pushes it down) */
+.field { align-content: start; }

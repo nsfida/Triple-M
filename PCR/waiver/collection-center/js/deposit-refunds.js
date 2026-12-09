@@ -91,12 +91,19 @@ export function createDepositRefunds(app) {
   const quiet = async fn => { try { if (fn) await fn(); } catch (e) { /* the section is not available to this user */ } };
 
   // ---- data -------------------------------------------------------------------------------
+  let autoDone = false;
   async function load(force = false) {
     if (loading && !force) return loading;
     loading = (async () => {
       try {
-        const data = await app.call('cc_refunds_list');
-        rows = (data.rows || []).map(enrich); can = data.can || can; lastImport = data.last_import || null; missing = false; loadError = '';
+        let data = await app.call('cc_refunds_list');
+        can = data.can || can;
+        // the deductions PRS can find (Caryaati balance, Salik trips, traffic fines) — once per visit and after an import
+        if (can.edit && (force === 'autofill' || !autoDone)) {
+          autoDone = true;
+          try { const f = await app.call('cc_refund_autofill', { p_ids: null }); if (f && f.updated) data = await app.call('cc_refunds_list'); } catch (e) { /* SQL_035 not run yet */ }
+        }
+        rows = (data.rows || []).map(enrich); lastImport = data.last_import || null; missing = false; loadError = '';
       } catch (e) {
         if (e.missing) { missing = true; rows = []; }
         else loadError = /statement timeout|canceling statement/i.test(e.message) ? 'TIMEOUT' : e.message;
@@ -239,9 +246,9 @@ export function createDepositRefunds(app) {
       { key: 'open_date', label: 'Opened', type: 'date', html: r => r.open_date ? dmy(r.open_date) : '<span class="dpr-muted">—</span>', sortGet: r => r.open_date || '' },
       { key: 'close_date', label: 'Closed', type: 'date', html: r => r.close_date ? dmy(r.close_date) : '<span class="dpr-chip blue">open</span>', sortGet: r => r.close_date || '9999' },
       { key: 'due_date', label: 'Refund due', html: dueCell, sortGet: r => r.due_date || '9999', get: r => r.due_date || '' },
-      { key: 'deposit_amount', label: 'Deposit', align: 'right', numeric: true, html: r => money(r.deposit_amount), get: r => Number(r.deposit_amount) },
-      { key: 'deductions_total', label: 'Deductions', align: 'right', numeric: true, html: r => Number(r.deductions_total) ? `<span class="dpr-neg">−${money(r.deductions_total)}</span>` : '<span class="dpr-muted">—</span>', get: r => Number(r.deductions_total) },
-      { key: 'refund_amount', label: 'Refund', align: 'right', numeric: true, html: r => `<b>${money(r.refund_amount)}</b>`, get: r => Number(r.refund_amount) },
+      { key: 'deposit_amount', label: 'Deposit', align: 'right', numeric: true, sum: true, html: r => money(r.deposit_amount), get: r => Number(r.deposit_amount) },
+      { key: 'deductions_total', label: 'Deductions', align: 'right', numeric: true, sum: true, html: r => Number(r.deductions_total) ? `<span class="dpr-neg">−${money(r.deductions_total)}</span>` : '<span class="dpr-muted">—</span>', get: r => Number(r.deductions_total) },
+      { key: 'refund_amount', label: 'Refund', align: 'right', numeric: true, sum: true, html: r => `<b>${money(r.refund_amount)}</b>`, get: r => Number(r.refund_amount) },
       { key: 'card_no', label: 'Deposit paid with', html: payCell, get: r => r.pay_channel === 'card' || !r.pay_channel ? r.card_no : r.pay_channel },
       { key: 'contact', label: 'Customer contact', sortable: false, html: contactCell, get: r => [r.c_email, r.c_mobile].filter(Boolean).join(' ') },
       { key: 'stage', label: 'Stage', html: r => `<span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage] || r.stage}</span>${r.refunded_at ? `<span class="dpr-sub">refunded ${dmy(r.refunded_at)}</span>` : ''}`, get: r => STAGE_LABEL[r.stage] }
@@ -322,7 +329,7 @@ export function createDepositRefunds(app) {
       if (!out.length) throw new Error('No contracts were found in the file.');
       const res = await app.call('cc_refund_import', { p_rows: out, p_file: file.name });
       app.showToast(`Caryaati report imported: ${res.new} new, ${res.updated} updated, ${res.unchanged} unchanged${res.gone ? `, ${res.gone} no longer in the report` : ''}.`);
-      await load(true);
+      await load('autofill');
       reconcile(true);
     } catch (e) {
       app.showToast(e.missing ? 'Run migrations/SQL_014.sql in Supabase first.' : `Import failed: ${e.message}`, true);
@@ -468,13 +475,14 @@ export function createDepositRefunds(app) {
   function paintDeductions(r, editable) {
     const box = panelBody.querySelector('#rfDeds');
     const total = draft.deductions.reduce((s, d) => s + num(d.amount), 0);
-    box.innerHTML = draft.deductions.length ? draft.deductions.map((d, i) => `<div class="dpr-ded">
-        <input data-dl="${i}" value="${esc(d.label)}" placeholder="What for" ${editable ? '' : 'disabled'}>
+    const autoNote = r.ded_source === 'auto' && draft.deductions.some(d => d.auto) ? `<div class="dpr-suggest dpr-auto">Filled in automatically from ${[...new Set(draft.deductions.filter(d => d.auto).map(d => ({ caryaati: 'the Caryaati contract (Deposit Waiver)', salik: 'Salik Trips', fines: 'Traffic Fines' })[d.auto]))].join(', ')}. Check them — change an amount, remove a line or add one before approving.</div>` : '';
+    box.innerHTML = autoNote + (draft.deductions.length ? draft.deductions.map((d, i) => `<div class="dpr-ded ${d.auto ? 'is-auto' : ''}">
+        <input data-dl="${i}" value="${esc(d.label)}" placeholder="What for" ${editable ? '' : 'disabled'} title="${d.auto ? 'Found automatically' : ''}">
         <input data-dn="${i}" value="${esc(d.note || '')}" placeholder="Note (optional)" ${editable ? '' : 'disabled'}>
         <input data-da="${i}" type="number" step="0.01" min="0" class="dpr-mono" value="${d.amount === '' ? '' : esc(d.amount)}" placeholder="0.00" ${editable ? '' : 'disabled'}>
         ${editable ? `<button type="button" class="dpr-x" data-drm="${i}" title="Remove">×</button>` : ''}</div>`).join('')
       + `<div class="dpr-ded total"><span>Total deductions</span><b>AED ${money(total)}</b></div>`
-      : '<p class="dpr-help">No deductions — the full deposit is refunded.</p>';
+      : `<p class="dpr-help">No deductions — the full deposit is refunded.${r.ded_source === '' ? ' Nothing owed was found on this contract (Caryaati balance, Salik trips, traffic fines).' : ''}</p>`);
     const refund = Math.max(num(r.deposit_amount) - total, 0);
     panelBody.querySelector('#rfDedTotal').textContent = neg(total);
     panelBody.querySelector('#rfRefundTotal').textContent = money(refund);
@@ -491,8 +499,9 @@ export function createDepositRefunds(app) {
     const orig = v('#rfOrig'); if (orig !== null) set('original_amount', orig === '' ? '' : Number(orig));
     set('email', v('#rfEmail')); set('mobile', v('#rfMobile')); set('notes', v('#rfNotes'));
     const cuId = v('#rfCuId'); if (cuId !== null) set('customer_id', cuId);
-    const deds = draft.deductions.filter(d => String(d.label || '').trim() || num(d.amount)).map(d => ({ label: String(d.label || 'Other').trim() || 'Other', amount: Math.round(num(d.amount) * 100) / 100, ...(d.note ? { note: String(d.note).trim() } : {}) }));
-    if (JSON.stringify(deds) !== JSON.stringify(r.deductions || [])) patch.deductions = deds;
+    const deds = draft.deductions.filter(d => String(d.label || '').trim() || num(d.amount)).map(d => ({ label: String(d.label || 'Other').trim() || 'Other', amount: Math.round(num(d.amount) * 100) / 100, ...(d.note ? { note: String(d.note).trim() } : {}), ...(d.auto ? { auto: d.auto } : {}), ...(Array.isArray(d.ids) ? { ids: d.ids } : {}) }));
+    const canon = list => JSON.stringify((list || []).map(d => Object.keys(d).sort().reduce((o, k) => { o[k] = k === 'amount' ? Math.round(num(d[k]) * 100) / 100 : d[k]; return o; }, {})));
+    if (canon(deds) !== canon(r.deductions)) patch.deductions = deds;
     if (Object.keys(patch).some(k => ['card_no', 'auth_code', 'txn_date', 'original_amount', 'pay_channel'].includes(k))) {
       patch.source_kind = r.source_kind === 'auto' && !('card_no' in patch) ? 'auto' : 'manual';
       // a payment picked from the list keeps its link to the Received record / report line
@@ -795,9 +804,9 @@ export function createDepositRefunds(app) {
     const s = settings();
     const { subject, html } = emailParts(r);
     const img = await logo();
-    const from = s.from_email ? `${mimeWord(s.from_name || '')} <${s.from_email}>` : '';
     const boundary = `pcr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    const head = ['X-Unsent: 1', from ? `From: ${from}` : null, `To: ${to}`, s.cc ? `Cc: ${s.cc}` : null, `Subject: ${mimeWord(subject)}`, 'MIME-Version: 1.0'].filter(Boolean);
+    // no From header: Outlook opens the draft in the signed-in user's own account (each team member sends as themselves)
+    const head = ['X-Unsent: 1', `To: ${to}`, s.cc ? `Cc: ${s.cc}` : null, `Subject: ${mimeWord(subject)}`, 'MIME-Version: 1.0'].filter(Boolean);
     if (!img) return [...head, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', b64(html)].join('\r\n');
     return [...head, `Content-Type: multipart/related; boundary="${boundary}"; type="text/html"`, '',
       `--${boundary}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', b64(html),
@@ -888,8 +897,8 @@ export function createDepositRefunds(app) {
       <section class="dpr-sec"><h4>Settings</h4><div class="dpr-grid">
         <label class="sp-field"><span>Refund due after (days after closing)</span><input id="rfsDays" type="number" min="0" max="365" value="${esc(s.refund_after_days)}"></label>
         <label class="sp-field"><span>Merchant ID (bank form)</span><input id="rfsMid" class="dpr-mono" maxlength="12" value="${esc(s.merchant_id)}"></label>
-        <label class="sp-field"><span>Email from — name</span><input id="rfsFromName" value="${esc(s.from_name)}"></label>
-        <label class="sp-field"><span>Email from — address</span><input id="rfsFrom" type="email" value="${esc(s.from_email)}"></label>
+        <label class="sp-field"><span>Company name in the email</span><input id="rfsFromName" value="${esc(s.from_name)}"></label>
+        <label class="sp-field"><span>Contact address shown in the email text (the email itself is sent from your own Outlook account)</span><input id="rfsFrom" type="email" value="${esc(s.from_email)}"></label>
         <label class="sp-field dpr-wide"><span>Cc (separate with ;)</span><input id="rfsCc" value="${esc(s.cc)}"></label>
         <label class="sp-field dpr-wide"><span>Signature</span><input id="rfsSig" value="${esc(s.signature)}"></label>
       </div>${app.canSettings() ? '' : '<p class="dpr-help">Only users who can change Collection Center settings can save these.</p>'}</section>`;
