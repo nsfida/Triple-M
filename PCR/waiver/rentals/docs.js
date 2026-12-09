@@ -525,6 +525,90 @@ ${o.note ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;"><table rol
 </body></html>`;
   return html;
 }
+// ---------------------------------------------------------------------------------------------------------------
+// BILLING SUMMARY (renewal bill): one page, one line per thing to pay — the renewal, each other open invoice, the
+// Salik trips as ONE line (count, from – to, trips amount, admin fee, VAT) and the traffic fines as ONE line; the
+// trip / ticket details are separate attachments. o: {logo, ledger (L), account (ra_account), renewal, renInv, pay:{url}}
+const BANK = { name: 'PREMIUM CAR RENTALS DMCC', bank: 'RAK BANK (Ras Al Khaimah Bank)', branch: 'Diamond Marina', account: '8342156575901', iban: 'AE57 0400 0083 4215 6575 901', swift: 'NRAKAEAK' };
+function billingRows(a, o) {
+  const L = o.ledger, A = o.account || {}, ren = o.renewal, ri = o.renInv, rows = [];
+  const due = (t, p) => Math.round((Number(t) - Number(p)) * 100) / 100;
+  const invLine = (i, desc) => { const pd = L ? L.paidInv(i.id) : 0; return { desc, ref: i.invoice_no, net: Number(i.subtotal), admin: null, vat: Number(i.vat), total: Number(i.total), paid: pd, due: due(i.total, pd), kind: 'invoice' }; };
+  if (ri && ri.status === 'issued') rows.push(invLine(ri, `Rental renewal · ${ren ? ren.days + ' days · ' : ''}${ren ? `${d8(ren.from_at)} - ${d8(ren.to_at)}` : (ri.period_from ? `${d8(ri.period_from)} - ${d8(ri.period_to)}` : '')}`));
+  (L ? L.invs : []).filter(i => i.status === 'issued' && (!ri || i.id !== ri.id)).forEach(i => {
+    const pd = L.paidInv(i.id); if (Math.abs(Number(i.total) - pd) <= 0.005) return;      // credit notes not used yet count too (negative)
+    const labels = (i.lines || []).map(l => l.label).filter(Boolean), what = labels.slice(0, 2).join(', ') + (labels.length > 2 ? ` +${labels.length - 2} more` : '');
+    rows.push(invLine(i, `${Number(i.total) < 0 ? 'Credit note · ' : ''}${what || 'Invoice'}${i.period_from && !(i.period_to < i.period_from) ? ` · ${d8(i.period_from)} - ${d8(i.period_to)}` : ''}`));
+  });
+  const open = l => (l || []).filter(x => !['paid', 'waived', 'cancelled'].includes(x.status) && Number(x.total) - Number(x.paid || 0) > 0.005);
+  const sum = (l, k) => l.reduce((t, x) => t + Number(x[k] || 0), 0), refs = l => [...new Set(l.map(x => x.invoice_no).filter(Boolean))].join(', ');
+  const sk = open(A.salik);
+  if (sk.length) { const ts = sk.map(x => x.trip_at).filter(Boolean).sort();
+    rows.push({ desc: `Salik toll trips · ${sk.length} trip${sk.length === 1 ? '' : 's'} · ${d8(ts[0])} - ${d8(ts[ts.length - 1])}`, ref: refs(sk) || 'Salik', net: sum(sk, 'amount'), admin: sum(sk, 'admin_fee'), vat: sum(sk, 'vat'), total: sum(sk, 'total'), paid: sum(sk, 'paid'), due: due(sum(sk, 'total'), sum(sk, 'paid')), kind: 'salik', count: sk.length, from: ts[0], to: ts[ts.length - 1] }); }
+  const fn = open(A.fines);
+  if (fn.length) { const ts = fn.map(x => x.fine_at).filter(Boolean).sort();
+    rows.push({ desc: `Traffic fines · ${fn.length} fine${fn.length === 1 ? '' : 's'} · ${d8(ts[0])} - ${d8(ts[ts.length - 1])}`, ref: refs(fn) || 'Fines', net: sum(fn, 'fine_amount') + sum(fn, 'rta_fee'), admin: sum(fn, 'admin_fee'), vat: sum(fn, 'vat'), total: sum(fn, 'total'), paid: sum(fn, 'paid'), due: due(sum(fn, 'total'), sum(fn, 'paid')), kind: 'fines', count: fn.length, from: ts[0], to: ts[ts.length - 1] }); }
+  if (L && L.onAccount > 0.005) rows.push({ desc: 'Payments received on account (not yet allocated)', ref: '', net: null, admin: null, vat: null, total: null, paid: L.onAccount, due: -L.onAccount, kind: 'account' });
+  return rows;
+}
+function billingPdf(J, a, o = {}) {
+  const doc = new J({ unit: 'pt', format: 'a4', compress: true });
+  const K = kit(doc, o), { T, AR, SOFT, BRAND } = K, W = 595.28, L = 32, R = W - 32;
+  const rows = billingRows(a, o), total = Math.max(rows.reduce((t, r) => t + r.due, 0), 0);
+  drawLogo(doc, o.logo, L, 26, 100, 40);
+  T('BILLING SUMMARY', R, 40, { bold: true, size: 14, align: 'right', color: BRAND }); AR('ملخص الفواتير', R, 56, { size: 9, color: BRAND });
+  T(a.agreement_no, R, 72, { bold: true, size: 10, align: 'right' }); T(`Date ${d8(new Date().toISOString())}`, R, 84, { size: 7.4, align: 'right', color: SOFT });
+  T(`${CO.name} · TRN ${CO.trn} · ${CO.phone} · ${CO.email}`, L, 84, { size: 7.4, color: SOFT });
+  doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, 94, R, 94);
+  const c = a.customer || {}, v = a.vehicle || {}, ren = o.renewal, M = 318;
+  let y = 110;
+  T('BILL TO', L, y, { bold: true, size: 6.6, color: SOFT }); T('RENTAL', M, y, { bold: true, size: 6.6, color: SOFT }); y += 12;
+  const left = [a.company ? a.company.name : c.name, a.company ? `Attn. ${c.name}` : '', c.mobile ? '+' + String(c.mobile).replace(/^\+/, '') : '', (a.company && a.company.email) || c.email || ''].filter(Boolean);
+  const right = [`Contract No. ${a.agreement_no}`, [v.plate, v.make, v.model, v.model_year].filter(Boolean).join(' '), `Current period ${dt(a.open_at)} - ${dt(a.close_at)}`,
+    ren ? `Renewal ${dt(ren.from_at)} - ${dt(ren.to_at)} (${ren.days} days) · AED ${money(ren.rate)} per ${ren.rate_basis}` : ''].filter(Boolean);
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) { T(left[i] || '', L, y, { size: 8, max: M - L - 10, bold: i === 0 }); T(right[i] || '', M, y, { size: 8, max: R - M, bold: i === 0 }); y += 11.5; }
+  y += 8;
+  // the lines
+  const cols = [['Description', 170, 'left'], ['Invoice', 80, 'left'], ['Amount', 52, 'right'], ['Admin fee', 46, 'right'], ['VAT 5%', 42, 'right'], ['Total', 52, 'right'], ['Paid', 42, 'right'], ['Due (AED)', 45, 'right']];
+  const xs = []; let x0 = L; cols.forEach(cl => { xs.push(x0); x0 += cl[1]; });
+  const px = i => cols[i][2] === 'right' ? (i === cols.length - 1 ? R - 5 : xs[i] + cols[i][1] - 4) : xs[i] + 5;
+  doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, 16, 'F');
+  cols.forEach((cl, i) => T(cl[0], px(i), y + 11, { bold: true, size: 7, color: [255, 255, 255], align: cl[2] })); y += 16;
+  const cell = (t, i, yy, bold) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(7.6); let s = asc(t); const mw = cols[i][1] - 8;
+    if (doc.getTextWidth(s) > mw) { while (s.length > 1 && doc.getTextWidth(s + '...') > mw) s = s.slice(0, -1); s = s.trimEnd() + '...'; } T(s, px(i), yy, { size: 7.6, bold, align: cols[i][2] }); };
+  const fm = n => (n == null ? '-' : money(n));
+  rows.forEach((r, k) => {
+    const desc = K.wrap(r.desc, cols[0][1] - 8, 7.6), h = Math.max(18, 8 + desc.length * 9.5);
+    if (k % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, h, 'F'); }
+    desc.forEach((d, j) => T(d, px(0), y + 12 + j * 9.5, { size: 7.6, bold: j === 0 && r.kind !== 'account' }));
+    const refs = K.wrap(r.ref || '', cols[1][1] - 8, 7); refs.slice(0, 3).forEach((d, j) => T(d, px(1), y + 12 + j * 9, { size: 7, color: SOFT }));
+    [r.net, r.admin, r.vat, r.total, r.paid].forEach((n, i) => cell(fm(n), i + 2, y + 12));
+    cell(money(r.due), 7, y + 12, true);
+    y += h;
+  });
+  if (!rows.length) { T('Nothing is due on this rental.', L + 5, y + 14, { size: 8, color: SOFT }); y += 22; }
+  doc.setDrawColor(150, 155, 165); doc.line(L, y, R, y); y += 10;
+  doc.setFillColor(31, 42, 68); doc.rect(L + 260, y, R - L - 260, 24, 'F');
+  T('TOTAL DUE (AED)', L + 268, y + 15.5, { bold: true, size: 9, color: [255, 255, 255] }); T(money(total), R - 8, y + 16, { bold: true, size: 12, align: 'right', color: [255, 255, 255] });
+  // what is behind the Salik / fines lines
+  let yl = y + 4;
+  const sk = rows.find(r => r.kind === 'salik'), fn = rows.find(r => r.kind === 'fines');
+  const notes = [sk ? `Salik: ${sk.count} trips (${d8(sk.from)} - ${d8(sk.to)}), AED 1 admin fee per trip + 5% VAT. The trip-by-trip report is attached / on request.` : '',
+    fn ? `Traffic fines: ${fn.count} (${d8(fn.from)} - ${d8(fn.to)}), fine + RTA fee + 10% admin fee + 5% VAT on the admin fee. The fine tickets are attached / on request.` : ''].filter(Boolean);
+  notes.forEach(n => K.wrap(n, 250, 7).forEach(t => { T(t, L, yl, { size: 7, color: SOFT }); yl += 9; }));
+  y = Math.max(y + 40, yl + 10);
+  // how to pay
+  T('HOW TO PAY', L, y, { bold: true, size: 7, color: SOFT }); y += 12;
+  if (o.pay && o.pay.url) { T('Online (card / payment link / bank-transfer receipt):', L, y, { size: 7.8, bold: true }); y += 10; K.wrap(o.pay.url, R - L, 7.4).forEach(t => { T(t, L, y, { size: 7.4, color: BRAND }); y += 9.5; }); y += 4; }
+  [['Bank transfer', `${BANK.name} · ${BANK.bank} · ${BANK.branch} branch`], ['Account / IBAN', `${BANK.account} · IBAN ${BANK.iban} · SWIFT ${BANK.swift}`], ['Reference', `Contract ${a.agreement_no}`], ['At our office', 'Card or cash · ' + CO.address]]
+    .forEach(r => { T(r[0], L, y, { size: 7.6, color: SOFT }); T(r[1], L + 95, y, { size: 7.6, max: R - L - 95 }); y += 11; });
+  y += 6;
+  K.wrap(`Each line above is a separate tax invoice (numbers shown). ${ren ? 'The renewal becomes effective once it is paid. ' : ''}Questions about any charge? Reply to our e-mail or call ${CO.phone}.`, R - L, 7).forEach(t => { T(t, L, y, { size: 7, color: SOFT }); y += 9; });
+  doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, 806, R, 806);
+  T(`${CO.name} · ${CO.address} · TRN ${CO.trn} · This is a system generated document.`, W / 2, 818, { size: 6.4, align: 'center', color: SOFT });
+  doc.setProperties({ title: `Billing summary ${a.agreement_no}`, author: CO.name });
+  return doc;
+}
 function renewalEmail(a, ren, inv, s, extra = {}) {
   const c = a.customer || {}, v = a.vehicle || {};
   const first = String(c.name || 'Customer').toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase()).split(' ').slice(0, 3).join(' ');
@@ -569,5 +653,5 @@ function eml(mail, inline, files) {
   return out.join('\r\n');
 }
 
-root.RaDocs = { agreementPdf, invoicePdf, receiptPdf, settlementPdf, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+root.RaDocs = { agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

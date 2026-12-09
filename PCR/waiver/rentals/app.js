@@ -64,7 +64,9 @@ async function route(force) {
   if (v === 'reservations' && !can('ra.reservations')) v = 'agreements';
   if (['dashboard', 'calendar'].includes(v) && !can('ra.agreements')) v = 'reservations';
   if (v === 'payments' && !can('ra.payments')) v = 'agreements';
-  if (!['agreements', 'reservations', 'settings', 'dashboard', 'calendar', 'payments'].includes(v)) v = 'agreements';
+  if (v === 'agreements' && parts[1] === 'renewals') { history.replaceState(null, '', '#/renewals'); v = 'renewals'; }   // the old "Upcoming renewals" list
+  if (v === 'renewals' && !can('ra.agreements')) v = 'reservations';
+  if (!['agreements', 'reservations', 'settings', 'dashboard', 'calendar', 'payments', 'renewals'].includes(v)) v = 'agreements';
   if (v !== 'agreements') S.prevView = null;
   if (v === 'agreements') {
     let nv = AG_VIEWS[parts[1]] ? parts[1] : 'today';
@@ -76,7 +78,8 @@ async function route(force) {
   }
   if (v === 'reservations') S.resView = RES_VIEWS[parts[1]] ? parts[1] : (parts[1] === 'new' ? S.resView || 'active' : 'active');
   // which section: reservations / rentals; the calendar and settings stay in the section they were opened from
-  if (v === 'reservations') S.sec = 'res'; else if (v === 'agreements' || v === 'dashboard' || v === 'payments') S.sec = 'agr';
+  if (v === 'renewals') S.view = 'renewalsBoard';
+  if (v === 'reservations') S.sec = 'res'; else if (v === 'agreements' || v === 'dashboard' || v === 'payments' || v === 'renewals') S.sec = 'agr';
   else if (!S.sec) { try { S.sec = sessionStorage.getItem('ra_sec') || ''; } catch (e) { /* */ } S.sec = S.sec || (can('ra.agreements') ? 'agr' : 'res'); }
   if (S.sec === 'agr' && !can('ra.agreements')) S.sec = 'res'; if (S.sec === 'res' && !can('ra.reservations')) S.sec = 'agr';
   try { sessionStorage.setItem('ra_sec', S.sec); } catch (e) { /* */ }
@@ -87,7 +90,7 @@ async function route(force) {
   const navKey = v === 'agreements' ? 'agr-' + S.view : v === 'reservations' ? 'res-' + S.resView : v;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === navKey));
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
-  const t = v === 'dashboard' ? ['Today', 'Deliveries, returns, collections and balances to collect'] : v === 'calendar' ? [S.sec === 'res' ? 'Availability calendar' : 'Fleet calendar', 'Every vehicle with its reservations and rentals'] : v === 'reservations' ? [RES_VIEWS[S.resView][0], RES_VIEWS[S.resView][1]] : v === 'settings' ? ['Settings', 'Renewal reminders and e-mails'] : v === 'payments' ? ['Customer payments', 'Cards, bank-transfer and payment-link receipts customers sent through their secure payment page'] : AG_VIEWS[S.view];
+  const t = v === 'renewals' ? ['Renewals', 'Monthly rentals ending soon: renew, payment links, billing e-mails — in a few clicks'] : v === 'dashboard' ? ['Today', 'Deliveries, returns, collections and balances to collect'] : v === 'calendar' ? [S.sec === 'res' ? 'Availability calendar' : 'Fleet calendar', 'Every vehicle with its reservations and rentals'] : v === 'reservations' ? [RES_VIEWS[S.resView][0], RES_VIEWS[S.resView][1]] : v === 'settings' ? ['Settings', 'Renewal reminders and e-mails'] : v === 'payments' ? ['Customer payments', 'Cards, bank-transfer and payment-link receipts customers sent through their secure payment page'] : AG_VIEWS[S.view];
   $('#pageTitle').textContent = t[0]; $('#pageSub').textContent = t[1]; Shell.title(t[0]);
   const el = $('#view-' + v);
   try {
@@ -105,6 +108,7 @@ async function route(force) {
     else if (v === 'dashboard') { el.innerHTML = el.innerHTML || skel(); if (S.can.edit === undefined) await loadAgr().catch(() => {}); await renderDash(el); }
     else if (v === 'calendar') { el.innerHTML = el.innerHTML || skel(); await renderCal(el); }
     else if (v === 'payments') { el.innerHTML = el.innerHTML || skel(); if (S.can.edit === undefined) await loadAgr().catch(() => {}); await renderPayIn(el); }
+    else if (v === 'renewals') { el.innerHTML = el.innerHTML || skel(); if (S.can.edit === undefined) await loadAgr().catch(() => {}); await renderRenewals(el); }
     else { if (!S.agr && can('ra.agreements')) await loadAgr(); renderSettings(el); }
   } catch (e) {
     el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(/not set up|Could not find/i.test(e.message) ? 'Run migrations/SQL_017.sql in Supabase (SQL Editor → paste → Run), then reload.' : e.message)}</p></div>`;
@@ -294,7 +298,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=61', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=62', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -719,6 +723,8 @@ function ledgerPanel(x, kind, opts = {}) {
     <div class="ra-ledger">${sections.join('')}</div>
     <p class="muted ra-note">Open a category to see its invoices and payments. Every change (edit, reversal, deletion) needs a reason and is kept with the old values; deleted items are hidden, not erased.</p>`;
 }
+// Salik & Fines tab: "Select all not paid"
+document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.trall; if (k) $$(`[data-trsel="${k}"]:not(:disabled)`).forEach(c => { c.checked = e.target.checked; }); });
 // ---- security deposit ⇄ deposit waiver after finalising (SQL_033) ----
 const hasWaiver = x => (x.extras || []).some(e => /w(?:ai|ie|ia)ver/i.test(e.label || '') && Number(e.amount) > 0)
   || (x.invoices || []).filter(i => i.status === 'issued').reduce((t, i) => t + (i.lines || []).filter(l => /w(?:ai|ie|ia)ver/i.test(l.label || '')).reduce((u, l) => u + Number(l.amount || 0), 0), 0) > 0.005;
@@ -1738,7 +1744,7 @@ function renderAgr(el) {
     <div class="kpis ra-kpis">
       ${kpi('t-amber', 'clock', 'Due today / tomorrow', c.today || 0, 'returns, renewals, overdue', 'data-go="today"')}
       ${kpi('t-rose', 'alert', 'Overdue', c.overdue || 0, 'past the closing time, still open', 'data-overdue="1"')}
-      ${kpi('t-violet', 'refresh', 'Upcoming renewals', c.renewals || 0, `ending within ${settings().renew_days} days`, 'data-go="renewals"')}
+      ${kpi('t-violet', 'refresh', 'Upcoming renewals', c.renewals || 0, `ending within ${settings().renew_days} days`, 'data-gorenew="1"')}
       ${kpi('t-teal', 'key', 'Open rentals', c.open || 0, `${c.open_short || 0} short-term · ${c.open_monthly || 0} monthly`, 'data-goopen="1"')}
     </div>
     <div class="filters ra-filters" id="agFilters">
@@ -1775,6 +1781,7 @@ function renderAgr(el) {
     ], onRowClick: r => openAgr(r.id), emptyText: S.view === 'today' ? 'Nothing due today or tomorrow.' : S.view === 'list' && S.f.from === todayIso() && S.f.to === todayIso() && !S.f.q ? 'No rental departs today — use the filters (dates, Open / Closed, name, mobile, e-mail, plate) to find others.' : 'No agreement matches.' });
   t.setRows(rows);
   el.onclick = async e => {
+    if (e.target.closest('[data-gorenew]')) { location.hash = '#/renewals'; return; }
     const go = e.target.closest('[data-go]'); if (go) { location.hash = '#/agreements/' + go.dataset.go; return; }
     if (e.target.closest('[data-goopen]')) { S.prevView = 'list'; S.f = Object.assign(LIST_DEF(), { from: '', to: '', status: 'open' }); S.fd = { ...S.f }; if (location.hash === '#/agreements/list') { await loadAgr(); renderAgr(el); } else location.hash = '#/agreements/list'; return; }
     if (e.target.closest('[data-overdue]')) { location.hash = '#/agreements/overdue'; return; }
@@ -1790,6 +1797,89 @@ function renderAgr(el) {
   el.onchange = e => { const k = e.target.dataset.f; if (!k) return; S.fd[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; dirty(); };
   $('#agQ', el).oninput = e => { S.fd.q = e.target.value.trim(); dirty(); };
   $('#agQ', el).onkeydown = e => { if (e.key === 'Enter') applyF(el); };
+}
+
+/* =============================== Renewals: one page for the monthly renewals =============================== */
+// pick the days (quick buttons) → tick → 1 Renew (+30 days) → 2 Payment links (batch file) → 3 Send billing
+const dPlus = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return localIso(d).slice(0, 10); };
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayLabel = iso => { const d = new Date(iso + 'T12:00:00'); return `${WD[d.getDay()]} ${d.getDate()} ${MO[d.getMonth()]}`; };
+const RB_QUICK = [['today', 'Today', 0, 0], ['d1', 'Tomorrow', 1, 1], ['d2', 'Day after', 2, 2], ['d3', 'In 3 days', 3, 3], ['d4', 'In 4 days', 4, 4], ['d5', 'In 5 days', 5, 5], ['next5', 'Next 5 days', 1, 5], ['week', 'Next 7 days', 0, 7]];
+const rbStage = r => {
+  const rn = r.renewal;
+  if (rn && rn.status === 'active') return 'paid';
+  if (!r.pending_renewal) return 'renew';
+  if (!(r.link && r.link.ready) && !(rn && rn.emailed_at)) return 'link';
+  if (!(rn && rn.emailed_at)) return 'send';
+  return 'wait';
+};
+const RB_STAGE = { renew: ['1 · Renew', 't-amber'], link: ['2 · Payment link', 't-sky'], send: ['3 · Send billing', 't-violet'], wait: ['Waiting for payment', 't-indigo'], paid: ['Paid · renewed', 't-green'] };
+async function renderRenewals(el) {
+  S.view = 'renewalsBoard';
+  if (!S.rb) S.rb = { quick: 'next5', from: dPlus(1), to: dPlus(5), scope: 'monthly', stage: '' };
+  const f = S.rb;
+  let rows = [];
+  try { rows = await API.call('ra_renewal_board', { p_from: f.from, p_to: f.to, p_scope: f.scope }) || []; }
+  catch (e) { el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(/Could not find|does not exist|schema cache/i.test(e.message) ? 'Run migrations/SQL_034.sql in Supabase (SQL Editor → paste → Run), then reload.' : e.message)}</p></div>`; return; }
+  rows.forEach(r => { r.stage = rbStage(r); r.due_total = Number(r.due.invoiced) - Number(r.due.paid) + Number(r.due.salik) + Number(r.due.fines); });
+  S.rbRows = rows;
+  const edit = S.can.edit, pay = !!S.can.pay;
+  const of = st => rows.filter(r => r.stage === st);
+  const list = f.stage ? rows.filter(r => r.stage === f.stage) : rows;
+  const chip = (k, n, lbl, tone) => `<button class="rb-step ${f.stage === k ? 'on' : ''} ${tone}" data-rbstage="${k}"><b>${n}</b><span>${lbl}</span></button>`;
+  const sumRent = rows.reduce((t, r) => t + (r.renewal ? Number(r.renewal.total) : Number(r.rate) * (r.rate_basis === 'month' ? 1.05 : 0)), 0);
+  el.innerHTML = `
+    <div class="card rb-head">
+      <div class="rb-quick">${RB_QUICK.map(([k, l, a, b]) => `<button class="rb-q ${f.quick === k ? 'on' : ''}" data-rbq="${k}"><b>${l}</b><small>${a === b ? dayLabel(dPlus(a)) : `${dayLabel(dPlus(a))} – ${dayLabel(dPlus(b))}`}</small></button>`).join('')}</div>
+      <div class="rb-range">
+        <label>From <input type="date" class="input input-sm" data-rbf="from" value="${esc(f.from)}"></label>
+        <label>To <input type="date" class="input input-sm" data-rbf="to" value="${esc(f.to)}"></label>
+        <select class="select input-sm" data-rbf="scope"><option value="monthly" ${f.scope === 'monthly' ? 'selected' : ''}>Monthly rentals</option><option value="all" ${f.scope === 'all' ? 'selected' : ''}>All open rentals</option></select>
+        <span class="spacer"></span><button class="btn btn-sm ghost" data-rbreload title="Load again">${icon('refresh')}Refresh</button>
+      </div>
+    </div>
+    <div class="rb-steps">
+      ${chip('', rows.length, `ending ${f.from === f.to ? dayLabel(f.from) : `${dayLabel(f.from)} – ${dayLabel(f.to)}`}`, 't-slate')}
+      ${chip('renew', of('renew').length, 'to renew', 't-amber')}${chip('link', of('link').length, 'need a payment link', 't-sky')}${chip('send', of('send').length, 'billing to send', 't-violet')}${chip('wait', of('wait').length, 'waiting for payment', 't-indigo')}${chip('paid', of('paid').length, 'paid · renewed', 't-green')}
+    </div>
+    ${edit ? `<div class="ra-steps rb-how"><span><b>1</b>Tick all (box in the header) → <em>Renew (+30 days)</em></span><span><b>2</b><em>Payment links</em> → download the batch file → upload to the provider → add the links back</span><span><b>3</b><em>Send billing</em> — one e-mail each: Pay button, billing summary (Salik / fines as one line), tickets &amp; trips report if you want</span></div>` : ''}
+    <div id="rbTable"></div>`;
+  const t = new DataTable($('#rbTable', el), { title: 'Renewals', exportName: `renewals_${f.from}_${f.to}`, rowKey: r => r.id, pageSize: 100, psKey: 'rb_ps', search: true, selectable: edit, canExport: !!S.can.export,
+    bulk: edit ? `<button class="btn btn-xs btn-primary" data-rbbulk="renew">${icon('refresh')}1 · Renew (+30 days)</button>${pay ? `<button class="btn btn-xs" data-rbbulk="links">${icon('link')}2 · Payment links</button>` : ''}<button class="btn btn-xs btn-primary" data-rbbulk="mail">${icon('mail')}3 · Send billing</button>` : '',
+    sort: { key: 'sort_at', dir: 'asc' },
+    columns: [
+      { key: 'agreement_no', label: 'Contract', html: r => `<b class="mono">${esc(r.agreement_no)}</b><span class="ra-sub">${esc(r.res_no || '')}</span>` },
+      { key: 'customer', label: 'Customer', html: r => `<span class="ra-name">${esc(r.customer.name)}</span><span class="ra-sub">${esc(r.company ? r.company.name : (r.customer.email || (r.customer.mobile ? '+' + r.customer.mobile : '')))}</span>`, get: r => r.customer.name },
+      { key: 'vehicle', label: 'Vehicle', html: r => `<span class="ra-plate">${esc(r.vehicle.plate)}</span><span class="ra-sub">${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))}</span>`, get: r => r.vehicle.plate },
+      { key: 'sort_at', label: 'Ends', html: r => { const at = r.renewal ? r.renewal.from_at : r.close_at, d = Math.round((new Date(String(at).slice(0, 10) + 'T12:00:00') - new Date(todayIso() + 'T12:00:00')) / 864e5);
+          return `<span class="mono">${dmyhm(at)}</span><span class="ra-sub ${d <= 0 ? 'ra-due' : ''}">${d < 0 ? `${-d} day(s) ago` : d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`}</span>`; }, get: r => r.sort_at },
+      { key: 'rate', label: 'Rate', align: 'right', numeric: true, html: r => `${money(r.rate)}<span class="ra-sub">per ${r.rate_basis}</span>`, get: r => Number(r.rate) },
+      { key: 'renewal', label: '1 · Renewal', html: r => { const rn = r.renewal, pr = r.pending_renewal;
+          if (rn && rn.status === 'active') return `<span class="chip sm t-green">paid</span><span class="ra-sub">to ${dmy(rn.to_at)}</span>`;
+          if (pr) return `<span class="chip sm t-amber plain mono">${esc((rn && rn.invoice_no) || 'prepared')}</span><span class="ra-sub">AED ${money(pr.total)} · to ${dmy(pr.to_at)}</span>`;
+          return '<span class="muted">not prepared</span>'; }, get: r => r.pending_renewal ? 1 : 0 },
+      { key: 'link', label: '2 · Link', html: r => r.link ? `<span class="chip sm ${r.link.ready ? 't-green' : r.link.status === 'paid' ? 't-teal' : 't-amber'}">${r.link.ready ? 'ready' : r.link.status}</span><span class="ra-sub">AED ${money(r.link.amount)}</span>` : '<span class="muted">—</span>', get: r => r.link ? (r.link.ready ? 2 : 1) : 0 },
+      { key: 'mail', label: '3 · Billing', html: r => { const rn = r.renewal; return rn && rn.emailed_at ? `<span class="chip sm t-indigo">e-mailed</span><span class="ra-sub">${dmy(rn.emailed_at)}${rn.email_count > 1 ? ` · ${rn.email_count}×` : ''}</span>` : '<span class="muted">not sent</span>'; }, get: r => (r.renewal && r.renewal.emailed_at) || '' },
+      { key: 'extras', label: 'Salik · fines', html: r => (r.salik_open || r.fines_open) ? `${r.salik_open ? `<span class="chip sm t-slate plain">${r.salik_open} Salik</span> ` : ''}${r.fines_open ? `<span class="chip sm t-rose plain">${r.fines_open} fine${r.fines_open === 1 ? '' : 's'}</span>` : ''}<span class="ra-sub">AED ${money(Number(r.due.salik) + Number(r.due.fines))}</span>` : '<span class="muted">—</span>', get: r => Number(r.due.salik) + Number(r.due.fines) },
+      { key: 'due_total', label: 'Due now', align: 'right', numeric: true, html: r => `<b class="${r.due_total > 0.005 ? 'ra-due' : 'ra-okc'}">${money(r.due_total)}</b>`, get: r => r.due_total },
+      { key: 'stage', label: 'Next', html: r => `<span class="chip ${RB_STAGE[r.stage][1]}">${RB_STAGE[r.stage][0]}</span>`, get: r => ['renew', 'link', 'send', 'wait', 'paid'].indexOf(r.stage) }
+    ], onRowClick: r => openAgr(r.id),
+    emptyText: f.scope === 'monthly' ? 'No monthly rental ends on these days. Choose other days, or “All open rentals”.' : 'No open rental ends on these days.' });
+  t.setRows(list);
+  const reload = () => renderRenewals(el);
+  el.onclick = async e => {
+    const q = e.target.closest('[data-rbq]'); if (q) { const x = RB_QUICK.find(y => y[0] === q.dataset.rbq); Object.assign(f, { quick: x[0], from: dPlus(x[2]), to: dPlus(x[3]), stage: '' }); return reload(); }
+    const st = e.target.closest('[data-rbstage]'); if (st) { f.stage = f.stage === st.dataset.rbstage ? '' : st.dataset.rbstage; return reload(); }
+    if (e.target.closest('[data-rbreload]')) return reload();
+    const b = e.target.closest('[data-rbbulk]'); if (!b) return;
+    const sel = t.selectedRows(); if (!sel.length) return Toast.warn('Tick the rentals first (the box in the header ticks all).');
+    try {
+      if (b.dataset.rbbulk === 'renew') { const todo = sel.filter(r => r.stage === 'renew'); if (!todo.length) return Toast.warn('The ticked rentals are already renewed / prepared.'); await prepareRenewals(todo); }
+      else if (b.dataset.rbbulk === 'links') { await linkBatch(sel.filter(r => r.stage !== 'paid')); const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); reload(); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] }); }
+      else await mailRenewals(sel.filter(r => r.stage !== 'paid'));
+    } catch (err) { Toast.err(err.message); }
+  };
+  el.onchange = e => { const k = e.target.dataset.rbf; if (!k) return; f[k] = e.target.value; if (k !== 'scope') f.quick = ''; if (f.from && f.to && f.to < f.from) f.to = f.from; reload(); };
 }
 
 /* =============================== customer payments (from the secure payment page) =============================== */
@@ -1892,6 +1982,15 @@ async function openAgr(id, tab = 'overview') {
       if (act === 'renew') return renewForm(a);
       if (act === 'close') return closeForm(a);
       if (act === 'addinv') return extraInvoice(a);
+      if (act === 'trtake') {
+        const kind = e.target.closest('[data-a]').dataset.kind, ids = $$(`[data-trsel="${kind}"]:checked`, body).map(c => Number(c.value));
+        if (!ids.length) return Toast.warn(`Tick the ${kind === 'salik' ? 'trips' : 'fines'} to take off first.`);
+        const v = await ask(`Take ${ids.length} ${kind === 'salik' ? 'Salik trip(s)' : 'fine(s)'} off ${esc(a.agreement_no)}`, `<p class="muted" style="margin:0 0 8px">They leave this customer's account and go back to Review in ${kind === 'salik' ? 'Salik Trips' : 'Traffic Fines'}, where you assign them to the right rental (they are billed there). Their invoice here is voided and re-made for the others.</p><label class="field"><span>Reason *</span><input class="input" name="reason" placeholder="e.g. vehicle exchange entered late — belongs to the next customer"></label>`, 'Take off');
+        if (!v) return; if (!String(v.reason || '').trim()) return Toast.err('Enter the reason.');
+        const r = await API.call('tr_unassign', { p_kind: kind, p_ids: ids, p_reason: v.reason });
+        Toast.ok(`${r.updated} taken off — back in Review`, (r.invoices || []).map(i => i.new ? `${i.voided} → ${i.new}` : `${i.voided} voided`).join(', '));
+        return reopen(id, 'fines');
+      }
       if (act === 'depmode') { if (await depositModeDialog(a)) reopen(id, 'money'); return; }
       if (act === 'cylink') { if (await cyLinkDialog(a)) reopen(id, 'overview'); return; }
       if (act === 'policy') {
@@ -1920,7 +2019,7 @@ function renewalsHtml(a, compact) {
     ${compact && list.length > 3 ? `<button class="btn btn-xs ghost" data-tab="renewals">All ${list.length} →</button>` : ''}
     ${compact ? '' : '<p class="muted ra-note">A renewal stays pending — the agreement keeps its current closing date — until payments posted against it cover the renewal total. Then it activates once.</p>'}</div>`;
 }
-async function reopen(id, tab) { S.agr = null; await openAgr(id, tab); if (location.hash.startsWith('#/agreements')) { await loadAgr(); renderAgr($('#view-agreements')); } }
+async function reopen(id, tab) { S.agr = null; await openAgr(id, tab); if (location.hash.startsWith('#/agreements')) { await loadAgr(); renderAgr($('#view-agreements')); } else if (location.hash.startsWith('#/renewals')) await renderRenewals($('#view-renewals')); }
 function agTab(a, k) {
   const bal = Number(a.invoiced) - Number(a.paid);
   if (k === 'overview') {
@@ -1944,10 +2043,18 @@ function agTab(a, k) {
   if (k === 'money') return ledgerPanel(a, 'agreement');
   if (k === 'renewals') return renewalsHtml(a, false);
   if (k === 'fines') {
-    const st = s => `<span class="chip ${({ review: 't-amber', assigned: 't-blue', invoiced: 't-violet', emailed: 't-indigo', paid: 't-green' })[s] || 't-slate'}">${s}</span>`;
-    return `<div class="panel"><h4>${icon('alert')}Traffic fines<span class="spacer"></span><a class="btn btn-xs" href="../traffic/#/fines" target="_blank" rel="noopener">Traffic Fines ↗</a></h4>${(a.fines || []).map(f => `<div class="mini-item"><div class="grow"><b class="mono">${esc(f.ref)}</b> · ${dmyhm(f.at)}<small class="muted" style="display:block">${esc(f.source)} · ${esc(f.offense)}</small></div>${st(f.status)}<b>${money(f.total)}</b></div>`).join('') || '<small class="muted">No fine assigned to this agreement.</small>'}</div>
-      <div class="panel"><h4>${icon('tag')}Salik trips<span class="spacer"></span><a class="btn btn-xs" href="../traffic/#/salik" target="_blank" rel="noopener">Salik Trips ↗</a></h4>${(a.salik || []).length ? `<p class="muted">${a.salik.length} trip(s) · AED ${money(a.salik.reduce((s, x) => s + Number(x.total), 0))} · ${a.salik.filter(x => !['paid', 'waived'].includes(x.status)).length} not paid</p>${a.salik.slice(-12).reverse().map(x => `<div class="mini-item"><div class="grow">${dmyhm(x.at)} · ${esc(x.gate)}</div>${st(x.status)}<b>${money(x.total)}</b></div>`).join('')}` : '<small class="muted">No Salik trip assigned to this agreement.</small>'}</div>
-      <p class="muted ra-note">Fines and Salik trips are matched to this agreement by plate and exact time in the Traffic Fines / Salik Trips sections, and billed from there.</p>`;
+    const ST = { review: ['review', 't-amber'], assigned: ['to invoice', 't-blue'], invoiced: ['billed', 't-violet'], emailed: ['e-mailed', 't-indigo'], paid: ['paid', 't-green'], waived: ['waived', 't-slate'] };
+    const st = x => { const v = ST[x] || [x, 't-slate']; return `<span class="chip sm ${v[1]}">${v[0]}</span>`; };
+    const can2 = S.can.edit && a.status !== 'cancelled';
+    const list = (kind, rows, line) => {
+      const open = rows.filter(x => !['paid', 'waived', 'cancelled'].includes(x.status)), due = open.reduce((t, x) => t + Number(x.total), 0);
+      return `<div class="ra-tr-sum"><span><b>${rows.length}</b> ${kind === 'salik' ? 'trip(s)' : 'fine(s)'}</span><span>AED <b>${money(rows.reduce((t, x) => t + Number(x.total), 0))}</b></span><span class="${due > 0.005 ? 'ra-due' : 'ra-okc'}">${open.length} not paid · AED ${money(due)}</span></div>
+        ${rows.length ? `<div class="ra-tr-list">${rows.slice().reverse().map(x => `<label class="ra-tr-row ${['paid', 'waived'].includes(x.status) ? 'is-done' : ''}">${can2 ? `<input type="checkbox" data-trsel="${kind}" value="${x.id}" ${['paid', 'waived', 'cancelled'].includes(x.status) ? 'disabled title="Paid / waived — can not be taken off"' : ''}>` : ''}<span class="grow">${line(x)}</span>${st(x.status)}<b class="mono">${money(x.total)}</b></label>`).join('')}</div>
+        ${can2 ? `<div class="ra-tr-bar"><label class="ra-chk"><input type="checkbox" data-trall="${kind}">Select all not paid</label><span class="spacer"></span><button class="btn btn-xs" data-a="trtake" data-kind="${kind}" title="Wrong customer — e.g. the vehicle exchange was entered late. It goes back to Review in ${kind === 'salik' ? 'Salik Trips' : 'Traffic Fines'}, where you assign it to the right rental.">${icon('out')}Take off this rental</button></div>` : ''}` : `<small class="muted">No ${kind === 'salik' ? 'Salik trip' : 'fine'} on this rental.</small>`}`;
+    };
+    return `<div class="panel"><h4>${icon('tag')}Salik trips<span class="spacer"></span><a class="btn btn-xs" href="../traffic/#/salik" target="_blank" rel="noopener">Salik Trips ↗</a></h4>${list('salik', a.salik || [], x => `<span class="mono">${dmyhm(x.at)}</span> · ${esc(x.gate || '')}`)}</div>
+      <div class="panel"><h4>${icon('alert')}Traffic fines<span class="spacer"></span><a class="btn btn-xs" href="../traffic/#/fines" target="_blank" rel="noopener">Traffic Fines ↗</a></h4>${list('fines', a.fines || [], x => `<b class="mono">${esc(x.ref)}</b> · <span class="mono">${dmyhm(x.at)}</span><small class="muted" style="display:block">${esc(x.source || '')}${x.offense ? ' · ' + esc(x.offense) : ''}</small>`)}</div>
+      <p class="muted ra-note">Every Salik / fines upload puts each trip and fine on the rental of that car at that moment and bills it to this account automatically (one Salik / fine invoice per upload). A trip on the old car before a vehicle exchange counts too. Wrong one? Tick it and use “Take off this rental”: it goes back to Review in Salik Trips / Traffic Fines, to be assigned to the right rental.</p>`;
   }
   return `<div class="panel"><h4>${icon('doc')}Agreement versions</h4>${(a.versions || []).slice().reverse().map(v => `<div class="mini-item"><div class="grow"><b>Version ${v.version}</b> · ${esc(v.reason)}<small class="muted" style="display:block">${when(v.at)} · ${esc(v.username || '')}</small></div><button class="btn btn-xs" data-ver="${v.version}">${icon('print')}PDF</button></div>`).join('')}</div>
     <div class="panel"><h4>${icon('history')}Activity</h4>${timeline(a.events)}</div>`;
@@ -2009,8 +2116,8 @@ async function prepareRenewals(sel) {
   if (!(await Modal.confirm(`Prepare ${todo.length} renewal${todo.length === 1 ? '' : 's'}?`, 'Each gets a renewal of 30 days from its current closing, at its current agreed rate, with its renewal invoice. Nothing becomes active until it is paid.', 'Prepare'))) return;
   let n = 0;
   for (const a of todo) { try { await API.call('ra_renewal_create', { p_id: a.id, p_data: { to_at: addDays(a.close_at, 30) } }); n += 1; } catch (e) { Toast.err(`${a.agreement_no}: ${e.message}`); } }
-  await loadAgr(); renderAgr($('#view-agreements'));
-  Toast.ok(`${n} renewal${n === 1 ? '' : 's'} prepared`, 'Now select them and use “E-mail renewals”.');
+  if (S.view === 'renewalsBoard') await renderRenewals($('#view-renewals')); else { await loadAgr(); renderAgr($('#view-agreements')); }
+  Toast.ok(`${n} renewal${n === 1 ? '' : 's'} prepared`, S.view === 'renewalsBoard' ? 'Next: payment links (batch file), then Send billing.' : 'Now select them and use “E-mail renewals”.');
 }
 async function mailRenewals(sel) {
   const list = sel.filter(a => a.pending_renewal);
@@ -2018,14 +2125,34 @@ async function mailRenewals(sel) {
   let cands = []; try { cands = await API.call('ra_link_candidates', {}); } catch (e) { /* no payment permission */ }
   const noLink = list.filter(a => { const c = cands.find(x => x.id === a.id); return !(c && (c.links || []).some(l => l.status === 'ready' && l.link_url)); });
   if (noLink.length && !(await Modal.confirm(`${noLink.length} of ${list.length} without a payment link`, `${noLink.map(a => a.agreement_no).slice(0, 8).join(', ')}${noLink.length > 8 ? ' …' : ''} — their payment page will offer card update and bank transfer, but no direct card payment. Download the payment-link batch file first (Payment links), or send anyway?`, 'Send anyway'))) return;
-  if (!(await Modal.confirm(`Prepare ${list.length} renewal e-mail${list.length === 1 ? '' : 's'}?`, 'Each customer gets their own e-mail: one Pay button (secure payment page), the renewal invoice, the statement of account, the Salik trips and traffic fines (tickets) if any, and the updated agreement. Each opens in Outlook (or downloads) for you to check and press Send.', 'Prepare e-mails'))) return;
+  const att = await billingAttachDialog(list.length);
+  if (!att) return;
   let ok = 0;
-  for (const row of list) { try { const a = await API.call('ra_get', { p_kind: 'agreement', p_id: row.id }); if (await mailRenewal(a, a.pending_renewal, true)) ok += 1; await new Promise(r => setTimeout(r, 400)); } catch (e) { Toast.err(`${row.agreement_no}: ${e.message}`); } }
-  await loadAgr(); renderAgr($('#view-agreements'));
+  for (const row of list) { try { const a = await API.call('ra_get', { p_kind: 'agreement', p_id: row.id }); if (await mailRenewal(a, a.pending_renewal, true, att)) ok += 1; await new Promise(r => setTimeout(r, 400)); } catch (e) { Toast.err(`${row.agreement_no}: ${e.message}`); } }
+  if (S.view === 'renewalsBoard') await renderRenewals($('#view-renewals')); else { await loadAgr(); renderAgr($('#view-agreements')); }
   Toast.ok(`${ok} e-mail${ok === 1 ? '' : 's'} prepared`, 'Check each one and press Send.');
 }
-async function mailRenewal(a, ren, quiet) {
+// which documents go with the billing e-mail (the choice is remembered on this computer)
+const BILL_ATT = [['summary', 'Billing summary', 'one line per invoice; Salik trips and traffic fines as one line each (from – to, amount, admin fee, VAT)', true, true],
+  ['renewal', 'Renewal tax invoice', 'the RI- invoice of the new period', true], ['invoices', 'Other open tax invoices', 'each open rental invoice (delivery, damage, cleaning…) as its own PDF', false],
+  ['salik', 'Salik trips report', 'every trip with date, time, gate, admin fee and VAT — when there are Salik trips', true], ['fines', 'Traffic fine tickets', 'each fine ticket with the charge — when there are fines', true],
+  ['statement', 'Statement of account', 'the full ledger of the rental', false], ['agreement', 'Rental agreement (renewal)', 'the agreement with the new period', true]];
+function billingAttachDialog(n) {
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem('ra_bill_att') || '{}'); } catch (e) { /* */ }
+  return new Promise(resolve => {
+    let done = false;
+    Modal.open({ title: n > 1 ? `Send billing to ${n} customers` : 'Send billing', sub: 'Each customer gets their own e-mail with one Pay button (secure payment page) — choose what is attached', size: 'narrow',
+      body: `<div class="ra-attlist">${BILL_ATT.map(([k, l, d, def, fixed]) => `<label class="ra-att"><input type="checkbox" data-att="${k}" ${fixed ? 'checked disabled' : (saved[k] ?? def) ? 'checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div>
+        <small class="muted">Each e-mail opens in Outlook (or downloads as .eml) — check it and press Send. The Salik trips and fines in it are then marked “e-mailed”.</small>`,
+      foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="baOk">${icon('mail')}${n > 1 ? `Prepare ${n} e-mails` : 'Prepare e-mail'}</button>`,
+      onOpen: m => { $('#baOk', m).onclick = () => { const att = { summary: true }; $$('[data-att]', m).forEach(c => { att[c.dataset.att] = c.checked; });
+        try { localStorage.setItem('ra_bill_att', JSON.stringify(att)); } catch (e) { /* */ } done = true; Modal.close(); resolve(att); }; } });
+    const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(null); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
+  });
+}
+async function mailRenewal(a, ren, quiet, att) {
   if (!ren) return false;
+  if (!att) { att = await billingAttachDialog(1); if (!att) return false; }
   const s = settings(), J = await pdfLib(), lg = await logo(), ar = await arabicFont(), acc = await accountOf(a, 'agreement');
   const inv = (a.invoices || []).find(i => i.id === ren.invoice_id);
   const to = a.customer.email || (a.company && a.company.email) || '';
@@ -2036,13 +2163,19 @@ async function mailRenewal(a, ren, quiet) {
   if (global.PCRMailSig && !(await PCRMailSig.ensure())) return false;
   const m = D().renewalEmail(a, ren, inv, s, { sign: global.PCRMailSig ? PCRMailSig.sign() : null, totalDue: bal > 0.005 ? bal : ren.total, pay: pg ? payCta(pg, money(bal > 0.005 ? bal : ren.total)) : null,
     cards: others.length ? [{ title: 'Other open charges on this rental', rows: others, total: ['Total due incl. renewal', 'AED ' + money(bal)] }] : [] });
-  const files = [{ name: `${a.agreement_no} statement of account.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().settlementPdf(J, a, { logo: lg, ledger: L, account: acc, pay: ln ? { url: ln.link_url } : null }).output('arraybuffer')) }];
-  if (inv) files.push({ name: `${inv.invoice_no} renewal invoice.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().invoicePdf(J, inv, a, { logo: lg, arabic: ar }).output('arraybuffer')) });
-  if (acc && (acc.salik || []).length) files.push({ name: `${a.agreement_no} Salik trips.pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'salik', pay: ln ? { url: ln.link_url } : null }).output('arraybuffer')) });
-  if (acc && (acc.fines || []).length) files.push({ name: `${a.agreement_no} traffic fines (tickets).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'fines', pay: ln ? { url: ln.link_url } : null }).output('arraybuffer')) });
-  files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar }).doc.output('arraybuffer')) });
+  const pdf = d => new Uint8Array(d.output('arraybuffer')), files = [];
+  const hasSk = acc && (acc.salik || []).some(x => !['paid', 'waived', 'cancelled'].includes(x.status)), hasFn = acc && (acc.fines || []).some(x => !['paid', 'waived', 'cancelled'].includes(x.status));
+  files.push({ name: `${a.agreement_no} billing summary.pdf`, mime: 'application/pdf', bytes: pdf(D().billingPdf(J, a, { logo: lg, arabic: ar, ledger: L, account: acc, renewal: ren, renInv: inv, pay: ln ? { url: ln.link_url } : null })) });
+  if (att.renewal && inv) files.push({ name: `${inv.invoice_no} renewal invoice.pdf`, mime: 'application/pdf', bytes: pdf(D().invoicePdf(J, inv, a, { logo: lg, arabic: ar, deposit: depOf(a) })) });
+  if (att.invoices) L.invs.filter(i => i.status === 'issued' && (!inv || i.id !== inv.id) && Number(i.total) - L.paidInv(i.id) > 0.005)
+    .forEach(i => files.push({ name: `${i.invoice_no} invoice.pdf`, mime: 'application/pdf', bytes: pdf(D().invoicePdf(J, i, a, { logo: lg, arabic: ar, paid: L.paidInv(i.id), deposit: depOf(a) })) }));
+  if (att.salik && hasSk) files.push({ name: `${a.agreement_no} Salik trips.pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'salik', pay: ln ? { url: ln.link_url } : null })) });
+  if (att.fines && hasFn) files.push({ name: `${a.agreement_no} traffic fines (tickets).pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'fines', pay: ln ? { url: ln.link_url } : null })) });
+  if (att.statement) files.push({ name: `${a.agreement_no} statement of account.pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, ledger: L, account: acc, pay: ln ? { url: ln.link_url } : null })) });
+  if (att.agreement) files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar }).doc.output('arraybuffer')) });
   const opened = await openEml({ to, subject: m.subject, html: m.html, text: m.text, name: `Renewal ${a.agreement_no} ${a.customer.name}` }, files);
-  await API.call('ra_mark_emailed', { p_id: a.id, p_renewal: ren.id, p_summary: `Renewal e-mail ${opened ? 'opened in Outlook' : 'downloaded'}${to ? ' for ' + to : ' (no e-mail address)'}` });
+  await API.call('ra_mark_emailed', { p_id: a.id, p_renewal: ren.id, p_summary: `Renewal billing e-mail ${opened ? 'opened in Outlook' : 'downloaded'}${to ? ' for ' + to : ' (no e-mail address)'} · ${files.length} attachment(s)` });
+  try { await API.call('ra_billing_mark', { p_id: a.id }); } catch (e) { /* SQL_034 not run yet */ }
   if (!quiet) { Toast.ok(opened ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml)', to ? 'Check it and press Send.' : 'The customer has no e-mail — add the recipient in Outlook.'); reopen(a.id, 'renewals'); }
   return true;
 }

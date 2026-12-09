@@ -36,3 +36,24 @@
 #trDrawer textarea.input { min-height: 60px; padding: 8px 10px; resize: vertical; }
 @media (max-width: 1100px) { .tr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .tr-kpis, .tr-grid { grid-template-columns: 1fr; } .tr-scope { width: 100%; } .tr-scope .select { flex: 1; } }
+/* v62: automatic billing — upload preview / result, take off customer */
+.tr-pv { max-height: 52vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+.tr-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tr-tbl th { position: sticky; top: 0; background: var(--surface-2, var(--surface)); text-align: left; font-weight: 600; font-size: 11px; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--border); z-index: 1; }
+.tr-tbl td { padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tr-tbl tfoot td { font-weight: 600; background: var(--surface-2, transparent); position: sticky; bottom: 0; }
+.tr-tbl .r { text-align: right; }
+.tr-tbl .tr-sub { display: block; }
+.tr-pv-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.tr-pv-sum > div { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: grid; gap: 1px; }
+.tr-pv-sum b { font-size: 20px; line-height: 1.1; }
+.tr-pv-sum span { font-size: 12.5px; font-weight: 600; }
+.tr-pv-sum small { color: var(--muted); font-size: 11.5px; }
+.tr-pv-sum .warn { border-color: color-mix(in srgb, #d97706 45%, transparent); background: color-mix(in srgb, #d97706 8%, transparent); }
+.tr-takeoff { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0; padding: 8px 10px; border-radius: 10px; font-size: 12.5px;
+  background: color-mix(in srgb, var(--primary, #6366f1) 6%, transparent); border: 1px solid color-mix(in srgb, var(--primary, #6366f1) 22%, transparent); }
+.tr-takeoff > span { flex: 1; min-width: 200px; }
+.tr-pv-off { max-width: 220px; white-space: normal; line-height: 1.3; }
+.tr-pv-to { min-width: 190px; white-space: normal; }
+.tr-pv-to .tr-pv-c { display: block; margin-top: 3px; font-weight: 600; }
+.tr-pv-to .tr-sub { max-width: 260px; }
