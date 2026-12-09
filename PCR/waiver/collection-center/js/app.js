@@ -1,7 +1,7 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=67';
+import { createDepositRefunds } from './deposit-refunds.js?v=68';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=67';
+import { setupReceiptImport } from './receipt-import.js?v=68';
 import { createRefundMessenger } from './refunds.js?v=37';
 import { createReports } from './reports.js?v=32';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
@@ -1511,7 +1511,7 @@ function showConflicts(list) {
     : '<p class="ri-hint">No conflicts.</p>');
 }
 async function showImportHistory() {
-  infoPanel('Import history', 'Every Caryaati / bank / payment-link import', '<p class="ri-hint">Loading…</p>');
+  infoPanel('Import history', 'Every Caryaati / bank / payment-link import', (window.PCR && PCR.Skel) ? PCR.Skel.lines([28, 28, 28, 28]) : '<p class="ri-hint">Loading…</p>');
   let rows = [];
   try { rows = await importHistory(50); } catch (error) { document.querySelector('#ccInfoPanel .sp-body').innerHTML = `<p class="ri-hint">${escapeHtml(/cc_import_history|Could not find/i.test(error.message) ? 'Run migrations/SQL_020.sql in Supabase to keep the import history.' : error.message)}</p>`; return; }
   const n = (c, k) => Number((c || {})[k] || 0);

@@ -364,11 +364,11 @@ function invoicePdf(J, inv, a, o = {}) {
     let yl = y; const LW = TX - L - 16;
     if (withDep) {
       const note = K.wrap('Refundable 30 days after the vehicle is returned, less any unpaid rent, Salik, traffic fines, damages or other charges. Not subject to VAT.', LW - 12, f(6.2));
-      const bh = f(26) + note.length * f(7.4);
+      const bh = f(16) + note.length * f(7.4);
       doc.setDrawColor(BRAND[0], BRAND[1], BRAND[2]); doc.setFillColor(240, 245, 252); doc.setLineWidth(0.6); doc.rect(L, yl - f(2), LW, bh, 'FD');
       T('SECURITY DEPOSIT (refundable)', L + 6, yl + f(8), { bold: true, size: f(7.6), color: BRAND }); T(`AED ${money(agreed)}`, L + LW - 6, yl + f(8), { bold: true, size: f(8.4), align: 'right', color: BRAND });
-      T(held > 0.005 ? `Received ${money(held)}${agreed - held > 0.005 ? ` · still to pay ${money(agreed - held)}` : ' · fully received'}` : 'Not received yet', L + 6, yl + f(18), { size: f(7), color: [22, 28, 45], bold: true });
-      note.forEach((t, i) => T(t, L + 6, yl + f(27) + i * f(7.4), { size: f(6.2), color: SOFT }));
+      // no "received / not received" line: the invoice is usually printed at delivery, before the deposit is taken
+      note.forEach((t, i) => T(t, L + 6, yl + f(18) + i * f(7.4), { size: f(6.2), color: SOFT }));
       yl += bh + f(6);
     }
     y = Math.max(yl, yr) + f(2);

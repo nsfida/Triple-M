@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '67';   // set by the build (cache-busting)
+const ASSET_V = '68';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -193,6 +193,7 @@ const U = {
    API — Supabase RPC wrapper (session-token based, shared sign-in)
    ===================================================================== */
 const STORE_KEY = 'dw_session';
+const COLLATOR = new Intl.Collator(undefined, { numeric: true });
 const API = {
   client: null,
   token: null,
@@ -215,6 +216,21 @@ const API = {
     return data;
   },
   call(fn, params) { return this.rpc(fn, Object.assign({ p_token: this.token }, params || {})); },
+  /** Start a page without waiting for the server: the user saved at sign-in (refreshed on every page) is used at once,
+   *  the session is confirmed in the background. Ended session → onFail(); permissions changed → the page reloads.
+   *  First visit, or a saved copy older than 12 h → waits for the server as before. Returns the user (or null). */
+  async fastSession(onFail) {
+    const s = this.loadSession(); if (!s || !s.token) return null;
+    this.token = s.token;
+    const keep = !!(function () { try { return localStorage.getItem(STORE_KEY); } catch (e) { return null; } })();
+    const sig = u => JSON.stringify(u ? [u.username, u.role, u.is_admin, u.perms, u.perms_custom, u.cc, u.dw_access, u.vc_access] : null);
+    const fresh = this.rpc('dw_session', { p_token: s.token }).then(r => { const u = r && r.user; if (!u) throw new Error('no session'); this.saveSession(Object.assign({}, s, { user: u, userAt: Date.now() }), keep); return u; });
+    if (s.user && s.user.username && s.userAt && Date.now() - s.userAt < 12 * 3600 * 1000) {
+      fresh.then(u => { if (sig(u) !== sig(s.user)) location.reload(); }).catch(e => { if (!/connection|reach/i.test(e.message || '')) { this.clearSession(); if (onFail) onFail(); } });
+      return s.user;
+    }
+    try { return await fresh; } catch (e) { return null; }
+  },
   // Called when the server says the session has ended (each page may replace it)
   onExpired() { API.clearSession(); location.replace(PCR_ROOT() + '?expired=1'); },
   saveSession(s, remember) {
@@ -227,7 +243,7 @@ const API = {
   loadSession() {
     try { return JSON.parse(sessionStorage.getItem(STORE_KEY) || localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { return null; }
   },
-  clearSession() { try { localStorage.removeItem(STORE_KEY); sessionStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ } }
+  clearSession() { try { localStorage.removeItem(STORE_KEY); sessionStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ } try { Cache.clear(); } catch (e) { /* */ } }
 };
 
 /* =====================================================================
@@ -248,6 +264,70 @@ const Toast = {
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, ms);
   },
   ok(m, s) { this.show(m, 'success', s); }, err(m, s) { this.show(m, 'error', s, 6500); }, warn(m, s) { this.show(m, 'warn', s, 5500); }
+};
+
+/* ---------- Cache: big lists kept in the browser (IndexedDB), per signed-in user ---------- */
+const Cache = {
+  _db: null,
+  db() {
+    if (this._db) return this._db;
+    this._db = new Promise((res, rej) => { try { const r = indexedDB.open('prs-cache', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } });
+    this._db.catch(() => { this._db = null; });
+    return this._db;
+  },
+  async get(key) { try { const db = await this.db(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(key); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch (e) { return undefined; } },
+  async set(key, val) { try { const db = await this.db(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(val, key); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch (e) { /* no storage: works without the cache */ } },
+  async del(key) { try { const db = await this.db(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(key); t.oncomplete = res; t.onerror = res; }); } catch (e) { /* */ } },
+  /** all cached lists go when the user signs out */
+  async clear() { try { const db = await this.db(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; t.onerror = res; }); } catch (e) { /* */ } }
+};
+
+/* ---------- skeletons: something is always moving while data loads ---------- */
+const Skel = {
+  /** lines of skeleton bars: Skel.lines(3) or Skel.lines([44, 18, 18]) (heights in px) */
+  lines(n, h = 16) { const a = Array.isArray(n) ? n : Array.from({ length: n }, () => h); return a.map((x, i) => `<div class="skeleton" style="height:${x}px;${i ? 'margin-top:8px;' : ''}${i === a.length - 1 && a.length > 1 ? 'width:62%' : ''}"></div>`).join(''); },
+  /** a panel: title bar + lines */
+  panel(n = 3) { return `<div class="sk-panel"><div class="skeleton" style="height:12px;width:34%"></div>${Skel.lines(n, 14).replace(/margin-top:8px;/g, 'margin-top:10px;')}</div>`; },
+  /** a grid of tiles (files, cards) */
+  tiles(n = 4) { return `<div class="sk-tiles">${Array.from({ length: n }, () => '<div class="skeleton sk-tile"></div>').join('')}</div>`; },
+  /** a table: header + rows */
+  table(rows = 6) { return `<div class="sk-table"><div class="skeleton" style="height:14px;width:100%"></div>${Array.from({ length: rows }, () => '<div class="skeleton" style="height:28px;margin-top:10px"></div>').join('')}</div>`; }
+};
+
+/* ---------- file viewer: opens at once with a skeleton, the file fills in when it arrives ---------- */
+// FileView.open({ title, sub, name, mime, thumb, load: async () => Blob | { blob } | { url, mime } })
+const FileView = {
+  cache: new Map(),
+  async open(o) {
+    const key = o.key, isImg = /^image\//.test(o.mime || '') || (!o.mime && o.thumb), isPdf = /pdf/.test(o.mime || '');
+    const m = Modal.open({ title: o.title || 'File', sub: o.sub || '', size: 'wide fv-modal',
+      body: `<div class="fv-stage ${isPdf ? 'is-pdf' : ''}">${o.thumb ? `<img class="fv-ph" src="${o.thumb}" alt="">` : ''}<div class="skeleton fv-sk"></div><div class="fv-msg"><span class="fv-spin"></span>Loading ${U.esc(o.name || 'file')}…</div></div>`,
+      foot: `<button class="btn" data-close>Close</button><a class="btn btn-primary fv-dl" aria-disabled="true">${icon('download')}Download</a>` });
+    const stage = m.querySelector('.fv-stage'), dl = m.querySelector('.fv-dl');
+    let url, mime = o.mime;
+    try {
+      if (key != null && FileView.cache.has(key)) ({ url, mime } = FileView.cache.get(key));
+      else {
+        const r = await o.load(); const blob = r instanceof Blob ? r : r && r.blob;
+        if (blob) { url = URL.createObjectURL(blob); mime = blob.type || mime; } else { url = r.url; mime = r.mime || mime; }
+        if (key != null) FileView.cache.set(key, { url, mime });
+      }
+    } catch (e) { if (stage.isConnected) stage.innerHTML = `<div class="notice rose">${icon('alert')}<span>${U.esc(e.message || 'The file could not be opened.')}</span></div>`; return; }
+    if (!stage.isConnected) return;                      // closed while loading
+    dl.href = url; dl.download = o.name || 'file'; dl.removeAttribute('aria-disabled');
+    if (/^image\//.test(mime || '')) {
+      const img = new Image(); img.className = 'fv-img'; img.alt = o.name || '';
+      img.onload = () => { stage.classList.add('ready'); stage.querySelectorAll('.fv-sk,.fv-msg').forEach(x => x.remove()); };
+      img.onerror = () => { stage.innerHTML = `<div class="notice rose">${icon('alert')}<span>The photo could not be shown — use Download.</span></div>`; };
+      img.src = url; stage.appendChild(img);
+    } else if (/pdf/.test(mime || '')) {
+      const f = document.createElement('iframe'); f.className = 'fv-pdf'; f.title = o.name || 'PDF';
+      f.onload = () => { stage.classList.add('ready'); stage.querySelectorAll('.fv-sk,.fv-msg,.fv-ph').forEach(x => x.remove()); };
+      f.src = url; stage.appendChild(f); setTimeout(() => f.onload && f.onload(), 2500);
+    } else {
+      stage.classList.add('ready'); stage.innerHTML = `<div class="fv-other">${icon('file')}<b>${U.esc(o.name || 'File')}</b><small class="muted">This file type opens in its own program — use Download.</small></div>`;
+    }
+  }
 };
 
 /* ---------- modal ---------- */
@@ -345,13 +425,16 @@ class DataTable {
       if (e.target.matches('.all-cb')) { const pageRows = this.pageRows(); pageRows.forEach(r => { const k = String(this.o.rowKey(r)); e.target.checked ? this.sel.add(k) : this.sel.delete(k); }); this.render(); }
     });
   }
-  setRows(rows) { this.rows = rows || []; const keys = new Set(this.rows.map(r => String(this.o.rowKey(r)))); for (const k of [...this.sel]) if (!keys.has(k)) this.sel.delete(k); this.apply(); }
+  setRows(rows) { this._hay = new WeakMap(); this.rows = rows || []; const keys = new Set(this.rows.map(r => String(this.o.rowKey(r)))); for (const k of [...this.sel]) if (!keys.has(k)) this.sel.delete(k); this.apply(); }
   apply() {
     let v = this.rows;
     if (this.q) {
       const terms = this.q.split(/\s+/).filter(Boolean);
+      // the text of a row is built once and kept until the rows change (typing stays fast on 10,000+ rows)
+      const H = this._hay || (this._hay = new WeakMap());
       v = v.filter(r => {
-        const hay = (r.search || '') + ' ' + this.cols.map(c => { try { return c.get ? c.get(r) : r[c.key]; } catch (e) { return ''; } }).join(' ').toLowerCase();
+        let hay = H.get(r);
+        if (hay === undefined) { hay = (r.search || '') + ' ' + this.cols.map(c => { try { return c.get ? c.get(r) : r[c.key]; } catch (e) { return ''; } }).join(' ').toLowerCase(); H.set(r, hay); }
         return terms.every(t => hay.includes(t));
       });
     }
@@ -360,12 +443,15 @@ class DataTable {
       if (c) {
         const get = c.sortGet || c.get || (r => r[c.key]);
         const dir = this.sort.dir === 'desc' ? -1 : 1;
-        v = v.slice().sort((a, b) => {
-          let x = get(a), y = get(b);
-          if (x == null || x === '') return 1; if (y == null || y === '') return -1;
+        // each value read once, compared with one shared collator (localeCompare per pair was slow on big lists)
+        const keyed = v.map(r => { let k; try { k = get(r); } catch (e) { k = null; } return [r, k]; });
+        keyed.sort((a, b) => {
+          const x = a[1], y = b[1];
+          if (x == null || x === '') return (y == null || y === '') ? 0 : 1; if (y == null || y === '') return -1;
           if (typeof x === 'number' && typeof y === 'number') return (x - y) * dir;
-          return String(x).localeCompare(String(y), undefined, { numeric: true }) * dir;
+          return COLLATOR.compare(String(x), String(y)) * dir;
         });
+        v = keyed.map(e => e[0]);
       }
     }
     this.view = v;
@@ -988,5 +1074,5 @@ const DDFloat = (() => {
 // Older module code calls these names (shared/apps.js); keep them working
 const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen(id, u), appsFor: u => Apps.forUser(u), norm: u => Apps.norm(u) };
 
-global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, DataTable, Exporter, Libs, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

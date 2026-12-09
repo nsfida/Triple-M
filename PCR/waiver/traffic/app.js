@@ -441,7 +441,7 @@ const Panel = {
 async function openRecord(kind, id) {
   S.openId = id;
   const base = (S.data[kind] || []).find(r => r.id === id) || {};
-  Panel.open(`<div class="dr-head"><div class="dr-id"><span class="avatar">${icon(kind === 'fines' ? 'alert' : 'tag')}</span><div><h2>${esc(kind === 'fines' ? `Fine ${base.ticket_no}` : `Salik ${base.txn_id}`)}</h2><p>Loading…</p></div></div><button class="icon-btn ghost close" data-close>${icon('x')}</button></div><div class="dr-body"><div class="skeleton" style="height:300px"></div></div>`);
+  Panel.open(`<div class="dr-head"><div class="dr-id"><span class="avatar">${icon(kind === 'fines' ? 'alert' : 'tag')}</span><div><h2>${esc(kind === 'fines' ? `Fine ${base.ticket_no}` : `Salik ${base.txn_id}`)}</h2><p><span class="skeleton" style="display:inline-block;height:11px;width:160px"></span></p></div></div><button class="icon-btn ghost close" data-close>${icon('x')}</button></div><div class="dr-body"><div class="skeleton" style="height:300px"></div></div>`);
   let r;
   try { r = await API.call('tr_get', { p_kind: kind, p_id: id }); } catch (e) { Toast.err(e.message); return Panel.close(); }
   if (S.openId !== id) return;
@@ -741,9 +741,9 @@ async function boot() {
   try { API.init(); } catch (e) { return Toast.err(e.message); }
   const s = API.loadSession();
   if (!s || !s.token) { location.replace(ROOT + '?next=' + encodeURIComponent('traffic/' + location.hash)); return; }
-  API.token = s.token;
-  try { S.me = (await API.rpc('dw_session', { p_token: s.token })).user; }
-  catch (e) { API.clearSession(); location.replace(ROOT + '?next=' + encodeURIComponent('traffic/' + location.hash)); return; }
+  const toLogin = () => location.replace(ROOT + '?next=' + encodeURIComponent('traffic/' + location.hash));
+  S.me = await API.fastSession(toLogin);   // saved user at once, confirmed in the background
+  if (!S.me) { API.clearSession(); toLogin(); return; }
   if (!can('tr.fines') && !can('tr.salik')) { location.replace(ROOT + '?denied=tf'); return; }
   $('#app').hidden = false;
   await Shell.mount(/salik/.test(location.hash) ? 'sl' : 'tf', S.me);

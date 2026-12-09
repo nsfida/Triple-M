@@ -115,9 +115,9 @@ const App = {
     try { API.init(); } catch (e) { this.hideBoot(); return Toast.err(e.message); }
     const s = API.loadSession();
     if (!s || !s.token) { location.replace(ROOT + '?next=' + encodeURIComponent('users/' + location.hash)); return; }
-    API.token = s.token;
-    try { S.me = (await API.rpc('dw_session', { p_token: s.token })).user; }
-    catch (e) { API.clearSession(); location.replace(ROOT + '?next=' + encodeURIComponent('users/' + location.hash)); return; }
+    const toLogin = () => location.replace(ROOT + '?next=' + encodeURIComponent('users/' + location.hash));
+    S.me = await API.fastSession(toLogin);
+    if (!S.me) { API.clearSession(); toLogin(); return; }
     $('#app').hidden = false;
     await Shell.mount('users', S.me);
     $$('[data-admin]').forEach(el => { el.hidden = !isAdmin(); });
@@ -255,7 +255,7 @@ const Views = {
   /* ---------------- sign-in & change log ---------------- */
   async activity(el, parts, force) {
     if (force || !S.activity || S.activityFor !== S.actUser) {
-      el.innerHTML = `<div class="card us-loading"><span class="spinner dark"></span> Loading…</div>`;
+      el.innerHTML = `<div class="card" style="padding:14px">${global.PCR.Skel.table(8)}</div>`;
       try { S.activity = await API.call('prs_activity', { p_username: S.actUser || null, p_limit: 1000 }); S.activityFor = S.actUser; }
       catch (e) { el.innerHTML = /Could not find|not set up/i.test(e.message) ? missingHtml() : `<div class="notice rose">${icon('alert')}<span>${U.esc(e.message)}</span></div>`; return; }
     }
@@ -626,7 +626,7 @@ const Editor = {
 
   /* ---- Activity tab ---- */
   async tab_activity(box) {
-    box.innerHTML = `<div class="card us-loading"><span class="spinner dark"></span> Loading…</div>`;
+    box.innerHTML = `<div class="card" style="padding:14px">${global.PCR.Skel.lines([16, 16, 16, 16])}</div>`;
     try {
       const rows = await API.call('prs_activity', { p_username: S.E.username, p_limit: 300 });
       box.innerHTML = '<div id="edAct"></div>';

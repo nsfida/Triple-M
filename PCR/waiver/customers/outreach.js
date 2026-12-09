@@ -36,6 +36,11 @@ const canEdit = () => M.canC('edit');
 
 async function loadStats(force) {
   if (O.stats && !force && Date.now() - O.statsAt < 120000) return O.stats;
+  if (O.statsP && !force) return O.statsP;            // one request shared by everyone asking at the same time
+  O.statsP = loadStats0().finally(() => { O.statsP = null; });
+  return O.statsP;
+}
+async function loadStats0() {
   const map = new Map();
   try {
     (await API.call('cu_rental_stats')).forEach(a => map.set(a[0], { active: a[1], ref: a[2], until: a[3], last: a[4], n: a[5], mo: a[6], wk: a[7], dy: a[8], msgAt: a[9], msgTpl: a[10], src: a[11] }));
@@ -320,8 +325,14 @@ async function profile(el, c) {
   if (head && !$('[data-co-msg]', head)) { const b = document.createElement('button'); b.className = 'btn'; b.dataset.coMsg = '1'; b.innerHTML = `${icon('send')}Message`; b.onclick = e => { e.preventDefault(); compose(S.byId.get(c.id) || c, { after: () => M.App.refreshView() }); }; head.prepend(b); }
   const main = $('.cu-prof-main', el); if (!main) return;
   const box = document.createElement('div'); box.className = 'card co-card'; box.innerHTML = '<div class="card-body"><div class="skeleton" style="height:44px"></div></div>'; main.prepend(box);
-  const [stats, msgs] = await Promise.all([loadStats(), API.call('cu_messages', { p_customer: c.id }).catch(() => [])]);
-  const x = stats.get(c.id) || { n: 0 }, row = S.byId.get(c.id) || c, issues = docIssues(row, 60);
+  // this customer only (cu_rental_stat, SQL_040), its messages and the documents it sent — all at once
+  const one = API.call('cu_rental_stat', { p_customer: c.id }).then(a => a && { active: a[1], ref: a[2], until: a[3], last: a[4], n: a[5], mo: a[6], wk: a[7], dy: a[8], msgAt: a[9], msgTpl: a[10], src: a[11] })
+    .catch(() => loadStats().then(m => m.get(c.id)));
+  const inbox = API.call('cu_doc_inbox', { p_status: 'all', p_customer: c.id }).catch(() => []);
+  const [x0, msgs] = await Promise.all([one, API.call('cu_messages', { p_customer: c.id }).catch(() => [])]);
+  if (!box.isConnected) return;
+  const x = x0 || { n: 0 }, row = S.byId.get(c.id) || c, issues = docIssues(row, 60);
+  if (O.stats && x0) O.stats.set(c.id, x0);
   box.innerHTML = `<div class="card-head"><h3>${icon('car')}Rentals &amp; messages</h3><span class="spacer"></span>${x.active ? `<span class="chip t-green">Active rental · ${esc(x.ref || '')}${x.until ? ' · until ' + fmtD(x.until) : ''}</span>` : '<span class="chip t-slate">No active rental</span>'}</div>
     <div class="card-body"><div class="co-kv"><span>Rentals on record</span><b>${x.n || 0}${x.n ? ` <small class="muted">(${[x.mo && x.mo + ' monthly', x.wk && x.wk + ' weekly', x.dy && x.dy + ' daily'].filter(Boolean).join(' · ')})</small>` : ''}</b></div>
       <div class="co-kv"><span>Last rental</span><b>${x.last ? fmtD(x.last) + ` <small class="muted">${ago(x.last)}</small>` : '—'}</b></div>
@@ -330,7 +341,7 @@ async function profile(el, c) {
       <small class="muted">Rentals from PRS and from the Caryaati report (Customers → Rental check).</small></div>`;
   const d = $('[data-co-doc]', box); if (d) d.onclick = () => compose(row, { key: 'doc', after: () => M.App.refreshView() });
   try {
-    const reqs = await API.call('cu_doc_inbox', { p_status: 'all', p_customer: c.id });
+    const reqs = await inbox;
     if (reqs.length) { const sec = document.createElement('div'); sec.className = 'card co-card'; sec.innerHTML = `<div class="card-head"><h3>${icon('upload')}Documents sent by the customer</h3><span class="spacer"></span>${canEdit() ? `<button class="btn btn-xs" data-again="${c.id}">${icon('send')}New upload link</button>` : ''}</div><div class="card-body co-reqs co-reqs-in"></div>`;
       box.after(sec); const inner = $('.co-reqs', sec); inner.innerHTML = reqs.slice(0, 4).map(reqCard).join(''); bindReqs(sec, reqs.slice(0, 4), () => M.App.refreshView()); }
   } catch (e) { /* view only */ }
@@ -658,10 +669,17 @@ function reqCard(r) {
 }
 async function bindReqs(box, list, reload) {
   // thumbnails
-  for (const r of list) for (const f of r.files) { if (f.mime === 'application/pdf') continue; const t = $(`[data-thumb="${f.id}"]`, box); if (!t) continue; fileUrl(f.id).then(v => { t.style.backgroundImage = `url("${v.url}")`; }).catch(() => {}); }
+  for (const r of list) for (const f of r.files) { if (f.mime === 'application/pdf') continue; const t = $(`[data-thumb="${f.id}"]`, box); if (!t) continue; if (!fileCache.has(f.id)) t.classList.add('skeleton');
+    fileUrl(f.id).then(v => { t.style.backgroundImage = `url("${v.url}")`; t.classList.remove('skeleton'); }).catch(() => t.classList.remove('skeleton')); }
   box.onclick = async e => {
     const fb = e.target.closest('[data-file]');
-    if (fb) { e.stopPropagation(); const v = await fileUrl(Number(fb.dataset.file)); if (v.mime === 'application/pdf' || v.mime === 'image/heic') { window.open(v.url, '_blank', 'noopener'); return; }
+    if (fb) { e.stopPropagation(); const fid = Number(fb.dataset.file), ff = list.flatMap(x => x.files).find(x => x.id === fid) || {};
+      if (/pdf|heic/.test(ff.mime || '')) { const w = window.open('', '_blank'); const v = await fileUrl(fid); if (w) w.location = v.url; else window.open(v.url, '_blank', 'noopener'); return; }
+      // opens at once with a skeleton; the photo fades in when it has arrived
+      const mm = Modal.open({ title: esc(fb.title), size: 'wide', body: `<div class="co-big fv-stage"><div class="skeleton fv-sk"></div><div class="fv-msg"><span class="fv-spin"></span>Loading the photo…</div></div>`,
+        foot: `<button class="btn" data-close>Close</button>` });
+      let v; try { v = await fileUrl(fid); } catch (err) { $('.co-big', mm).innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(err.message)}</span></div>`; return; }
+      if (!mm.isConnected || !$('.co-big', mm)) return;
       Modal.open({ title: esc(fb.title), size: 'wide', body: `<div class="co-big"><img src="${v.url}" alt=""></div>`, foot: `<a class="btn" href="${v.url}" download="${esc(fb.title)}.jpg">${icon('download')}Download</a><button class="btn" data-rot>Rotate</button><button class="btn btn-primary" data-close>Close</button>`,
         onOpen: m => { let a = 0; $('[data-rot]', m).onclick = () => { a = (a + 90) % 360; $('img', m).style.transform = `rotate(${a}deg)`; }; } }); return; }
     const ac = e.target.closest('[data-accept]'), rj = e.target.closest('[data-reject]'), ag = e.target.closest('[data-again]'), dl = e.target.closest('[data-del]');

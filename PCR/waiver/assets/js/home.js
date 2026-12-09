@@ -51,7 +51,7 @@ function bindLogin() {
       const r = await API.rpc('dw_login', { p_username: u, p_password: p, p_user_agent: navigator.userAgent });
       if (!r || r.error) throw new Error((r && r.error) || 'Login failed');
       API.token = r.token; user = r.user;
-      API.saveSession({ token: r.token, user: r.user }, $('#loginRemember').checked);
+      API.saveSession({ token: r.token, user: r.user, userAt: Date.now() }, $('#loginRemember').checked);
       pass.value = '';
       if (goNext()) return;
       showHome();
@@ -311,10 +311,9 @@ document.addEventListener('keydown', e => {
   const expired = params.has('expired'), denied = params.get('denied');
   if (!NEXT) cleanUrl();
   if (s && s.token && !expired) {
-    API.token = s.token;
     try {
-      const r = await API.rpc('dw_session', { p_token: s.token });
-      user = r.user;
+      user = await API.fastSession(() => { showLogin('Your session has expired. Please sign in again.'); });   // saved user at once
+      if (!user) throw new Error('no session');
       if (!goNext()) {
         cleanUrl(); showHome();
         const app = denied && Apps.list.find(a => a.id === denied);

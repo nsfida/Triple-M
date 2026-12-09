@@ -8,7 +8,7 @@
    ===================================================================== */
 (function (global) {
 'use strict';
-const { U, API, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Apps, Theme, ROOT } = global.PCR;
+const { U, API, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Apps, Theme, ROOT, FileView, Skel } = global.PCR;
 
 /* ------------------------------ vocabularies ------------------------------ */
 const STATUS = {
@@ -163,7 +163,14 @@ const V = {
     if (v.next_service_km && v.odometer && v.odometer >= v.next_service_km - (+gen().service_alert_km || 0)) return true;
     const d = V.daysTo(v.next_service_date); return d != null && d <= 7;
   },
+  bookingText(b, short) {
+    const f = t => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(t || '')); return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : ''; };
+    return short ? `${b.res_no} · ${b.customer || ''}${b.overdue ? ' · delivery overdue' : ''}` : `${b.res_no} for ${b.customer || ''} · ${f(b.open_at)} → ${f(b.close_at)}${b.overdue ? ' · delivery overdue' : ''}`;
+  },
   enrich(v) {
+    // a reservation holds the car now (SQL_040 "booking"): shown as Reserved — the stored status stays "available"
+    if (v.status_db) v.status = v.status_db;
+    if (v.booking && v.status === 'available') { v.status_db = 'available'; v.status = 'reserved'; } else delete v.status_db;
     v.plate = V.plate(v); v.name = V.name(v);
     v.reg_days = V.daysTo(v.reg_expiry_date);
     v.reg_state = V.regState(v);
@@ -278,6 +285,9 @@ const Cards = {
   async download(cardId, open) {
     const c = [...this.byVehicle.values()].flat().find(x => x.id === cardId);
     const v = c ? State.byId.get(c.vehicle_id) : null;
+    // open: the viewer shows at once with a skeleton and the PDF fills in (no blank tab while it is built)
+    if (open && FileView) return FileView.open({ key: 'card' + cardId, title: 'Registration card', sub: v ? U.esc(`${V.plate(v)} · ${V.title(v)}`) : '', name: this.fileName(c || {}, v), mime: 'application/pdf',
+      load: async () => new Blob([(await this.build(cardId)).bytes], { type: 'application/pdf' }) });
     const win = open ? window.open('', '_blank') : null;
     try {
       Toast.show(open ? 'Opening the registration card…' : 'Preparing the registration card…');
@@ -486,6 +496,8 @@ const App = {
   async load(initial, manual) {
     const btn = $('#refreshBtn'); if (btn) btn.classList.add('spin');
     try {
+      // the dashboard's "recent changes" is asked for at the same time (it used to wait for the fleet first)
+      if (initial) { State.feedP = API.call('vc_recent_events', { p_limit: 12 }); State.feedP.catch(() => { /* shown by the feed */ }); }
       const [b, w] = await Promise.all([API.call('vc_bootstrap'), API.call('vc_work_orders', { p_vehicle: null }), Cards.load()]);
       State.user = b.user;
       State.level = b.user.role === 'admin' ? 'edit' : (b.user.vc_access || 'none');
@@ -716,7 +728,8 @@ Views.dashboard = {
   },
   async feed(el) {
     try {
-      const ev = await API.call('vc_recent_events', { p_limit: 12 });
+      const pre = State.feedP; State.feedP = null;
+      const ev = await (pre || API.call('vc_recent_events', { p_limit: 12 }));
       const box = $('#dbFeed', el); if (!box) return;
       box.innerHTML = ev.length ? ev.map(e => `<a class="vc-feed-item" href="#" data-open-vehicle="${e.vehicle_id}"><span class="dot t-${Hist.tone(e.kind)}"></span><div><b>${U.esc([e.plate_code, e.plate_no].filter(Boolean).join(' ') || '—')}</b> <span class="muted">${U.esc([e.make, e.model].filter(Boolean).join(' '))}</span><small>${U.esc(e.summary || '')}</small></div><time>${R.ago(e.at)}</time></a>`).join('') : '<p class="muted small">No changes yet.</p>';
     } catch (e) { const box = $('#dbFeed', el); if (box) box.innerHTML = `<p class="muted small">${U.esc(e.message)}</p>`; }
@@ -733,7 +746,7 @@ const FleetCols = {
   make: { key: 'make', label: 'Make', hidden: true },
   model: { key: 'model', label: 'Model', hidden: true },
   year: { key: 'model_year', label: 'Year', hidden: true },
-  status: { key: 'status', label: 'Status', get: v => STATUS[v.status] ? STATUS[v.status].label : v.status, html: v => `${R.status(v.status, true)}<span class="cell-sub">${v.status_note ? U.esc(v.status_note) : 'since ' + U.fmtDate(new Date(v.status_since))}</span>`, sortGet: v => Object.keys(STATUS).indexOf(v.status) },
+  status: { key: 'status', label: 'Status', get: v => STATUS[v.status] ? STATUS[v.status].label : v.status, html: v => `${R.status(v.status, true)}<span class="cell-sub">${v.booking && v.status_db ? U.esc(V.bookingText(v.booking, true)) : v.status_note ? U.esc(v.status_note) : 'since ' + U.fmtDate(new Date(v.status_since))}</span>`, sortGet: v => Object.keys(STATUS).indexOf(v.status) },
   reg: { key: 'reg_expiry_date', label: 'Registration', get: v => v.reg_expiry_date, html: R.reg, type: 'date', sortGet: v => v.reg_expiry_date || '9999', xlabel: 'Registration expiry' },
   fleetNo: { key: 'fleet_no', label: 'Fleet No', hidden: true },
   salik: { key: 'salik_tag_id', label: 'Salik tag', html: v => v.salik_tag_id ? `<span class="mono small">${U.esc(v.salik_tag_id)}</span>` : '<span class="muted">—</span>' },
@@ -898,8 +911,8 @@ const Csv = {
    Vehicle panel (side drawer)
    ===================================================================== */
 const Hist = {
-  tone(kind) { return { created: 'green', status: 'indigo', registration: 'teal', import: 'violet', work_order: 'amber', note: 'sky', updated: 'slate' }[kind] || 'slate'; },
-  label(kind) { return { created: 'Added', status: 'Status', registration: 'Registration', import: 'Import', work_order: 'Work order', note: 'Note', updated: 'Updated' }[kind] || kind; },
+  tone(kind) { return { reservation: 'violet', rental: 'blue', return: 'green', exchange: 'orange', created: 'green', status: 'indigo', registration: 'teal', import: 'violet', work_order: 'amber', note: 'sky', updated: 'slate' }[kind] || 'slate'; },
+  label(kind) { return { reservation: 'Reservation', rental: 'Rental', return: 'Returned', exchange: 'Vehicle exchange', created: 'Added', status: 'Status', registration: 'Registration', import: 'Import', work_order: 'Work order', note: 'Note', updated: 'Updated' }[kind] || kind; },
   fmt(k, v) {
     const f = FIELD[k];
     if (v == null || v === '') return '—';
@@ -952,7 +965,7 @@ const Drawer = {
           <div><h2>${U.esc(V.title(v))}</h2><p>${R.plate(v)}<span class="mono">${U.esc(v.chassis_no)}</span>${v.fleet_no ? `<span class="tag">Fleet ${U.esc(v.fleet_no)}</span>` : ''}</p></div></div>
         <div class="dr-chips">${R.status(v.status)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.service_due ? '<span class="chip t-violet">Service due</span>' : ''}</div>
         <div class="dr-actions">
-          ${can('ra.reservations', 'add') ? (v.status === 'available'
+          ${can('ra.reservations', 'add') ? ((v.status_db || v.status) === 'available'
             ? `<a class="btn btn-sm btn-primary" id="drReserve" href="../rentals/#/reservations/new/vehicle/${v.id}" title="Open a new reservation with this vehicle chosen">${icon('calendar')}Create reservation</a>`
             : `<button class="btn btn-sm" disabled title="Only Available vehicles can be reserved — this one is ${U.esc((STATUS[v.status] || {}).label || v.status)}">${icon('calendar')}Create reservation</button>`) : ''}
           ${can('vc.fleet', 'edit') ? `<button class="btn btn-sm ${can('ra.reservations', 'add') ? '' : 'btn-primary'}" id="drStatus">${icon('flag')}Change status</button>
@@ -1006,7 +1019,8 @@ const Drawer = {
         <div class="money"><small>Work-order cost</small><b>${U.money(v.wo_cost || 0)}</b></div>
         <div class="money"><small>Odometer</small><b>${v.odometer ? U.int(v.odometer) + ' km' : '—'}</b></div>
       </div>
-      ${v.status_note || !['available', 'rented'].includes(v.status) ? `<div class="notice ${['stolen', 'confiscated', 'total_loss'].includes(v.status) ? 'rose' : ['maintenance', 'accident'].includes(v.status) ? 'amber' : ''}">${icon(STATUS[v.status] ? STATUS[v.status].icon : 'info')}<span><b>${STATUS[v.status] ? STATUS[v.status].label : v.status}</b> since ${U.fmtTS(v.status_since)}${v.status_note ? ' — ' + U.esc(v.status_note) : ''}</span></div>` : ''}
+      ${v.booking && v.status_db ? `<div class="notice">${icon('calendar')}<span><b>Reserved</b> — ${U.esc(V.bookingText(v.booking))} (${U.esc(v.booking.status)}). <a href="../rentals/#/reservations/open/${v.booking.id}" target="_blank" rel="noopener">Open the reservation ↗</a></span></div>` : ''}
+      ${!v.status_db && (v.status_note || !['available', 'rented'].includes(v.status)) ? `<div class="notice ${['stolen', 'confiscated', 'total_loss'].includes(v.status) ? 'rose' : ['maintenance', 'accident'].includes(v.status) ? 'amber' : ''}">${icon(STATUS[v.status] ? STATUS[v.status].icon : 'info')}<span><b>${STATUS[v.status] ? STATUS[v.status].label : v.status}</b> since ${U.fmtTS(v.status_since)}${v.status_note ? ' — ' + U.esc(v.status_note) : ''}</span></div>` : ''}
       <div class="panel"><h4>${icon('car')}Vehicle</h4>
         <dl class="kv">
           <dt>Make / model</dt><dd>${U.esc(V.name(v))}${v.model_year ? ` · ${v.model_year}` : ''}${v.color ? ` · ${U.esc(v.color)}` : ''}</dd>

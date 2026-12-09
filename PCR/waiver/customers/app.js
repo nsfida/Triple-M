@@ -21,7 +21,7 @@
    ===================================================================== */
 (function (global) {
 'use strict';
-const { U, API, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Perms, Shell, Theme, ROOT } = global.PCR;
+const { U, API, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Perms, Shell, Theme, ROOT, Cache, Skel, FileView } = global.PCR;
 const C = global.PCRCountries;
 
 /* ------------------------------ vocabularies ------------------------------ */
@@ -154,25 +154,56 @@ function errMsg(e) {
 
 /* ------------------------------ data ------------------------------ */
 const Data = {
-  async load(manual) {
+  // The list is kept in this browser (IndexedDB) and shown at once; the server sends only what changed since
+  // (cu_index_delta, SQL_040). Full reload: first visit, every 6 h, Refresh button, or when the delta is missing.
+  cacheKey() { return 'cu_index:' + ((S.me && S.me.username) || ''); },
+  apply(r, base) {
+    const cols = r.cols;
+    S.companies = r.companies || [];
+    S.compById = new Map(S.companies.map(co => [co.id, co]));
+    const toObj = a => { const o = {}; cols.forEach((k, i) => { o[k] = a[i]; }); return o; };
+    let rows;
+    if (base) {                                       // cached rows + changed rows − removed ids
+      const keep = new Set(r.ids || []), byId = new Map(base.map(a => [a[0], a]));
+      (r.rows || []).forEach(a => byId.set(a[0], a));
+      rows = [...byId.values()].filter(a => keep.has(a[0]));
+      rows.sort((x, y) => String(x[2] || '').localeCompare(String(y[2] || '')));
+    } else rows = r.rows || [];
+    S.rawRows = rows; S.cols = cols;
+    S.rows = rows.map(toObj);
+    S.byId = new Map(S.rows.map(c => [c.id, c]));
+    S.rows.forEach(c => this.enrich(c));
+    S.archivedCount = r.archived || 0;
+    S.loaded = true; S.missingSql = false;
+    this.badges();
+  },
+  async save(r) { await Cache.set(this.cacheKey(), { at: r.now || new Date().toISOString(), full: r.full_at || r.now, cols: S.cols, rows: S.rawRows, companies: S.companies, archived: S.archivedCount }); },
+  async load(manual, onUpdate) {
     const btn = $('#refreshBtn'); if (btn) btn.disabled = true;
     try {
-      const r = await API.call('cu_index');
-      const cols = r.cols;
-      S.companies = r.companies || [];
-      S.compById = new Map(S.companies.map(co => [co.id, co]));
-      S.rows = (r.rows || []).map(a => { const o = {}; cols.forEach((k, i) => { o[k] = a[i]; }); return o; });
-      S.byId = new Map(S.rows.map(c => [c.id, c]));
-      S.rows.forEach(c => this.enrich(c));
-      S.archivedCount = r.archived || 0;
-      S.loaded = true; S.missingSql = false;
-      this.badges();
-      if (manual) Toast.ok('Customers reloaded', `${U.int(S.rows.filter(c => !c.driver_of).length)} customers`);
+      const c = manual ? null : await Cache.get(this.cacheKey());
+      const fresh = c && c.rows && c.at && Date.now() - new Date(c.full || c.at).getTime() < 6 * 3600 * 1000;
+      if (fresh) {
+        this.apply({ cols: c.cols, rows: c.rows, companies: c.companies, archived: c.archived });     // at once from this browser
+        // then what changed since, in the background
+        const upd = API.call('cu_index_delta', { p_since: c.at }).then(async r => {
+          if (r.rows.length || (r.ids || []).length !== c.rows.length || JSON.stringify(r.companies) !== JSON.stringify(c.companies) || r.archived !== c.archived) {
+            this.apply(r, c.rows); if (onUpdate) onUpdate();
+          }
+          await this.save({ now: r.now, full_at: c.full || c.at });
+        }).catch(() => this.full().then(() => onUpdate && onUpdate()).catch(() => {}));
+        if (!onUpdate) await upd;
+      } else await this.full();
+      if (manual === true) Toast.ok('Customers reloaded', `${U.int(S.rows.filter(x => !x.driver_of).length)} customers`);
     } catch (e) {
       S.loaded = true;
       if (/cu_index|schema cache|does not exist|Could not find/i.test(e.message || '')) S.missingSql = true;
       else Toast.err('Could not load the Customers Base', errMsg(e));
     } finally { if (btn) btn.disabled = false; }
+  },
+  async full() {
+    const t = new Date().toISOString(), r = await API.call('cu_index');
+    this.apply(r); await this.save({ now: t, full_at: t });
   },
   enrich(c) {
     c.companies = c.companies || [];
@@ -245,9 +276,9 @@ const App = {
     try { API.init(); } catch (e) { this.hideBoot(); return Toast.err(e.message); }
     const s = API.loadSession();
     if (!s || !s.token) { location.replace(ROOT + '?next=' + encodeURIComponent('customers/' + location.hash)); return; }
-    API.token = s.token;
-    try { S.me = (await API.rpc('dw_session', { p_token: s.token })).user; }
-    catch (e) { API.clearSession(); location.replace(ROOT + '?next=' + encodeURIComponent('customers/' + location.hash)); return; }
+    const toLogin = () => location.replace(ROOT + '?next=' + encodeURIComponent('customers/' + location.hash));
+    S.me = await API.fastSession(toLogin);
+    if (!S.me) { API.clearSession(); toLogin(); return; }
     if (!Perms.module(S.me, 'cu')) { location.replace(ROOT + '?denied=cu'); return; }
     $('#app').hidden = false;
     await Shell.mount('cu', S.me);
@@ -258,9 +289,13 @@ const App = {
     $$('[data-need="activity"]').forEach(a => { a.hidden = !can('cu.activity'); });
     $$('a[href="#/companies"]').forEach(a => { a.hidden = !canCo('view'); });
     this.bind();
-    await Data.load();
+    // skeleton while the list loads (only the first visit waits for the server — later visits start from this browser)
+    const vw = $('#views'); const sk = document.createElement('div'); sk.className = 'cu-boot-sk';
+    sk.innerHTML = `<div class="cu-sk-kpis">${'<div class="skeleton" style="height:96px"></div>'.repeat(4)}</div><div class="card" style="margin-top:12px;padding:14px">${Skel.table(10)}</div>`;
+    if (vw) vw.prepend(sk); this.hideBoot();
+    await Data.load(false, () => this.refreshView());
+    sk.remove();
     this.route();
-    this.hideBoot();
   },
   hideBoot() { const b = $('#boot'); if (!b) return; b.classList.add('out'); setTimeout(() => b.remove(), 350); },
   bind() {
@@ -1276,12 +1311,12 @@ const Views = {
     on('[data-remove-co]', async b => {
       const co = d.companies.find(x => x.id === +b.dataset.removeCo);
       if (!(await Modal.confirm(`Remove from ${esc(co.name)}?`, 'Only the link is removed; the customer and the company stay.', 'Remove', true))) return;
-      try { await API.call('cu_assign', { p_company: co.id, p_customers: [c.id], p_remove: true }); Toast.ok('Removed from the company'); await Data.load(); App.refreshView(); } catch (err) { Toast.err('Not removed', errMsg(err)); }
+      try { await API.call('cu_assign', { p_company: co.id, p_customers: [c.id], p_remove: true }); Toast.ok('Removed from the company'); await Data.load('full'); App.refreshView(); } catch (err) { Toast.err('Not removed', errMsg(err)); }
     });
     on('[data-transfer-co]', b => {
       const from = +b.dataset.transferCo;
       Form.pickCompany({ title: `Move ${esc(c.name)} to another company`, sub: `From ${esc((d.companies.find(x => x.id === from) || {}).name)}`, exclude: new Set(d.companies.map(x => x.id)), okLabel: 'Move',
-        onOk: async to => { try { await API.call('cu_transfer', { p_customer: c.id, p_from: from, p_to: to }); Toast.ok('Moved', (S.compById.get(to) || {}).name); await Data.load(); App.refreshView(); } catch (err) { Toast.err('Not moved', errMsg(err)); return false; } } });
+        onOk: async to => { try { await API.call('cu_transfer', { p_customer: c.id, p_from: from, p_to: to }); Toast.ok('Moved', (S.compById.get(to) || {}).name); await Data.load('full'); App.refreshView(); } catch (err) { Toast.err('Not moved', errMsg(err)); return false; } } });
     });
     on('[data-archive]', async () => {
       const restoring = !!c.archived;

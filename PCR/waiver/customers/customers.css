@@ -345,3 +345,7 @@ body.cu-side-open { overflow: hidden; }
 .co-acc { display: flex; flex-direction: column; gap: 12px; }
 
 .co-del { color: #b91c1c; }
+
+/* v68: skeleton while the list loads */
+.cu-sk-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .cu-sk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

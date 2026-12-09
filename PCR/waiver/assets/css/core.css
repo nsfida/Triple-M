@@ -1199,3 +1199,26 @@ a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
 .sig-prev { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2, rgba(99,102,241,.06)); font-size: 13px; line-height: 19px; }
 /* v63: fields in a grid row keep their input right under the label (a longer neighbour no longer pushes it down) */
 .field { align-content: start; }
+
+/* v68: skeleton blocks and the file viewer (opens at once, the file fills in) */
+.sk-panel { border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: var(--surface); }
+.sk-panel + .sk-panel { margin-top: 12px; }
+.sk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.sk-tile { height: 150px; border-radius: 10px; }
+.sk-table { padding: 4px 0; }
+.fv-modal .m-body { padding: 12px; }
+.fv-stage { position: relative; min-height: 66vh; display: grid; place-items: center; border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.fv-stage.is-pdf { min-height: 72vh; }
+.fv-stage .fv-sk { position: absolute; inset: 0; border-radius: 10px; }
+.fv-stage .fv-ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: blur(14px) saturate(.9); transform: scale(1.04); opacity: .55; }
+.fv-msg { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-sm, 0 1px 3px rgba(0,0,0,.12)); font-size: 13px; color: var(--muted); }
+.fv-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--brand); animation: fvspin .7s linear infinite; }
+@keyframes fvspin { to { transform: rotate(360deg); } }
+.fv-img { position: relative; z-index: 2; max-width: 100%; max-height: 74vh; object-fit: contain; opacity: 0; transition: opacity .25s ease; border-radius: 6px; }
+.fv-stage.ready .fv-img { opacity: 1; }
+.fv-stage.ready .fv-ph { opacity: 0; transition: opacity .25s ease; }
+.fv-pdf { position: relative; z-index: 2; width: 100%; height: 72vh; border: 0; opacity: 0; transition: opacity .25s ease; background: #fff; }
+.fv-stage.ready .fv-pdf { opacity: 1; }
+.fv-other { display: grid; place-items: center; gap: 6px; padding: 40px; text-align: center; }
+.fv-other svg { width: 36px; height: 36px; color: var(--muted); }
+.fv-dl[aria-disabled="true"] { opacity: .5; pointer-events: none; }

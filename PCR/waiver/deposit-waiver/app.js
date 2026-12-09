@@ -2093,11 +2093,8 @@ const App = {
     const s = API.loadSession();
     try { API.init(); } catch (e) { this.hideBoot(); return Toast.err(e.message); }
     if (!s || !s.token) return this.toLogin();
-    API.token = s.token;
-    try {
-      const r = await API.rpc('dw_session', { p_token: s.token });
-      State.user = r.user;
-    } catch (e) { API.clearSession(); return this.toLogin(); }
+    State.user = await API.fastSession(() => this.toLogin());   // saved user at once, confirmed in the background
+    if (!State.user) { API.clearSession(); return this.toLogin(); }
     if (!PCR.Apps.canOpen('dw', State.user)) { location.replace(PCR.ROOT + '?denied=dw'); return; }
     await this.enterApp();
     this.hideBoot();

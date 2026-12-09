@@ -8,7 +8,7 @@
    ===================================================================== */
 (function (global) {
 'use strict';
-const { U, API, $, $$, icon, Toast, Modal, DataTable, Libs, Perms, Shell, Theme, ROOT, Brand } = global.PCR;
+const { U, API, $, $$, icon, Toast, Modal, DataTable, Libs, Perms, Shell, Theme, ROOT, Brand, Skel, FileView } = global.PCR;
 const esc = U.esc;
 const D = () => global.RaDocs;
 const money = n => (Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -98,6 +98,8 @@ async function route(force) {
       if (!S.res || force || !S.resAll) { el.innerHTML = skel(); await loadRes(); } else S.res = S.resAll.filter(RES_VIEWS[S.resView][2]);
       renderRes(el);
       // #/reservations/new[/vehicle/<id> | /customer/<id>] — from the Vehicles Center / Customers Base
+      // #/reservations/open/<id> — open one reservation (link from the Vehicles Center)
+      if (parts[1] === 'open' && parts[2]) { history.replaceState(null, '', '#/reservations'); openRes(Number(parts[2])).catch(e => Toast.err(e.message)); }
       if (parts[1] === 'new') {
         history.replaceState(null, '', '#/reservations');
         if (!can('ra.reservations', 'add')) Toast.warn('No permission', 'You cannot make reservations.');
@@ -114,7 +116,7 @@ async function route(force) {
     el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(/not set up|Could not find/i.test(e.message) ? 'Run migrations/SQL_017.sql in Supabase (SQL Editor → paste → Run), then reload.' : e.message)}</p></div>`;
   }
 }
-const skel = () => '<div class="skeleton" style="height:90px"></div><div class="skeleton" style="height:420px;margin-top:12px"></div>';
+const skel = () => `<div class="ra-sk-kpis">${'<div class="skeleton" style="height:96px"></div>'.repeat(4)}</div><div class="card" style="margin-top:12px;padding:14px">${Skel.table(8)}</div>`;
 function badges() {
   const set = (k, n) => { const b = $(`[data-badge="${k}"]`); if (b) b.textContent = n || ''; };
   set('today', S.counts.today); set('renewals', S.counts.renewals); set('open', S.counts.open); set('res', S.resCounts.active); Object.keys(RES_VIEWS).forEach(k => set('res-' + k, S.resCounts[k])); set('returns', S.counts.returns); set('overdue', S.counts.overdue);
@@ -211,6 +213,12 @@ const Panel = {
     return dr;
   },
   close() { const dr = $('#raDrawer'); if (!dr) return; dr.classList.remove('open'); $('#raScrim').hidden = true; S.openId = null; },
+  /** open now with skeletons (header, tabs, body); the real content replaces it when it arrives */
+  loading(ico = 'key') {
+    return Panel.open(`<div class="dr-head"><div class="dr-id"><span class="avatar">${icon(ico)}</span><div style="min-width:0;flex:1"><div class="skeleton" style="height:20px;width:46%"></div><div class="skeleton" style="height:12px;width:64%;margin-top:8px"></div></div></div>
+      <div class="dr-chips"><span class="skeleton" style="height:20px;width:64px;border-radius:999px;display:inline-block"></span> <span class="skeleton" style="height:20px;width:84px;border-radius:999px;display:inline-block"></span></div></div>
+      <div class="dr-tabs ra-sk-tabs">${'<span class="skeleton"></span>'.repeat(6)}</div><div class="dr-body">${Skel.panel(4)}${Skel.panel(3)}</div>`, '<span class="spacer"></span><span class="skeleton" style="height:32px;width:120px"></span><span class="skeleton" style="height:32px;width:140px"></span>');
+  },
   head(title, sub, chips = '', ico = 'key') { return `<div class="dr-head"><div class="dr-id"><span class="avatar">${icon(ico)}</span><div style="min-width:0"><h2>${title}</h2><p>${sub}</p></div></div>${chips ? `<div class="dr-chips">${chips}</div>` : ''}<button class="icon-btn ghost close" data-close>${icon('x')}</button></div>`; }
 };
 function ask(title, fields, okLabel = 'OK', sub = '') {
@@ -298,7 +306,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=67', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=68', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -424,7 +432,7 @@ let lastCat = 'id_doc';
 const fileExt = t => (/pdf/.test(t.mime) ? 'PDF' : /^image\//.test(t.mime) ? 'Photo' : (String(t.name).split('.').pop() || 'File').slice(0, 4).toUpperCase());
 const fileIcon = t => `<span class="ra-fext">${esc((t.name.split('.').pop() || 'file').slice(0, 4).toUpperCase())}</span>`;
 async function filesTab(box, kind, id, onChange) {
-  box.innerHTML = '<div class="ra-loading">Loading files…</div>';
+  if (!box.querySelector('.ra-files')) box.innerHTML = `<div class="panel">${Skel.lines([14])}<div style="margin-top:14px">${Skel.tiles(4)}</div></div>`;
   let list; try { list = await API.call('ra_att_list', { p_kind: kind, p_id: id }); } catch (e) { box.innerHTML = `<div class="ra-err">${esc(e.message)}</div>`; return; }
   const edit = can(areaOf(kind), 'edit'), del = can(areaOf(kind), 'delete');
   box.innerHTML = `<div class="panel"><h4>${icon('archive')}Files <span class="spacer"></span><small class="muted">${list.length} file(s)${kind === 'agreement' ? ' · including those added on the reservation' : ''}</small></h4>
@@ -462,7 +470,8 @@ async function filesTab(box, kind, id, onChange) {
     e.stopPropagation();
     const d = b.dataset, t = list.find(x => String(x.id) === (d.fview || d.fopen || d.fdl || d.fedit || d.fdel));
     try {
-      if (d.fview) { const { blob } = await fileBlob(t.id); const url = URL.createObjectURL(blob);
+      if (d.fview) { return FileView.open({ key: 'ra' + t.id, title: esc(catName(t.category)), sub: `${esc(fileExt(t))} · ${kb(t.size)}${t.remarks ? ' · ' + esc(t.remarks) : ''}`, name: t.name, mime: t.mime, thumb: t.thumb, load: async () => (await fileBlob(t.id)).blob }); }
+      if (false) { const { blob } = await fileBlob(t.id); const url = URL.createObjectURL(blob);
         Modal.open({ title: esc(catName(t.category)), sub: `${esc(fileExt(t))} · ${kb(t.size)}${t.remarks ? ' · ' + esc(t.remarks) : ''}`, size: 'wide ra-print', body: /^image\//.test(t.mime) ? `<div class="ra-imgview"><img src="${url}" alt=""></div>` : t.mime === 'application/pdf' ? `<iframe src="${url}"></iframe>` : '<p class="muted">No preview for this kind of file — download it.</p>',
           foot: `<button class="btn" data-close>Close</button><a class="btn btn-primary" href="${url}" download="${esc(t.name)}">${icon('download')}Download</a>` }); return; }
       if (d.fopen) { const w = window.open('', '_blank'); const { blob } = await fileBlob(t.id); const url = URL.createObjectURL(blob); if (w) w.location = url; else saveBlob(blob, t.name); return; }
@@ -493,7 +502,7 @@ function notesTab(box, kind, id, notes) {
   };
 }
 async function customerTab(box, x, nested) {
-  box.innerHTML = '<div class="ra-loading">Loading…</div>';
+  box.innerHTML = Skel.panel(4) + Skel.panel(3);
   let h; try { h = await API.call('ra_customer_history', { p_customer: x.customer_id }); } catch (e) { box.innerHTML = `<div class="ra-err">${esc(e.message)}</div>`; return; }
   const owed = h.agreements.reduce((s, a) => s + Math.max(balOf(a), 0), 0);
   const ns = h.reservations.filter(r => r.status === 'no_show').length, cx = h.reservations.filter(r => r.status === 'cancelled').length;
@@ -595,7 +604,7 @@ async function renderDash(el) {
       ${kpi('t-green', 'check', 'Vehicles available', fl.available || 0, `${fl.rented || 0} rented · ${fl.reserved || 0} reserved`, 'data-go="#/calendar"')}
       ${kpi('t-rose', 'alert', 'Off the road', (fl.maintenance || 0) + (fl.accident || 0), `${fl.maintenance || 0} maintenance · ${fl.accident || 0} accident`, '')}</div>
     <div class="ra-dash">
-      <div class="card ra-dash-wide" id="dashMsg"><div class="ra-loading">Loading messages to send…</div></div>
+      <div class="card ra-dash-wide" id="dashMsg"><div class="card-body">${Skel.lines([14, 30, 30, 30])}</div></div>
       <div class="card"><h3>${icon('flag')}Deliveries / handovers <small class="muted">today & tomorrow</small></h3>${d.deliveries.map(r => row(`data-res="${r.id}"`, `${esc(r.no)} · ${esc(r.customer)}`, `${dmyhm(r.at)} · <span class="ra-plate">${esc(r.plate || '')}</span> ${esc((RES_STAGE[r.stage] || [0, r.stage || 'pending'])[1])}${r.driver ? ' · ' + esc(r.driver) : ''}${r.place ? ' · ' + esc(r.place) : ''}`,
         `<span class="chip sm ${day(r.at) === 'overdue' ? 't-rose' : day(r.at) === 'today' ? 't-amber' : 't-blue'}">${day(r.at) === 'overdue' ? 'late' : day(r.at)}</span><span class="chip sm ${r.checks >= HO_CHECKS.length ? 't-green' : 't-slate'}">${r.checks}/${HO_CHECKS.length}</span><span class="chip sm ${Number(r.paid) > 0 ? 't-green' : 't-rose'}">${Number(r.paid) > 0 ? 'paid ' + money(r.paid) : 'unpaid'}</span>`)).join('') || '<small class="muted">Nothing to deliver.</small>'}</div>
       <div class="card"><h3>${icon('clock')}Returns <small class="muted">overdue, today & tomorrow</small></h3>${d.returns.map(a => row(`data-agr="${a.id}"`, `${esc(a.no)} · ${esc(a.customer)}`, `${dmyhm(a.at)} · <span class="ra-plate">${esc(a.plate || '')}</span>${a.collection && a.collection.stage ? ' · collection ' + esc(a.collection.stage) : ''}`,
@@ -1490,7 +1499,7 @@ async function resForm(id, preset = {}) {
     const text = q('#raVehQ').value.trim();
     if (!text) { box.innerHTML = ''; return; }
     const seq = ++vehSeq;
-    box.innerHTML = '<div class="ra-loading">Searching…</div>';
+    box.innerHTML = Skel.lines([34, 34, 34]);
     const list = await vehSearch({ p_q: text, p_open: F.open_at || null, p_close: F.close_at || null }, id);
     if (seq !== vehSeq || !q('#raVehList')) return;
     box.innerHTML = list.map(v => `<button type="button" class="ra-item ${v.selectable ? '' : 'busy'}" data-veh="${v.id}" ${v.selectable ? '' : 'aria-disabled="true"'}><span class="ra-plate">${esc(v.plate)}</span><span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b><small>${esc([v.color, v.fleet_no ? 'fleet ' + v.fleet_no : ''].filter(Boolean).join(' · '))}${v.rate_daily ? ` · day ${money(v.rate_daily)}` : ''}${v.rate_monthly ? ` · month ${money(v.rate_monthly)}` : ''}</small>${v.reason ? `<small class="ra-why">${esc(v.reason)}</small>` : ''}</span>
@@ -1677,8 +1686,10 @@ const country = code => code && global.PCRCountries ? global.PCRCountries.name(c
 
 /* =============================== reservation panel =============================== */
 async function openRes(id, tab = 'overview') {
+  const dr0 = $('#raDrawer'); if (S.openId !== 'r' + id || !dr0 || !dr0.classList.contains('open')) Panel.loading('calendar');
   S.openId = 'r' + id;
-  let r, mo; try { [r, mo] = await Promise.all([API.call('ra_get', { p_kind: 'reservation', p_id: id }), API.call('ra_res_money', { p_id: id }).catch(() => null)]); } catch (e) { return Toast.err(e.message); }
+  let r, mo; try { [r, mo] = await Promise.all([API.call('ra_get', { p_kind: 'reservation', p_id: id }), API.call('ra_res_money', { p_id: id }).catch(() => null)]); } catch (e) { if (S.openId === 'r' + id) Panel.close(); return Toast.err(e.message); }
+  if (S.openId !== 'r' + id) return;
   const c = r.calc, active = ['pending', 'confirmed'].includes(r.status);
   mo = mo || { invoices: [], payments: [], paid: 0, deposit_held: 0 };
   r.invoices = mo.invoices; r.payments = mo.payments; r.deposit_held = Number(mo.deposit_held || 0);
@@ -1965,6 +1976,9 @@ async function renderPayIn(el) {
     const b = e.target.closest('[data-pifile],[data-pireveal],[data-pipost],[data-pidone],[data-pirej],[data-pierase]'); if (!b) return;
     const d = b.dataset, id = Number(d.pifile || d.pireveal || d.pipost || d.pidone || d.pirej || d.pierase), x = list.find(y => y.id === id);
     try {
+      if (d.pifile && /^image\/(jpeg|png|webp)|pdf/.test(x.file_mime || '')) { const th = $(`.ra-pi-thumb[data-pifile="${id}"] img, [data-pifile="${id}"] img`, el);
+        return FileView.open({ key: 'pi' + id, title: `${PI_KIND[x.kind][0]} · ${esc(x.agreement_no)}`, name: x.file_name || 'receipt', mime: x.file_mime, thumb: th ? th.src : null,
+          load: async () => { const r = await API.call('ra_pay_file', { p_id: id }); return new Blob([unb64(r.b64)], { type: r.mime }); } }); }
       if (d.pifile) { const r = await API.call('ra_pay_file', { p_id: id }), bin = atob(r.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
         const url = URL.createObjectURL(new Blob([u8], { type: r.mime }));
         if (/^image\/(jpeg|png|webp)/.test(r.mime)) Modal.open({ title: `${PI_KIND[x.kind][0]} · ${esc(x.agreement_no)}`, size: 'wide ra-print', body: `<div class="ra-imgview"><img src="${url}" alt=""></div>`, foot: `<button class="btn" data-close>Close</button><a class="btn btn-primary" href="${url}" download="receipt-${esc(x.agreement_no)}">${icon('download')}Download</a>` });
@@ -1989,9 +2003,11 @@ async function payCount(notify) {
 
 /* =============================== agreement panel =============================== */
 async function openAgr(id, tab = 'overview') {
+  const dr0 = $('#raDrawer'); if (S.openId !== id || !dr0 || !dr0.classList.contains('open')) Panel.loading('key');
   S.openId = id;
-  if (S.can.edit === undefined) { try { await loadAgr(); } catch (e) { /* the panel still opens */ } }
-  let a; try { a = await API.call('ra_get', { p_kind: 'agreement', p_id: id }); } catch (e) { return Toast.err(e.message); }
+  const pre = S.can.edit === undefined ? loadAgr().catch(() => { /* the panel still opens */ }) : null;   // side by side with the record
+  let a; try { [a] = await Promise.all([API.call('ra_get', { p_kind: 'agreement', p_id: id }), pre]); } catch (e) { if (S.openId === id) Panel.close(); return Toast.err(e.message); }
+  if (S.openId !== id) return;   // closed (or another opened) while loading
   const bal = balOf(a), open = a.status === 'open', ren = a.pending_renewal;
   if (['handover', 'customer', 'notes'].includes(tab)) tab = 'overview';
   const tabs = [['overview', 'Overview'], ['files', 'Files', Number(a.att_count) || 0], ['renewals', 'Renewals', (a.renewals || []).length], ['vehicle', 'Vehicle', (a.exchanges || []).length], ['fines', 'Salik & Fines', (a.fines || []).length + (a.salik || []).length],
@@ -2646,8 +2662,9 @@ async function boot() {
   try { API.init(); } catch (e) { return Toast.err(e.message); }
   const s = API.loadSession();
   if (!s || !s.token) { location.replace(ROOT + '?next=' + encodeURIComponent('rentals/' + location.hash)); return; }
-  API.token = s.token;
-  try { S.me = (await API.rpc('dw_session', { p_token: s.token })).user; } catch (e) { API.clearSession(); location.replace(ROOT + '?next=' + encodeURIComponent('rentals/' + location.hash)); return; }
+  const toLogin = () => location.replace(ROOT + '?next=' + encodeURIComponent('rentals/' + location.hash));
+  S.me = await API.fastSession(toLogin);
+  if (!S.me) { API.clearSession(); toLogin(); return; }
   if (!can('ra.reservations') && !can('ra.agreements')) { location.replace(ROOT + '?denied=ra'); return; }
   $('#app').hidden = false;
   ctLoad();   // invoice categories added by users (names in the ledger)
@@ -2664,9 +2681,9 @@ async function boot() {
   $('#menuBtn').addEventListener('click', () => $('#app').classList.toggle('menu-open'));
   $('#nav').addEventListener('click', () => $('#app').classList.remove('menu-open'));
   if (can('ra.reservations') && !location.hash.startsWith('#/reservations')) loadRes().catch(() => {});
+  if (can('ra.payments')) { payCount(false); setInterval(() => payCount(true), 60000); }   // side by side with the page data
+  const b = $('#boot'); if (b) { b.classList.add('out'); setTimeout(() => b.remove(), 350); }   // the page shows skeletons while it loads
   await route();
-  if (can('ra.payments')) { payCount(false); setInterval(() => payCount(true), 60000); }
-  const b = $('#boot'); if (b) { b.classList.add('out'); setTimeout(() => b.remove(), 350); }
 }
 document.addEventListener('DOMContentLoaded', boot);
 })(window);

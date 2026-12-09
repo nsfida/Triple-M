@@ -684,7 +684,7 @@ export function createReports(app) {
         </div>
       </div>`;
     if (loading || !data) {
-      pane.innerHTML = `${controls}<div class="rp-loading"><span class="rp-spinner"></span> Preparing the report…</div>`;
+      pane.innerHTML = `${controls}<div class="rp-loading"><span class="rp-spinner"></span> Preparing the report…</div>${(window.PCR && PCR.Skel) ? `<div class="card" style="padding:14px;margin-top:10px">${PCR.Skel.table(8)}</div>` : ''}`;
       return;
     }
     const d = data;
@@ -1862,7 +1862,7 @@ export function createReports(app) {
   function renderSummary() {
     pane.classList.add('rp-summary-mode');
     if (loading || !data) {
-      pane.innerHTML = `${summaryControls(null)}<div class="rp-loading"><span class="rp-spinner"></span> Preparing the summary…</div>`;
+      pane.innerHTML = `${summaryControls(null)}<div class="rp-loading"><span class="rp-spinner"></span> Preparing the summary…</div>${(window.PCR && PCR.Skel) ? `<div class="card" style="padding:14px;margin-top:10px">${PCR.Skel.table(8)}</div>` : ''}`;
       return;
     }
     if (!app.canViewReceived()) {

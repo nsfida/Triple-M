@@ -456,7 +456,7 @@ export function createDepositRefunds(app) {
       </section>` : ''}
 
       <section class="dpr-sec"><h4>Notes</h4><textarea id="rfNotes" rows="2" maxlength="2000" placeholder="Anything the team should know" ${can.edit ? '' : 'disabled'}>${esc(r.notes)}</textarea></section>
-      <section class="dpr-sec"><h4>History</h4><div id="rfHistory" class="dpr-history"><span class="dpr-muted">Loading…</span></div></section>`;
+      <section class="dpr-sec"><h4>History</h4><div id="rfHistory" class="dpr-history">${(window.PCR && PCR.Skel) ? PCR.Skel.lines([14, 14, 14]) : '<span class="dpr-muted">Loading…</span>'}</div></section>`;
     paintDeductions(r, editable);
     bindRefund(r, editable, pays, bank);
     const canNotify = ['refunded', 'done'].includes(r.stage) || r.refunded_at;
