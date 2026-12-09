@@ -1,7 +1,4 @@
-# PRS · Salik website robot (v70)
-# Started only by the Run button in Salik Trips (through the Edge Function "prs-salik"). Never on a timer.
-# Needs one repository secret: PRS_ROBOT_KEY (the same value as the Supabase Edge Function secret PRS_ROBOT_KEY).
-# Optional repository variable SALIK_RUNNER = self-hosted, to run it on an office computer instead of GitHub's.
+# PRS · Salik website robot (v70) — started only by the Run button in Salik Trips
 name: Salik robot
 on:
   workflow_dispatch:
@@ -24,17 +21,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: robot
+          sparse-checkout: PCR/waiver/robot
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       - name: Install the browser
-        working-directory: robot
+        working-directory: PCR/waiver/robot
         run: |
           npm install --no-audit --no-fund --loglevel=error
           npx playwright install --with-deps chromium
       - name: Read Salik
-        working-directory: robot
+        working-directory: PCR/waiver/robot
         env:
           PRS_API: ${{ inputs.api }}
           RUN_ID: ${{ inputs.run_id }}
