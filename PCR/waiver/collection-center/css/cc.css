@@ -1932,3 +1932,14 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .dpr-preset.dpr-refill { border-color: color-mix(in srgb, var(--brand) 40%, transparent); color: var(--brand); font-weight: 600; }
 .dpr-found:empty { display: none; }
 .dpr-found { font-size: 12px; color: var(--muted); padding: 4px 2px 0; }
+
+/* v73 · deposit payment cards: amount + date on one line, card · auth · ARN wrap as whole pieces */
+.cc-root .dpr-pay { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.cc-root .dpr-pay .dpr-pay-when { margin-left: auto; }
+.cc-root .dpr-pay .dpr-pay-ids { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0; }
+.cc-root .dpr-pay .dpr-pay-ids:empty { display: none; }
+.cc-root .dpr-pay .dpr-pay-ids i { font-style: normal; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+.cc-root .dpr-pay small { flex-basis: 100%; line-height: 1.45; }
+.cc-root .dpr-grid input[readonly] { background: var(--surface-2, var(--bg)); color: var(--text-2); cursor: default; }
+.cc-root .dpr-grid .sp-field { align-content: start; }
+.cc-root .dpr-grid .sp-field > .dpr-fieldmsg:empty { display: none; }
