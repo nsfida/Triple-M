@@ -298,7 +298,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=65', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=66', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -495,11 +495,11 @@ function notesTab(box, kind, id, notes) {
 async function customerTab(box, x, nested) {
   box.innerHTML = '<div class="ra-loading">Loading…</div>';
   let h; try { h = await API.call('ra_customer_history', { p_customer: x.customer_id }); } catch (e) { box.innerHTML = `<div class="ra-err">${esc(e.message)}</div>`; return; }
-  const owed = h.agreements.reduce((s, a) => s + Math.max(Number(a.invoiced) - Number(a.paid), 0), 0);
+  const owed = h.agreements.reduce((s, a) => s + Math.max(balOf(a), 0), 0);
   const ns = h.reservations.filter(r => r.status === 'no_show').length, cx = h.reservations.filter(r => r.status === 'cancelled').length;
   box.innerHTML = `<div class="money-grid ra-money"><div class="money"><small>Rentals</small><b>${h.agreements.length}</b></div><div class="money ${owed > 0.005 ? 'hl' : 'ok'}"><small>Owed on all rentals</small><b>${money(owed)}</b></div><div class="money"><small>No-shows / cancelled</small><b>${ns} / ${cx}</b></div><div class="money"><small>Traffic fines</small><b>${h.fines}</b></div></div>
     ${nested ? '' : partyPanel(x)}
-    <div class="panel"><h4>${icon('key')}Rentals of ${esc(x.customer.name)}</h4>${h.agreements.map(a => { const b = Number(a.invoiced) - Number(a.paid); return `<div class="mini-item"><div class="grow"><b class="mono">${esc(a.no)}</b> · ${esc(a.status)} · <span class="ra-plate">${esc(a.plate || '')}</span> ${esc(a.vehicle)}<small class="muted" style="display:block">${dmyhm(a.open_at)} – ${dmyhm(a.returned_at || a.close_at)}</small></div><b class="${b > 0.005 ? 'ra-due' : 'ra-okc'}">${money(b)}</b><button class="btn btn-xs" data-goagr="${a.id}">Open</button></div>`; }).join('') || '<small class="muted">No rentals.</small>'}</div>
+    <div class="panel"><h4>${icon('key')}Rentals of ${esc(x.customer.name)}</h4>${h.agreements.map(a => { const b = balOf(a); return `<div class="mini-item"><div class="grow"><b class="mono">${esc(a.no)}</b> · ${esc(a.status)} · <span class="ra-plate">${esc(a.plate || '')}</span> ${esc(a.vehicle)}<small class="muted" style="display:block">${dmyhm(a.open_at)} – ${dmyhm(a.returned_at || a.close_at)}</small></div><b class="${b > 0.005 ? 'ra-due' : 'ra-okc'}">${money(b)}</b><button class="btn btn-xs" data-goagr="${a.id}">Open</button></div>`; }).join('') || '<small class="muted">No rentals.</small>'}</div>
     <div class="panel"><h4>${icon('calendar')}Reservations</h4>${h.reservations.map(r => `<div class="mini-item"><div class="grow"><b class="mono">${esc(r.no)}</b> · ${esc(r.status.replace('_', '-'))} · <span class="ra-plate">${esc(r.plate || '')}</span><small class="muted" style="display:block">${dmyhm(r.open_at)} – ${dmyhm(r.close_at)}${r.reason ? ' · ' + esc(r.reason) : ''}</small></div><button class="btn btn-xs" data-gores="${r.id}">Open</button></div>`).join('') || '<small class="muted">No open or cancelled reservations.</small>'}</div>`;
   box.onclick = e => { const a = e.target.closest('[data-goagr]'), r = e.target.closest('[data-gores]'); if (a) { e.stopPropagation(); openAgr(Number(a.dataset.goagr)); } if (r) { e.stopPropagation(); openRes(Number(r.dataset.gores)); } };
 }
@@ -648,6 +648,8 @@ const r2 = n => Math.round(Number(n || 0) * 100) / 100;
 const METHOD = { card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other', credit: 'Customer credit' };
 
 // everything the ledger shows, worked out from the invoices, payments, fines and Salik trips of one record
+// what the customer still owes on a rental: invoices − payments + open Salik / fines (SQL_038 'balance'; older: invoices − payments)
+const balOf = x => x.balance != null ? Number(x.balance) : Number(x.invoiced) - Number(x.paid);
 function ledgerOf(x, kind) {
   const invs = (x.invoices || []).filter(i => i.status !== 'deleted'), pays = (x.payments || []);
   const posted = pays.filter(p => p.status === 'posted');
@@ -1831,7 +1833,7 @@ function renderAgr(el) {
       { key: 'returned_at', label: 'Closed', html: r => r.returned_at ? `<span class="mono">${dmyhm(r.returned_at)}</span>` : '<span class="muted">—</span>', get: r => r.returned_at || '' },
       { key: 'category', label: 'Category', html: r => catChip(r.category) },
       { key: 'rate', label: 'Rate', align: 'right', numeric: true, html: r => `${money(r.rate)}<span class="ra-sub">per ${r.rate_basis}</span>`, get: r => Number(r.rate) },
-      { key: 'balance', label: 'Balance', align: 'right', numeric: true, html: r => { const b = Number(r.invoiced) - Number(r.paid); return `<b class="${b > 0.005 ? 'ra-due' : 'ra-okc'}">${money(b)}</b><span class="ra-sub">${b > 0.005 ? 'to pay' : 'settled'}</span>`; }, get: r => Number(r.invoiced) - Number(r.paid) },
+      { key: 'balance', label: 'Balance', align: 'right', numeric: true, html: r => { const b = balOf(r); return `<b class="${b > 0.005 ? 'ra-due' : 'ra-okc'}">${money(b)}</b><span class="ra-sub">${b > 0.005 ? 'to pay' : 'settled'}</span>`; }, get: r => balOf(r) },
       { key: 'status', label: 'Status', html: r => `<span class="chip ${({ open: 't-teal', closed: 't-slate', cancelled: 't-rose' })[r.status]}">${r.status}</span>${r.pending_renewal ? `<span class="ra-sub"><span class="chip t-amber">renewal ${r.pending_renewal.emailed_at ? 'e-mailed · ' : ''}unpaid</span></span>` : ''}` }
     ], onRowClick: r => openAgr(r.id), emptyText: S.view === 'today' ? 'Nothing due today or tomorrow.' : S.view === 'list' && S.f.from === todayIso() && S.f.to === todayIso() && !S.f.q ? 'No rental departs today — use the filters (dates, Open / Closed, name, mobile, e-mail, plate) to find others.' : 'No agreement matches.' });
   t.setRows(rows);
@@ -1990,7 +1992,7 @@ async function openAgr(id, tab = 'overview') {
   S.openId = id;
   if (S.can.edit === undefined) { try { await loadAgr(); } catch (e) { /* the panel still opens */ } }
   let a; try { a = await API.call('ra_get', { p_kind: 'agreement', p_id: id }); } catch (e) { return Toast.err(e.message); }
-  const bal = Number(a.invoiced) - Number(a.paid), open = a.status === 'open', ren = a.pending_renewal;
+  const bal = balOf(a), open = a.status === 'open', ren = a.pending_renewal;
   if (['handover', 'customer', 'notes'].includes(tab)) tab = 'overview';
   const tabs = [['overview', 'Overview'], ['files', 'Files', Number(a.att_count) || 0], ['renewals', 'Renewals', (a.renewals || []).length], ['vehicle', 'Vehicle', (a.exchanges || []).length], ['fines', 'Salik & Fines', (a.fines || []).length + (a.salik || []).length],
     ['money', 'Ledger', (a.invoices || []).filter(i => i.status === 'issued').length], ['condition', 'Condition'], ['history', 'History', (a.versions || []).length]];
@@ -2077,7 +2079,7 @@ function renewalsHtml(a, compact) {
 }
 async function reopen(id, tab) { S.agr = null; await openAgr(id, tab); if (location.hash.startsWith('#/agreements')) { await loadAgr(); renderAgr($('#view-agreements')); } else if (location.hash.startsWith('#/renewals')) await renderRenewals($('#view-renewals')); }
 function agTab(a, k) {
-  const bal = Number(a.invoiced) - Number(a.paid);
+  const bal = balOf(a);
   if (k === 'overview') {
     const extras = (a.extras || []).filter(x => Number(x.amount));
     return `<div class="money-grid ra-money"><div class="money"><small>Invoiced</small><b>${money(a.invoiced)}</b></div><div class="money ok"><small>Paid</small><b>${money(a.paid)}</b></div><div class="money ${bal > 0.005 ? 'hl' : 'ok'}"><small>Balance</small><b>${money(bal)}</b></div><div class="money"><small>Deposit held</small><b>${money(a.deposit_held)}</b><small>agreed ${money(a.deposit)}</small></div></div>
@@ -2452,7 +2454,7 @@ async function closeForm(a) {
     const all = [...lines, ...manual];
     $('#clLines', dr).innerHTML = all.map((l, i) => `<div class="ra-extra"><input class="input input-sm" data-cl="${i}" value="${esc(l.label)}"><input class="input input-sm mono" type="number" step="0.01" data-ca="${i}" value="${l.amount}"><label class="ra-chk"><input type="checkbox" data-cv="${i}" ${l.vat === false ? '' : 'checked'}>VAT</label><button type="button" class="icon-btn sm ghost" data-cr="${i}">${icon('x')}</button>${l.detail ? `<small class="muted ra-detail">${esc(l.detail)}</small>` : ''}</div>`).join('') || '<small class="muted">No extra charges — returned on time, within the km limit and with the same fuel.</small>';
     const sub = all.reduce((s, l) => s + Number(l.amount || 0), 0), v = all.reduce((s, l) => s + (l.vat === false ? 0 : vat(l.amount)), 0);
-    const bal = Number(a.invoiced) - Number(a.paid);
+    const bal = balOf(a);
     $('#clSum', dr).innerHTML = `<div class="money-grid ra-money"><div class="money"><small>Closing charges</small><b>${money(sub + v)}</b></div><div class="money"><small>Balance before</small><b>${money(bal)}</b></div><div class="money ${bal + sub + v > 0.005 ? 'hl' : 'ok'}"><small>Balance after closing</small><b>AED ${money(bal + sub + v)}</b></div><div class="money"><small>Deposit held</small><b>${money(a.deposit_held)}</b></div></div>
       <small class="muted">The rental is closed now; the money side is settled when the balance is 0 (post the payment afterwards).</small>
       <div class="ra-clopts">${bal + sub + v < -0.005 ? `<label class="ra-chk"><input type="checkbox" name="to_credit" ${opt.toCredit ? 'checked' : ''}>Put the AED ${money(-(bal + sub + v))} paid in excess on the <b>customer credit</b> (usable on any invoice or the next rental)</label>` : ''}
@@ -2537,7 +2539,13 @@ async function downloadInvoice(inv, a) {
 async function agrOpts(a) {
   const st = settings(), o = { terms: Array.isArray(st.terms) ? st.terms : null, excessDefault: Number(st.excess_default) || 1500 };
   const cid = (a.customer || {}).id || a.customer_id, vid = (a.vehicle || {}).id || a.vehicle_id;
-  if (cid || vid) { try { const x = await API.call('ra_print_extra', { p_customer: cid ? Number(cid) : null, p_vehicle: vid ? Number(vid) : null }); if (x) { o.customerExtra = x.customer || {}; if (x.insurance_excess != null) o.excess = Number(x.insurance_excess); } } catch (e) { /* SQL_037 not run yet: saved copy only */ } }
+  if (cid || vid) { try { const x = await API.call('ra_print_extra', { p_customer: cid ? Number(cid) : null, p_vehicle: vid ? Number(vid) : null }); if (x) { o.customerExtra = x.customer || {}; if (x.insurance_excess != null) o.excess = Number(x.insurance_excess); } } catch (e) { /* SQL_037 not run yet */ } }
+  // issue dates still missing (SQL_037 not run, or an older saved copy): read them from the Customers Base record
+  const c = Object.assign({}, a.customer || {}, o.customerExtra || {});
+  if (cid && !(c.passport_issue && (c.eid_issue || !c.eid_no) && (c.dl_issue || !c.dl_no) && (c.idl_issue || !c.idl_no))) {
+    try { const g = await API.call('cu_get', { p_id: Number(cid) }), cu = (g && g.customer) || {};
+      o.customerExtra = Object.assign({}, o.customerExtra || {}, ...['eid_issue', 'passport_issue', 'dl_issue', 'idl_issue', 'idl_country', 'passport_country'].filter(k => cu[k]).map(k => ({ [k]: cu[k] }))); } catch (e) { /* no access to the Customers Base: saved copy only */ }
+  }
   return o;
 }
 async function printAgreement(a) {
