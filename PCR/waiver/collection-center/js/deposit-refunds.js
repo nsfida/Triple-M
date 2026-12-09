@@ -390,7 +390,7 @@ export function createDepositRefunds(app) {
     const authHint = sameCard.length === 1 ? sameCard[0] : null;
     const k = r.contract || {}, cu = r.customer;
     const editable = can.edit && !['done', 'cancelled'].includes(r.stage);
-    const suggestBalance = Number(k.balance) > 0 && !draft.deductions.some(d => /balance|outstanding/i.test(d.label));
+    const suggestBalance = Number(k.balance) > 0 && !draft.deductions.some(d => /balance|outstanding/i.test(d.label) || /^(cy_|caryaati)/.test(d.auto || ''));
     const stageNote = {
       due: `Due since ${dmy(r.due_date)} (${-r.days_to_due} day${r.days_to_due === -1 ? '' : 's'}). Check the payment and the deductions, then approve.`,
       waiting: `Due on ${dmy(r.due_date)} — in ${r.days_to_due} day${r.days_to_due === 1 ? '' : 's'}. You can prepare it now.`,
@@ -432,9 +432,9 @@ export function createDepositRefunds(app) {
       </section>
 
       <section class="dpr-sec"><h4>2 · Deductions <small>outstanding charges taken from the deposit</small></h4>
-        ${suggestBalance && editable ? `<div class="dpr-suggest">Caryaati shows an outstanding balance of <b>AED ${money(k.balance)}</b> on this contract (rent ${money(k.rent)}, Salik ${money(k.salik)}, fines ${money(k.fine)}). <button type="button" class="sp-btn" data-rf="addbalance">Add as deduction</button></div>` : ''}
+        ${suggestBalance && editable ? `<div class="dpr-suggest">Caryaati shows an outstanding balance of <b>AED ${money(k.balance)}</b> on this contract (rent ${money(k.rent)}, Salik ${money(k.salik)}, fines ${money(k.fine)}). <button type="button" class="sp-btn" data-rf="refill">Add as deductions</button></div>` : ''}
         <div id="rfDeds" class="dpr-deds"></div>
-        ${editable ? `<div class="dpr-presets">${DEDUCTION_PRESETS.map(p => `<button type="button" class="dpr-preset" data-ded="${esc(p)}">+ ${esc(p)}</button>`).join('')}</div>` : ''}
+        ${editable ? `<div class="dpr-presets">${r.status === 'open' ? '<button type="button" class="dpr-preset dpr-refill" data-rf="refill" title="Replace these lines with what is found now on the Caryaati contract, Salik Trips and Traffic Fines">↻ Fill again from Caryaati</button>' : ''}${DEDUCTION_PRESETS.map(p => `<button type="button" class="dpr-preset" data-ded="${esc(p)}">+ ${esc(p)}</button>`).join('')}</div>` : ''}
       </section>
 
       <section class="dpr-sec"><h4>3 · Customer <small>for the confirmation email / WhatsApp</small></h4>
@@ -475,18 +475,24 @@ export function createDepositRefunds(app) {
   function paintDeductions(r, editable) {
     const box = panelBody.querySelector('#rfDeds');
     const total = draft.deductions.reduce((s, d) => s + num(d.amount), 0);
-    const autoNote = r.ded_source === 'auto' && draft.deductions.some(d => d.auto) ? `<div class="dpr-suggest dpr-auto">Filled in automatically from ${[...new Set(draft.deductions.filter(d => d.auto).map(d => ({ caryaati: 'the Caryaati contract (Deposit Waiver)', salik: 'Salik Trips', fines: 'Traffic Fines' })[d.auto]))].join(', ')}. Check them — change an amount, remove a line or add one before approving.</div>` : '';
+    const autoNote = r.ded_source === 'auto' && draft.deductions.some(d => d.auto) ? `<div class="dpr-suggest dpr-auto">Filled in automatically from ${[...new Set(draft.deductions.filter(d => d.auto).map(d => /^(cy_|caryaati)/.test(d.auto) ? 'the Caryaati contract (Deposit Waiver)' : ({ salik: 'Salik Trips', fines: 'Traffic Fines' })[d.auto] || 'PRS'))].join(', ')}. Check them — change an amount, remove a line or add one before approving.</div>` : '';
     box.innerHTML = autoNote + (draft.deductions.length ? draft.deductions.map((d, i) => `<div class="dpr-ded ${d.auto ? 'is-auto' : ''}">
         <input data-dl="${i}" value="${esc(d.label)}" placeholder="What for" ${editable ? '' : 'disabled'} title="${d.auto ? 'Found automatically' : ''}">
-        <input data-dn="${i}" value="${esc(d.note || '')}" placeholder="Note (optional)" ${editable ? '' : 'disabled'}>
-        <input data-da="${i}" type="number" step="0.01" min="0" class="dpr-mono" value="${d.amount === '' ? '' : esc(d.amount)}" placeholder="0.00" ${editable ? '' : 'disabled'}>
+        <input data-dn="${i}" value="${esc(d.note || '')}" placeholder="Note (optional)" title="${esc(d.note || '')}" ${editable ? '' : 'disabled'}>
+        <input data-da="${i}" type="number" step="0.01" min="0" class="dpr-mono" value="${d.amount === '' || d.amount == null ? '' : esc(typeof d.amount === 'number' ? d.amount.toFixed(2) : d.amount)}" placeholder="0.00" ${editable ? '' : 'disabled'}>
         ${editable ? `<button type="button" class="dpr-x" data-drm="${i}" title="Remove">×</button>` : ''}</div>`).join('')
+      + `<div class="dpr-found" id="rfFound">${foundHint()}</div>`
       + `<div class="dpr-ded total"><span>Total deductions</span><b>AED ${money(total)}</b></div>`
       : `<p class="dpr-help">No deductions — the full deposit is refunded.${r.ded_source === '' ? ' Nothing owed was found on this contract (Caryaati balance, Salik trips, traffic fines).' : ''}</p>`);
     const refund = Math.max(num(r.deposit_amount) - total, 0);
     panelBody.querySelector('#rfDedTotal').textContent = neg(total);
     panelBody.querySelector('#rfRefundTotal').textContent = money(refund);
     if (total > num(r.deposit_amount)) box.insertAdjacentHTML('beforeend', `<div class="dpr-warn">The deductions (${money(total)}) are more than the deposit — the refund is 0 and AED ${money(total - num(r.deposit_amount))} is still to be collected from the customer.</div>`);
+  }
+  // lines PRS found whose amount a person changed: "Salik: found AED 20.50, now 15.00"
+  function foundHint() {
+    return draft.deductions.filter(d => d.full != null && d.full !== '' && Math.abs(num(d.amount) - num(d.full)) > 0.004)
+      .map(d => `${esc(d.label || 'Line')}: found AED ${money(d.full)}, now ${money(num(d.amount))}`).join(' · ');
   }
   function readForm(r) {
     const v = id => panelBody.querySelector(id)?.value ?? null;
@@ -499,7 +505,7 @@ export function createDepositRefunds(app) {
     const orig = v('#rfOrig'); if (orig !== null) set('original_amount', orig === '' ? '' : Number(orig));
     set('email', v('#rfEmail')); set('mobile', v('#rfMobile')); set('notes', v('#rfNotes'));
     const cuId = v('#rfCuId'); if (cuId !== null) set('customer_id', cuId);
-    const deds = draft.deductions.filter(d => String(d.label || '').trim() || num(d.amount)).map(d => ({ label: String(d.label || 'Other').trim() || 'Other', amount: Math.round(num(d.amount) * 100) / 100, ...(d.note ? { note: String(d.note).trim() } : {}), ...(d.auto ? { auto: d.auto } : {}), ...(Array.isArray(d.ids) ? { ids: d.ids } : {}) }));
+    const deds = draft.deductions.filter(d => String(d.label || '').trim() || num(d.amount)).map(d => ({ label: String(d.label || 'Other').trim() || 'Other', amount: Math.round(num(d.amount) * 100) / 100, ...(d.note ? { note: String(d.note).trim() } : {}), ...(d.auto ? { auto: d.auto } : {}), ...(Array.isArray(d.ids) ? { ids: d.ids } : {}), ...(d.full != null && d.full !== '' ? { full: Number(d.full) } : {}) }));
     const canon = list => JSON.stringify((list || []).map(d => Object.keys(d).sort().reduce((o, k) => { o[k] = k === 'amount' ? Math.round(num(d[k]) * 100) / 100 : d[k]; return o; }, {})));
     if (canon(deds) !== canon(r.deductions)) patch.deductions = deds;
     if (Object.keys(patch).some(k => ['card_no', 'auth_code', 'txn_date', 'original_amount', 'pay_channel'].includes(k))) {
@@ -542,7 +548,7 @@ export function createDepositRefunds(app) {
       const t = event.target;
       if (t.dataset.dl != null) draft.deductions[+t.dataset.dl].label = t.value;
       if (t.dataset.dn != null) draft.deductions[+t.dataset.dn].note = t.value;
-      if (t.dataset.da != null) { draft.deductions[+t.dataset.da].amount = t.value; const total = draft.deductions.reduce((s, d) => s + num(d.amount), 0); panelBody.querySelector('#rfDedTotal').textContent = neg(total); panelBody.querySelector('#rfRefundTotal').textContent = money(Math.max(num(r.deposit_amount) - total, 0)); const tot = panelBody.querySelector('.dpr-ded.total b'); if (tot) tot.textContent = `AED ${money(total)}`; }
+      if (t.dataset.da != null) { draft.deductions[+t.dataset.da].amount = t.value; const total = draft.deductions.reduce((s, d) => s + num(d.amount), 0); panelBody.querySelector('#rfDedTotal').textContent = neg(total); panelBody.querySelector('#rfRefundTotal').textContent = money(Math.max(num(r.deposit_amount) - total, 0)); const tot = panelBody.querySelector('.dpr-ded.total b'); if (tot) tot.textContent = `AED ${money(total)}`; const fh = panelBody.querySelector('#rfFound'); if (fh) fh.innerHTML = foundHint(); }
     });
     panelBody.onclick = async event => {
       const pay = event.target.closest('[data-pay]');
@@ -556,6 +562,15 @@ export function createDepositRefunds(app) {
         draft.pick = { received_id: p.received_id || null, pay_line_id: p.line_id || null, note: (p.sources || [p.src]).join(' + ') };
         panelBody.querySelectorAll('[data-pay]').forEach(b => b.classList.toggle('on', b === pay));
         cardMsg();
+        return;
+      }
+      if (event.target.closest('[data-rf="refill"]')) {
+        if (draft.deductions.length && !confirm('Replace the deductions with the lines found now on the Caryaati contract, Salik Trips and Traffic Fines? Changes you made to them are replaced.')) return;
+        try {
+          const saved = replaceRow(await app.call('cc_refund_refill', { p_id: r.id }));
+          app.showToast(saved.deductions?.length ? 'Deductions filled again.' : 'Nothing owed was found on this contract.');
+          renderRefund(saved); loadHistory(r.id); render();
+        } catch (e) { app.showToast(e.message, true); }
         return;
       }
       const preset = event.target.closest('[data-ded]');
