@@ -599,7 +599,7 @@ function trafficPdf(J, a, o = {}) {
   doc.setFillColor(31, 42, 68); doc.rect(bx - 6, y, R - bx + 6, 20, 'F');
   T('BALANCE DUE (AED)', bx, y + 13.5, { bold: true, size: 8.2, color: [255, 255, 255] }); T(money(due), R - 5, y + 13.5, { bold: true, size: 9.6, align: 'right', color: [255, 255, 255] });
   y += 32;
-  T(park ? 'Each parking: the amount Salik deducted (VAT already included) + AED 1 admin fee + 5% VAT on the admin fee. Parking of AED 0 carries no fee.'
+  T(park ? 'Each parking: the amount Salik deducted + AED 1 admin fee + 5% VAT on both. Parking of AED 0 carries no fee.'
     : salik ? 'Each Salik trip: toll amount + AED 1 admin fee + 5% VAT on both. Trips with no toll charged (AED 0) carry no fee.'
           : 'Each fine: fine + RTA fee + admin fee (10% of fine + RTA fee) + 5% VAT on the admin fee.', L, Math.min(y, BOTTOM - 4), { size: 6.8, color: SOFT, max: R - L });
   // footer on every page
@@ -735,7 +735,7 @@ function billingPdf(J, a, o = {}) {
   let yl = y + 4;
   const sk = rows.find(r => r.kind === 'salik'), fn = rows.find(r => r.kind === 'fines'), pkr = rows.find(r => r.kind === 'parking');
   const notes = [sk ? `Salik: ${sk.count} trips (${d8(sk.from)} - ${d8(sk.to)}), AED 1 admin fee per trip + 5% VAT. The trip-by-trip report is attached / on request.` : '',
-    pkr ? `Parking: ${pkr.count} (${d8(pkr.from)} - ${d8(pkr.to)}), the amount paid through Salik + AED 1 admin fee + 5% VAT on the admin fee. The parking report is attached / on request.` : '',
+    pkr ? `Parking: ${pkr.count} (${d8(pkr.from)} - ${d8(pkr.to)}), the amount paid through Salik + AED 1 admin fee + 5% VAT on both. The parking report is attached / on request.` : '',
     fn ? `Traffic fines: ${fn.count} (${d8(fn.from)} - ${d8(fn.to)}), fine + RTA fee + 10% admin fee + 5% VAT on the admin fee. The fine tickets are attached / on request.` : ''].filter(Boolean);
   notes.forEach(n => K.wrap(n, 250, 7).forEach(t => { T(t, L, yl, { size: 7, color: SOFT }); yl += 9; }));
   y = Math.max(y + 40, yl + 10);

@@ -462,8 +462,8 @@ function renderRecord(kind, r) {
   const cands = Array.isArray(r.candidates) ? r.candidates : [];
   const locked = !!r.invoice_id;
   const breakdown = fines
-    ? [['Fine amount', r.fine_amount], ['RTA fee', r.rta_fee], ['Admin fee 10%', r.admin_fee], ['VAT 5% of admin', r.vat]]
-    : r.service === 'parking' ? [['Parking amount', r.amount], ['Admin fee', r.admin_fee], ['VAT 5% of admin', r.vat]]
+    ? [['Fine amount', r.fine_amount], ['RTA fee', r.rta_fee], ['Admin fee 10%', r.admin_fee], ['VAT 5%', r.vat]]
+    : r.service === 'parking' ? [['Parking amount', r.amount], ['Admin fee', r.admin_fee], ['VAT 5%', r.vat]]
     : [['Trip amount', r.amount], ['Admin fee', r.admin_fee], ['VAT 5%', r.vat]];
   const html = `
     <div class="dr-head"><div class="dr-id"><span class="avatar">${icon(fines ? 'alert' : 'tag')}</span><div style="min-width:0">
@@ -492,7 +492,7 @@ function renderRecord(kind, r) {
         ${fines ? `<dt>Source</dt><dd>${esc(r.source || '—')}</dd><dt>Violation</dt><dd>${esc(r.offense || '—')}</dd><dt>In the report</dt><dd>AED ${money(r.report_fee)} · ${r.rta_included ? 'includes the AED 20 RTA fee' : 'no RTA fee included'}${edit && !locked ? ` <button class="btn btn-xs ghost" data-act="rta">${r.rta_included ? 'No RTA fee' : 'Contains AED 20 RTA fee'}</button>` : ''}</dd>
           <dt>Ticket status</dt><dd>${esc(r.ticket_status || '—')}</dd>${r.booking_days ? `<dt>Booking days</dt><dd>${esc(r.booking_days)}</dd>` : ''}<dt>Traffic file</dt><dd>${esc(r.traffic_file_no || '—')}</dd>`
           : r.service === 'parking'
-          ? `<dt>Parking</dt><dd>${esc(r.park_location)}${r.park_zone ? ' · ' + esc(r.park_zone) : ''}</dd><dt>Time in → out</dt><dd>${dmyhm(r.park_in) || '—'} → ${dmyhm(r.park_out) || '—'}${r.duration ? ' (' + esc(r.duration) + ')' : ''}</dd><dt>Tag</dt><dd class="mono">${esc(r.tag_no || '—')}</dd><dt>Deducted by Salik</dt><dd>AED ${money(r.amount)} (VAT included)</dd>`
+          ? `<dt>Parking</dt><dd>${esc(r.park_location)}${r.park_zone ? ' · ' + esc(r.park_zone) : ''}</dd><dt>Time in → out</dt><dd>${dmyhm(r.park_in) || '—'} → ${dmyhm(r.park_out) || '—'}${r.duration ? ' (' + esc(r.duration) + ')' : ''}</dd><dt>Tag</dt><dd class="mono">${esc(r.tag_no || '—')}</dd><dt>Deducted by Salik</dt><dd>AED ${money(r.amount)}</dd>`
           : `<dt>Toll gate</dt><dd>${esc(r.gate)} ${r.direction ? '(' + esc(r.direction) + ')' : ''}</dd><dt>Tag</dt><dd class="mono">${esc(r.tag_no || '—')}</dd><dt>Posted</dt><dd>${dmy(r.post_date)}</dd><dt>In the report</dt><dd>AED ${money(r.amount)} + VAT ${money(r.report_vat)}</dd>`}
         <dt>First imported</dt><dd>${new Date(r.first_seen_at).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</dd>${r.paid_at ? `<dt>Paid</dt><dd>${dmy(r.paid_at)} ${esc(r.paid_ref || '')}</dd>` : ''}
       </dl>${fines ? `<div class="tr-ticket"><canvas id="trTicket"></canvas></div>` : ''}</div>
@@ -734,7 +734,7 @@ function renderSettings(el) {
   const f = (k, label, wide) => `<label class="field ${wide ? 'tr-wide' : ''}"><span>${label}</span><input class="input" data-k="${k}" value="${esc(s[k] || '')}" ${editable ? '' : 'disabled'}></label>`;
   el.innerHTML = `<div class="card tr-settings"><h3>E-mails to customers</h3><p class="muted">Used in the fine and Salik e-mails. The e-mails open in Outlook as drafts (Outlook helper) — nothing is sent by itself.</p>
     <div class="tr-grid">${f('cc', 'Cc (separate with ;)', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('web', 'Website')}${f('phone', 'Phone')}${f('address', 'Address line', true)}${f('emirate', 'Emirate on the ticket plate')}</div>
-    <h3 style="margin-top:18px">Charges</h3><p class="muted">Fines: fine + RTA fee AED 20 (only Dubai Police and RTA parking fines, where the report amount already includes it) + admin fee 10% of (fine + RTA fee) + VAT 5% of the admin fee.<br>Salik: trip amount (without the report VAT) + admin fee AED 1.00 per trip + VAT 5% of (trip + admin fee).<br>Parking (Salik website): the parking amount Salik deducted (VAT already in it) + admin fee AED 1.00 + VAT 5% of the admin fee. An amount of AED 0 is not charged.</p>
+    <h3 style="margin-top:18px">Charges</h3><p class="muted">Fines: fine + RTA fee AED 20 (only Dubai Police and RTA parking fines, where the report amount already includes it) + admin fee 10% of (fine + RTA fee) + VAT 5% of the admin fee.<br>Salik: trip amount (without the report VAT) + admin fee AED 1.00 per trip + VAT 5% of (trip + admin fee).<br>Parking (Salik website): parking amount + admin fee AED 1.00 per parking + VAT 5% of (parking + admin fee), the same as Salik trips. An amount of AED 0 is not charged.</p>
     ${editable ? '<div style="margin-top:14px"><button class="btn btn-primary" id="trSaveSettings">Save settings</button></div>' : ''}</div>${robotSettings()}`;
   robotSettingsBind(el);
   const b = $('#trSaveSettings', el);

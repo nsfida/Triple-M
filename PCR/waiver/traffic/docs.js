@@ -110,7 +110,7 @@ function invoicePdf(JsPDF, inv, assets) {
   const notes = fines
     ? ['Fine amounts are as issued by the authority. The RTA fee (AED 20) applies to Dubai Police and RTA parking fines.',
        'Admin fee: 10% of (fine + RTA fee). VAT: 5% of the admin fee.', 'Fines must be paid to the rental office (rental agreement terms).']
-    : pk ? ['Parking amounts are what Salik deducted for each parking (VAT already included).', 'Admin fee: AED 1.00 per parking. VAT: 5% of the admin fee.']
+    : pk ? ['Parking amounts are what Salik deducted for each parking.', 'Admin fee: AED 1.00 per parking. VAT: 5% of (parking + admin fee).']
     : ['Salik amounts are the toll charged by RTA for each trip.', 'Admin fee: AED 1.00 per trip. VAT: 5% of (trip + admin fee).'];
   let ny = y + 8;
   T('Notes', L, ny + 4, { size: 8.5, bold: true, sw: 0.12 }); ny += 16;
