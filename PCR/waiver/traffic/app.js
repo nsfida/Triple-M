@@ -745,8 +745,8 @@ function renderSettings(el) {
 }
 
 /* ================================ Salik website robot: the Run button ================================ */
-// Run → the Edge Function "prs-salik" starts the robot (GitHub Actions). It signs in to the Salik website with the
-// saved Salik login, reads the toll trips (Excel report) and the parking (Non-Toll Transactions) and sends them to
+// Run → the Edge Function "prs-salik" queues the run; the PRS Salik Robot on an office PC in the UAE picks it up within
+// 20 seconds (salik.ae is not reachable from abroad). It signs in to the Salik website with the saved Salik login, reads the toll trips (Excel report) and the parking (Non-Toll Transactions) and sends them to
 // PRS, where they are matched to the rentals and billed like an import. The page follows the run every few seconds.
 const ROBOT_PERIODS = [[1, 'Last 24 hours'], [3, 'Last 3 days'], [7, 'Last 7 days'], [30, 'Last 30 days']];
 const RUN_ST = { queued: ['Starting', 't-amber'], running: ['Running', 't-blue'], done: ['Done', 't-green'], failed: ['Stopped', 't-rose'] };
@@ -818,7 +818,8 @@ function robotRender(m, st) {
   const foot = $('#rbFoot', m);
   if (!st.login) { body.innerHTML = robotLogin(st, false); if (foot) foot.innerHTML = '<button class="btn" data-close>Close</button>'; robotBind(m, st); return; }
   const act = Robot.active(st), cur = st.run && Robot.watching === st.run.id ? st.run : null;
-  const login = `<div class="rb-acc">${icon('user')}<div><b>${esc(st.login.username)}</b><small class="muted">Salik login · saved ${runWhen(st.login.saved_at)}${st.login.saved_by ? ' by ' + esc(st.login.saved_by) : ''}</small></div><span class="spacer"></span>${st.can_run ? '<button class="btn btn-xs" id="rbChange">Change login</button>' : ''}</div>`;
+  const login = `<div class="rb-acc">${icon('user')}<div><b>${esc(st.login.username)}</b><small class="muted">Salik login · saved ${runWhen(st.login.saved_at)}${st.login.saved_by ? ' by ' + esc(st.login.saved_by) : ''}</small></div><span class="spacer"></span>${st.can_run ? '<button class="btn btn-xs" id="rbChange">Change login</button>' : ''}</div>`
+    + `<div class="rb-acc rb-agent">${icon('gauge')}<div><b>Robot PC</b><span class="rb-ag">${agentLine(st.agent)}</span></div></div>`;
   let main;
   const r = cur || act;
   if (r && (r.status === 'queued' || r.status === 'running' || cur)) {
@@ -842,7 +843,7 @@ function robotRender(m, st) {
   const hist = (st.runs || []).filter(x => !r || x.id !== r.id).slice(0, 8);
   body.innerHTML = `${login}${main}${form}
     ${hist.length ? `<div class="rb-hist"><h4>${icon('history')}Recent runs</h4>${hist.map(x => `<div class="rb-h"><span class="mono">#${x.id}</span>${runChip(x)}<span class="grow"><small>${runWhen(x.requested_at)} · ${esc(x.requested_name || x.requested_by)}</small><small class="muted">${x.status === 'failed' ? esc(x.error) : runSummary(x)}</small></span>${x.diag.length ? `<button class="btn btn-xs" data-open-run="${x.id}">Details</button>` : `<button class="btn btn-xs ghost" data-open-run="${x.id}">Details</button>`}</div>`).join('')}</div>` : ''}`;
-  if (foot) foot.innerHTML = `<button class="btn" data-close>Close</button>${act ? '<span class="muted rb-bg">You can close this — the run continues and the list updates when it finishes.</span>' : (st.can_run ? `<button class="btn btn-primary" id="rbGo">${icon('download')}Run now</button>` : '')}`;
+  if (foot) foot.innerHTML = `<button class="btn" data-close>Close</button>${act ? '<span class="muted rb-bg">You can close this — the run continues and the list updates when it finishes.</span>' : (st.can_run ? `<button class="btn btn-primary" id="rbGo" ${st.agent && st.agent.online ? '' : 'title="The robot PC is offline"'}>${icon('download')}Run now</button>` : '')}`;
   robotBind(m, st);
 }
 function robotBind(m, st) {
@@ -892,11 +893,14 @@ async function robotOpen() {
     robotRender(m, st);
   } catch (e) { $('#rbBody', m).innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(/tr_robot_status|Could not find/i.test(e.message) ? 'Run migrations/SQL_042.sql in Supabase first.' : e.message)}</span></div>`; }
 }
-// Settings → Salik website: the login, and a check of the robot setup (Edge Function secrets)
+// Settings → Salik website: the login, the robot PC (online / offline) and what is needed to set it up
+const agentLine = ag => !ag ? `<span class="chip sm t-amber">not set up</span><small class="muted">No robot PC yet — install the PRS Salik Robot on an office PC (steps below).</small>`
+  : ag.online ? `<span class="chip sm t-green">online</span><small class="muted">${esc(ag.name)} · checked in ${runWhen(ag.seen_at)}${ag.version ? ' · ' + esc(ag.version) : ''}</small>`
+  : `<span class="chip sm t-rose">offline</span><small class="muted">${esc(ag.name)} · last seen ${runWhen(ag.seen_at)} — turn that PC on and sign in to Windows</small>`;
 function robotSettings() {
   if (!can('tr.salik', 'import')) return '';
   return `<div class="card tr-settings" id="rbSet"><h3>Salik website (Run button)</h3>
-    <p class="muted">The Run button in Salik Trips signs in to salik.ae, reads the toll trips and the parking, and bills them like an import. It runs on GitHub Actions — the setup steps are in SALIK_ROBOT_SETUP.md (in the full source).</p>
+    <p class="muted">salik.ae only works from the UAE, so the robot runs on an office PC: the <b>PRS Salik Robot</b>. When someone presses Run in Salik Trips, that PC signs in to salik.ae, reads the toll trips and the parking, and PRS bills them like an import. The PC must be on and signed in to Windows.</p>
     <div id="rbSetBody">${Skel.lines(2)}</div></div>`;
 }
 async function robotSettingsBind(el) {
@@ -906,14 +910,22 @@ async function robotSettingsBind(el) {
     try { st = await Robot.status(); } catch (e) { err = e.message; }
     try { su = await Robot.post({ action: 'setup' }); } catch (e) { err = err || e.message; }
     const ok = (v, l, hint) => `<li class="${v ? 'ok' : 'no'}">${icon(v ? 'check' : 'x')}<b>${l}</b>${v ? '' : `<small class="muted">${hint}</small>`}</li>`;
+    const api = (su && su.api) || Robot.url();
     box.innerHTML = `<div class="rb-acc">${icon('user')}<div>${st && st.login ? `<b>${esc(st.login.username)}</b><small class="muted">Salik login · saved ${runWhen(st.login.saved_at)} by ${esc(st.login.saved_by || '')}</small>` : '<b>No Salik login saved yet</b>'}</div><span class="spacer"></span><button class="btn btn-xs" id="rbSetLogin">${st && st.login ? 'Change login' : 'Enter login'}</button></div>
-      <ul class="rb-check">${su ? ok(su.github_token, 'GITHUB_TOKEN', 'Supabase → Edge Functions → Secrets') + ok(!!su.github_repo, 'GITHUB_REPO' + (su.github_repo ? ' · ' + esc(su.github_repo) : ''), 'owner/name of the website repository') + ok(su.robot_key, 'PRS_ROBOT_KEY', 'the same value in Supabase secrets and in GitHub → Settings → Secrets → Actions') : `<li class="no">${icon('x')}<b>${esc(err || 'Not checked')}</b></li>`}</ul>
+      <div class="rb-acc">${icon('gauge')}<div><b>Robot PC</b><span class="rb-ag">${agentLine(st && st.agent)}</span></div></div>
+      <ul class="rb-check">${su ? ok(su.robot_key, 'PRS_ROBOT_KEY saved in Supabase', 'Supabase → Edge Functions → Secrets (make a key below)') : `<li class="no">${icon('x')}<b>${esc(err || 'Not checked')}</b></li>`}</ul>
+      <div class="rb-setup"><b>Robot PC setup (once):</b><ol>
+        <li>On an office PC in the UAE, install <b>Node.js</b> (LTS) from nodejs.org.</li>
+        <li>Copy the folder <b>PRS Salik Robot</b> to it (for example C:\\PRS Salik Robot) and double-click <b>setup.cmd</b>.</li>
+        <li>It asks for the <b>robot address</b> and the <b>robot key</b>:</li></ol>
+        <div class="rb-key"><code>${esc(api)}</code><button class="btn btn-xs" data-copy="${esc(api)}">${icon('copy')}Copy address</button></div></div>
       <div class="rb-actions"><button class="btn btn-xs" id="rbKey">${icon('key')}Make a robot key</button><button class="btn btn-xs" id="rbRecheck">${icon('refresh')}Check again</button></div><div id="rbKeyOut"></div>`;
     $('#rbSetLogin', box).onclick = () => robotOpen().then(() => { const b = $('#rbChange'); if (b) b.click(); });
     $('#rbRecheck', box).onclick = () => { box.innerHTML = Skel.lines(2); draw(); };
+    $$('[data-copy]', box).forEach(b => { b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => Toast.ok('Copied')); });
     $('#rbKey', box).onclick = () => {
       const a = new Uint8Array(30); crypto.getRandomValues(a); const k = Array.from(a, x => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'[x % 57]).join('');
-      $('#rbKeyOut', box).innerHTML = `<div class="rb-key"><code>${k}</code><button class="btn btn-xs" id="rbCopy">${icon('copy')}Copy</button></div><small class="muted">Save this same value as PRS_ROBOT_KEY in Supabase (Edge Functions → Secrets) and in GitHub (Settings → Secrets and variables → Actions). It is not stored here.</small>`;
+      $('#rbKeyOut', box).innerHTML = `<div class="rb-key"><code>${k}</code><button class="btn btn-xs" id="rbCopy">${icon('copy')}Copy</button></div><small class="muted">Only needed if you have no key yet or want a new one. Save it as PRS_ROBOT_KEY in Supabase (Edge Functions → Secrets) and enter the same key in setup.cmd on the robot PC. It is not stored here.</small>`;
       $('#rbCopy', box).onclick = () => { navigator.clipboard.writeText(k).then(() => Toast.ok('Copied')); };
     };
   };
