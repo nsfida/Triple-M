@@ -22,7 +22,7 @@ const TERMS_EN = p => [
   'Deposit Payment Cannot be Adjusted towards Active Contract.',
   'PRE-MATURE CONTRACT, EARLY TERMINATION FEE - AED 400 DAILY/WEEKLY & AED 800 FOR MONTHLY (+ VAT).',
   'If the car key is lost or damaged, the customer is liable to pay the insurance excess mentioned in the contract.',
-  `Less Fuel Charge for Every 5%: AED ${money(p.fuel)} | Excess Kilometer AED ${money(p.km)} / Per KM (+ VAT).`,
+  `Less Fuel Charge for Every 5%: AED ${p.fuel} | Excess Kilometer AED ${p.km} / Per KM (+ VAT).`,
   'Customers may purchase a Collision Damage Waiver (CDW) for an additional fee. In the event of any accident or damage to the vehicle, a valid police report is mandatory for the CDW coverage to apply.'
 ];
 const TERMS_AR = p => [
@@ -37,9 +37,14 @@ const TERMS_AR = p => [
   'لا يمكن تسوية مبلغ التأمين المدفوع مقابل العقد الساري.',
   'إنهاء العقد قبل موعده: رسوم الإنهاء المبكر 400 درهم للعقود اليومية والأسبوعية و800 درهم للعقود الشهرية (+ ضريبة القيمة المضافة).',
   'في حال فقدان مفتاح السيارة أو تلفه، يلتزم العميل بدفع قيمة التحمل التأميني المذكورة في العقد.',
-  `رسوم نقص الوقود: ${money(p.fuel)} درهم لكل 5٪ | الكيلومترات الزائدة: ${money(p.km)} درهم لكل كيلومتر (+ ضريبة القيمة المضافة).`,
+  `رسوم نقص الوقود: ${p.fuel} درهم لكل 5٪ | الكيلومترات الزائدة: ${p.km} درهم لكل كيلومتر (+ ضريبة القيمة المضافة).`,
   'يمكن للعملاء شراء إعفاء من أضرار التصادم (CDW) مقابل رسوم إضافية. وفي حال وقوع أي حادث أو ضرر للمركبة، يُشترط تقديم تقرير شرطة ساري المفعول لتطبيق تغطية الإعفاء.'
 ];
+// the standard terms as editable templates: {fuel} and {km} are filled with this contract's own rates
+const TERMS_DEFAULT = TERMS_EN({ fuel: '{fuel}', km: '{km}' }).map((en, i) => ({ en, ar: TERMS_AR({ fuel: '{fuel}', km: '{km}' })[i] }));
+const fillTerm = (t, p) => String(t || '').replace(/\{fuel\}/g, money(p.fuel)).replace(/\{km\}/g, money(p.km)).replace(/\{excess\}/g, money(p.excess));
+const termsOf = (list, p) => (Array.isArray(list) && list.some(t => String(t.en || '').trim() || String(t.ar || '').trim()) ? list : TERMS_DEFAULT)
+  .filter(t => String(t.en || '').trim() || String(t.ar || '').trim()).map(t => ({ en: fillTerm(t.en, p), ar: fillTerm(t.ar, p) }));
 const ACK = 'I have read and agreed the terms and conditions on both sides of this agreement and confirm that if payment to be made by credit card my signature below shall constitute authority to debit my credit card company with the total amount due. I also agree to pay charges for traffic and other violations.';
 const ACK_AR = 'لقد قرأت الشروط والأحكام الواردة على جانبي هذه الاتفاقية ووافقت عليها، وأؤكد أنه في حال الدفع ببطاقة الائتمان فإن توقيعي أدناه يشكل تفويضاً لشركة بطاقة الائتمان الخاصة بي بخصم المبلغ الإجمالي المستحق. كما أوافق على دفع رسوم مخالفات المرور وغيرها من المخالفات.';
 const money = n => (Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -55,9 +60,11 @@ const per = b => ({ day: 'day', week: 'week', month: 'month' })[b] || b;
 const asc = s => String(s == null ? '' : s).replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF]/g, '').replace(/\s+/g, ' ').trim();
 const cat = (a, b) => daysOf(a, b) < 30 ? 'Short-term (daily / weekly)' : 'Monthly';
 const rent = (a, b, basis, rate) => Math.round(Number(rate || 0) * daysOf(a, b) / ({ day: 1, week: 7, month: 30 }[basis] || 1) * 100) / 100;
-const TERMS = TERMS_EN({ fuel: 18.25, km: 0.5 });
+const TERMS = TERMS_EN({ fuel: money(18.25), km: money(0.5) });
 const vat5 = n => Math.round(Number(n || 0) * 5) / 100;
 const phone = s => s ? '+' + String(s).replace(/^\+/, '') : '';
+// insurance excess (AED, + VAT): the vehicle's own amount, else the standard one (Rentals → Settings), else 1,500
+const excessOf = (a, o = {}) => { const x = [o.excess, (a.vehicle || {}).insurance_excess, o.excessDefault].find(n => n != null && n !== '' && Number(n) > 0); return x != null ? Number(x) : 1500; };
 
 // the company logo drawn at its own proportions inside a box (never stretched or cut)
 function drawLogo(doc, src, x, y, maxW, maxH) {
@@ -86,18 +93,19 @@ function kit(doc, o) {
 // o: {brand (logo + footer; off = company letterhead), logo, arabic (base64 TTF), proposed: {to_at, rate, rate_basis, total},
 //     officer, exchanges: [...]}. Returns {doc, overflow}.
 function agreementPdf(J, a, o = {}) {
-  for (const scale of [1.2, 1.14, 1.08, 1, 0.95, 0.9, 0.86]) {
-    const r = agreementLayout(J, a, o, scale);
-    if (!r.overflow || scale === 0.86) return r;
-  }
+  let r;
+  for (const scale of [1.2, 1.14, 1.08, 1, 0.95, 0.9, 0.86]) { r = agreementLayout(J, a, o, scale, 1); if (!r.overflow) return r; }
+  // still too long (many or long terms): only the terms get smaller, the rest stays readable
+  for (const ts of [0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58]) { r = agreementLayout(J, a, o, 0.86, ts); if (!r.overflow) return r; }
+  return r;
 }
-function agreementLayout(J, a, o, S) {
+function agreementLayout(J, a, o, S, TS = 1) {
   const doc = new J({ unit: 'pt', format: 'a4', compress: true });
   const W = 595.28, H = 841.89, L = 20, R = W - 20, CW = R - L;
   const brand = !!o.brand;
   const TOP = brand ? 16 : 100, BOTTOM = brand ? H - 26 : H - 58;    // letterhead: room for its printed header and footer
-  const K = kit(doc, o), { T, AR, wrap, rect, SOFT, BRAND } = K;
-  const c = a.customer || {}, v = a.vehicle || {}, co = a.company || null, drivers = a.drivers || [];
+  const K = kit(doc, o), { T, AR, wrap, rect, SOFT, BRAND } = K, LABEL = [0, 0, 0];
+  const c = Object.assign({}, o.customerExtra || {}, ...Object.entries(a.customer || {}).filter(([, val]) => val != null && val !== '').map(([k, val]) => ({ [k]: val }))), v = a.vehicle || {}, co = a.company || null, drivers = a.drivers || [];
   const p = o.proposed || null, closeAt = p ? p.to_at : a.close_at;
   const fs = n => n * S;
   // section bar: English left, Arabic right
@@ -107,26 +115,29 @@ function agreementLayout(J, a, o, S) {
     const cw = w / cols, rh = fs(17);
     rows.forEach(row => { let cx = x; row.forEach(([en, ar, val, span = 1]) => {
       const ww = cw * span; rect(cx, y, ww, rh);
-      T(en, cx + 3, y + fs(6), { size: fs(5.3), color: SOFT });
+      T(en, cx + 3, y + fs(6), { size: fs(5.3), color: LABEL });
       // the Arabic label gets what is left of the cell; it is made smaller rather than overlapping
-      if (K.ar && ar) { doc.setFont('helvetica', 'normal'); doc.setFontSize(fs(5.3)); const room = ww - 10 - doc.getTextWidth(asc(en)); doc.setFont('PCRAr', 'normal'); let z = fs(5.3); while (z > fs(3.6) && doc.getTextWidth(ar) * z / fs(5.3) > room) z -= 0.2; doc.setFontSize(fs(5.3)); if (doc.getTextWidth(ar) * z / fs(5.3) <= room) AR(ar, cx + ww - 3, y + fs(6.1), { size: z, color: SOFT }); }
-      T(val || '', cx + 3, y + fs(13.6), { size: fs(6.9), max: ww - 6 }); cx += ww; }); y += rh; });
+      if (K.ar && ar) { doc.setFont('helvetica', 'normal'); doc.setFontSize(fs(5.3)); const room = ww - 10 - doc.getTextWidth(asc(en)); doc.setFont('PCRAr', 'normal'); let z = fs(5.3); while (z > fs(3.6) && doc.getTextWidth(ar) * z / fs(5.3) > room) z -= 0.2; doc.setFontSize(fs(5.3)); if (doc.getTextWidth(ar) * z / fs(5.3) <= room) AR(ar, cx + ww - 3, y + fs(6.1), { size: z, color: LABEL }); }
+      let vz = fs(6.9); if (val) { doc.setFont('helvetica', 'normal'); doc.setFontSize(vz); while (vz > fs(5) && doc.getTextWidth(asc(val)) > ww - 6) { vz -= 0.2; doc.setFontSize(vz); } }
+      T(val || '', cx + 3, y + fs(13.6), { size: vz, max: ww - 6 }); cx += ww; }); y += rh; });
     return y;
   };
   let y = TOP;
   // header
-  if (brand && o.logo) drawLogo(doc, o.logo, L, y + 2, 104, 40);
+  const lh = brand && o.logo ? drawLogo(doc, o.logo, L, y + 2, 104, 34) : 0;
+  const cy = lh ? y + 2 + lh + fs(9) : y + fs(14);
+  T(CO.name, L, cy, { bold: true, size: fs(lh ? 7.6 : 8.4) }); T(`TRN ${CO.trn}`, L, cy + fs(lh ? 9 : 11), { size: fs(lh ? 6.6 : 7) });
   T('RENTAL AGREEMENT', W / 2, y + fs(14), { bold: true, size: fs(12), align: 'center', color: BRAND }); AR('عقد إيجار سيارة', W / 2, y + fs(26), { size: fs(9), align: 'center', color: BRAND });
-  T('Contract No.', R, y + fs(9), { size: fs(6.2), align: 'right', color: SOFT }); T(a.agreement_no || a.res_no || '', R, y + fs(19), { size: fs(8.6), align: 'right' });
+  T('Contract No.', R, y + fs(9), { size: fs(6.2), align: 'right', color: LABEL }); T(a.agreement_no || a.res_no || '', R, y + fs(19), { size: fs(8.6), align: 'right' });
   if (p) T(`Renewal to ${dt(p.to_at)}`, R, y + fs(31), { size: fs(6.5), align: 'right', color: [180, 83, 9] });
-  y += brand ? fs(52) : fs(36);
+  y = Math.max(y + (brand ? fs(52) : fs(36)), cy + fs(lh ? 15 : 0));
   // hirer + billing
   const hw = CW * 0.64, bw = CW - hw - 6, bx = L + hw + 6;
   const tourist = c.category === 'tourist' || (!c.eid_no && c.passport_no);
   let yh = bar('Hirer Information', 'معلومات المستأجر', L, y, hw);
   yh = grid(L, yh, hw, 4, [
     [['Name', 'الاسم', c.name, 2], ['Nationality', 'الجنسية', c.nationality], ['Date of Birth', 'تاريخ الولادة', d8(c.dob)]],
-    [[tourist ? 'Passport No.' : 'Emirates ID', tourist ? 'رقم جواز السفر' : 'رقم الهوية الإماراتية', tourist ? c.passport_no : (c.eid_no || c.passport_no)], ['Issue Date', 'تاريخ الإصدار', d8(tourist ? '' : c.eid_issue)], ['Expiry Date', 'تاريخ الانتهاء', d8(tourist ? c.passport_expiry : c.eid_expiry)], ['Mobile No.', 'رقم الهاتف', phone(c.mobile)]],
+    [[tourist ? 'Passport No.' : 'Emirates ID', tourist ? 'رقم جواز السفر' : 'رقم الهوية الإماراتية', tourist ? c.passport_no : (c.eid_no || c.passport_no)], ['Issue Date', 'تاريخ الإصدار', d8(tourist ? c.passport_issue : (c.eid_no ? c.eid_issue : c.passport_issue))], ['Expiry Date', 'تاريخ الانتهاء', d8(tourist ? c.passport_expiry : c.eid_expiry)], ['Mobile No.', 'رقم الهاتف', phone(c.mobile)]],
     [['WhatsApp No.', 'رقم الواتساب', phone(c.whatsapp)], ['E-Mail', 'البريد الإلكتروني', c.email, 3]],
     [['Address', 'عنوان السكن', c.address, 4]],
     [[c.dl_no ? 'UAE Driving License No.' : 'Driving License No.', 'رقم رخصة القيادة', c.dl_no || c.idl_no], ['Place of Issue', 'مكان الصدور', c.dl_no ? 'UAE' : (c.idl_country || '')], ['Date of Issue', 'تاريخ الإصدار', d8(c.dl_no ? c.dl_issue : c.idl_issue)], ['Date of Expiry', 'تاريخ الانتهاء', d8(c.dl_no ? c.dl_expiry : c.idl_expiry)]]
@@ -172,12 +183,18 @@ function agreementLayout(J, a, o, S) {
   let yc = bar('Rental Charges Information', 'معلومات الرسوم', cx0, y, chw);
   const rh = fs(11.2);
   // VAT on its own row; the refundable deposit is listed after the total (it is not part of it)
+  // the refundable deposit is part of the amount charged at the start (renewals: already held, not charged again);
+  // the insurance excess is only shown — it is charged only after an accident, so it is not in the total
   const totAll = p ? Number(p.total || total) : total, vatAmt = Math.round((totAll - taxable) * 100) / 100;
-  rows.concat([['VAT 5%', 'ضريبة القيمة المضافة 5%', '', vatAmt], ['Total (Inc. VAT)', 'المجموع', '', totAll, 'tot'], ['Deposit (refundable)', 'تأمين مسترد', '', Number(a.deposit || 0)]]).forEach((r, i, all) => {
+  const dep = Number(a.deposit || 0), excess = excessOf(a, o);
+  rows.concat([['VAT 5%', 'ضريبة القيمة المضافة 5%', '', vatAmt],
+    p ? ['Deposit (held, refundable)', 'تأمين مسترد', '', dep] : ['Deposit (refundable)', 'تأمين مسترد', '', dep],
+    [p ? 'Total (Inc. VAT)' : 'Total (Inc. VAT & Deposit)', 'المجموع', '', p ? totAll : totAll + dep, 'tot'],
+    ['Insurance Excess', 'قيمة التحمل التأميني', '', `${money(excess)} + VAT`]]).forEach(r => {
     const last = r[4] === 'tot'; rect(cx0, yc, chw, rh, last ? [236, 241, 248] : null);
-    T(r[0], cx0 + 3, yc + rh - fs(3.4), { size: fs(6.3), bold: last }); AR(r[1], cx0 + chw * 0.62, yc + rh - fs(3.3), { size: fs(5.4), color: SOFT });
-    if (r[2]) T(r[2], cx0 + chw * 0.64, yc + rh - fs(3.4), { size: fs(5.8), color: SOFT });
-    T(money(r[3]), cx0 + chw - 3, yc + rh - fs(3.4), { size: fs(6.6), align: 'right', bold: last }); yc += rh; });
+    T(r[0], cx0 + 3, yc + rh - fs(3.4), { size: fs(6.3), bold: last }); AR(r[1], cx0 + chw * 0.62, yc + rh - fs(3.3), { size: fs(5.4), color: LABEL });
+    if (r[2]) T(r[2], cx0 + chw * 0.64, yc + rh - fs(3.4), { size: fs(5.4), color: LABEL });
+    T(typeof r[3] === 'number' ? money(r[3]) : r[3], cx0 + chw - 3, yc + rh - fs(3.4), { size: fs(6.6), align: 'right', bold: last }); yc += rh; });
   y = Math.max(yv, yc) + fs(5);
   // vehicle replacement history (only when the vehicle was exchanged)
   const exch = o.exchanges || a.exchanges || [];
@@ -200,15 +217,16 @@ function agreementLayout(J, a, o, S) {
   aal.forEach((l, i) => AR(l, R - 4, y + fs(7.5) + (al.length + i) * fs(7.6), { size: fs(6.3) }));
   y += ah + fs(5);
   // terms: English left, Arabic right — every clause, same numbering
-  const pol = { fuel: a.fuel_rate ?? 18.25, km: a.extra_km_rate ?? 0.5 };
+  const pol = { fuel: a.fuel_rate ?? 18.25, km: a.extra_km_rate ?? 0.5, excess: excessOf(a, o) };
+  const terms = termsOf(o.terms, pol);
   y = bar('Terms and Conditions', 'الشروط والأحكام', L, y, CW);
-  const colW = (CW - 14) / 2, tfs = fs(5.9), tlh = fs(6.9);
-  const en = TERMS_EN(pol).map((t, i) => wrap(`${i + 1}. ${t}`, colW - 8, tfs));
-  const arl = K.ar ? TERMS_AR(pol).map((t, i) => wrap(t, colW - 10, tfs, true).map((l, j) => [l, j === 0 ? `${i + 1}.` : ''])) : [];
-  const enH = en.reduce((s, x) => s + x.length, 0) * tlh + en.length * fs(1.2), arH = arl.reduce((s, x) => s + x.length, 0) * tlh + arl.length * fs(1.2);
+  const colW = (CW - 14) / 2, tfs = fs(5.9) * TS, tlh = fs(6.9) * TS;
+  const en = terms.map((t, i) => wrap(t.en ? `${i + 1}. ${t.en}` : `${i + 1}.`, colW - 8, tfs));
+  const arl = K.ar ? terms.map((t, i) => (t.ar ? wrap(t.ar, colW - 14, tfs, true) : ['']).map((l, j) => [l, j === 0 ? `${i + 1}.` : ''])) : [];
+  const enH = en.reduce((s, x) => s + x.length, 0) * tlh + en.length * fs(1.2) * TS, arH = arl.reduce((s, x) => s + x.length, 0) * tlh + arl.length * fs(1.2) * TS;
   const th = Math.max(enH, arH) + fs(6); rect(L, y, CW, th); doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L + CW / 2, y, L + CW / 2, y + th);
-  let ty = y + fs(7.5); en.forEach(lines => { lines.forEach(l => { T(l, L + 4, ty, { size: tfs }); ty += tlh; }); ty += fs(1.2); });
-  ty = y + fs(7.5); arl.forEach(lines => { lines.forEach(([l, n]) => { if (n) T(n, R - 4, ty, { size: tfs, align: 'right' }); AR(l, R - 14, ty, { size: tfs }); ty += tlh; }); ty += fs(1.2); });
+  let ty = y + fs(7.5); en.forEach(lines => { lines.forEach(l => { T(l, L + 4, ty, { size: tfs }); ty += tlh; }); ty += fs(1.2) * TS; });
+  ty = y + fs(7.5); arl.forEach(lines => { lines.forEach(([l, n]) => { if (n) T(n, R - 4, ty, { size: tfs, align: 'right' }); AR(l, R - 16, ty, { size: tfs }); ty += tlh; }); ty += fs(1.2) * TS; });
   if (!K.ar) T('(Arabic text could not be loaded)', R - 4, y + fs(7.5), { size: tfs, align: 'right', color: SOFT });
   y += th + fs(5);
   // acknowledgement
@@ -219,11 +237,18 @@ function agreementLayout(J, a, o, S) {
   kl.forEach((l, i) => T(l, L + 4, y + fs(7.4) + (kal.length + i) * fs(7.4), { size: fs(6.2) }));
   y += kh + fs(14);
   // officer (printed) · customer name and signature
-  T(`Officer Name | ${''}`, L, y, { size: fs(6.6), color: SOFT }); AR('اسم الموظف', L + 140, y, { size: fs(6.2), color: SOFT }); T(o.officer || '', L + 64, y, { size: fs(7) });
-  T('Customer Name |', W / 2, y, { size: fs(6.6), color: SOFT }); AR('اسم العميل', W / 2 + 118, y, { size: fs(6.2), color: SOFT }); T(c.name || '', W / 2 + 122, y, { size: fs(7) });
+  // "Officer Name | اسم الموظف  <name>": each part measured, so the name never runs into the Arabic
+  const sigLabel = (en, ar, x, yy) => {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(fs(6.6)); const ew = doc.getTextWidth(asc(en));
+    let aw = 0; if (K.ar) { doc.setFont('PCRAr', 'normal'); doc.setFontSize(fs(6.2)); aw = doc.getTextWidth(ar); }
+    T(en, x, yy, { size: fs(6.6), color: LABEL }); AR(ar, x + ew + 4 + aw, yy, { size: fs(6.2), color: LABEL });
+    return x + ew + 4 + aw + fs(8);
+  };
+  T(o.officer || '', sigLabel('Officer Name |', 'اسم الموظف', L, y), y, { size: fs(7), bold: true, max: W / 2 - L - 120 });
+  T(c.name || '', sigLabel('Customer Name |', 'اسم العميل', W / 2, y), y, { size: fs(7), bold: true, max: R - W / 2 - 110 });
   y += fs(22);
-  T('Signature |', W / 2, y, { size: fs(6.6), color: SOFT }); AR('التوقيع', W / 2 + 70, y, { size: fs(6.2), color: SOFT });
-  doc.setDrawColor(120, 125, 135); doc.line(W / 2 + 76, y + 1, R, y + 1);
+  const sx = sigLabel('Signature |', 'التوقيع', W / 2, y);
+  doc.setDrawColor(120, 125, 135); doc.line(sx, y + 1, R, y + 1);
   y += fs(6);
   if (brand) {
     doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, H - 22, R, H - 22);
@@ -303,30 +328,29 @@ function invoicePdf(J, inv, a, o = {}) {
     });
     doc.setDrawColor(150, 155, 165); doc.line(L, y, R, y); y += f(13);
     brk(f(150), false);
-    // right: totals of this invoice
-    const TX = 372, paid = o.paid != null ? Number(o.paid) : null, bal = paid != null ? Number(inv.total) - paid : null;
-    let yr = y;
-    [['Subtotal (excl. VAT)', inv.subtotal], ['VAT 5%', inv.vat]].forEach(r => { T(r[0], TX + 6, yr, { size: f(7.4), color: SOFT }); T(money(r[1]), R - 4, yr, { size: f(7.4), align: 'right' }); yr += f(11); });
-    doc.setFillColor(31, 42, 68); doc.rect(TX, yr - f(4), R - TX, f(17), 'F');
-    T('TOTAL incl. VAT (AED)', TX + 6, yr + f(7.5), { bold: true, size: f(7.4), color: [255, 255, 255] }); T(money(inv.total), R - 4, yr + f(7.5), { bold: true, size: f(8.6), align: 'right', color: [255, 255, 255] });
-    yr += f(24);
-    if (paid != null) [['Amount received', paid], ['Balance due', bal]].forEach(r => { T(r[0], TX + 6, yr, { size: f(7.4), color: SOFT }); T(money(r[1]), R - 4, yr, { size: f(7.4), align: 'right', bold: r[0] === 'Balance due' }); yr += f(11); });
-    // left: payment status and the security deposit (refundable, no VAT — not part of the invoice total)
-    let yl = y; const LW = TX - L - 16;
-    if (paid != null) {
-      const st = inv.status === 'void' ? 'VOID' : bal <= 0.005 ? 'PAID' : paid > 0 ? 'PARTIALLY PAID' : 'UNPAID';
-      T(`Payment status: ${st}`, L, yl, { bold: true, size: f(7.8), color: st === 'PAID' ? [21, 128, 61] : st === 'UNPAID' ? [190, 24, 93] : [180, 83, 9] }); yl += f(12);
-    }
+    // the refundable security deposit of a rental invoice is added after the VAT total (no VAT on it)
     const dep = o.deposit, agreed = dep ? Number(dep.agreed || 0) : 0;
-    if (dep && agreed > 0 && !credit && inv.kind === 'rental' && inv.status !== 'void') {
-      const held = Math.max(Number(dep.held || 0), 0), owe = Math.max(agreed - held, 0);
-      const note = K.wrap('Refundable 30 days after the vehicle is returned, less any unpaid rent, Salik, traffic fines, damages or other charges. Not subject to VAT; not part of the invoice total.', LW - 12, f(6.2));
-      const bh = f(26) + note.length * f(7.4) + (owe > 0.005 && bal != null ? f(10) : 0);
+    const withDep = !!(dep && agreed > 0 && !credit && inv.kind === 'rental' && inv.status !== 'void');
+    const held = withDep ? Math.max(Number(dep.held || 0), 0) : 0;
+    // right: totals of this invoice
+    const TX = 372, paid = o.paid != null ? Number(o.paid) : null;
+    const grand = Number(inv.total) + (withDep ? agreed : 0), got = paid != null ? paid + held : null, bal = got != null ? grand - got : null;
+    let yr = y;
+    [['Subtotal (excl. VAT)', inv.subtotal], ['VAT 5%', inv.vat]].concat(withDep ? [['Total incl. VAT', inv.total], ['Security deposit (refundable)', agreed]] : [])
+      .forEach(r => { T(r[0], TX + 6, yr, { size: f(7.4), color: SOFT }); T(money(r[1]), R - 4, yr, { size: f(7.4), align: 'right' }); yr += f(11); });
+    doc.setFillColor(31, 42, 68); doc.rect(TX, yr - f(4), R - TX, f(17), 'F');
+    T(withDep ? 'TOTAL incl. deposit (AED)' : 'TOTAL incl. VAT (AED)', TX + 6, yr + f(7.5), { bold: true, size: f(7.4), color: [255, 255, 255] }); T(money(grand), R - 4, yr + f(7.5), { bold: true, size: f(8.6), align: 'right', color: [255, 255, 255] });
+    yr += f(24);
+    if (got != null) [['Amount received', got], ['Balance due', bal]].forEach(r => { T(r[0], TX + 6, yr, { size: f(7.4), color: SOFT }); T(money(r[1]), R - 4, yr, { size: f(7.4), align: 'right', bold: r[0] === 'Balance due' }); yr += f(11); });
+    // left: what the security deposit is (refundable, no VAT)
+    let yl = y; const LW = TX - L - 16;
+    if (withDep) {
+      const note = K.wrap('Refundable 30 days after the vehicle is returned, less any unpaid rent, Salik, traffic fines, damages or other charges. Not subject to VAT.', LW - 12, f(6.2));
+      const bh = f(26) + note.length * f(7.4);
       doc.setDrawColor(BRAND[0], BRAND[1], BRAND[2]); doc.setFillColor(240, 245, 252); doc.setLineWidth(0.6); doc.rect(L, yl - f(2), LW, bh, 'FD');
       T('SECURITY DEPOSIT (refundable)', L + 6, yl + f(8), { bold: true, size: f(7.6), color: BRAND }); T(`AED ${money(agreed)}`, L + LW - 6, yl + f(8), { bold: true, size: f(8.4), align: 'right', color: BRAND });
-      T(held > 0.005 ? `Received ${money(held)}${owe > 0.005 ? ` · still to pay ${money(owe)}` : ' · fully received'}` : 'Not received yet', L + 6, yl + f(18), { size: f(7), color: owe > 0.005 ? [190, 24, 93] : [21, 128, 61], bold: true });
+      T(held > 0.005 ? `Received ${money(held)}${agreed - held > 0.005 ? ` · still to pay ${money(agreed - held)}` : ' · fully received'}` : 'Not received yet', L + 6, yl + f(18), { size: f(7), color: [22, 28, 45], bold: true });
       note.forEach((t, i) => T(t, L + 6, yl + f(27) + i * f(7.4), { size: f(6.2), color: SOFT }));
-      if (owe > 0.005 && bal != null) T(`Due now incl. deposit: AED ${money(Math.max(bal, 0) + owe)}`, L + 6, yl + f(27) + note.length * f(7.4) + f(2), { bold: true, size: f(7.4) });
       yl += bh + f(6);
     }
     y = Math.max(yl, yr) + f(2);
@@ -653,5 +677,5 @@ function eml(mail, inline, files) {
   return out.join('\r\n');
 }
 
-root.RaDocs = { agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+root.RaDocs = { TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

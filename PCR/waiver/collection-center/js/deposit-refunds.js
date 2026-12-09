@@ -461,7 +461,7 @@ export function createDepositRefunds(app) {
     bindRefund(r, editable, pays, bank);
     const canNotify = ['refunded', 'done'].includes(r.stage) || r.refunded_at;
     panelFoot.innerHTML = `
-      ${can.edit && !['cancelled', 'done'].includes(r.stage) ? `<div class="dpr-more dd" data-dd><button type="button" class="sp-btn" data-rf="moremenu">More ▾</button><div class="dd-menu">
+      ${can.edit && !['cancelled', 'done'].includes(r.stage) ? `<div class="dpr-more dd dd-left" data-dd><button type="button" class="sp-btn" data-rf="moremenu">More ▾</button><div class="dd-menu">
         ${r.status !== 'on_hold' ? '<button data-status="on_hold">Put on hold</button>' : '<button data-status="open">Take off hold</button>'}
         <button data-status="no_refund">Nothing to refund</button>
         ${['approved', 'requested'].includes(r.status) ? '<button data-status="open">Back to “due”</button>' : ''}

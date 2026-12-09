@@ -79,6 +79,7 @@ const FIELDS = [
   { k: 'km_limit_daily', l: 'KM limit / day', g: 'Rates', t: 'int' },
   { k: 'km_limit_monthly', l: 'KM limit / month', g: 'Rates', t: 'int' },
   { k: 'extra_km_rate', l: 'Extra KM rate', g: 'Rates', t: 'num' },
+  { k: 'insurance_excess', l: 'Insurance excess (AED + VAT)', g: 'Rates', t: 'num' },
   // odometer & service
   { k: 'odometer', l: 'Odometer (km)', g: 'Service', t: 'int' },
   { k: 'odometer_date', l: 'Odometer date', g: 'Service', t: 'date' },
@@ -110,7 +111,7 @@ const isAdmin = () => State.user && PCR.Perms.isAdmin(State.user);
 /** Detailed permission (Users & access): can('vc.workorders', 'delete') */
 const can = (area, action) => PCR.Perms.can(State.user, area, action || 'view');
 /** Which permission area a vehicle field belongs to */
-const fieldArea = k => /^salik/.test(k) ? 'vc.salik' : (/^rate/.test(k) || ['deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate'].includes(k)) ? 'vc.rates' : /^reg/.test(k) ? 'vc.registrations' : 'vc.fleet';
+const fieldArea = k => /^salik/.test(k) ? 'vc.salik' : (/^rate/.test(k) || ['deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate', 'insurance_excess'].includes(k)) ? 'vc.rates' : /^reg/.test(k) ? 'vc.registrations' : 'vc.fleet';
 const canField = k => can(fieldArea(k), 'edit');
 const VIEW_AREA = { dashboard: 'vc.dashboard', fleet: 'vc.fleet', registrations: 'vc.registrations', salik: 'vc.salik', rates: 'vc.rates',
   workorders: 'vc.workorders', import: 'vc.import', reports: 'vc.reports', activity: 'vc.activity', settings: 'vc.settings' };
@@ -826,7 +827,7 @@ const Csv = {
   // columns of the quick-update file (key column first)
   keys: ['chassis_no', 'plate_no', 'plate_code', 'plate_category', 'emirate', 'fleet_no', 'make', 'model', 'model_year', 'color', 'body_type', 'fuel_type', 'transmission', 'seats',
     'status', 'status_note', 'location', 'reg_issue_date', 'reg_expiry_date', 'insurance_company', 'insurance_policy_no', 'insurance_expiry', 'mortgaged_by',
-    'salik_tag_id', 'salik_account_no', 'salik_tag_date', 'rate_daily', 'rate_weekly', 'rate_monthly', 'deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate',
+    'salik_tag_id', 'salik_account_no', 'salik_tag_date', 'rate_daily', 'rate_weekly', 'rate_monthly', 'deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate', 'insurance_excess',
     'odometer', 'odometer_date', 'last_service_date', 'last_service_km', 'service_interval_km', 'next_service_km', 'next_service_date',
     'purchase_date', 'purchase_price', 'supplier', 'sale_date', 'sale_price', 'buyer', 'notes'],
   cell(v) { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; },
@@ -1075,7 +1076,7 @@ const Drawer = {
   },
   tab_rates(v) {
     const same = State.vehicles.filter(x => x.id !== v.id && V.name(x) === V.name(v) && x.active);
-    return `${this.form(v, ['rate_daily', 'rate_weekly', 'rate_monthly', 'deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate'], 'fRates')}
+    return `${this.form(v, ['rate_daily', 'rate_weekly', 'rate_monthly', 'deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate', 'insurance_excess'], 'fRates', 'Insurance excess: leave empty for the standard amount (AED 1,500 + VAT, set in Rentals → Settings). It is printed on the rental agreement.')}
       ${canEdit() && same.length ? `<div class="notice">${icon('info')}<span>${U.plural(same.length, 'other active vehicle')} of this model (${U.esc(V.name(v))}). <a href="#/rates">Set rates per model</a> to update them all at once.</span></div>` : ''}`;
   },
   tab_salik(v) {
@@ -1798,7 +1799,7 @@ Views.rates = {
         { key: 'rate_weekly', label: 'Weekly', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'rate_weekly', 'number', 96) },
         { key: 'rate_monthly', label: 'Monthly', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'rate_monthly', 'number', 106) },
         { key: 'deposit_amount', label: 'Deposit', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'deposit_amount', 'number', 96) },
-        { key: 'km_limit_daily', label: 'KM / day', hidden: true }, { key: 'km_limit_monthly', label: 'KM / month', hidden: true }, { key: 'extra_km_rate', label: 'Extra KM', hidden: true }],
+        { key: 'km_limit_daily', label: 'KM / day', hidden: true }, { key: 'km_limit_monthly', label: 'KM / month', hidden: true }, { key: 'extra_km_rate', label: 'Extra KM', hidden: true }, { key: 'insurance_excess', label: 'Ins. excess', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'insurance_excess', 'number', 96) }],
       onRowClick: v => { Drawer.open(v.id); Drawer.tab = 'rates'; Drawer.render(); }
     });
     bindInline($('#rtVehicles', el));
@@ -1825,14 +1826,15 @@ Views.rates = {
     const groups = this.groups(); const ro = !can('vc.rates', 'edit');
     this._groups = groups;
     $('#rtModels', el).innerHTML = `<div class="card dt"><div class="dt-scroll"><table class="tbl vc-rates"><thead><tr><th>Model</th><th class="right">Vehicles</th><th class="right">Rented</th>
-        <th class="right">Daily</th><th class="right">Weekly</th><th class="right">Monthly</th>${ro ? '' : '<th style="width:96px"></th>'}</tr></thead><tbody>
-      ${groups.map((g, i) => { const d = this.range(g.list, 'rate_daily'), w = this.range(g.list, 'rate_weekly'), mo = this.range(g.list, 'rate_monthly'); return `<tr data-g="${i}">
+        <th class="right">Daily</th><th class="right">Weekly</th><th class="right">Monthly</th><th class="right" title="AED + VAT, charged after an accident. Empty = standard (AED 1,500)">Ins. excess</th>${ro ? '' : '<th style="width:96px"></th>'}</tr></thead><tbody>
+      ${groups.map((g, i) => { const d = this.range(g.list, 'rate_daily'), w = this.range(g.list, 'rate_weekly'), mo = this.range(g.list, 'rate_monthly'), ie = this.range(g.list, 'insurance_excess'); return `<tr data-g="${i}">
         <td><div class="cell-main">${U.esc(g.name)}</div><span class="cell-sub">${g.year || 'year not set'}</span></td><td class="right">${g.list.length}</td><td class="right">${g.list.filter(v => v.status === 'rented').length}</td>
-        ${ro ? `<td class="right">${d.txt}</td><td class="right">${w.txt}</td><td class="right">${mo.txt}</td>` : `
+        ${ro ? `<td class="right">${d.txt}</td><td class="right">${w.txt}</td><td class="right">${mo.txt}</td><td class="right">${ie.txt}</td>` : `
         <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_daily" value="${d.val}" placeholder="${d.val === '' ? 'daily' : ''}" style="width:96px"><span class="cell-sub">${d.txt}</span></td>
         <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_weekly" value="${w.val}" placeholder="${w.val === '' ? 'weekly' : ''}" style="width:96px"><span class="cell-sub">${w.txt}</span></td>
         <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_monthly" value="${mo.val}" placeholder="${mo.val === '' ? 'monthly' : ''}" style="width:106px"><span class="cell-sub">${mo.txt}</span></td>
-        <td><button class="btn btn-xs btn-primary" data-apply>${icon('check')}Apply to ${g.list.length}</button></td>`}</tr>`; }).join('') || `<tr><td colspan="7"><div class="dt-empty">${icon('car')}<b>No active vehicles</b></div></td></tr>`}
+        <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="insurance_excess" value="${ie.val}" placeholder="${ie.val === '' ? '1500' : ''}" style="width:96px"><span class="cell-sub">${ie.txt.includes('not set') ? 'standard 1,500' : ie.txt}</span></td>
+        <td><button class="btn btn-xs btn-primary" data-apply>${icon('check')}Apply to ${g.list.length}</button></td>`}</tr>`; }).join('') || `<tr><td colspan="8"><div class="dt-empty">${icon('car')}<b>No active vehicles</b></div></td></tr>`}
       </tbody></table></div></div>`;
   },
   async apply(tr) {
@@ -2271,7 +2273,7 @@ const Reports = {
   SETS: {
     standard: { label: 'Standard', keys: ['plate', 'name', 'model_year', 'chassis_no', 'status', 'reg_expiry_date', 'salik_tag_id', 'rate_daily', 'rate_weekly', 'rate_monthly'] },
     registration: { label: 'Registration & fines', keys: ['plate', 'name', 'chassis_no', 'status', 'reg_issue_date', 'reg_expiry_date', 'reg_days', 'insurance_company', 'mortgaged_by', 'fines_amount', 'fines_count'] },
-    rates: { label: 'Rates', keys: ['plate', 'name', 'model_year', 'status', 'rate_daily', 'rate_weekly', 'rate_monthly', 'deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate'] },
+    rates: { label: 'Rates', keys: ['plate', 'name', 'model_year', 'status', 'rate_daily', 'rate_weekly', 'rate_monthly', 'deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate', 'insurance_excess'] },
     full: { label: 'Every field', keys: null }
   },
   col(k) {
@@ -2366,7 +2368,7 @@ const Reports = {
     kv('Vehicle', [['Plate', V.plateFull(v)], ['Make / model', V.title(v)], ['Chassis No', v.chassis_no], ['Fleet No', val('fleet_no')], ['Colour', val('color')], ['Body / fuel', [v.body_type, v.fuel_type, v.transmission].filter(Boolean).join(' / ') || '-'],
       ['Status', `${STATUS[v.status] ? STATUS[v.status].label : v.status} since ${U.fmtDate(new Date(v.status_since))}`], ['Status note', val('status_note')], ['Location', val('location')], ['Odometer', v.odometer ? U.int(v.odometer) + ' km' : '-']]);
     kv('Registration, insurance & fines', [['Registration issue', val('reg_issue_date')], ['Registration expiry', `${val('reg_expiry_date')}${v.reg_days != null ? ` (${v.reg_days < 0 ? 'expired ' + -v.reg_days + 'd ago' : v.reg_days + 'd left'})` : ''}`], ['Insurance', val('insurance_company')], ['Insurance expiry', val('insurance_expiry')], ['Mortgaged by', val('mortgaged_by')], ['Traffic fines', `${U.money(v.fines_amount || 0)} (${v.fines_count || 0})`]]);
-    kv('Salik & rates', [['Salik tag ID', val('salik_tag_id')], ['Salik account', val('salik_account_no')], ['Daily rate', val('rate_daily')], ['Weekly rate', val('rate_weekly')], ['Monthly rate', val('rate_monthly')], ['Deposit', val('deposit_amount')], ['KM limit / day', val('km_limit_daily')], ['Extra KM rate', val('extra_km_rate')]]);
+    kv('Salik & rates', [['Salik tag ID', val('salik_tag_id')], ['Salik account', val('salik_account_no')], ['Daily rate', val('rate_daily')], ['Weekly rate', val('rate_weekly')], ['Monthly rate', val('rate_monthly')], ['Deposit', val('deposit_amount')], ['KM limit / day', val('km_limit_daily')], ['Extra KM rate', val('extra_km_rate')], ['Insurance excess', val('insurance_excess')]]);
     kv('Service & ownership', [['Last service', `${val('last_service_date')} at ${v.last_service_km ? U.int(v.last_service_km) + ' km' : '-'}`], ['Next service', `${v.next_service_km ? U.int(v.next_service_km) + ' km' : '-'} ${v.next_service_date ? '/ ' + U.fmtDate(v.next_service_date) : ''}`], ['Purchase', `${val('purchase_date')} ${v.purchase_price ? '/ ' + U.money(v.purchase_price) : ''}`], ['Supplier', val('supplier')], ['Sale', `${val('sale_date')} ${v.sale_price ? '/ ' + U.money(v.sale_price) : ''}`], ['Buyer', val('buyer')]]);
     if (v.notes) kv('Notes', [['Notes', v.notes]]);
     if (wos.length) {

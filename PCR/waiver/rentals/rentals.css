@@ -362,3 +362,13 @@
 /* v63: quick buttons sit on the same line as the inputs beside them */
 .ra-quick-in { min-height: 40px; align-content: center; }
 .ra-quick-in .btn { height: 32px; }
+
+/* v65: agreement terms editor (Settings) */
+.ra-terms { display: grid; gap: 8px; margin: 6px 0 10px; }
+.ra-term { display: grid; grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.ra-term textarea { min-height: 64px; resize: vertical; font-size: 12.5px; line-height: 1.45; }
+.ra-term textarea[dir="rtl"] { text-align: right; }
+.ra-term-n { font-weight: 700; color: var(--muted); padding-top: 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.ra-term-btns { display: flex; flex-direction: column; gap: 4px; }
+.ra-terms-act { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+@media (max-width: 760px) { .ra-term { grid-template-columns: 22px minmax(0, 1fr) auto; } .ra-term textarea[dir="rtl"] { grid-column: 2; } }

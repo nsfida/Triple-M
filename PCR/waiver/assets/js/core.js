@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '64';   // set by the build (cache-busting)
+const ASSET_V = '65';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -969,7 +969,7 @@ const DDFloat = (() => {
     const r = btn.getBoundingClientRect(), vw = innerWidth, vh = innerHeight, w = menu.offsetWidth;
     let h = menu.offsetHeight;
     if (h > vh - pad * 2) { menu.style.maxHeight = (vh - pad * 2) + 'px'; h = vh - pad * 2; }
-    let left = r.right - w; if (left < pad) left = Math.min(r.left, vw - w - pad); left = Math.max(pad, left);
+    let left = dd.classList.contains('dd-left') ? Math.min(r.left, vw - w - pad) : r.right - w; if (left < pad) left = Math.min(r.left, vw - w - pad); left = Math.max(pad, left);   // .dd-left: line up with the button's left edge
     let top = r.bottom + gap;
     if (top + h > vh - pad) { const up = r.top - gap - h; top = up >= pad ? up : Math.max(pad, vh - pad - h); }
     menu.style.left = (left - o.left) + 'px'; menu.style.top = (top - o.top) + 'px';

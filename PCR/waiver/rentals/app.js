@@ -298,7 +298,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=64', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=65', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -1314,7 +1314,7 @@ async function messageFiles(x, kind, atts, acc) {
   const L = ledgerOf(x, kind), out = [], ref = x.agreement_no || x.res_no, pdf = (name, doc) => out.push({ name, mime: 'application/pdf', bytes: new Uint8Array(doc.output('arraybuffer')) });
   if (atts.includes('statement') && kind === 'agreement') pdf(`${ref} statement of account.pdf`, D().settlementPdf(J, x, { logo: lg, ledger: L, account: acc, pay: readyLink(acc) ? { url: readyLink(acc).link_url } : null }));
   if (atts.includes('invoices')) L.invs.filter(i => i.status === 'issued' && (kind === 'reservation' || Number(i.total) - L.paidInv(i.id) > 0.005)).forEach(i => pdf(`${i.invoice_no}.pdf`, D().invoicePdf(J, i, x, { logo: lg, deposit: depOf(x), paid: L.paidInv(i.id), ref, payments: L.pays.filter(p => p.invoice_id === i.id && p.status === 'posted') })));
-  if (atts.includes('agreement')) pdf(`${ref} rental agreement.pdf`, D().agreementPdf(J, x, { brand: true, logo: lg, arabic: ar, officer: settings().officer || '' }).doc);
+  if (atts.includes('agreement')) pdf(`${ref} rental agreement.pdf`, D().agreementPdf(J, x, Object.assign(await agrOpts(x), { brand: true, logo: lg, arabic: ar, officer: settings().officer || '' })).doc);
   if (atts.includes('receipt')) { const p = L.pays.filter(q => q.status === 'posted').slice(-1)[0]; if (p) { const doc = await receiptDoc(J, lg, p, x, L.balance); pdf(`${p.receipt_no || 'receipt'}.pdf`, doc); } }
   return out;
 }
@@ -2029,6 +2029,7 @@ async function openAgr(id, tab = 'overview') {
       if (act === 'mail-cust') return composeMessage(a, 'agreement', null, { channel: 'email' });
       if (act === 'wa-cust') return composeMessage(a, 'agreement', null, { channel: 'whatsapp' });
       if (act === 'cust-history') { const box = $('[data-custhist]', body); if (box) { box.hidden = !box.hidden; if (!box.hidden && !box.dataset.done) { box.dataset.done = '1'; customerTab(box, a, true); } } return; }
+      if (act === 'print') return printAgreement(a);
       if (act === 'settle') return showSettlement(a);
       if (act === 'exchange') return exchangeForm(a);
       if (act === 'edit') return correctForm(a);
@@ -2227,7 +2228,7 @@ async function mailRenewal(a, ren, quiet, att) {
   if (att.salik && hasSk) files.push({ name: `${a.agreement_no} Salik trips.pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'salik', pay: ln ? { url: ln.link_url } : null })) });
   if (att.fines && hasFn) files.push({ name: `${a.agreement_no} traffic fines (tickets).pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'fines', pay: ln ? { url: ln.link_url } : null })) });
   if (att.statement) files.push({ name: `${a.agreement_no} statement of account.pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, ledger: L, account: acc, pay: ln ? { url: ln.link_url } : null })) });
-  if (att.agreement) files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar }).doc.output('arraybuffer')) });
+  if (att.agreement) files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, Object.assign(await agrOpts(a), { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar })).doc.output('arraybuffer')) });
   const opened = await openEml({ to, subject: m.subject, html: m.html, text: m.text, name: `Renewal ${a.agreement_no} ${a.customer.name}` }, files);
   await API.call('ra_mark_emailed', { p_id: a.id, p_renewal: ren.id, p_summary: `Renewal billing e-mail ${opened ? 'opened in Outlook' : 'downloaded'}${to ? ' for ' + to : ' (no e-mail address)'} · ${files.length} attachment(s)` });
   try { await API.call('ra_billing_mark', { p_id: a.id }); } catch (e) { /* SQL_034 not run yet */ }
@@ -2531,11 +2532,19 @@ async function downloadInvoice(inv, a) {
 }
 // one-page agreement in a pop-up: "Include logo and footer" (default off = company letterhead), print / download
 // the same document for a reservation and its rental (no "reservation" wording): one A4 page, English + Arabic terms
+// options shared by every agreement print: terms and standard insurance excess (Settings), the issue dates of the
+// customer's documents and the vehicle's insurance excess (live, for agreements saved before they were kept)
+async function agrOpts(a) {
+  const st = settings(), o = { terms: Array.isArray(st.terms) ? st.terms : null, excessDefault: Number(st.excess_default) || 1500 };
+  const cid = (a.customer || {}).id || a.customer_id, vid = (a.vehicle || {}).id || a.vehicle_id;
+  if (cid || vid) { try { const x = await API.call('ra_print_extra', { p_customer: cid ? Number(cid) : null, p_vehicle: vid ? Number(vid) : null }); if (x) { o.customerExtra = x.customer || {}; if (x.insurance_excess != null) o.excess = Number(x.insurance_excess); } } catch (e) { /* SQL_037 not run yet: saved copy only */ } }
+  return o;
+}
 async function printAgreement(a) {
-  const [J, lg, ar] = await Promise.all([pdfLib(), logo(), arabicFont()]);
+  const [J, lg, ar, ao] = await Promise.all([pdfLib(), logo(), arabicFont(), agrOpts(a)]);
   let last = null;
   const officer = settings().officer || (S.me && (S.me.full_name || S.me.username)) || '';
-  const make = () => { last = D().agreementPdf(J, a, { brand: !!(document.getElementById('raBrand') || {}).checked, logo: lg, arabic: ar, officer }); 
+  const make = () => { last = D().agreementPdf(J, a, Object.assign({}, ao, { brand: !!(document.getElementById('raBrand') || {}).checked, logo: lg, arabic: ar, officer })); 
     const w = document.getElementById('raOverflow'); if (w) { w.hidden = !last.overflow && last.arabic; w.textContent = !last.arabic ? 'The Arabic font could not be loaded — the Arabic text is missing from this print.' : 'The full terms do not fit legibly on one page with this content (e.g. long remarks or many drivers). Nothing was left out; please shorten the remarks or report this.'; }
     return last.doc; };
   pdfModal(`Rental agreement ${esc(a.agreement_no || a.res_no || '')}${a.version ? ` · v${a.version}` : ''}`, 'One A4 page · English and Arabic', make, `${a.agreement_no || a.res_no} rental agreement${a.version ? ' v' + a.version : ''}.pdf`,
@@ -2549,13 +2558,17 @@ function renderSettings(el) {
   el.innerHTML = `<div class="card ra-settings"><h3>Monthly renewals</h3><div class="ra-grid2">${f('renew_days', 'Show monthly rentals ending within (days)', 'number')}${f('officer', 'Officer name printed on agreements (empty = the signed-in user)')}</div>
     <h3>Customer e-mails</h3><div class="ra-grid2">${f('cc', 'Cc (separate with ;)', 'text', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('payment_text', 'How to pay (sentence in the e-mail)', 'text', true)}${f('cu_sign_name', 'Signature for reminders, offers and greetings (Customers Base)')}</div>
     <h3>Payment links (batch file for the provider)</h3><div class="ra-grid2">${f('link_days', 'Link valid for (days)', 'number')}${f('link_time', 'Expiry time (HH:MM:SS)')}${f('link_order_name', 'Order name')}${f('link_message', 'Message on the payment page')}</div>
-    <h3>Mileage &amp; fuel (standard for new reservations)</h3><div class="ra-grid2">${f('km_day', 'KM allowed per 24-hour day (short-term)', 'number')}${f('km_month', 'KM allowed per 30 days (monthly)', 'number')}${f('km_rate', 'Excess mileage AED per km (+ VAT)', 'number')}${f('fuel_rate', 'Fuel charge AED per 5 % missing (+ VAT)', 'number')}</div>
+    <h3>Mileage &amp; fuel (standard for new reservations)</h3><div class="ra-grid2">${f('km_day', 'KM allowed per 24-hour day (short-term)', 'number')}${f('km_month', 'KM allowed per 30 days (monthly)', 'number')}${f('km_rate', 'Excess mileage AED per km (+ VAT)', 'number')}${f('fuel_rate', 'Fuel charge AED per 5 % missing (+ VAT)', 'number')}${f('excess_default', 'Standard insurance excess AED (+ VAT) — when the vehicle has none', 'number')}</div>
     <p class="muted">A vehicle's own allowance in the Vehicles Center is used first. Each reservation and contract keeps its own copy of these terms: changing them here affects new reservations only.</p>
     <h3>Message templates (e-mail &amp; WhatsApp)</h3>
     <div class="ra-tpl"><label class="field"><span>Template</span><select class="select" id="tplKey">${Object.keys(TPL).map(k => `<option value="${k}">${esc(TPL[k][0])}</option>`).join('')}</select></label>
       <label class="field ra-wide"><span>Subject (e-mail)</span><input class="input" id="tplSubj" ${ed ? '' : 'disabled'}></label>
       <label class="field ra-wide"><span>Text</span><textarea class="input ra-msgbody" id="tplBody" rows="12" ${ed ? '' : 'disabled'}></textarea></label>
       <small class="muted ra-wide">Fields filled in automatically: {name} {agreement_no} {res_no} {vehicle} {plate} {open_at} {close_at} {returned_at} {balance} {due_list} {balance_line} {renewal_total} {last_payment} {pay_text} {docs} {phone} {sign}. ${ed ? '<button type="button" class="btn btn-xs ghost" id="tplReset">Back to the standard text</button>' : ''}</small></div>
+    <h3>Rental agreement — terms and conditions</h3>
+    <p class="muted">Printed on every agreement, English on the left and Arabic on the right, numbered in this order. <b>{fuel}</b>, <b>{km}</b> and <b>{excess}</b> are filled with the contract's fuel charge, excess km rate and insurance excess. The print makes the terms smaller when needed, so they always fit on the one page.</p>
+    <div id="raTerms" class="ra-terms"></div>
+    ${ed ? '<div class="ra-terms-act"><button type="button" class="btn btn-sm ghost" id="raTermAdd">+ Add a term</button><button type="button" class="btn btn-sm ghost" id="raTermStd">Back to the standard terms</button><button type="button" class="btn btn-sm ghost" id="raTermPrev">Preview agreement</button></div>' : ''}
     <h3>Rules</h3><p class="muted">One rental day = 24 hours (days = hours ÷ 24, rounded up). Under 30 rental days = short-term (daily), 30 rental days or more = monthly. Rent = agreed rate × days ÷ 1 / 7 / 30. Allowed km: short-term = km per day × days; monthly = km per 30 days × days ÷ 30. Excess km and fuel (each 5 % or part of it) are charged at closing, plus VAT 5%. The agreed rate is kept on each reservation / contract and never follows later changes of the vehicle rates.</p>
     ${ed ? '<button class="btn btn-primary" id="raSaveSet">Save settings</button>' : ''}</div>`;
   const tpl = Object.assign({}, s.tpl || {});
@@ -2565,8 +2578,36 @@ function renderSettings(el) {
   let lastKey = tk.value; showTpl();
   tk.onchange = () => { const k = tk.value; tk.value = lastKey; keepTpl(); tk.value = k; lastKey = k; showTpl(); };
   const rs = $('#tplReset', el); if (rs) rs.onclick = () => { delete tpl[tk.value]; showTpl(); };
+  // terms editor
+  const std = D().TERMS_DEFAULT;
+  let terms = (Array.isArray(s.terms) && s.terms.length ? s.terms : std).map(t => ({ en: t.en || '', ar: t.ar || '' }));
+  const tbox = $('#raTerms', el);
+  const paintTerms = () => {
+    tbox.innerHTML = terms.map((t, i) => `<div class="ra-term" data-ti="${i}"><span class="ra-term-n">${i + 1}</span>
+      <textarea class="input" data-ten="${i}" rows="3" placeholder="English" ${ed ? '' : 'disabled'}>${esc(t.en)}</textarea>
+      <textarea class="input" data-tar="${i}" rows="3" dir="rtl" lang="ar" placeholder="العربية" ${ed ? '' : 'disabled'}>${esc(t.ar)}</textarea>
+      ${ed ? `<span class="ra-term-btns"><button type="button" class="btn btn-xs ghost" data-tup="${i}" ${i ? '' : 'disabled'} title="Move up">↑</button><button type="button" class="btn btn-xs ghost" data-tdown="${i}" ${i < terms.length - 1 ? '' : 'disabled'} title="Move down">↓</button><button type="button" class="btn btn-xs ghost" data-tdel="${i}" title="Remove">×</button></span>` : ''}</div>`).join('')
+      || '<p class="muted">No terms — the standard terms are printed.</p>';
+  };
+  paintTerms();
+  tbox.addEventListener('input', e => { const t = e.target; if (t.dataset.ten != null) terms[+t.dataset.ten].en = t.value; if (t.dataset.tar != null) terms[+t.dataset.tar].ar = t.value; });
+  tbox.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.tdel != null) { if ((terms[+d.tdel].en || terms[+d.tdel].ar) && !confirm(`Remove term ${+d.tdel + 1}?`)) return; terms.splice(+d.tdel, 1); }
+    if (d.tup != null) { const i = +d.tup; [terms[i - 1], terms[i]] = [terms[i], terms[i - 1]]; }
+    if (d.tdown != null) { const i = +d.tdown; [terms[i + 1], terms[i]] = [terms[i], terms[i + 1]]; }
+    paintTerms();
+  });
+  const ta = $('#raTermAdd', el); if (ta) ta.onclick = () => { terms.push({ en: '', ar: '' }); paintTerms(); const n = tbox.querySelector(`[data-ten="${terms.length - 1}"]`); if (n) { n.scrollIntoView({ block: 'center' }); n.focus(); } };
+  const tsd = $('#raTermStd', el); if (tsd) tsd.onclick = () => { if (!confirm('Replace the list with the standard terms? Your changes are lost when you save.')) return; terms = std.map(t => ({ ...t })); paintTerms(); };
+  const termsValue = () => { const list = terms.map(t => ({ en: t.en.trim(), ar: t.ar.trim() })).filter(t => t.en || t.ar); return JSON.stringify(list) === JSON.stringify(std) ? null : list; };
+  const tp = $('#raTermPrev', el); if (tp) tp.onclick = async () => {
+    const [J, lg, ar] = await Promise.all([pdfLib(), logo(), arabicFont()]);
+    const sample = { agreement_no: 'CNo-PREVIEW', open_at: localIso(new Date()), close_at: addDays(localIso(new Date()), 1), rate_basis: 'day', rate: 100, deposit: 1000, customer: { name: 'SAMPLE CUSTOMER' }, vehicle: { make: 'SAMPLE', model: 'CAR', plate: 'A 12345' }, extras: [] };
+    pdfModal('Agreement preview · terms', 'One A4 page · sample data', () => D().agreementPdf(J, sample, { terms: termsValue() || std, excessDefault: Number(($('[data-k="excess_default"]', el) || {}).value) || 1500, arabic: ar, logo: lg, officer: settings().officer || '' }).doc, 'agreement preview.pdf');
+  };
   const b = $('#raSaveSet', el);
-  if (b) b.onclick = async () => { keepTpl(); const v = Object.assign({}, S.settings, { tpl }); $$('[data-k]', el).forEach(i => { v[i.dataset.k] = i.type === 'number' ? Number(i.value || 0) : i.value.trim(); }); try { S.settings = await API.call('ra_settings_save', { p_value: v }); Toast.ok('Settings saved'); } catch (e) { Toast.err(e.message); } };
+  if (b) b.onclick = async () => { keepTpl(); const v = Object.assign({}, S.settings, { tpl, terms: termsValue() }); $$('[data-k]', el).forEach(i => { v[i.dataset.k] = i.type === 'number' ? Number(i.value || 0) : i.value.trim(); }); try { S.settings = await API.call('ra_settings_save', { p_value: v }); Toast.ok('Settings saved'); } catch (e) { Toast.err(e.message); } };
 }
 
 /* =============================== boot =============================== */

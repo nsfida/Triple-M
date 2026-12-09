@@ -438,7 +438,7 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .dd { position: relative; display: inline-block; }
 .dd-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 210px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 6px; z-index: 40; display: none; }
 .dd.open .dd-menu { display: block; animation: pop .15s var(--ease); }
-.dd-menu.dd-float { position: fixed; right: auto; bottom: auto; z-index: 3000; overflow-y: auto; }
+.dd-menu.dd-float { position: fixed; right: auto !important; bottom: auto !important; z-index: 3000; overflow-y: auto; }   /* module styles may set bottom/right for the old absolute menu: never squash a floating one */
 .dd-menu button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; background: none; border-radius: 8px; font-size: 12px; font-weight: 500; text-align: left; color: var(--text-2); }
 .dd-menu button:hover { background: var(--surface-3); color: var(--text); }
 .dd-menu button svg { font-size: 15px; color: var(--muted); }
