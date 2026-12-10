@@ -48,6 +48,7 @@ const MISSING = {
   idl_expiry: ['International driving licence expiry date', 'documents', 'idl_expiry']
 };
 // optional fields worth having (never make a profile incomplete)
+const GENDER = { male: 'Male', female: 'Female' };
 const OPTIONAL = { email: 'Email address', whatsapp: 'WhatsApp number', residence: 'Country of residence', dob: 'Date of birth', address: 'Residence address' };
 const PASSPORT_TYPES = ['Ordinary passport', 'Diplomatic passport', 'Official / service passport', 'UN passport', 'Travel document'];
 const IDL_TYPES = ['International Driving Permit', 'Home country licence', 'GCC licence'];
@@ -156,7 +157,7 @@ function errMsg(e) {
 const Data = {
   // The list is kept in this browser (IndexedDB) and shown at once; the server sends only what changed since
   // (cu_index_delta, SQL_040). Full reload: first visit, every 6 h, Refresh button, or when the delta is missing.
-  cacheKey() { return 'cu_index:' + ((S.me && S.me.username) || ''); },
+  cacheKey() { return 'cu_index2:' + ((S.me && S.me.username) || ''); },
   apply(r, base) {
     const cols = r.cols;
     S.companies = r.companies || [];
@@ -229,7 +230,7 @@ const Data = {
       doc_type: full.doc_type, complete: full.complete, missing: full.missing, eid_no: full.eid_no, eid_expiry: full.eid_expiry,
       dl_no: full.dl_no, dl_expiry: full.dl_expiry, passport_no: full.passport_no, passport_expiry: full.passport_expiry,
       idl_no: full.idl_no, idl_expiry: full.idl_expiry, id2_type: full.id2_type, id2_no: full.id2_no, caryaati_id: full.caryaati_id,
-      updated_at: full.updated_at, created_at: full.created_at, source: full.source, dob: full.dob
+      updated_at: full.updated_at, created_at: full.created_at, source: full.source, dob: full.dob, gender: full.gender
     });
     if (full.archived) { S.rows = S.rows.filter(x => x.id !== full.id); S.byId.delete(full.id); }
     else if (!S.byId.has(full.id)) { c.companies = c.companies || []; c.drivers = 0; S.rows.push(c); S.byId.set(c.id, c); }
@@ -629,6 +630,8 @@ const Form = {
             </div><small id="cuCatHint">${c.category_verified ? 'Worked out from the documents.' : 'Choose one — the documents decide in the end (Emirates ID → resident, who needs a UAE driving licence; no Emirates ID → tourist with passport + a UAE, foreign or international licence).'}</small></div>
           ${fld('email', 'Email address', { type: 'email', ph: 'name@example.com', attrs: 'autocomplete="off"' })}
           ${fld('dob', 'Date of birth', { type: 'date', max: today() })}
+          <div class="field ${focus && focus.includes('gender') ? 'cu-focus' : ''}"><span>Gender <i class="req">*</i></span><input type="hidden" name="gender" value="${esc(c.gender || '')}">
+            <div class="cu-gseg" id="cuGender">${Object.entries(GENDER).map(([k, l]) => `<button type="button" data-g="${k}" class="${c.gender === k ? 'on' : ''}">${l}</button>`).join('')}</div>${c.gender ? '' : '<small class="cu-gmiss">Not set yet — choose one (printed on the rental agreement).</small>'}</div>
           ${phoneField('mobile', c.mobile_cc || '971', c.mobile_no, 'Mobile number', { req: true })}
           <div class="field"><span>WhatsApp number</span>
             <label class="check cu-same"><input type="checkbox" name="whatsapp_same" ${c.whatsapp_same === false ? '' : 'checked'}><span></span>Same as mobile</label>
@@ -675,6 +678,10 @@ const Form = {
       });
       $('.cu-nocat', m).hidden = !!cat;
     };
+    $$('#cuGender [data-g]', m).forEach(b => b.addEventListener('click', () => {
+      $('[name=gender]', m).value = b.dataset.g; $$('#cuGender [data-g]', m).forEach(x => x.classList.toggle('on', x === b));
+      const h = $('.cu-gmiss', m); if (h) h.remove(); live();
+    }));
     $$('#cuCat [data-cat]', m).forEach(b => b.addEventListener('click', () => {
       cat = b.dataset.cat;
       $$('#cuCat [data-cat]', m).forEach(x => x.classList.toggle('on', x === b));
@@ -741,6 +748,7 @@ const Form = {
       if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) { tabTo('general'); $('[name=email]', m).focus(); return Toast.warn('The email address is not valid'); }
       if (d.eid_no && !eidOk(d.eid_no) && d.eid_no !== (c.eid_no || '')) { tabTo('documents'); return Toast.warn('Emirates ID must be 15 digits starting with 784', 'Format: 784-XXXX-XXXXXXX-X'); }
       if (d.mobile_no && (d.mobile_no.length < 5 || d.mobile_no.length > 14)) { tabTo('general'); return Toast.warn('The mobile number does not look right'); }
+      if (!driver && !d.gender) { tabTo('general'); const g = $('#cuGender', m); if (g) g.classList.add('cu-gneed'); return Toast.warn('Choose the gender (Male / Female)', 'It is printed on the rental agreement.'); }
       for (const k of ['eid', 'dl', 'passport', 'idl']) {
         const D = DOCS[k];
         if (d[D.issue] && d[D.expiry] && d[D.expiry] < d[D.issue]) { tabTo('documents'); return Toast.warn(`${D.label}: expiry date is before the issue date`); }
@@ -877,6 +885,7 @@ const Cols = {
   mobile: { key: 'mobile', label: 'Mobile', html: c => c.mobile ? `<span class="nowrap mono cu-ph">${esc(phoneText(c.mobile))}</span>${c.whatsapp && c.whatsapp !== c.mobile ? `<span class="cell-sub">WA ${esc(phoneText(c.whatsapp))}</span>` : ''}` : '<span class="muted">—</span>', get: c => c.mobile ? phoneText(c.mobile) : '' },
   email: { key: 'email', label: 'Email', html: c => c.email ? `<span class="cu-trunc">${esc(c.email)}</span>` : '<span class="muted">—</span>' },
   nationality: { key: 'nationality', label: 'Nationality', html: c => countryCell(c.nationality), get: c => C.name(c.nationality) },
+  gender: { key: 'gender', label: 'Gender', html: c => c.gender ? `<span class="cu-gender ${c.gender}">${GENDER[c.gender]}</span>` : '<span class="chip sm t-amber plain">not set</span>', get: c => GENDER[c.gender] || '' },
   idDoc: { key: 'iddoc', label: 'ID document', html: c => {
     const no = c.eid_no || c.passport_no || c.id2_no, exp = c.eid_no ? c.eid_expiry : c.passport_no ? c.passport_expiry : null;
     return no ? `<span class="mono small">${esc(no)}</span><span class="cell-sub">${c.eid_no ? 'Emirates ID' : c.passport_no ? 'Passport' : esc(c.id2_type || 'Other ID')} ${expiryChip(exp, true)}</span>` : '<span class="muted">—</span>';
@@ -976,13 +985,16 @@ const Views = {
       </div>`;
     const nb = $('[data-new-customer]', el); if (nb) nb.addEventListener('click', () => Form.customer(null));
     const nc = $('[data-new-company]', el); if (nc) nc.addEventListener('click', () => Form.company(null));
+    // v80: gender is needed on every rental agreement
+    const ng = m.filter(c => !c.gender).length;
+    if (ng) el.insertAdjacentHTML('afterbegin', `<div class="notice amber cu-gnote">${icon('alert')}<span><b>${U.int(ng)}</b> of ${U.int(m.length)} customers have no gender yet — it is printed on the rental agreement. Open the list, tick them and use <b>Set gender</b>, or set it in each profile.</span><a class="btn btn-sm" href="#/customers/all?gender=none">Set gender</a></div>`);
   },
 
   customers(el, parts) {
     const [tabRaw] = (parts[0] || 'all').split('?');
     const tab = LIST_TABS[tabRaw] ? tabRaw : 'all';
     const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
-    const f = S.filters.list = Object.assign({ nat: '', company: '', profile: '', docs: '', source: '', rental: '' }, S.filters.list || {}, Object.fromEntries(qs.entries()));
+    const f = S.filters.list = Object.assign({ nat: '', company: '', profile: '', docs: '', source: '', rental: '', gender: '' }, S.filters.list || {}, Object.fromEntries(qs.entries()));
     const base = Data.mains().filter(LIST_TABS[tab][2]);
     const nats = {}; base.forEach(c => { if (c.nationality) nats[c.nationality] = (nats[c.nationality] || 0) + 1; });
     const counts = Object.fromEntries(Object.entries(LIST_TABS).map(([k, t]) => [k, Data.mains().filter(t[2]).length]));
@@ -991,6 +1003,7 @@ const Views = {
       <div class="filters">
         <label>${icon('filter')}Nationality <select class="select" data-f="nat"><option value="">All</option>${Object.entries(nats).sort((a, b) => C.name(a[0]).localeCompare(C.name(b[0]))).map(([k, n]) => `<option value="${k}" ${f.nat === k ? 'selected' : ''}>${esc(C.name(k))} (${n})</option>`).join('')}</select></label>
         <label>Company <select class="select" data-f="company"><option value="">All</option><option value="none" ${f.company === 'none' ? 'selected' : ''}>No company</option><option value="any" ${f.company === 'any' ? 'selected' : ''}>Any company</option>${S.companies.map(co => `<option value="${co.id}" ${String(f.company) === String(co.id) ? 'selected' : ''}>${esc(co.name)}</option>`).join('')}</select></label>
+        <label>Gender <select class="select" data-f="gender"><option value="">All</option><option value="male" ${f.gender === 'male' ? 'selected' : ''}>Male</option><option value="female" ${f.gender === 'female' ? 'selected' : ''}>Female</option><option value="none" ${f.gender === 'none' ? 'selected' : ''}>Not set (${U.int(base.filter(c => !c.gender).length)})</option></select></label>
         <label>Profile <select class="select" data-f="profile"><option value="">All</option><option value="complete" ${f.profile === 'complete' ? 'selected' : ''}>Complete</option><option value="incomplete" ${f.profile === 'incomplete' ? 'selected' : ''}>Incomplete</option></select></label>
         <label>Documents <select class="select" data-f="docs"><option value="">All</option><option value="expired" ${f.docs === 'expired' ? 'selected' : ''}>Expired</option><option value="soon" ${f.docs === 'soon' ? 'selected' : ''}>Expiring in ${EXPIRY_SOON} days</option><option value="ok" ${f.docs === 'ok' ? 'selected' : ''}>All valid</option><option value="none" ${f.docs === 'none' ? 'selected' : ''}>No documents</option></select></label>
         <label>Rental <select class="select" data-f="rental" data-rental-sel><option value="">All</option>${Object.entries(RENTAL_F).map(([k, x]) => `<option value="${k}" ${f.rental === k ? 'selected' : ''}>${x[0]}</option>`).join('')}</select></label>
@@ -1000,7 +1013,8 @@ const Views = {
       <div id="cuTable"></div>`;
     const t = new DataTable($('#cuTable', el), {
       title: LIST_TABS[tab][0], exportName: 'customers_' + tab, rowKey: c => c.id, sort: { key: 'name', dir: 'asc' }, canExport: exportOk(), psKey: 'cu_ps', pageSize: 50,
-      columns: [Cols.customer, Cols.category, Cols.rental, Cols.mobile, Cols.email, Cols.nationality, Cols.idDoc, Cols.licence, Cols.companies, Cols.profile, Cols.updated, ...Cols.x],
+      selectable: canC('edit'), bulk: canC('edit') ? `<span class="muted small">Set gender:</span><button class="btn btn-xs" data-gbulk="male">Male</button><button class="btn btn-xs" data-gbulk="female">Female</button>` : '',
+      columns: [Cols.customer, Cols.category, Cols.rental, Cols.mobile, Cols.email, Cols.nationality, Cols.gender, Cols.idDoc, Cols.licence, Cols.companies, Cols.profile, Cols.updated, ...Cols.x],
       onRowClick: openRow, emptyText: 'No customer matches these filters.'
     });
     const apply = () => {
@@ -1008,6 +1022,7 @@ const Views = {
         && (!f.company || (f.company === 'none' ? !c.companies.length : f.company === 'any' ? c.companies.length : c.companies.includes(+f.company)))
         && (!f.profile || (f.profile === 'complete' ? c.complete : !c.complete))
         && (!f.docs || c.docState === f.docs) && (!f.source || c.source === f.source)
+        && (!f.gender || (f.gender === 'none' ? !c.gender : c.gender === f.gender))
         && (!f.rental || !rentalOf(c) || RENTAL_F[f.rental][1](rentalOf(c))));
       t.setRows(rows);
     };
@@ -1019,6 +1034,13 @@ const Views = {
     });
     $$('[data-f]', el).forEach(s => s.addEventListener('change', () => { f[s.dataset.f] = s.value; apply(); }));
     $('[data-reset]', el).addEventListener('click', () => { S.filters.list = {}; history.replaceState(null, '', '#/customers/' + tab); Views.customers(el, [tab]); });
+    // v80: set the gender of the ticked customers
+    el.addEventListener('click', async e => { const b = e.target.closest('[data-gbulk]'); if (!b) return;
+      const sel = t.selectedRows(); if (!sel.length) return Toast.warn('Tick the customers first.');
+      if (!(await Modal.confirm(`Set ${U.plural(sel.length, 'customer')} to ${GENDER[b.dataset.gbulk]}?`, 'Each change is kept in the customer history.', 'Set gender'))) return;
+      try { const r = await API.call('cu_gender_bulk', { p_ids: sel.map(c => c.id), p_gender: b.dataset.gbulk });
+        sel.forEach(c => { c.gender = b.dataset.gbulk; const raw = S.rawRows.find(a => a[0] === c.id), gi = S.cols.indexOf('gender'); if (raw && gi >= 0) raw[gi] = c.gender; });
+        Toast.ok(`${U.plural(r.updated, 'customer')} updated`); apply(); } catch (err) { Toast.err(err.message); } });
     apply();
   },
 
@@ -1248,6 +1270,7 @@ const Views = {
               ${item('Category', catOf(row).label + (c.category && !c.category_verified ? ' <small class="muted">(chosen — documents not entered yet)</small>' : c.category ? ' <small class="muted">(from documents)</small>' : ''), { miss: has('documents') })}
               ${item('Nationality', c.nationality ? countryCell(c.nationality) : '', { req: true, miss: has('nationality') })}
               ${item('Country of residence', c.residence_country ? countryCell(c.residence_country) : '')}
+              ${c.driver_of ? (c.gender ? item('Gender', GENDER[c.gender]) : '') : item('Gender', GENDER[c.gender] || '', { req: true, miss: !c.gender })}
               ${item('Date of birth', c.dob ? U.fmtDate(c.dob) + ` <small class="muted">(${Math.floor((Date.now() - new Date(c.dob)) / 3.15576e10)} years)</small>` : '')}
               ${item('Residence address', c.address ? esc(c.address) : '')}
             </div></div>

@@ -64,6 +64,11 @@ const TERMS = TERMS_EN({ fuel: money(18.25), km: money(0.5) });
 const vat5 = n => Math.round(Number(n || 0) * 5) / 100;
 const phone = s => s ? '+' + String(s).replace(/^\+/, '') : '';
 // insurance excess (AED, + VAT): the vehicle's own amount, else the standard one (Rentals → Settings), else 1,500
+// v80: CDW (full insurance) on the rental → no insurance excess for the customer
+const CDW_RE = /(^|[^a-z])s?cdw([^a-z]|$)|full\s*insurance|collision\s*damage/i;
+const hasCdw = a => { const inv = (a.invoices || []).filter(i => i.status === 'issued');
+  const lines = inv.length ? inv.flatMap(i => i.lines || []) : (a.extras || []);
+  return lines.filter(x => CDW_RE.test(x.label || '')).reduce((t, x) => t + Number(x.amount || 0), 0) > 0.005; };
 const excessOf = (a, o = {}) => { const x = [o.excess, (a.vehicle || {}).insurance_excess, o.excessDefault].find(n => n != null && n !== '' && Number(n) > 0); return x != null ? Number(x) : 1500; };
 
 // the company logo drawn at its own proportions inside a box (never stretched or cut)
@@ -138,7 +143,7 @@ function agreementLayout(J, a, o, S, TS = 1) {
   yh = grid(L, yh, hw, 4, [
     [['Name', 'الاسم', c.name, 2], ['Nationality', 'الجنسية', c.nationality], ['Date of Birth', 'تاريخ الولادة', d8(c.dob)]],
     [[tourist ? 'Passport No.' : 'Emirates ID', tourist ? 'رقم جواز السفر' : 'رقم الهوية الإماراتية', tourist ? c.passport_no : (c.eid_no || c.passport_no)], ['Issue Date', 'تاريخ الإصدار', d8(tourist ? c.passport_issue : (c.eid_no ? c.eid_issue : c.passport_issue))], ['Expiry Date', 'تاريخ الانتهاء', d8(tourist ? c.passport_expiry : c.eid_expiry)], ['Mobile No.', 'رقم الهاتف', phone(c.mobile)]],
-    [['WhatsApp No.', 'رقم الواتساب', phone(c.whatsapp)], ['E-Mail', 'البريد الإلكتروني', c.email, 3]],
+    [['WhatsApp No.', 'رقم الواتساب', phone(c.whatsapp)], ['Gender', 'الجنس', ({ male: 'Male', female: 'Female' })[c.gender] || ''], ['E-Mail', 'البريد الإلكتروني', c.email, 2]],
     [['Address', 'عنوان السكن', c.address, 4]],
     [[c.dl_no ? 'UAE Driving License No.' : 'Driving License No.', 'رقم رخصة القيادة', c.dl_no || c.idl_no], ['Place of Issue', 'مكان الصدور', c.dl_no ? 'UAE' : (c.idl_country || '')], ['Date of Issue', 'تاريخ الإصدار', d8(c.dl_no ? c.dl_issue : c.idl_issue)], ['Date of Expiry', 'تاريخ الانتهاء', d8(c.dl_no ? c.dl_expiry : c.idl_expiry)]]
   ]);
@@ -186,11 +191,11 @@ function agreementLayout(J, a, o, S, TS = 1) {
   // the refundable deposit is part of the amount charged at the start (renewals: already held, not charged again);
   // the insurance excess is only shown — it is charged only after an accident, so it is not in the total
   const totAll = p ? Number(p.total || total) : total, vatAmt = Math.round((totAll - taxable) * 100) / 100;
-  const dep = Number(a.deposit || 0), excess = excessOf(a, o);
+  const dep = Number(a.deposit || 0), cdw = hasCdw(a) || !!o.cdw, excess = cdw ? 0 : excessOf(a, o);
   rows.concat([['VAT 5%', 'ضريبة القيمة المضافة 5%', '', vatAmt],
     p ? ['Deposit (held, refundable)', 'تأمين مسترد', '', dep] : ['Deposit (refundable)', 'تأمين مسترد', '', dep],
     [p ? 'Total (Inc. VAT)' : 'Total (Inc. VAT & Deposit)', 'المجموع', '', p ? totAll : totAll + dep, 'tot'],
-    ['Insurance Excess', 'قيمة التحمل التأميني', '', `${money(excess)} + VAT`]]).forEach(r => {
+    ['Insurance Excess', 'قيمة التحمل التأميني', '', cdw ? '0.00 (CDW)' : `${money(excess)} + VAT`]]).forEach(r => {
     const last = r[4] === 'tot'; rect(cx0, yc, chw, rh, last ? [236, 241, 248] : null);
     T(r[0], cx0 + 3, yc + rh - fs(3.4), { size: fs(6.3), bold: last }); AR(r[1], cx0 + chw * 0.62, yc + rh - fs(3.3), { size: fs(5.4), color: LABEL });
     if (r[2]) T(r[2], cx0 + chw * 0.64, yc + rh - fs(3.4), { size: fs(5.4), color: LABEL });
@@ -217,7 +222,7 @@ function agreementLayout(J, a, o, S, TS = 1) {
   aal.forEach((l, i) => AR(l, R - 4, y + fs(7.5) + (al.length + i) * fs(7.6), { size: fs(6.3) }));
   y += ah + fs(5);
   // terms: English left, Arabic right — every clause, same numbering
-  const pol = { fuel: a.fuel_rate ?? 18.25, km: a.extra_km_rate ?? 0.5, excess: excessOf(a, o) };
+  const pol = { fuel: a.fuel_rate ?? 18.25, km: a.extra_km_rate ?? 0.5, excess: hasCdw(a) || o.cdw ? 0 : excessOf(a, o) };
   const terms = termsOf(o.terms, pol);
   y = bar('Terms and Conditions', 'الشروط والأحكام', L, y, CW);
   const colW = (CW - 14) / 2, tfs = fs(5.9) * TS, tlh = fs(6.9) * TS;
@@ -795,5 +800,5 @@ function eml(mail, inline, files) {
   return out.join('\r\n');
 }
 
-root.RaDocs = { trafficPdf, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+root.RaDocs = { hasCdw, trafficPdf, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

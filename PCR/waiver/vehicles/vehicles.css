@@ -212,3 +212,10 @@
 .rg-follow small.muted { display: block; font-size: 11px; }
 .panel h4 .btn { text-transform: none; letter-spacing: 0; }
 .rg-follow .seg { display: flex; width: max-content; max-width: 100%; }
+
+/* v80: fines summary */
+.vs-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 12px; }
+.vs-chips { margin-bottom: 10px; }
+.vs-note { margin-top: 10px; }
+@media (max-width: 1100px) { .vs-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .vs-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

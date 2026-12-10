@@ -349,3 +349,13 @@ body.cu-side-open { overflow: hidden; }
 /* v68: skeleton while the list loads */
 .cu-sk-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 900px) { .cu-sk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* v80: gender */
+.cu-gseg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;width:max-content}
+.cu-gseg button{border:0;background:transparent;padding:6px 16px;font:inherit;font-size:13px;color:var(--text-2,var(--muted));cursor:pointer}
+.cu-gseg button+button{border-left:1px solid var(--border)}
+.cu-gseg button.on{background:var(--brand);color:#fff}
+.cu-gseg.cu-gneed{box-shadow:0 0 0 2px rgba(245,158,11,.55)}
+.cu-gmiss{color:#b45309}
+.cu-gender{font-size:12.5px}
+.cu-gnote { margin-bottom: 12px; display: flex; align-items: center; gap: 10px; } .cu-gnote .btn { margin-left: auto; flex: none; }

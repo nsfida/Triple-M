@@ -56,6 +56,10 @@ const STEPS_WA = `Steps to Transfer Black Points:
 6. Select Fine No. {{fine_no}}
 7. Proceed to Transfer Black Points
 8. Complete the process.`;
+// v80: vehicle registration expiry (soonest first) — the fines must be cleared before the renewal
+const regCell = d => { if (!d) return '<span class="muted">—</span>'; const days = Math.round((new Date(String(d).slice(0, 10) + 'T12:00:00') - new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00')) / 864e5);
+  const [y, m, dd] = String(d).slice(0, 10).split('-');
+  return `<span class="mono">${dd}/${m}/${y}</span><span class="tr-sub"><span class="chip sm ${days < 0 ? 't-rose' : days <= 30 ? 't-amber' : 't-slate plain'}">${days < 0 ? `expired ${-days} d` : days === 0 ? 'expires today' : `in ${days} d`}</span></span>`; };
 const DEFAULTS = {
   np: {
     days: [0, 3, 7, 14],
@@ -281,6 +285,7 @@ function render(el) {
     { key: 'fine_at', label: 'Date & time', html: r => `<span class="mono">${dmyhm(r.fine_at) || esc(r.fine_when)}</span>`, get: r => r.fine_at || '' },
     { key: 'ticket_no', label: 'Fine No.', html: r => `<b class="mono">${esc(r.ticket_no)}</b><span class="tr-sub">${esc(r.source)}</span>` },
     { key: 'plate', label: 'Plate', html: r => `<span class="tr-plate">${esc(r.plate_code)} ${esc(r.plate_no)}</span><span class="tr-sub">${esc(r.vehicle || r.plate_category || '')}</span>`, get: r => `${r.plate_code} ${r.plate_no}` },
+    { key: 'reg_expiry', label: 'Registration', html: r => regCell(r.reg_expiry), get: r => r.reg_expiry || '9999-12-31' },
     { key: 'offense', label: 'Violation', html: r => `<span class="tr-clip" title="${esc(r.offense)}">${esc(r.offense)}</span><span class="tr-sub">AED ${money(r.report_fee)}</span>` },
     { key: 'customer_name', label: 'Renter · contact', html: r => `<span class="tr-name">${esc(r.customer_name || '—')}</span><span class="tr-sub">${esc([r.mobile, r.email].filter(Boolean).join(' · ') || 'no contact details')}</span>`, get: r => r.customer_name || '' },
     { key: 'contract_no', label: 'Rental', html: r => `<span class="mono">${esc(r.agreement_no || (r.contract_no ? 'CN ' + r.contract_no : '—'))}</span><span class="tr-sub"><span class="chip sm ${STATE[r.state][1]}" title="${esc(STATE[r.state][2])}">${STATE[r.state][0]}</span></span>`, get: r => r.agreement_no || r.contract_no || '' },
@@ -290,7 +295,7 @@ function render(el) {
   ];
   const bulk = edit ? `<button class="btn btn-xs btn-primary" data-nb="email">Prepare e-mails</button><button class="btn btn-xs" data-nb="transferred">Mark transfer done</button><button class="btn btn-xs" data-nb="verify">Confirm renter</button><button class="btn btn-xs" data-nb="stop">Stop reminders</button><button class="btn btn-xs" data-nb="resume">Resume reminders</button>` : '';
   const t = new DataTable($('#npTable', el), { title: 'Non-Payable Fines', exportName: 'non_payable_fines', rowKey: r => r.id, selectable: edit, bulk, pageSize: 50, psKey: 'tr_ps',
-    sort: { key: 'fine_at', dir: 'desc' }, columns: cols, onRowClick: r => open(r.id), emptyText: rows.length ? 'Nothing matches the filters.' : 'No non-payable fines — every fine of the latest report has Ticket Status Yes.', canExport: !!ST.can.export, search: false });
+    sort: { key: 'reg_expiry', dir: 'asc' }, prefKey: 'tr-np-v80', columns: cols, onRowClick: r => open(r.id), emptyText: rows.length ? 'Nothing matches the filters.' : 'No non-payable fines — every fine of the latest report has Ticket Status Yes.', canExport: !!ST.can.export, search: false });
   t.setRows(filtered());
   ST.table = t;
   $$('[data-stage]', el).forEach(k => { k.classList.toggle('on', k.dataset.stage === f.kpi); });
@@ -891,7 +896,7 @@ async function form(r) {
         await save(true);
         const J = await A().pdfLib(); await Libs.load('pdflib');
         const get = async u => { const x = await fetch(u); if (!x.ok) throw new Error('Could not load ' + u); return x.arrayBuffer(); };
-        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=79`), get('../rentals/fonts/pcr-arabic.ttf?v=79'), get('fonts/pcr-arabic-bold.ttf?v=79')]);
+        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=80`), get('../rentals/fonts/pcr-arabic.ttf?v=80'), get('fonts/pcr-arabic-bold.ttf?v=80')]);
         return T.fill(kind, d, { jsPDF: J, PDFLib: global.PDFLib, blank, fontReg, fontBold });
       };
       $('#npFSave', m).onclick = async () => { try { await save(); } catch (e) { Toast.err(e.message); } };

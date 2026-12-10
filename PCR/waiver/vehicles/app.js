@@ -113,7 +113,7 @@ const can = (area, action) => PCR.Perms.can(State.user, area, action || 'view');
 /** Which permission area a vehicle field belongs to */
 const fieldArea = k => /^salik/.test(k) ? 'vc.salik' : (/^rate/.test(k) || ['deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate', 'insurance_excess'].includes(k)) ? 'vc.rates' : /^reg/.test(k) ? 'vc.registrations' : 'vc.fleet';
 const canField = k => can(fieldArea(k), 'edit');
-const VIEW_AREA = { dashboard: 'vc.dashboard', fleet: 'vc.fleet', registrations: 'vc.registrations', salik: 'vc.salik', rates: 'vc.rates',
+const VIEW_AREA = { dashboard: 'vc.dashboard', fleet: 'vc.fleet', summary: 'vc.fleet', registrations: 'vc.registrations', salik: 'vc.salik', rates: 'vc.rates',
   workorders: 'vc.workorders', import: 'vc.import', reports: 'vc.reports', activity: 'vc.activity', settings: 'vc.settings' };
 const viewAllowed = v => v === 'import' ? (can('vc.import', 'import') || can('vc.salik', 'import') || can('vc.registrations', 'import')) : can(VIEW_AREA[v]);
 const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1000, currency: 'AED', vat_rate: 5, passing_free_renewals: 2, passing_every_year_brands: 'KAIYI' }, State.settings.general || {});
@@ -454,6 +454,7 @@ function readForm(box, orig) {
 const VIEW_META = {
   dashboard:     ['Dashboard', 'Fleet at a glance: status, registrations, fines and maintenance'],
   fleet:         ['Vehicles', 'Every vehicle in the fleet · click a row for the full vehicle panel'],
+  summary:       ['Fines summary', 'One row per vehicle: registration, traffic fines, non-payable, not matched to a rental, unpaid'],
   registrations: ['Registrations', 'RTA registration expiry, insurance, mortgage and traffic fines'],
   salik:         ['Salik tags', 'Salik tag ID for every vehicle'],
   rates:         ['Rental rates', 'Daily, weekly and monthly rates — per model or per vehicle'],
@@ -1661,6 +1662,57 @@ const Reg = {
   monthLabel(key) { const [y, m] = key.split('-').map(Number); return `${MONTHS_LONG[m - 1]} ${y}`; },
   relLabel(key) { const now = this.monthKey(new Date()); return key === now ? 'This month' : key === this.shiftMonth(now, -1) ? 'Previous month' : key === this.shiftMonth(now, 1) ? 'Next month' : ''; },
   inMonth(v, key) { return !!v.reg_expiry_date && U.isoDate(v.reg_expiry_date).slice(0, 7) === key; }
+};
+
+/* ---------- v80: fines summary — one row per vehicle, data from Traffic Fines, rentals and the fleet ---------- */
+Views.summary = {
+  f: 'fines',
+  build(el) {
+    el.innerHTML = `<div class="kpis vs-kpis" id="vsKpis"></div><div class="filter-chips vs-chips" id="vsChips"></div><div id="vsTable"></div>
+      <p class="muted small vs-note">Fines: every fine on the vehicle from all Traffic Fines imports. <b>No contract</b>: not matched to any rental (PRS or Caryaati) — e.g. driven by a company driver. <b>Non-payable</b>: listed by Dubai Police as non-payable (black points transfer). <b>Unpaid</b>: not paid yet.</p>`;
+    this.t = new DataTable($('#vsTable', el), {
+      title: 'Vehicle fines summary', exportName: 'vehicle_fines_summary', rowKey: r => r.id, sort: { key: 'reg_expiry_date', dir: 'asc' }, pageSize: 100, psKey: 'vc_vs_ps', canExport: can('vc.reports', 'export') || can('vc.fleet', 'export'),
+      columns: [
+        { key: 'sr', label: 'SR', align: 'right', numeric: true, html: r => `<span class="muted">${r.sr}</span>` },
+        { key: 'plate', label: 'Vehicle', get: v => `${v.plate} · ${V.title(v)}`, sortGet: v => (v.plate_code || '') + String(v.plate_no || '').padStart(8, '0'), xlabel: 'Plate',
+          html: v => `${R.plate(v)}<span class="cell-sub">${U.esc(V.name(v))}${v.model_year ? ' ' + v.model_year : ''}</span>` },
+        FleetCols.reg,
+        { key: 'chassis_no', label: 'Chassis', html: r => r.chassis_no ? `<span class="mono small">${U.esc(r.chassis_no)}</span>` : '<span class="muted">—</span>' },
+        { key: 'status', label: 'Current status', get: r => (STATUS[r.status] ? STATUS[r.status].label : r.status) + (r.rental ? ' · ' + r.rental.agreement_no : ''), html: r => `${R.status(r.status, true)}${r.rental ? `<span class="cell-sub">${U.esc(r.rental.agreement_no)} · ${U.esc(r.rental.customer || '')}</span>` : ''}` },
+        { key: 'fines', label: 'Fines', align: 'right', numeric: true, html: r => r.fines ? `<b>${U.int(r.fines)}</b>` : '<span class="muted">0</span>' },
+        { key: 'amount', label: 'Amount', align: 'right', type: 'num', numeric: true, sum: true, html: r => +r.amount ? `<span class="amt">${U.money(r.amount)}</span>` : '<span class="muted">—</span>' },
+        { key: 'nonpayable', label: 'Non-payable', align: 'right', numeric: true, html: r => r.nonpayable ? `<span class="chip sm t-violet">${r.nonpayable}</span>` : '<span class="muted">0</span>' },
+        { key: 'no_contract', label: 'No contract', align: 'right', numeric: true, html: r => r.no_contract ? `<span class="chip sm t-amber" title="${r.no_contract_unpaid} unpaid">${r.no_contract}</span>` : '<span class="muted">0</span>' },
+        { key: 'unpaid', label: 'Unpaid', align: 'right', numeric: true, html: r => r.unpaid ? `<b style="color:var(--rose)">${U.int(r.unpaid)}</b><span class="cell-sub">AED ${U.money(r.unpaid_amount)}</span>` : '<span class="muted">0</span>' },
+        { key: 'unpaid_amount', label: 'Unpaid amount', type: 'num', hidden: true },
+        { key: 'salik_unpaid', label: 'Salik unpaid', hidden: true, align: 'right', numeric: true, html: r => r.salik_unpaid ? U.int(r.salik_unpaid) : '<span class="muted">0</span>' }],
+      onRowClick: r => Drawer.open(r.id), emptyText: 'No vehicle matches.'
+    });
+    $('#vsChips', el).addEventListener('click', e => { const c = e.target.closest('[data-vs]'); if (!c) return; this.f = c.dataset.vs; this.paint(el); });
+  },
+  async update(el) {
+    if (!this.rows) $('#vsKpis', el).innerHTML = '<div class="card kpi"><div class="skeleton" style="height:46px"></div></div>'.repeat(5);
+    try { const r = await API.call('vc_fines_summary', {}); this.rows = r.rows || []; this.at = r.at; }
+    catch (e) { $('#vsKpis', el).innerHTML = `<div class="card empty-state" style="grid-column:1/-1"><h3>Could not load</h3><p>${U.esc(/Could not find|does not exist|schema cache/i.test(e.message) ? 'Run migrations/SQL_052.sql in Supabase, then reload.' : e.message)}</p></div>`; return; }
+    const by = new Map(State.vehicles.map(v => [v.id, v]));
+    this.rows = this.rows.map((x, i) => { const base = by.get(x.id) || V.enrich(Object.assign({}, x, { reg_expiry_date: x.reg_expiry })), { status, ...rest } = x;
+      return Object.assign({}, base, rest, { status: base.status || status, reg_expiry_date: x.reg_expiry, sr: i + 1 }); });
+    const b = $('#nav [data-badge="summary"]'); if (b) { const n = this.rows.filter(x => x.no_contract_unpaid).length; b.textContent = n || ''; b.title = n ? `${n} vehicle(s) with unpaid fines not matched to a rental` : ''; }
+    this.paint(el);
+  },
+  paint(el) {
+    const R0 = this.rows || [], sum = k => R0.reduce((t, x) => t + Number(x[k] || 0), 0), soon = x => x.reg_expiry && (new Date(x.reg_expiry) - new Date()) / 864e5 <= gen().reg_alert_days;
+    const F = { all: ['All vehicles', () => true], fines: ['With fines', x => x.fines > 0], unpaid: ['Unpaid', x => x.unpaid > 0], nocon: ['No contract', x => x.no_contract > 0], np: ['Non-payable', x => x.nonpayable > 0], reg: [`Registration ≤ ${gen().reg_alert_days} days`, x => soon(x) && x.fines > 0] };
+    if (!F[this.f]) this.f = 'fines';
+    $('#vsKpis', el).innerHTML = [
+      Views.dashboard.kpi('t-orange', 'receipt', 'Total fines', U.int(sum('fines')), `${U.plural(R0.filter(x => x.fines).length, 'vehicle')}`),
+      Views.dashboard.kpi('t-rose', 'coins', 'Amount', `<small>AED</small>${U.compact(sum('amount'))}`, `unpaid AED ${U.money(sum('unpaid_amount'))}`),
+      Views.dashboard.kpi('t-violet', 'alert', 'Non-payable', U.int(sum('nonpayable')), 'black points to transfer'),
+      Views.dashboard.kpi('t-amber', 'users', 'No contract', U.int(sum('no_contract')), `${U.int(sum('no_contract_unpaid'))} unpaid · not matched to a rental`),
+      Views.dashboard.kpi('t-sky', 'clock', 'Unpaid fines', U.int(sum('unpaid')), `${U.plural(R0.filter(x => x.unpaid).length, 'vehicle')}`)].join('');
+    $('#vsChips', el).innerHTML = Object.entries(F).map(([k, [l, fn]]) => `<button class="fchip ${this.f === k ? 'active' : ''}" data-vs="${k}">${l}<i>${U.int(R0.filter(fn).length)}</i></button>`).join('');
+    this.t.setRows(R0.filter(F[this.f][1]).map((x, i) => Object.assign(x, { sr: i + 1 })));   // SR follows the list shown (registration expiry, soonest first)
+  }
 };
 
 Views.registrations = {
