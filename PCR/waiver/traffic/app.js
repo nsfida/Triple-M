@@ -223,6 +223,50 @@ function replaceRows(kind, list) {
 }
 
 /* ================================ import ================================ */
+// (v76) progress of a long import: one card with each step (reading, checking, saving…, billing, reconciliation)
+const Prog = {
+  on: false,
+  show(title) {
+    let el = $('#trProg');
+    if (!el) { el = document.createElement('div'); el.id = 'trProg'; el.className = 'tr-prog'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+    el.innerHTML = `<div class="tr-prog-h"><span class="tr-spin"></span><b>${esc(title)}</b></div><ol class="tr-prog-steps"></ol>`;
+    el.hidden = false; this.on = true; this.el = el;
+    const b = $('#importBtn'); if (b) b.disabled = true;
+  },
+  step(key, label, done, total) {
+    if (!this.on) return;
+    const ol = $('.tr-prog-steps', this.el);
+    let li = ol.querySelector(`[data-k="${key}"]`);
+    if (!li) { $$('li.run', ol).forEach(x => { x.classList.remove('run'); x.classList.add('ok'); }); li = document.createElement('li'); li.dataset.k = key; li.className = 'run'; ol.appendChild(li); }
+    const pct = total ? Math.min(100, Math.round(done / total * 100)) : null;
+    li.innerHTML = `<span class="tr-prog-l">${esc(label)}${total ? ` <small>${done.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}</small>` : ''}</span>${pct != null ? `<span class="tr-prog-bar"><i style="width:${pct}%"></i></span>` : ''}`;
+  },
+  done(key) { if (!this.on) return; const li = $(`.tr-prog-steps [data-k="${key}"]`, this.el); if (li) { li.classList.remove('run'); li.classList.add('ok'); } },
+  fail(msg) { if (!this.on) return; const li = $('.tr-prog-steps li.run', this.el); if (li) { li.classList.remove('run'); li.classList.add('bad'); } },
+  hide() { this.on = false; const el = $('#trProg'); if (el) el.hidden = true; const b = $('#importBtn'); if (b) b.disabled = false; }
+};
+const tick = () => new Promise(r => setTimeout(r, 30));     // let the page paint before heavy work
+const isTimeout = e => /statement timeout|canceling statement/i.test((e && e.message) || '');
+// send rows in parts; a part the server could not finish in time (nothing of it was saved) is sent again in smaller parts
+async function inParts(list, size, call, onDone) {
+  let i = 0, sz = size;
+  while (i < list.length) {
+    const part = list.slice(i, i + sz);
+    try { await call(part); i += part.length; if (onDone) onDone(i); }
+    catch (e) { if (isTimeout(e) && sz > 20) { sz = Math.max(20, Math.floor(sz / 2)); continue; } throw e; }
+  }
+}
+// billing in steps (the database bills at most 25 rentals per call)
+async function processAll(kind, imp) {
+  let pr = null; const billed = [];
+  for (let k = 0; k < 60; k++) {
+    pr = await API.call('tr_process', { p_kind: kind, p_import: imp });
+    billed.push(...(pr.billed || []));
+    Prog.step('bill', billed.length ? `Billing to rental accounts… ${billed.length} done` : 'Billing to rental accounts');
+    if (kind !== 'fines' || (pr.billed || []).length < 25) break;
+  }
+  return Object.assign({}, pr, { billed });
+}
 // (v75) one upload for both fine reports: the Dubai Police report and / or the Caryaati fines report, in any order.
 // Dubai Police first (fines, Ticket Status, matching), then Caryaati (contract / customer of each fine number), then the
 // billing run, then — only for a complete Dubai Police report and after a confirmation — fines no longer listed.
@@ -231,11 +275,15 @@ async function importFiles(files) {
   if (!files.length) return;
   if (S.kind !== 'fines') { if (files.length > 1) Toast.warn('One Salik report at a time — the first file is imported.'); return importFile(files[0]); }
   if (!can('tr.fines', 'import')) return Toast.err('You cannot import here.');
+  if (Prog.on) return Toast.warn('An import is already running.');
+  let started = false;
   try {
-    await xlsx();
+    Prog.show(files.length > 1 ? `Importing ${files.length} reports` : 'Importing the report');
+    Prog.step('lib', 'Loading the Excel reader'); await xlsx(); Prog.done('lib');
     let dp = null, cy = null; const other = [];
-    for (const f of files) {
-      const wb = XL.read(await f.arrayBuffer(), { type: 'array' });
+    for (const [n, f] of files.entries()) {
+      Prog.step('read' + n, `Reading ${f.name}`); await tick();
+      const wb = XL.read(await f.arrayBuffer(), { type: 'array' }); Prog.done('read' + n);
       if (isDpReport(wb)) { if (dp) throw new Error('Two Dubai Police reports were chosen — import one at a time.'); dp = { file: f, ...parseFines(wb) }; continue; }
       const rows = parseCaryaatiFines(wb);
       if (rows.length) { if (cy) throw new Error('Two Caryaati fines reports were chosen — import one at a time.'); cy = { file: f, rows }; continue; }
@@ -245,47 +293,61 @@ async function importFiles(files) {
     if (dp && !dp.list.length) throw new Error('No fines found in the Dubai Police report. The file must have a “Ticket Number” column.');
     let prev = [];
     if (dp) {
-      setPageSub('Checking the fines…');
-      for (let i = 0; i < dp.list.length; i += 400) prev = prev.concat(await API.call('tr_fines_preview', { p_rows: dp.list.slice(i, i + 400) }) || []);
-      setPageSub(VIEWS.fines[1]);
+      Prog.step('chk', 'Checking the fines (new, known, customer)', 0, dp.list.length);
+      await inParts(dp.list, 200, async part => { prev = prev.concat(await API.call('tr_fines_preview', { p_rows: part }) || []); }, n => Prog.step('chk', 'Checking the fines (new, known, customer)', n, dp.list.length));
+      Prog.done('chk');
     }
+    Prog.hide();
     const choice = await finesPreview(prev, dp, cy);
     if (!choice) return;
+    started = true;
+    Prog.show('Importing — keep this page open');
+    const viewEl = $('#view-' + (S.view === 'fines-np' ? 'np' : 'fines')); if (viewEl) viewEl.innerHTML = skeleton();
     const res = { n: { new: 0, known: 0, changed_after_invoice: 0, to_payable: 0, to_nonpayable: 0, listed_again: 0 }, imp: null, cy: null, pr: null, rec: null, complete: choice.complete };
     if (dp) {
-      for (let i = 0; i < dp.list.length; i += 400) {
-        const r = await API.call('tr_fines_import', { p_rows: dp.list.slice(i, i + 400), p_file: dp.file.name, p_import: res.imp, p_info: res.imp ? {} : Object.assign({}, dp.info, { confirmedComplete: !!choice.complete }) });
+      const lbl = 'Saving the Dubai Police fines and matching them to the rentals';
+      Prog.step('dp', lbl, 0, dp.list.length);
+      await inParts(dp.list, 150, async part => {
+        const r = await API.call('tr_fines_import', { p_rows: part, p_file: dp.file.name, p_import: res.imp, p_info: res.imp ? {} : Object.assign({}, dp.info, { confirmedComplete: !!choice.complete }) });
         res.imp = r.import_id; ['new', 'known', 'changed_after_invoice', 'to_payable', 'to_nonpayable', 'listed_again'].forEach(k => { res.n[k] += Number(r[k] || 0); });
-        setPageSub(`Importing… ${Math.min(i + 400, dp.list.length)} / ${dp.list.length}`);
-      }
+      }, n => Prog.step('dp', lbl, n, dp.list.length));
+      Prog.done('dp');
     }
     if (cy) {
       let cimp = null; const tot = { new: 0, known: 0, invoice_numbers: 0, fines_found: 0 };
-      for (let i = 0; i < cy.rows.length; i += 400) {
-        const r = await API.call('tr_fines_caryaati_import', { p_rows: cy.rows.slice(i, i + 400), p_file: cy.file.name, p_import: cimp });
+      Prog.step('cy', 'Saving the Caryaati fines report', 0, cy.rows.length);
+      await inParts(cy.rows, 300, async part => {
+        const r = await API.call('tr_fines_caryaati_import', { p_rows: part, p_file: cy.file.name, p_import: cimp });
         cimp = r.import_id; Object.keys(tot).forEach(k => { tot[k] += Number(r[k] || 0); });
-        setPageSub(`Caryaati report… ${Math.min(i + 400, cy.rows.length)} / ${cy.rows.length}`);
-      }
+      }, n => Prog.step('cy', 'Saving the Caryaati fines report', n, cy.rows.length));
+      Prog.done('cy');
       res.cy = Object.assign(tot, { rows: cy.rows.length, file: cy.file.name });
     }
     if (dp) {
-      setPageSub('Billing to the customer accounts…');
-      try { res.pr = await API.call('tr_process', { p_kind: 'fines', p_import: res.imp }); } catch (e) { Toast.err('Imported, but not billed: ' + e.message, 'Use “Match again” to bill them.'); }
-      try { res.rec = await API.call('tr_fines_reconcile', { p_import: res.imp, p_apply: false, p_confirm: false }); } catch (e) { res.rec = { complete: false, reasons: [e.message], to_clear: [] }; }
+      Prog.step('bill', 'Billing to rental accounts');
+      try { res.pr = await processAll('fines', res.imp); Prog.done('bill'); } catch (e) { Prog.fail(); Toast.err('Imported, but not billed: ' + e.message, 'Use “Match again” to bill them.'); }
+      Prog.step('rec', 'Checking which fines are no longer in the report');
+      try { res.rec = await API.call('tr_fines_reconcile', { p_import: res.imp, p_apply: false, p_confirm: false }); Prog.done('rec'); } catch (e) { Prog.fail(); res.rec = { complete: false, reasons: [e.message], to_clear: [] }; }
     }
-    await refresh();
-    if (global.TrNP) global.TrNP.invalidate();
+    Prog.step('load', 'Loading the lists'); if (global.TrNP) global.TrNP.invalidate();
+    await refresh(); Prog.hide();
     processResult('fines', res.n, res.pr, res);
-  } catch (e) { Toast.err(e.message); }
+  } catch (e) {
+    Prog.fail(); Prog.hide();
+    Toast.err(isTimeout(e) ? 'The server took too long for one step of the import.' : e.message, started ? 'What was saved before this step is kept — import the same files again to finish (nothing is doubled).' : '');
+    if (started) { if (global.TrNP) global.TrNP.invalidate(); refresh().catch(() => null); }
+  }
 }
 async function importFile(file) {
   const kind = S.kind;
   if (kind === 'fines') return importFiles([file]);
   if (!can(AREA[kind], 'import')) return Toast.err('You cannot import here.');
   try {
+    Prog.show('Reading the Salik report'); Prog.step('read', `Reading ${file.name}`); await tick();
     await xlsx();
     const wb = XL.read(await file.arrayBuffer(), { type: 'array' });
     const { list, info, problems } = parseSalik(wb);
+    Prog.hide();
     if (!list.length) throw new Error('No Salik trips found. The file must have a “Transaction ID” column.');
     const ids = list.map(r => r.txn_id);
     const dups = ids.length - new Set(ids).size;
@@ -296,17 +358,17 @@ async function importFile(file) {
     const ok = await Modal.confirm(`Import ${list.length} ${KIND_WORD[kind][list.length === 1 ? 0 : 1]}?`, `${head} Trips already imported are recognised by their number and are not added or charged again. Each new trip goes to the rental of that car at that moment and is billed to that customer's account.`, 'Import and bill');
     if (!ok) return;
     let imp = null, n = { new: 0, known: 0, changed_after_invoice: 0 };
-    for (let i = 0; i < list.length; i += 400) {
-      const chunk = list.slice(i, i + 400);
+    Prog.show('Importing the Salik report — keep this page open');
+    Prog.step('sk', 'Saving the trips and matching them to the rentals', 0, list.length);
+    await inParts(list, 300, async chunk => {
       const r = await API.call('tr_salik_import', { p_rows: chunk, p_file: file.name, p_import: imp, p_info: imp ? {} : info });
       imp = r.import_id; n.new += r.new; n.known += r.known; n.changed_after_invoice += r.changed_after_invoice || 0;
-      setPageSub(`Importing… ${Math.min(i + 400, list.length)} / ${list.length}`);
-    }
-    setPageSub('Billing to the customer accounts…');
-    let pr = null; try { pr = await API.call('tr_process', { p_kind: kind, p_import: imp }); } catch (e) { Toast.err('Imported, but not billed: ' + e.message, 'Use “Match again” to bill them.'); }
-    await refresh();
+    }, k => Prog.step('sk', 'Saving the trips and matching them to the rentals', k, list.length));
+    Prog.step('bill', 'Billing to rental accounts');
+    let pr = null; try { pr = await processAll(kind, imp); } catch (e) { Prog.fail(); Toast.err('Imported, but not billed: ' + e.message, 'Use “Match again” to bill them.'); }
+    Prog.step('load', 'Loading the lists'); await refresh(); Prog.hide();
     processResult(kind, n, pr);
-  } catch (e) { Toast.err(e.message); }
+  } catch (e) { Prog.fail(); Prog.hide(); Toast.err(isTimeout(e) ? 'The server took too long for one step of the import.' : e.message, isTimeout(e) ? 'Import the same file again to finish — nothing is doubled.' : ''); }
 }
 
 // the reports before importing: new payable fines with their charge and customer, non-payable fines (black points),
@@ -535,9 +597,15 @@ function renderList(el, kind) {
     const sv = e.target.closest('[data-svc]'); if (sv) { S.svc = sv.dataset.svc; renderList(el, kind); return; }
     const a = e.target.closest('[data-act]');
     if (a && a.dataset.act === 'rematch') {
-      try { const r = await API.call('tr_rematch_all', { p_kind: kind }); let pr = null; try { pr = await API.call('tr_process', { p_kind: kind }); } catch (e2) { /* billing needs the permission */ } await load(kind, true); renderList(el, kind);
+      if (Prog.on) return;
+      try {
+        Prog.show('Matching again'); const r = { checked: 0 }; let after = 0;
+        for (let k = 0; k < 200; k++) { const x = await API.call('tr_rematch_step', { p_kind: kind, p_after: after, p_limit: 300 }); r.checked += x.checked; Prog.step('m', 'Matching to the rentals… ' + r.checked + ' checked'); if (x.done || !x.last_id) break; after = x.last_id; }
+        Prog.done('m'); Prog.step('bill', 'Billing to rental accounts');
+        let pr = null; try { pr = await processAll(kind, null); } catch (e2) { /* billing needs the permission */ }
+        Prog.step('load', 'Loading the list'); el.innerHTML = skeleton(); await load(kind, true); Prog.hide(); renderList(el, kind);
         const b = pr ? pr.billed.reduce((t, x) => t + Number(x.count), 0) : 0; Toast.ok(`${r.checked} record(s) checked again.`, `${b ? `${b} billed to ${pr.billed.length} rental account(s). ` : ''}${(S.data[kind] || []).filter(x => x.status === 'review').length} still in Review.`); }
-      catch (err) { Toast.err(err.message); }
+      catch (err) { Prog.hide(); Toast.err(isTimeout(err) ? 'The server took too long — press Match again once more (it continues).' : err.message); }
     }
   };
   el.onchange = async e => {

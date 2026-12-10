@@ -161,3 +161,22 @@
 .tr-pv-off:has(.tr-clamp) { min-width: 230px; max-width: 300px; }
 #view-np .tr-clip { max-width: 200px; }
 .np-f:not(.miss) > span em { display: none; }
+
+/* ---------- v76 · import progress ---------- */
+.tr-prog { position: fixed; top: 72px; right: 24px; z-index: 60; width: min(420px, calc(100vw - 32px)); padding: 14px 16px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg, 0 12px 32px rgba(0,0,0,.18)); }
+.tr-prog[hidden] { display: none; }
+.tr-prog-h { display: flex; align-items: center; gap: 10px; font-size: 13.5px; margin-bottom: 8px; }
+.tr-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--brand) 25%, transparent); border-top-color: var(--brand); animation: trspin .8s linear infinite; flex: none; }
+@keyframes trspin { to { transform: rotate(360deg); } }
+.tr-prog-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 12.5px; }
+.tr-prog-steps li { display: grid; gap: 4px; padding-left: 20px; position: relative; color: var(--muted); }
+.tr-prog-steps li::before { content: ''; position: absolute; left: 2px; top: 4px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--border-2, #cbd5e1); }
+.tr-prog-steps li.run { color: var(--text); font-weight: 600; }
+.tr-prog-steps li.run::before { border-color: var(--brand); border-top-color: transparent; animation: trspin .8s linear infinite; }
+.tr-prog-steps li.ok::before { border-color: #16a34a; background: #16a34a; }
+.tr-prog-steps li.bad { color: #e11d48; } .tr-prog-steps li.bad::before { border-color: #e11d48; background: #e11d48; }
+.tr-prog-l small { color: var(--muted); font-weight: 500; margin-left: 4px; }
+.tr-prog-bar { height: 5px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.tr-prog-bar i { display: block; height: 100%; background: var(--brand); border-radius: 99px; transition: width .25s; }
+@media (max-width: 640px) { .tr-prog { top: auto; bottom: 16px; right: 16px; } }
