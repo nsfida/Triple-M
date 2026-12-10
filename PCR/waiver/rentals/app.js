@@ -306,7 +306,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=81', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=82', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download
 function pdfModal(title, sub, make, file, extra = '') {
@@ -526,7 +526,7 @@ async function exchangeForm(a) {
   const OLD_ST = [['available', 'Available'], ['maintenance', 'Maintenance'], ['accident', 'Accident'], ['confiscated', 'Confiscated'], ['stolen', 'Stolen'], ['total_loss', 'Total loss'], ['sold', 'Sold'], ['inactive', 'Inactive']];
   let nv = null;
   const dr = Panel.open(Panel.head(`Exchange vehicle · ${esc(a.agreement_no)}`, `${esc(a.customer.name)} · now <span class="ra-plate">${esc(a.vehicle.plate)}</span>${esc([a.vehicle.make, a.vehicle.model].join(' '))}`, '', 'refresh') + `<div class="dr-body ra-form">
-    <div class="panel"><h4>${icon('clock')}When &amp; why</h4><div class="ra-grid2"><label class="field"><span>Exchange date &amp; time</span><input class="input" type="datetime-local" name="at" value="${now}"></label><label class="field"><span>Reason</span><input class="input" name="reason" placeholder="e.g. AC not cooling, accident, customer request"></label></div></div>
+    <div class="panel"><h4>${icon('clock')}When &amp; why</h4><div class="ra-grid2"><label class="field"><span>Exchange date &amp; time</span><input class="input" type="datetime-local" name="at" value="${now}"><small>Any time. The rental still ends ${dmyhm(a.close_at)} — an exchange never changes it.</small></label><label class="field"><span>Reason</span><input class="input" name="reason" placeholder="e.g. AC not cooling, accident, customer request"></label></div></div>
     <div class="panel"><h4>${icon('lock')}Returned vehicle · <span class="ra-plate">${esc(a.vehicle.plate)}</span></h4><div class="ra-grid3">
       <label class="field"><span>Closing km</span><input class="input" type="number" name="old_km_in" placeholder="opened at ${a.km_out ?? ''}"></label><label class="field"><span>Closing fuel</span><select class="select" name="old_fuel_in">${fuelOpts(a.fuel_out ?? 100)}</select></label>
       <label class="field"><span>Status after the exchange</span><select class="select" name="old_status">${OLD_ST.map(s => `<option value="${s[0]}">${s[1]}</option>`).join('')}</select></label></div>
@@ -1857,14 +1857,13 @@ async function finalizeRes(r) {
   const dr = Panel.open(Panel.head(`Finalise ${esc(r.contract_no || r.res_no)}`, `${esc(r.customer.name)} · <span class="ra-plate">${esc(r.vehicle.plate)}</span>${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))}`,
     '<span class="chip t-indigo plain">reservation → rental</span>', 'check') + `<div class="dr-body ra-form fz">
     <section class="panel"><h4>${icon('key')}Handover</h4>
-      <div class="ra-grid3"><label class="field"><span>Handover date &amp; time</span><input class="input" type="datetime-local" name="handover_at" value="${String(r.handover_at || r.open_at).slice(0, 16)}"><small>Booked for ${dmyhm(r.open_at)} — change it if the car went out at another time.</small></label>
-        <label class="field"><span>Mileage out (km)</span><input class="input mono" type="number" name="km_out" value="${r.km_out ?? ''}"></label>
+      <div class="ra-grid2"><label class="field"><span>Mileage out (km)</span><input class="input mono" type="number" name="km_out" value="${r.km_out ?? ''}"></label>
         <label class="field"><span>Fuel out</span><select class="select" name="fuel_out">${fuelOpts(r.fuel_out ?? 100)}</select></label></div>
       <div data-fzg>${genderAsk(cust)}</div>
       ${hoDone(r.handover) < HO_CHECKS.length ? `<small class="muted">Handover checklist: ${hoDone(r.handover)} of ${HO_CHECKS.length} done.</small>` : ''}</section>
     <section class="panel"><h4>${icon('clock')}Rental</h4>
       <div class="ra-grid2"><label class="field"><span>From</span><input class="input" type="datetime-local" data-fzf="open_at" value="${F.open_at}"></label>
-        <label class="field"><span>To</span><input class="input" type="datetime-local" data-fzf="close_at" value="${F.close_at}"></label></div>
+        <label class="field"><span>To (date)</span><input class="input" type="date" data-fzto value="${F.close_at.slice(0, 10)}"><small data-fztime>Ends at ${esc(F.open_at.slice(11, 16))}, the same time as From</small></label></div>
       <div class="ra-grid3"><label class="field"><span>Rate per</span><select class="select" data-fzf="rate_basis" ${rateOk ? '' : 'disabled'}>${['day', 'week', 'month'].map(b => `<option ${F.rate_basis === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
         <label class="field"><span>Agreed rate (AED, excl. VAT)</span><input class="input mono" type="number" step="0.01" data-fzf="rate" value="${F.rate}" ${rateOk ? '' : 'readonly'}>${rateOk ? '' : '<small>Only authorised users change the rate.</small>'}</label>
         <label class="field"><span>Security deposit (AED)</span><input class="input mono" type="number" step="0.01" min="0" data-fzf="deposit" value="${F.deposit}"><small data-fzdep></small></label></div></section>
@@ -1889,7 +1888,10 @@ async function finalizeRes(r) {
   };
   const paintEx = () => { $('[data-fzx]', dr).innerHTML = extrasHtml(); paintSum(); };
   dr.oninput = e => { const t = e.target, d = t.dataset;
-    if (d.fzf) { F[d.fzf] = ['rate', 'deposit'].includes(d.fzf) ? Number(t.value || 0) : t.value; paintSum(); }
+    if (d.fzf) { F[d.fzf] = ['rate', 'deposit'].includes(d.fzf) ? Number(t.value || 0) : t.value;
+      if (d.fzf === 'open_at' && /T\d\d:\d\d/.test(F.open_at)) { F.close_at = F.close_at.slice(0, 10) + 'T' + F.open_at.slice(11, 16); const h = $('[data-fztime]', dr); if (h) h.textContent = `Ends at ${F.open_at.slice(11, 16)}, the same time as From`; }
+      paintSum(); }
+    if (t.matches('[data-fzto]')) { if (/^\d{4}-\d\d-\d\d$/.test(t.value)) { F.close_at = t.value + 'T' + F.open_at.slice(11, 16); paintSum(); } }
     if (d.fzl != null) { F.extras[+d.fzl].label = t.value; paintSum(); }
     if (d.fza != null) { F.extras[+d.fza].amount = t.value === '' ? '' : Number(t.value); paintSum(); }
     if (d.fzp) { if (d.fzp === 'card_last4') t.value = t.value.replace(/\D/g, '').slice(0, 4); F[d.fzp] = t.value; if (d.fzp === 'rentAmt' || d.fzp === 'depAmt') F.payTouched = true; } };
@@ -1911,7 +1913,7 @@ async function finalizeRes(r) {
     if (!F.open_at || !F.close_at || F.close_at <= F.open_at) return Toast.warn('The “To” date must be after “From”.');
     if (!(Number(F.rate) > 0)) return Toast.warn('Enter the agreed rate.');
     if (F.extras.some(x => Number(x.amount) && !String(x.label || '').trim())) return Toast.warn('Give each extra a name (what it is for).');
-    const ho = nm('handover_at').value, km = nm('km_out').value, fuel = Number(nm('fuel_out').value);
+    const ho = F.open_at, km = nm('km_out').value, fuel = Number(nm('fuel_out').value);   // handed over at the rental start (From)
     let pay = null;
     if (F.pay) {
       const ra = r2(F.rentAmt || 0), da = r2(F.depAmt || 0);
@@ -2389,7 +2391,7 @@ async function renewForm(a) {
   const rateOk = S.can.rates;
   const def = a.category === 'monthly' ? addDays(a.close_at, 30) : addDays(a.close_at, 1);
   const dr = Panel.open(Panel.head(`Extend / renew ${esc(a.agreement_no)}`, `Current closing ${dmyhm(a.close_at)} · AED ${money(a.rate)} per ${a.rate_basis}`, '', 'refresh') + `<div class="dr-body ra-form">
-    <div class="panel"><div class="ra-grid3"><label class="field"><span>New closing date &amp; time</span><input class="input" type="datetime-local" name="to_at" value="${def}"></label>
+    <div class="panel"><div class="ra-grid3"><label class="field"><span>New closing date</span><input class="input" type="date" name="to_date" value="${String(def).slice(0, 10)}"><small>Closes at ${esc(String(a.close_at).slice(11, 16))}, the same time as now</small></label>
       <label class="field"><span>Rate per</span><select class="select" name="rate_basis">${['day', 'week', 'month'].map(b => `<option value="${b}" ${a.rate_basis === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
       <label class="field"><span>Agreed rate (AED, excl. VAT)</span><input class="input" type="number" step="0.01" name="rate" value="${a.rate}" ${rateOk ? '' : 'readonly'}><small>${rateOk ? 'A new rate applies from the renewal date.' : 'Only authorised users can change the rate.'}</small></label></div>
       <div class="ra-quick">${[[1, '+1 day'], [7, '+1 week'], [30, '+1 month (30 days)']].map(([n, l]) => `<button type="button" class="btn btn-xs" data-plus="${n}">${l}</button>`).join('')}</div></div>
@@ -2400,13 +2402,15 @@ async function renewForm(a) {
     `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rnOk">Create renewal &amp; invoice</button>`);
   const nm = n => dr.querySelector(`[name="${n}"]`);
   let EX = [];
+  // v82: only the date is chosen; the time stays the rental's closing time (a car exchange never changes it)
+  const toAt = () => /^\d{4}-\d\d-\d\d$/.test(nm('to_date').value || '') ? nm('to_date').value + 'T' + String(a.close_at).slice(11, 16) : '';
   const exOn = () => EX.filter(x => x.on && Number(x.amount));
   API.call('ra_renewal_extras', { p_id: a.id }).then(list => { EX = (list || []).map(x => Object.assign({}, x, { on: true, amount: Number(x.amount) }));
     const box = $('#rnEx', dr); if (!box) return;
     box.innerHTML = EX.length ? EX.map((x, i) => `<div class="fz-x rn-x"><label class="ra-chk"><input type="checkbox" data-rnx="${i}" checked>${esc(x.label)}</label><input class="input input-sm mono" type="number" step="0.01" data-rna="${i}" value="${x.amount}"><small class="muted">${x.vat === false ? 'no VAT' : '+ VAT'}</small></div>`).join('') : '<small class="muted">Nothing — rent only.</small>';
     sum(); }).catch(() => { const box = $('#rnEx', dr); if (box) box.innerHTML = '<small class="muted">Not available (run SQL_052) — rent only.</small>'; });
   const sum = () => {
-    const to = nm('to_at').value, ok = to && parseTs(to) > parseTs(a.close_at);
+    const to = toAt(), ok = to && parseTs(to) > parseTs(a.close_at);
     const c = ok ? calc(a.close_at, to, nm('rate_basis').value, Number(nm('rate').value)) : null;
     const exN = exOn().reduce((t, x) => t + Number(x.amount), 0), exV = exOn().reduce((t, x) => t + (x.vat === false ? 0 : vat(x.amount)), 0);
     $('#rnSum', dr).innerHTML = ok ? `<div class="money-grid ra-money"><div class="money"><small>New period</small><b>${c.days} day(s)</b></div><div class="money"><small>Rent${exN ? ' + extras' : ''}</small><b>${money(c.rent + exN)}</b></div><div class="money"><small>VAT 5%</small><b>${money(vat(c.rent) + exV)}</b></div><div class="money ok"><small>Total</small><b>AED ${money(c.rent + exN + vat(c.rent) + exV)}</b></div></div>
@@ -2415,10 +2419,10 @@ async function renewForm(a) {
   dr.oninput = e => { const t = e.target; if (t.dataset.rna != null) EX[+t.dataset.rna].amount = Number(t.value || 0); sum(); };
   dr.onchange = e => { const t = e.target; if (t.dataset.rnx != null) EX[+t.dataset.rnx].on = t.checked; sum(); };
   dr.onclick = async e => {
-    const p = e.target.closest('[data-plus]'); if (p) { nm('to_at').value = addDays(a.close_at, Number(p.dataset.plus)); if (Number(p.dataset.plus) === 30 && a.rate_basis !== 'month' && !rateOk) { /* keep the basis */ } sum(); return; }
+    const p = e.target.closest('[data-plus]'); if (p) { nm('to_date').value = String(addDays(a.close_at, Number(p.dataset.plus))).slice(0, 10); if (Number(p.dataset.plus) === 30 && a.rate_basis !== 'month' && !rateOk) { /* keep the basis */ } sum(); return; }
     if (e.target.id !== 'rnOk') return;
     try {
-      const r = await API.call('ra_renewal_create', { p_id: a.id, p_data: { to_at: nm('to_at').value, rate_basis: nm('rate_basis').value, rate: Number(nm('rate').value),
+      const r = await API.call('ra_renewal_create', { p_id: a.id, p_data: { to_at: toAt(), rate_basis: nm('rate_basis').value, rate: Number(nm('rate').value),
         extras: exOn().map(x => ({ label: x.label, amount: Number(x.amount), vat: x.vat !== false, detail: x.detail || '', carry: x.carry })) } });
       Toast.ok(`${r.kind === 'renewal' ? 'Renewal' : 'Extension'} created · invoice ${r.invoice.invoice_no}`, 'E-mail it to the customer; it activates when the payment is posted.');
       await reopen(a.id, 'renewals');
