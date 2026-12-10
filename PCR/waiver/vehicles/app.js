@@ -1984,12 +1984,15 @@ Views.import = {
             <div class="mini-item"><span class="kpi-ico t-sky">${icon('tag')}</span><div class="grow"><b>Salik “Vehicle and Tag List”</b><small>The Excel list from the Salik account. Each tag number is matched to the vehicle by chassis number (or plate) and saved with the Salik account number. Only vehicles already in the system are updated: cars in the list but not in the system are skipped, and cars in the system but not in the list are left untouched.</small></div></div>
             <div class="mini-item"><span class="kpi-ico t-teal">${icon('csv')}</span><div class="grid" style="gap:6px;flex:1"><b>Quick-update CSV</b><small>Download the vehicles (or a blank template), change any cells in Excel, save as CSV and upload. Filled cells update the vehicle with that chassis number; empty cells are ignored; unknown chassis numbers are added.</small>
               <div class="btn-group"><button class="btn btn-xs" id="imAll">${icon('download')}All vehicles (CSV)</button><button class="btn btn-xs" id="imActive">${icon('download')}Active fleet (CSV)</button><button class="btn btn-xs" id="imBlank">${icon('doc')}Blank template</button></div></div></div>
+            <div class="mini-item"><span class="kpi-ico t-rose">${icon('car')}</span><div class="grid" style="gap:6px;flex:1"><b>Vehicle colours (fleet register)</b><small>The fleet register Excel (Plate # · Chassis # · Color …). Each row is matched by <b>chassis number</b> and <b>only the colour</b> changes — no other detail, no vehicle added. Empty colours are ignored. Rental agreements without a colour get it too.</small>
+              ${canEdit() ? `<div class="btn-group"><label class="btn btn-xs">${icon('upload')}Upload colour list<input type="file" id="imColors" accept=".xls,.xlsx,.csv" hidden></label></div>` : ''}</div></div>
             <div class="mini-item"><span class="kpi-ico t-amber">${icon('history')}</span><div class="grow"><b>Every change is recorded</b><small>Each vehicle’s History tab shows what changed, from which file and by whom.</small></div></div>
           </div></div>
       </div>`;
     $('#imAll', el).addEventListener('click', () => Csv.download(State.vehicles, 'vehicles_all'));
     $('#imActive', el).addEventListener('click', () => Csv.download(V.active(), 'vehicles_active'));
     $('#imBlank', el).addEventListener('click', () => Csv.download([], 'vehicles_template'));
+    const ic = $('#imColors', el); if (ic) ic.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) { this.forceColors = true; this.read(f); } });
     const dz = $('#imDz', el); if (!dz) return;
     $('#imFile', el).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) this.read(f); });
     ['dragenter', 'dragover'].forEach(t => dz.addEventListener(t, e => { e.preventDefault(); dz.classList.add('over'); }));
@@ -2011,7 +2014,10 @@ Views.import = {
       const isText = /\.csv$/i.test(file.name) || head.startsWith('<');
       const wb = XLSX.read(buf, isText ? { type: 'array', raw: true, codepage: 65001 } : { type: 'array', cellDates: true });
       const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
-      if (Rta.isRta(aoa)) {
+      if (this.forceColors || Colors.isRegister(aoa)) {
+        this.forceColors = false;
+        return await this.readColors(file.name, aoa);
+      } else if (Rta.isRta(aoa)) {
         const p = Rta.parse(aoa);
         this.plan = this.planRta(p, file.name);
       } else if (Salik.isSalik(aoa)) {
@@ -2022,6 +2028,54 @@ Views.import = {
       }
       this.show();
     } catch (e) { box.innerHTML = `<div class="notice rose">${icon('alert')}<span><b>${U.esc(file.name)}</b> could not be read: ${U.esc(e.message)}</span></div>`; this.plan = null; }
+  },
+  /* ---------- (v78) vehicle colours: only the colour, matched by chassis number ---------- */
+  async readColors(file, aoa) {
+    const box = $('#imPlan');
+    const rows = Colors.parse(aoa);
+    if (!rows.length) throw new Error('No rows with a “Chassis” and a “Color” column were found.');
+    box.innerHTML = `<div class="notice">${icon('refresh')}<span>Checking <b>${U.esc(file)}</b> against the fleet…</span></div>`;
+    const res = [];
+    for (let i = 0; i < rows.length; i += 200) res.push(...((await API.call('vc_colors_import', { p_rows: rows.slice(i, i + 200), p_apply: false, p_file: file })).rows || []));
+    const L = { change: [], same: [], notfleet: [], blank: [] }; res.forEach(r => (L[r.state] || L.notfleet).push(r));
+    this.plan = { mode: 'colors', file, rows, res, lists: L, tab: L.change.length ? 'change' : 'same', errors: [] };
+    this.showColors();
+  },
+  showColors() {
+    const p = this.plan, box = $('#imPlan'), L = p.lists;
+    const tabs = [['change', 'Colour will change', L.change.length, 'teal'], ['same', 'Same colour', L.same.length, 'slate'], ['notfleet', 'Not in the fleet (skipped)', L.notfleet.length, 'violet'], ['blank', 'No colour in the file (skipped)', L.blank.length, 'orange']];
+    const list = L[p.tab] || [];
+    const differs = L.change.concat(L.same).filter(r => r.plate_differs).length;
+    box.innerHTML = `<div class="vc-plan">
+      <div class="vc-plan-head">${icon('car')}<div class="grow"><b>${U.esc(p.file)}</b><small>Vehicle colours · ${U.plural(p.rows.length, 'row')} · matched by chassis number · only the colour is changed${differs ? ` · <span style="color:var(--amber)">${differs} with a different plate in the file (colour still by chassis)</span>` : ''}</small></div><button class="icon-btn ghost" id="imClear" title="Close">${icon('x')}</button></div>
+      <div class="filter-chips mt-sm" id="imTabs">${tabs.map(([k, l, n, t]) => `<button class="fchip ${p.tab === k ? 'active' : ''}" data-tab="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('')}</div>
+      <div class="vc-plan-list"><table class="tbl"><thead><tr><th>Plate</th><th>Chassis No</th><th>Now</th><th>From the file</th></tr></thead><tbody>
+        ${list.slice(0, 500).map(r => `<tr><td>${U.esc(r.vehicle_plate || r.plate || '—')}${r.plate_differs ? `<span class="cell-sub" style="color:var(--amber)">file: ${U.esc(r.plate)}</span>` : ''}</td><td class="mono small">${U.esc(r.chassis)}</td><td>${U.esc(r.old || '—')}</td><td><b>${U.esc(r.color || '—')}</b></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nothing here.</td></tr>'}
+      </tbody></table></div>
+      <div class="vc-plan-foot"><span class="muted small"><b>${L.change.length}</b> colour${L.change.length === 1 ? '' : 's'} to update · nothing else changes · no vehicle added or deleted</span><span class="spacer"></span>
+        <button class="btn btn-primary" id="imGo" ${L.change.length ? '' : 'disabled'}>${icon('check')}Update ${U.int(L.change.length)} colour${L.change.length === 1 ? '' : 's'}</button></div></div>`;
+    $('#imClear').addEventListener('click', () => { this.plan = null; box.innerHTML = ''; });
+    $('#imTabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { p.tab = b.dataset.tab; this.showColors(); } });
+    $('#imGo').addEventListener('click', () => this.applyColors());
+  },
+  async applyColors() {
+    const p = this.plan, btn = $('#imGo');
+    if (!(await Modal.confirm('Update the colours?', `${p.lists.change.length} vehicle colour${p.lists.change.length === 1 ? '' : 's'} will be updated (matched by chassis number). No other detail changes. Each change is in the vehicle's history.`, 'Update colours'))) return;
+    btn.disabled = true;
+    const rows = p.lists.change.map(r => ({ chassis: r.chassis, plate: r.plate, color: r.color }));
+    const tot = { updated: 0, agreements: 0 };
+    try {
+      for (let i = 0; i < rows.length; i += 100) {
+        btn.innerHTML = `${icon('refresh')}Saving ${Math.min(i + 100, rows.length)} / ${rows.length}…`;
+        const r = await API.call('vc_colors_import', { p_rows: rows.slice(i, i + 100), p_apply: true, p_file: p.file });
+        tot.updated += r.updated; tot.agreements += r.agreements;
+      }
+      await App.load(false);
+      this.plan = null;
+      const box = $('#imPlan');
+      if (box) box.innerHTML = `<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} applied.</b> ${tot.updated} vehicle colour${tot.updated === 1 ? '' : 's'} updated${tot.agreements ? ` · colour filled in on ${tot.agreements} rental agreement${tot.agreements === 1 ? '' : 's'}` : ''}. Nothing else changed.</span></div>`;
+      Toast.ok('Colours updated', `${tot.updated} vehicles`);
+    } catch (e) { Toast.err('Stopped', e.message); btn.disabled = false; btn.innerHTML = `${icon('check')}Try again`; }
   },
   /* ---------- registration cards PDF ---------- */
   async readCards(file, buf) {
@@ -2189,6 +2243,7 @@ Views.import = {
   show() {
     const p = this.plan, box = $('#imPlan'); if (!p || !box) return;
     if (p.mode === 'cards') return this.showCards();
+    if (p.mode === 'colors') return this.showColors();
     const L = p.lists;
     const tabs = p.mode === 'salik'
       ? [['set', 'Tag added', L.set.length, 'green'], ['changed', 'Tag replaced', L.changed.length, 'teal'], ['account', 'Account No updated', L.account.length, 'sky'], ['same', 'Unchanged', L.same.length, 'slate'],
@@ -2277,6 +2332,25 @@ Views.import = {
       if (box) box.innerHTML = `<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} applied.</b> ${tot.added} added · ${tot.updated} updated · ${tot.unchanged} unchanged${tot.skipped ? ` · <b style="color:var(--rose)">${tot.skipped} skipped</b>: ${U.esc(tot.errors.slice(0, 3).map(e => (e.chassis ? e.chassis + ' — ' : '') + e.error).join(' | '))}` : ''}</span></div>`;
       Toast.ok('Import complete', `${tot.added} added · ${tot.updated} updated`);
     } catch (e) { Toast.err('Import stopped', e.message); btn.disabled = false; btn.innerHTML = `${icon('check')}Try again`; }
+  }
+};
+
+/* =====================================================================
+   (v78) Vehicle colours from the fleet register Excel
+   Header row (anywhere in the first 15 rows) with Chassis # and Color. Recognised automatically when it also
+   has Plate # and one of Salik Tag Id / Mortgage By / RTA Status / Engine # (the fleet register), so it is never
+   taken as a quick-update file that would change other details.
+   ===================================================================== */
+const Colors = {
+  head(aoa) { for (let i = 0; i < Math.min(15, aoa.length); i++) { const n = (aoa[i] || []).map(Csv.norm); if (n.some(x => /^chassis(no|number)?$/.test(x)) && n.some(x => /^colou?r$/.test(x))) return i; } return -1; },
+  isRegister(aoa) { const h = this.head(aoa); if (h < 0) return false; const n = aoa[h].map(Csv.norm); return n.some(x => /^plate(no|number)?$/.test(x)) && n.some(x => ['saliktagid', 'mortgageby', 'rtastatus', 'engine', 'engineno', 'paymentstatus'].includes(x)); },
+  parse(aoa) {
+    const h = this.head(aoa); if (h < 0) return [];
+    const n = aoa[h].map(Csv.norm), ci = n.findIndex(x => /^chassis(no|number)?$/.test(x)), co = n.findIndex(x => /^colou?r$/.test(x)), pl = n.findIndex(x => /^plate(no|number)?$/.test(x));
+    const seen = new Map();
+    aoa.slice(h + 1).forEach(r => { const ch = String(r[ci] == null ? '' : r[ci]).trim().toUpperCase(); if (!ch) return;
+      seen.set(ch, { chassis: ch, plate: pl >= 0 ? String(r[pl] || '').trim() : '', color: String(r[co] == null ? '' : r[co]).trim() }); });
+    return [...seen.values()];
   }
 };
 

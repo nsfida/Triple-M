@@ -35,7 +35,8 @@ const SOURCE_AR = { abudhabi: 'ابو ظبي', sharjah: 'الشارقة', dubai:
 const COLOR_AR = { white: 'أبيض', black: 'أسود', grey: 'رمادي', gray: 'رمادي', silver: 'فضي', blue: 'أزرق', darkblue: 'أزرق داكن', navy: 'كحلي', navyblue: 'كحلي', red: 'أحمر', maroon: 'عنابي', burgundy: 'عنابي',
   green: 'أخضر', yellow: 'أصفر', orange: 'برتقالي', brown: 'بني', beige: 'بيج', gold: 'ذهبي', golden: 'ذهبي', bronze: 'برونزي', purple: 'بنفسجي', pink: 'وردي', champagne: 'شمبانيا',
   pearlwhite: 'أبيض لؤلؤي', darkgrey: 'رمادي داكن', darkgray: 'رمادي داكن', lightgrey: 'رمادي فاتح', lightgray: 'رمادي فاتح', graphite: 'رمادي غامق', skyblue: 'أزرق سماوي', cream: 'كريمي', offwhite: 'أبيض' };
-const colorAr = s => { if (/[؀-ۿ]/.test(s || '')) return String(s).trim(); return COLOR_AR[k(s)] || ''; };
+// "White/Black", "White / Black" → "أبيض/أسود" (two-tone colours from the fleet register)
+const colorAr = s => { if (/[\u0600-\u06FF]/.test(s || '')) return String(s).trim(); const p = String(s || '').split('/').map(x => COLOR_AR[k(x)] || ''); return p.every(Boolean) ? p.join('/') : ''; };
 const TYPE_AR = { private: 'خاصة', commercial: 'تجارية', taxi: 'أجرة', rental: 'تأجير', rent: 'تأجير', public: 'عامة', motorcycle: 'دراجة نارية', export: 'تصدير', trade: 'تجارية' };
 const typeAr = s => { if (/[؀-ۿ]/.test(s || '')) return String(s).trim(); return TYPE_AR[k(s)] || ''; };
 // ISO 3166-1 alpha-2 → Arabic country name (the Customers Base keeps the code)
@@ -117,13 +118,13 @@ const hm24 = a => a && a.h != null ? `${a.h}:${a.mi}` : '';
 const hm12 = a => { if (!a || a.h == null) return ''; const h = +a.h; return `${p2(h % 12 || 12)}:${a.mi} ${h >= 12 ? 'PM' : 'AM'}`; };
 // every field the form shows: [key, English label, required]
 const FIELDS = {
-  ad: [['renter_name', 'Renter name', true], ['nationality', 'Nationality (Arabic)', true], ['dl_no', 'Driving licence no.', true], ['dl_emirate', 'Licence issued by (emirate)', true],
+  ad: [['renter_name', 'Renter name (Arabic)', true], ['nationality', 'Nationality (Arabic)', true], ['dl_no', 'Driving licence no.', true], ['dl_emirate', 'Licence issued by (emirate)', true],
     ['dl_expiry', 'Licence expiry date', true], ['contract_no', 'Rental contract no.', true], ['out_at', 'Vehicle out (date & time)', true], ['back_at', 'Vehicle back (date & time)', true],
     ['veh_no', 'Plate number', true], ['veh_code', 'Plate code', true], ['veh_emirate', 'Plate emirate', true], ['veh_color', 'Vehicle colour (Arabic)', true],
-    ['writer', 'Contract written by', true], ['applicant', 'Applicant', true], ['phone', 'Phone', true], ['transfer_date', 'Transfer date', true]],
-  sh: [['service', 'Service', true], ['contract_no', 'Rental contract no.', true], ['renter_name', 'Renter name', true], ['nationality', 'Nationality (Arabic)', true], ['dl_no', 'Driving licence no.', true],
+    ['writer', 'Contract written by', true], ['applicant', 'Applicant', true], ['phone', 'Phone', true], ['transfer_date', 'Transfer date', true]].map(f => f[0] === 'back_at' ? [f[0], 'Vehicle back (date & time) — empty while the car is still out', false] : f),
+  sh: [['service', 'Service', true], ['contract_no', 'Rental contract no.', true], ['renter_name', 'Renter name (Arabic)', true], ['nationality', 'Nationality (Arabic)', true], ['dl_no', 'Driving licence no.', true],
     ['dl_emirate', 'Licence issued by (emirate)', true], ['veh_no', 'Plate number', true], ['veh_code', 'Plate code', true], ['veh_emirate', 'Plate emirate', true], ['veh_type', 'Vehicle type (Arabic)', true],
-    ['veh_color', 'Vehicle colour (Arabic)', true], ['out_at', 'Vehicle out (date & time)', true], ['back_at', 'Vehicle back (date & time)', true], ['rep_name', 'Representative', true], ['phone', 'Phone', true]]
+    ['veh_color', 'Vehicle colour (Arabic)', true], ['out_at', 'Vehicle out (date & time)', true], ['back_at', 'Vehicle back (date & time) — empty while the car is still out', false], ['rep_name', 'Representative', true], ['phone', 'Phone', true]]
 };
 // check before printing: nothing missing, every fine inside the rental period, not more fines than the form holds
 function check(kind, d) {
@@ -140,7 +141,7 @@ function check(kind, d) {
     const a = parseAt(x.at);
     if (!x.no) errors.push('A fine has no number.');
     if (!a || a.h == null) errors.push(`Fine ${x.no}: the date / time of the fine is missing.`);
-    else if (out && back && (a.t < out.t || a.t > back.t)) errors.push(`Fine ${x.no} (${dmyDash(a)} ${hm24(a)}) is not inside the rental period ${dmyDash(out)} ${hm24(out)} – ${dmyDash(back)} ${hm24(back)}.`);
+    else if (out && (a.t < out.t || (back && a.t > back.t))) errors.push(`Fine ${x.no} (${dmyDash(a)} ${hm24(a)}) is not inside the rental period ${dmyDash(out)} ${hm24(out)} – ${back ? dmyDash(back) + ' ' + hm24(back) : 'still out'}.`);
     if (kind === 'ad' && !x.type_ar) missing.push({ key: 'fine_type_' + x.no, label: `Fine ${x.no}: violation (Arabic)` });
   });
   if (kind === 'ad' && d.dl_expiry && !parseAt(d.dl_expiry)) errors.push('Licence expiry date is not a date.');
@@ -203,7 +204,7 @@ async function fill(kind, d, libs) {
     C('renter_name', d.renter_name); C('nationality', d.nationality);
     C('dl_no', d.dl_no); C('dl_emirate', d.dl_emirate);
     C('dl_expiry', dmyDash(parseAt(d.dl_expiry))); C('contract_no', d.contract_no);
-    C('out_date', dmyDash(out)); C('out_time', hm24(out)); C('back_date', dmyDash(back)); C('back_time', hm24(back));
+    C('out_date', dmyDash(out)); C('out_time', hm24(out)); C('back_date', back ? dmyDash(back) : '-'); C('back_time', back ? hm24(back) : '-');
     (d.fines || []).slice(0, f.max).forEach((x, i) => {
       const r = f.rows[i], base = i === 0 ? f.rowBase0 : (r[0] + r[1]) / 2 + (f.rowBase0 - (f.rows[0][0] + f.rows[0][1]) / 2), a = parseAt(x.at), c = f.cols;
       W.put(x.no, c.no[0], c.no[1], base, c.no[2]); W.put(dmyDash(a), c.date[0], c.date[1], base, c.date[2]); W.put(hm24(a), c.time[0], c.time[1], base, c.time[2]);
@@ -219,6 +220,7 @@ async function fill(kind, d, libs) {
     C('veh_no', d.veh_no); C('veh_code', d.veh_code); C('veh_emirate', d.veh_emirate); C('veh_type', d.veh_type); C('veh_color', d.veh_color);
     if (out) { C('out_day', out.d); C('out_month', out.mo); C('out_year', out.y); C('out_hour', out.h); C('out_minute', out.mi); }
     if (back) { C('back_day', back.d); C('back_month', back.mo); C('back_year', back.y); C('back_hour', back.h); C('back_minute', back.mi); }
+    else ['back_day', 'back_month', 'back_year', 'back_hour', 'back_minute'].forEach(x => C(x, '-'));   // still out: "-" in each cell
     C('rep_name', d.rep_name); C('phone', d.phone);
     (d.fines || []).slice(0, f.max).forEach((x, i) => {
       const a = parseAt(x.at), base = f.rowBases[i], c = f.cols;

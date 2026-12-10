@@ -532,18 +532,21 @@ async function sendOpen(nums) {
   if (!global.InvoicePDF || !global.TrTicket) return Toast.err('The invoice files did not load — reload the page.');
   let groups = [];
   Modal.open({ title: 'Send fines to customers', sub: 'Caryaati invoice + traffic tickets by e-mail (Outlook draft) or WhatsApp — the customer, e-mail, contract and amounts come from the Caryaati fines report', size: 'wide',
-    body: `<div class="np-send"><label class="field"><span>Fine numbers — separate with space, comma or new line. Leave empty for every fine with a Caryaati invoice that was not e-mailed yet.</span>
+    body: `<div class="np-send"><label class="field"><span>Fine numbers — separate with space, comma or new line. Leave empty for every customer with an unpaid fine not sent yet.</span>
         <textarea class="input" id="sdNums" rows="2" placeholder="6260272269, 6261767316 …">${esc((nums || []).join(' '))}</textarea></label>
       <div class="tr-actions"><button class="btn btn-sm" id="sdShow">Show customers</button></div><div id="sdInfo" class="tr-hint" style="margin-top:8px"></div><div id="sdRows" class="np-sd-rows"></div></div>`,
     foot: `<span id="sdAllSt" class="muted"></span><span class="spacer"></span><button class="btn" data-close>Close</button><button class="btn btn-primary" id="sdAll" hidden>E-mail all</button>`,
     onOpen: m => {
       const body = $('.m-body', m), rowsEl = $('#sdRows', m);
-      const rowHtml = (g, i) => { const f = g[0], np = g.filter(r => r.category === 'nonpayable'), mailed = g.map(r => r.emailed_at).filter(Boolean).sort().pop();
+      const unpaid = r => !/^(paid|customerpaid)$/i.test(String(r.cy_status || '').replace(/\s/g, ''));
+      const sentTxt = r => r.sent_at ? `<span class="tr-dp">sent ${dmy(r.sent_at)}${r.sent_how === 'manual' ? ' (marked)' : r.sent_how === 'whatsapp' ? ' (WhatsApp)' : ''}</span>` : '<span class="tr-due">not sent</span>';
+      const rowHtml = (g, i) => { const f = g[0], np = g.filter(r => r.category === 'nonpayable'), unsent = g.filter(r => !r.sent_at);
         return `<div class="np-sd" data-g="${i}"><div class="np-sd-m"><b>${esc(String(f.customer).replace(/\s+/g, ' ').trim())}</b>
-          <small>${g.length > 1 ? g.length + ' fines' : 'Fine'} no. <b>${g.map(r => esc(r.fine_no)).join(', ')}</b> · CN ${esc(f.contract_no || '—')} · ${esc([...new Set(g.map(r => r.inv_no).filter(Boolean))].join(', ') || 'no invoice no.')} · <b>AED ${money(cyTotal(g))}</b></small>
-          <small>${okMail(f.email) ? esc(f.email) : '<span class="tr-due">no e-mail in the Caryaati report</span>'} · ${esc(f.mobile || 'no mobile')} · Caryaati: ${esc([...new Set(g.map(r => r.cy_status).filter(Boolean))].join(', ') || '—')}${mailed ? ` · <span class="tr-dp">e-mailed ${dmy(mailed)}</span>` : ''}${g.some(r => !r.id) ? ' · <span class="muted">ticket not in the Dubai Police import for ' + g.filter(r => !r.id).map(r => esc(r.fine_no)).join(', ') + '</span>' : ''}</small>
+          <small>CN ${esc(f.contract_no || '—')} · ${g.length} unpaid fine${g.length === 1 ? '' : 's'} · <b>AED ${money(cyTotal(g))}</b> · ${okMail(f.email) ? esc(f.email) : '<span class="tr-due">no e-mail in the Caryaati report</span>'} · ${esc(f.mobile || 'no mobile')}</small>
+          <ul class="np-sd-f">${g.map(r => `<li><b>${esc(r.fine_no)}</b> · ${esc(r.inv_no || 'no invoice no.')} · AED ${money(r.total)} · ${unpaid(r) ? 'UnPaid' : `<span class="tr-dp">${esc(r.cy_status)}</span>`} · ${sentTxt(r)}${r.id ? '' : ' · <span class="muted">no ticket (not in the Dubai Police import)</span>'}</li>`).join('')}</ul>
           ${np.length ? `<small class="tr-due">Ticket Status No (black points) for ${np.map(r => esc(r.fine_no)).join(', ')} — use Non-Payable Fines for those.</small>` : ''}<small class="np-sd-st"></small></div>
-          <div class="np-sd-b"><button class="btn btn-sm btn-primary" data-sd="email" ${okMail(f.email) ? '' : 'disabled'}>${icon('mail')}${mailed ? 'E-mail again' : 'E-mail'}</button><button class="btn btn-sm" data-sd="whatsapp" ${waNumber(f.mobile) ? '' : 'disabled'}>WhatsApp</button></div></div>`; };
+          <div class="np-sd-b"><button class="btn btn-sm btn-primary" data-sd="email" ${okMail(f.email) ? '' : 'disabled'}>${icon('mail')}E-mail${g.length > 1 ? ' all ' + g.length : ''}</button><button class="btn btn-sm" data-sd="whatsapp" ${waNumber(f.mobile) ? '' : 'disabled'}>WhatsApp</button>
+            ${unsent.length ? `<button class="btn btn-sm ghost" data-sd="mark">Mark as sent</button>` : `<button class="btn btn-sm ghost" data-sd="unmark">Mark as not sent</button>`}</div></div>`; };
       const show = async () => {
         const want = parseNums($('#sdNums', m).value);
         $('#sdInfo', m).textContent = 'Loading…'; rowsEl.innerHTML = '<div class="skeleton" style="height:120px"></div>';
@@ -551,28 +554,40 @@ async function sendOpen(nums) {
           const r = await API.call('tr_cy_send_list', { p_fines: want.length ? want : null, p_scope: 'todo' });
           const rows = (r.rows || []);
           groups = cyGroups(rows.filter(x => x.category !== 'nonpayable' || want.length));
-          $('#sdInfo', m).innerHTML = want.length ? `<b>${rows.length}</b> of ${want.length} fine number(s) found for <b>${groups.length}</b> customer(s).${(r.missing || []).length ? ` <span class="tr-due">Not in the Caryaati fines report (${r.missing.length}): ${r.missing.map(esc).join(', ')} — import it first.</span>` : ''}`
-            : `<b>${groups.length}</b> customer(s) with fines that have a Caryaati invoice and were not e-mailed yet${rows.length >= 300 ? ' (the newest 300 fines)' : ''}.`;
+          const nUnsent = rows.filter(x => !x.sent_at).length;
+          $('#sdInfo', m).innerHTML = (want.length ? `<b>${rows.filter(x => x.asked).length}</b> of ${want.length} fine number(s) found for <b>${groups.length}</b> customer(s) — with all their other unpaid fines.${(r.missing || []).length ? ` <span class="tr-due">Not in the Caryaati fines report (${r.missing.length}): ${r.missing.map(esc).join(', ')} — import it first.</span>` : ''}`
+            : `<b>${groups.length}</b> customer(s) with unpaid fines not sent yet (${nUnsent} fine${nUnsent === 1 ? '' : 's'} not sent).`) + ' Each e-mail includes <b>all unpaid fines</b> of that customer and contract, also ones sent before.';
           rowsEl.innerHTML = groups.map(rowHtml).join('') || '<p class="muted">Nothing to send.</p>';
-          $('#sdAll', m).hidden = !groups.some(g => okMail(g[0].email)); $('#sdAll', m).textContent = `E-mail all (${groups.filter(g => okMail(g[0].email)).length})`;
+          const allG = groups.filter(g => okMail(g[0].email) && g.some(x => !x.sent_at));
+          $('#sdAll', m).hidden = !allG.length; $('#sdAll', m).textContent = `E-mail all not sent (${allG.length})`;
         } catch (e) { rowsEl.innerHTML = ''; $('#sdInfo', m).innerHTML = `<span class="tr-due">${esc(e.message)}</span>`; }
       };
       const run = async (i, ch) => {
         const el = $(`[data-g="${i}"]`, m), st = $('.np-sd-st', el), g = groups[i].filter(r => r.category !== 'nonpayable');
         if (!g.length) { st.innerHTML = '<span class="tr-due">Only non-payable fines — nothing to send here.</span>'; return; }
+        if (ch === 'mark' || ch === 'unmark') {
+          try { await API.call('tr_cy_mark_sent', { p_fines: groups[i].map(r => r.fine_no), p_sent: ch === 'mark', p_how: 'manual' });
+            groups[i].forEach(r => { r.sent_at = ch === 'mark' ? new Date().toISOString() : null; r.sent_how = ch === 'mark' ? 'manual' : ''; });
+            el.outerHTML = rowHtml(groups[i], i); } catch (e) { st.innerHTML = `<span class="tr-due">${esc(e.message)}</span>`; }
+          return;
+        }
         $$('button', el).forEach(b => { b.disabled = true; }); st.textContent = 'Preparing…';
         try {
           const r = await cySend(g, ch, 0);
+          await API.call('tr_cy_mark_sent', { p_fines: g.map(x => x.fine_no), p_sent: true, p_how: ch });
+          g.forEach(x => { x.sent_at = new Date().toISOString(); x.sent_how = ch; });
+          const nw = document.createElement('div'); nw.innerHTML = rowHtml(groups[i], i); el.replaceWith(nw.firstElementChild);
           st.innerHTML = ch === 'whatsapp' ? '<span class="tr-dp">WhatsApp opened with the message ready — press send there.</span>'
             : `<span class="tr-dp">${r.opened ? `Opened in Outlook with ${r.files} attachment(s) — review and press Send.` : `E-mail draft downloaded (${r.files} attachment(s)) — open the .eml file in Outlook.`}</span>${r.noTk.length ? `<br><span class="tr-due">No ticket picture for ${r.noTk.join(', ')} (not in the Dubai Police import).</span>` : ''}`;
           g.forEach(x => { if (ch === 'email') x.emailed_at = new Date().toISOString(); x.followups = (x.followups || []).concat([{ step: 0, channel: ch, kind: 'scheduled', status: 'prepared' }]); });
-        } catch (e) { st.innerHTML = `<span class="tr-due">${esc(e.message)}</span>`; }
-        $$('button', el).forEach(b => { b.disabled = b.dataset.sd === 'email' ? !okMail(groups[i][0].email) : !waNumber(groups[i][0].mobile); });
+          const st2 = $(`[data-g="${i}"] .np-sd-st`, m); if (st2) st2.innerHTML = st.innerHTML;
+        } catch (e) { st.innerHTML = `<span class="tr-due">${esc(e.message)}</span>`; $$('button', el).forEach(b => { b.disabled = false; }); }
       };
       body.onclick = e => { const b = e.target.closest('[data-sd]'); if (b) run(Number(b.closest('[data-g]').dataset.g), b.dataset.sd); };
       $('#sdShow', m).onclick = show;
       $('#sdAll', m).onclick = async () => {
-        const b = $('#sdAll', m), st = $('#sdAllSt', m), list = groups.map((g, i) => i).filter(i => okMail(groups[i][0].email));
+        const b = $('#sdAll', m), st = $('#sdAllSt', m), list = groups.map((g, i) => i).filter(i => okMail(groups[i][0].email) && groups[i].some(x => !x.sent_at));
+        if (list.length > 1 && !confirm(`Prepare ${list.length} e-mails (one per customer, with all their unpaid fines)? Each opens in Outlook for you to check and send.`)) return;
         b.disabled = true;
         for (let k = 0; k < list.length; k++) { st.textContent = `Preparing ${k + 1} of ${list.length}…`; await run(list[k], 'email'); await new Promise(r => setTimeout(r, 500)); }
         st.textContent = `Done — ${list.length} e-mail(s) prepared.`; b.disabled = false;
@@ -720,12 +735,18 @@ function panel(r) {
 
 /* ------------------------------ transfer forms (Abu Dhabi / Sharjah) ------------------------------ */
 const EM_AR_OPTS = () => Object.values({ dubai: 'دبي', abudhabi: 'أبوظبي', sharjah: 'الشارقة', ajman: 'عجمان', ummalquwain: 'أم القيوين', rasalkhaimah: 'رأس الخيمة', fujairah: 'الفجيرة' });
+// (v78) the English name of the Customers Base in Arabic letters (name-ar.js); words not in the name list are written
+// by sound — the form says which ones, so they are checked before printing
+function nameArPrefill(en) {
+  const c = global.TrNameAr ? global.TrNameAr.convert(en) : { text: en, guessed: [] };
+  return [c.text, c.guessed.length ? `Arabic from “${en}” — check: ${c.guessed.join(', ')}` : `Arabic from “${en}”`];
+}
 // what the records give, field by field: [value, where it comes from]
 function prefill(kind, r, fines) {
   const T = F(), c = conf().forms, cu = r.customer || {}, x = r.extra || {}, v = r.vehicle_rec || {}, rk = (r.info || {}).rental || {};
   const lt = iso => iso ? String(iso).replace(' ', 'T').slice(0, 16) : '';
   const p = {
-    renter_name: [x.name_ar || cu.name || '', x.name_ar ? 'saved (Arabic)' : cu.name ? 'Customers Base' : ''],
+    renter_name: x.name_ar ? [x.name_ar, 'saved (Arabic)'] : cu.name ? nameArPrefill(cu.name) : ['', ''],
     nationality: [T.countryAr(cu.nationality), cu.nationality ? `Customers Base (${cu.nationality})` : ''],
     dl_no: [cu.dl_no || '', cu.dl_no ? 'Customers Base' : ''],
     dl_emirate: [x.dl_emirate || '', x.dl_emirate ? 'saved' : ''],
@@ -759,14 +780,16 @@ async function form(r) {
   const fields = T.FIELDS[kind];
   const inp = (key, label) => {
     const [val, src] = p[key] || ['', ''];
-    const miss = !String(val || '').trim();
+    const req = (fields.find(f => f[0] === key) || [])[2] !== false;
+    const miss = req && !String(val || '').trim();
     let ctl;
     if (key === 'out_at' || key === 'back_at') ctl = `<input type="datetime-local" class="input input-sm" data-fk="${key}" value="${esc(val)}">`;
     else if (key === 'dl_expiry' || key === 'transfer_date') ctl = `<input type="date" class="input input-sm" data-fk="${key}" value="${esc(val)}">`;
     else if (key === 'dl_emirate' || key === 'veh_emirate') ctl = `<select class="select input-sm" data-fk="${key}" dir="rtl"><option value=""></option>${EM_AR_OPTS().map(o => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('')}${val && !EM_AR_OPTS().includes(val) ? `<option selected>${esc(val)}</option>` : ''}</select>`;
     else if (key === 'service') ctl = `<select class="select input-sm" data-fk="service"><option value="points" ${val !== 'fines_points' ? 'selected' : ''}>تحويل النقاط المرورية على المستأجر (points)</option><option value="fines_points" ${val === 'fines_points' ? 'selected' : ''}>تحويل المخالفات والنقاط المرورية على المستأجر (fines + points)</option></select>`;
     else ctl = `<input class="input input-sm" data-fk="${key}" value="${esc(val)}" ${/name|nationality|color|type|writer|applicant|rep_name/.test(key) ? 'dir="auto"' : ''} ${key === 'veh_color' ? 'list="npColors"' : key === 'nationality' ? 'list="npNat"' : ''}>`;
-    return `<label class="field np-f ${miss ? 'miss' : ''}"><span>${esc(label)}${miss ? ' <em>missing</em>' : src ? ` <small>${esc(src)}</small>` : ''}</span>${ctl}</label>`;
+    const extra = key === 'renter_name' && r.customer && r.customer.name ? ` <button type="button" class="btn btn-xs ghost np-ar" data-ar title="Write “${esc(r.customer.name)}” in Arabic again">↻ Arabic</button>` : '';
+    return `<label class="field np-f ${miss ? 'miss' : ''} ${key === 'renter_name' && /check:/.test(src) ? 'chk' : ''}"><span>${esc(label)}${miss ? ' <em>missing</em>' : src ? ` <small>${esc(src)}</small>` : ''}${extra}</span>${ctl}</label>`;
   };
   const finesHtml = () => `<div class="np-fines">${[r, ...same].map(x => `<label class="tr-chk"><input type="checkbox" data-fine="${x.id}" ${picked.includes(x.id) ? 'checked' : ''} ${x.id === r.id ? 'disabled' : ''}> <span><b class="mono">${esc(x.ticket_no)}</b> · ${dmyhm(x.fine_at)} · ${esc(x.source)}</span></label>
       ${kind === 'ad' && picked.includes(x.id) ? `<input class="input input-sm" dir="rtl" data-ftype="${x.id}" value="${esc(x._type || '')}" placeholder="نوع المخالفة">` : ''}`).join('')}</div>`;
@@ -789,11 +812,12 @@ async function form(r) {
       };
       const show = () => {
         const d = read(), c = T.check(kind, d);
-        $$('.np-f', m).forEach(l => { const i = $('[data-fk]', l); l.classList.toggle('miss', !String(i.value || '').trim()); });
+        $$('.np-f', m).forEach(l => { const i = $('[data-fk]', l); const req = (fields.find(f => f[0] === i.dataset.fk) || [])[2] !== false; l.classList.toggle('miss', req && !String(i.value || '').trim()); });
         $('#npCheck', m).innerHTML = c.ok && state === 'ok' ? '<div class="tr-okbox">Everything is filled in and the fine time is inside the rental period.</div>'
           : `<div class="tr-warn">${[...c.missing.map(x => 'Missing: ' + x.label), ...c.errors].map(esc).join('<br>') || esc(STATE[state][2])}</div>`;
         return { d, c };
       };
+      $$('[data-ar]', m).forEach(b => b.onclick = e => { e.preventDefault(); const v = nameArPrefill(r.customer.name); $('[data-fk="renter_name"]', m).value = v[0]; show(); });
       fEl.onchange = e => { const cb = e.target.closest('[data-fine]'); if (!cb) return; const id = Number(cb.dataset.fine); picked = cb.checked ? [...new Set([...picked, id])] : picked.filter(x => x !== id); if (picked.length > max) { cb.checked = false; picked = picked.filter(x => x !== id); Toast.warn(`This form holds ${max} fines.`); } fEl.innerHTML = finesHtml(); show(); };
       const body = $('.m-body', m); body.addEventListener('input', () => show()); body.addEventListener('change', () => show());   // the form's own body (the modal frame is shared)
       show();
@@ -813,7 +837,7 @@ async function form(r) {
         await save(true);
         const J = await A().pdfLib(); await Libs.load('pdflib');
         const get = async u => { const x = await fetch(u); if (!x.ok) throw new Error('Could not load ' + u); return x.arrayBuffer(); };
-        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=77`), get('../rentals/fonts/pcr-arabic.ttf?v=77'), get('fonts/pcr-arabic-bold.ttf?v=77')]);
+        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=78`), get('../rentals/fonts/pcr-arabic.ttf?v=78'), get('fonts/pcr-arabic-bold.ttf?v=78')]);
         return T.fill(kind, d, { jsPDF: J, PDFLib: global.PDFLib, blank, fontReg, fontBold });
       };
       $('#npFSave', m).onclick = async () => { try { await save(); } catch (e) { Toast.err(e.message); } };
