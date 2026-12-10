@@ -34,50 +34,98 @@ function waNumber(m) {
 }
 
 /* ------------------------------ settings: follow-ups and forms ------------------------------ */
-const STEPS_TXT = `1. Open the **MOI UAE** app (App Store / Google Play) and sign in with **UAE PASS**.
-2. Tap **Services**, then **Traffic Services**.
-3. Open **Traffic File** (My Traffic File).
-4. Your **Traffic File Number** is shown at the top — take a screenshot.
-5. Reply to this e-mail with the screenshot and a clear copy of your **driving licence** (front and back).
-6. We submit the transfer of fine **{{fine_no}}** and its black points to your traffic file.
-7. You receive a notification from the MOI UAE app when the transfer is done.
-8. The fine then appears under **Fines** in your traffic file — pay it there (app, MOI website or any police service centre).`;
+// (v77) black points notice: the wording of the reference message (Settings → Follow-ups can change it)
+const OPENING = `**Greetings from Premium Car Rentals**
+Dear **{{customer_name}}**, Hope you are doing good!`;
+const STEPS_TXT = `**Steps to Transfer Black Points:**
+
+1. Download the MOI App from the Google Play Store or Apple App Store.
+2. Log in using your UAE Pass
+3. Go to Services
+4. Select Register Black Points
+5. Enter the Traffic File Number: **{{company_traffic_file}}** to search for fines with black points
+6. Select Fine No. **{{fine_no}}**
+7. Proceed to Transfer Black Points
+8. Complete the process.`;
+const STEPS_WA = `Steps to Transfer Black Points:
+1. Download the MOI App from the Google Play Store or Apple App Store.
+2. Log in using your UAE Pass
+3. Go to Services
+4. Select Register Black Points
+5. Enter the Traffic File Number: {{company_traffic_file}} to search for fines with black points
+6. Select Fine No. {{fine_no}}
+7. Proceed to Transfer Black Points
+8. Complete the process.`;
 const DEFAULTS = {
   np: {
     days: [0, 3, 7, 14],
     first: {
       subject: 'Traffic Fine – Black Points Transfer Required | Fine No. {{fine_no}}',
-      headline: 'Traffic fine **{{fine_no}}** — black points transfer required',
-      body: `A traffic fine was issued by **{{authority}}** on **{{fine_date}} at {{fine_time}}** for the vehicle **{{plate}}** during your rental[[ (agreement **{{contract_no}}**)]].
+      opening: OPENING, headline: '',
+      body: `This is to inform you that Fine No. **{{fine_no}}**, issued by the **{{authority_dept}}**, carries **✦BLACK POINTS✦** which are required to be transferred to the customer’s driving license.
 
-This fine **cannot be paid by the rental company**: the authority requires the fine and its **black points** to be transferred to the traffic file of the driver.
-
-To complete the transfer, please send us your **Traffic File Number**[[ (our records show **{{traffic_file_no}}** — please confirm it)]]. You can find it in the MOI UAE app:
+Please note that the traffic ticket is attached for your reference.
 
 ${STEPS_TXT}
 
-Please reply within **3 working days**. As per the rental agreement, traffic fines and black points incurred during the rental period are the responsibility of the renter.`,
-      wa: `Dear {{customer_name}}, this is Premium Car Rentals. A traffic fine (No. {{fine_no}}, {{fine_date}} {{fine_time}}, {{authority}}, AED {{fine_amount}}) was issued during your rental of vehicle {{plate}}[[, agreement {{contract_no}}]]. It cannot be paid by us: the fine and its black points must be transferred to your traffic file. Please send us your Traffic File Number (MOI UAE app → Services → Traffic Services → Traffic File) and a copy of your driving licence. Thank you.`
+Kindly ensure that the black points transfer is completed at the earliest.`,
+      wa: `Greetings from Premium Car Rentals
+Dear {{customer_name}}, Hope you are doing good!
+This is to inform you that Fine No. {{fine_no}}, issued by the {{authority_dept}}, carries ✦BLACK POINTS✦ which are required to be transferred to the customer’s driving license.
+The traffic ticket has been sent to your e-mail for your reference.
+
+${STEPS_WA}
+
+Kindly ensure that the black points transfer is completed at the earliest.`
     },
     reminder: {
-      subject: 'Reminder {{reminder_no}}: Black Points Transfer Pending | Fine No. {{fine_no}}',
-      headline: 'Reminder {{reminder_no}} — traffic fine **{{fine_no}}** is waiting for the black points transfer',
-      body: `We wrote to you on **{{first_notice_date}}** about traffic fine **{{fine_no}}** ({{authority}}, {{fine_date}} at {{fine_time}}, vehicle **{{plate}}**). The fine cannot be paid by the rental company and must be transferred to your traffic file together with its black points.
+      subject: 'Reminder: Black Points Transfer Pending | Fine No. {{fine_no}}',
+      opening: OPENING, headline: '',
+      body: `This is a gentle reminder that the ✦BLACK POINTS✦ of Fine No. **{{fine_no}}**, issued by the **{{authority_dept}}**, have not been transferred to your driving license yet (first notice sent on {{first_notice_date}}).
 
-We have not received your **Traffic File Number** yet. Please reply to this e-mail with a screenshot of your traffic file from the MOI UAE app (Services → Traffic Services → Traffic File) and a copy of your driving licence.`,
-      wa: `Dear {{customer_name}}, reminder from Premium Car Rentals: traffic fine No. {{fine_no}} ({{authority}}, {{fine_date}}) must be transferred to your traffic file with its black points. Please send us your Traffic File Number (MOI UAE app → Traffic Services → Traffic File) and a copy of your driving licence. Thank you.`
+Please note that the traffic ticket is attached for your reference.
+
+${STEPS_TXT}
+
+Kindly ensure that the black points transfer is completed at the earliest.`,
+      wa: `Greetings from Premium Car Rentals
+Dear {{customer_name}}, Hope you are doing good!
+Reminder: the ✦BLACK POINTS✦ of Fine No. {{fine_no}}, issued by the {{authority_dept}}, are not transferred to your driving license yet.
+
+${STEPS_WA}
+
+Kindly ensure that the black points transfer is completed at the earliest.`
     },
     final: {
       subject: 'Final Reminder: Black Points Transfer | Fine No. {{fine_no}}',
-      headline: 'Final reminder — traffic fine **{{fine_no}}**',
-      body: `Despite our messages since **{{first_notice_date}}**, the black points transfer of traffic fine **{{fine_no}}** ({{authority}}, {{fine_date}} at {{fine_time}}, vehicle **{{plate}}**) is still pending.
+      opening: OPENING, headline: '',
+      body: `This is our final reminder that the ✦BLACK POINTS✦ of Fine No. **{{fine_no}}**, issued by the **{{authority_dept}}**, are still not transferred to your driving license (first notice sent on {{first_notice_date}}).
 
-Please send your **Traffic File Number** and a copy of your driving licence **within 2 working days**. If we do not hear from you, we will proceed with the transfer using the details of your rental agreement and the authority's procedures.`,
-      wa: `Dear {{customer_name}}, final reminder from Premium Car Rentals: traffic fine No. {{fine_no}} ({{authority}}, {{fine_date}}) is still waiting for the black points transfer to your traffic file. Please send your Traffic File Number and driving licence within 2 working days. Thank you.`
+Please note that the traffic ticket is attached for your reference.
+
+${STEPS_TXT}
+
+Kindly complete the black points transfer **immediately**.`,
+      wa: `Greetings from Premium Car Rentals
+Dear {{customer_name}}, Hope you are doing good!
+Final reminder: the ✦BLACK POINTS✦ of Fine No. {{fine_no}}, issued by the {{authority_dept}}, are still not transferred to your driving license.
+
+${STEPS_WA}
+
+Kindly complete the black points transfer immediately.`
     }
   },
   pay: {
     days: [7, 14, 21],
+    first: {
+      wa: `Greetings from Premium Car Rentals
+Dear {{customer_name}}, Hope you are doing good!
+You have {{count_text}} on your rental contract {{contract_no}}:
+{{fines}}
+Total: AED {{amount}} (invoice {{invoice_no}}).
+The fine ticket and the invoice are sent to your e-mail {{email}}.
+Fine payments are processed from your registered card while your rental is open; if the card declines, please settle within 24 hours. Thank you.`
+    },
     reminder: {
       subject: 'Payment Reminder {{reminder_no}} | Invoice {{invoice_no}} | AED {{amount}}',
       headline: 'Reminder {{reminder_no}} — invoice **{{invoice_no}}** of **AED {{amount}}** is unpaid',
@@ -98,8 +146,8 @@ Please settle **AED {{amount}}** **within 2 working days**. Unpaid traffic fines
   forms: { writer: 'محمد محمود محمد حسين', applicant: 'محمد محمود محمد حسين', rep_name: 'محمد محمود', phone: '0525934906', service: 'points' }
 };
 const PLACEHOLDERS = {
-  np: ['customer_name', 'fine_no', 'fine_date', 'fine_time', 'authority', 'plate', 'violation', 'fine_amount', 'contract_no', 'traffic_file_no', 'company_traffic_file', 'reminder_no', 'first_notice_date'],
-  pay: ['customer_name', 'invoice_no', 'amount', 'count', 'contract_no', 'invoice_date', 'invoice_emailed', 'fines', 'reminder_no']
+  np: ['customer_name', 'fine_no', 'authority_dept', 'company_traffic_file', 'fine_date', 'fine_time', 'authority', 'plate', 'violation', 'fine_amount', 'contract_no', 'reminder_no', 'first_notice_date'],
+  pay: ['customer_name', 'invoice_no', 'amount', 'count', 'count_text', 'contract_no', 'email', 'invoice_date', 'invoice_emailed', 'fines', 'reminder_no']
 };
 function conf() {
   const s = (A() && A().settings()) || {}, u = s.followups || {};
@@ -129,9 +177,14 @@ function npNext(r) {
 // payable: the invoice e-mail is the notice; reminders N days after it
 function payNext(r, fu) {
   const c = conf().pay;
-  if (r.category === 'nonpayable' || !['invoiced', 'emailed'].includes(r.status)) return null;
+  if (r.category === 'nonpayable') return null;
+  const prs = ['invoiced', 'emailed'].includes(r.status) && !!r.invoice_id;
+  // (v77) the Caryaati invoice of the Caryaati fines report
+  const cy = !prs && fu && fu.cy_inv && !['paid', 'waived', 'cancelled'].includes(r.status);
+  if (!prs && !cy) return null;
   if (r.pay_fu_stop || (fu && fu.stop)) return { stop: 'Reminders stopped' + (r.fu_stop_note ? ' — ' + r.fu_stop_note : '') };
-  if (!r.emailed_at) return { stop: 'Invoice not e-mailed yet' };
+  if (cy && /^paid$/i.test(String(fu.cy_status || '').trim())) return { stop: 'Paid in Caryaati' };
+  if (!r.emailed_at) return { stop: cy ? 'Not e-mailed yet — Send to customer' : 'Invoice not e-mailed yet' };
   const items = ((fu && fu.items) || []).filter(x => x.kind === 'scheduled' && x.status !== 'cancelled');
   for (let k = 1; k <= c.days.length; k++) {
     if (items.some(x => x.step === k)) continue;
@@ -286,9 +339,11 @@ function npVars(r, step, first) {
   const c = conf().np, F_ = F();
   return { customer_name: r.customer_name || 'Customer', fine_no: r.ticket_no, fine_date: longDate(r.fine_at), fine_time: hm12(r.fine_at), authority: r.source || '', plate: `${r.plate_code} ${r.plate_no}`.trim(),
     violation: String(r.offense || '').split(' / ').pop().trim(), violation_ar: F_.violationAr(r.offense), fine_amount: money(r.report_fee), contract_no: r.agreement_no || (r.contract_no ? String(r.contract_no) : ''),
-    traffic_file_no: (r.extra && r.extra.traffic_file_no) || '', company_traffic_file: r.traffic_file_no || '', reminder_no: step > 0 ? String(step) : '',
+    company_traffic_file: r.traffic_file_no || (A().settings().traffic_file_no || ''), authority_dept: authorityDept(r.source), reminder_no: step > 0 ? String(step) : '',
     first_notice_date: first ? longDate(String(first).slice(0, 10)) : longDate(new Date().toISOString()), total_reminders: String(c.days.length - 1) };
 }
+// "Abu Dhabi Traffic" → "Abu Dhabi Traffic Department" (as in the reference message)
+const authorityDept = src => { const t = String(src || '').trim(); return /traffic$/i.test(t) ? t + ' Department' : t; };
 function npTpl(step) { const c = conf().np; return step === 0 ? c.first : step >= c.days.length - 1 ? c.final : c.reminder; }
 // e-mail (Outlook draft / .eml) or WhatsApp for non-payable fines: first notice / next reminder; manual = an extra reminder now
 async function prepare(rows, channel, manual) {
@@ -325,8 +380,8 @@ async function prepare(rows, channel, manual) {
       }
       const lg = await API.call('tr_followup_log', { p_ids: [r.id], p_track: 'nonpayable', p_step: step, p_channel: 'email', p_kind: kind, p_recipient: r.email, p_note: '' });
       if (!(lg.logged || []).length) { dup += 1; continue; }
-      const d = Object.assign({ kind: 'fines', name: r.customer_name, to: r.email, vars, tpl: { subject: T.subject, headline: T.headline, body: T.body, attach: 'Please **Download** the attached traffic fine ticket for the details**!**',
-        lines: ['Fine No. **{{fine_no}}** – {{fine_date}}, {{fine_time}} – {{authority}}', 'Vehicle **{{plate}}** – AED {{fine_amount}}', '{{violation}}'] } }, sendSettings());
+      if (!vars.company_traffic_file) throw new Error('the traffic file number (step 5) is not known — add it in Settings → Follow-ups');
+      const d = Object.assign({ kind: 'fines', name: r.customer_name, to: r.email, vars, tpl: { subject: T.subject, opening: T.opening, headline: T.headline, body: T.body, attach: 'Please **Download** the attached traffic ticket for your reference**!**' } }, sendSettings());
       const tk = await global.TrDocs.ticketPdf(J, [A_.ticketOf(r)], { emirate: A_.settings().emirate });
       const eml = global.TrDocs.makeEml(d, [{ name: `Fine ticket ${r.ticket_no}.pdf`, mime: 'application/pdf', bytes: new Uint8Array(tk.output('arraybuffer')) }]);
       const blob = new Blob([eml], { type: 'message/rfc822' }), fname = `Black points ${r.ticket_no} ${A_.safe(r.customer_name)}.eml`;
@@ -345,9 +400,9 @@ async function prepare(rows, channel, manual) {
 function payPanel(r, fu, edit) {
   const n = payNext(r, fu), items = ((fu && fu.items) || []);
   return `<div class="panel"><h4>${icon('mail')}Payment reminders</h4>
-    <p class="tr-note ${n && n.isDue ? 'warn' : ''}">${r.emailed_at ? `Invoice e-mailed ${dmy(r.emailed_at)}. ` : 'The invoice e-mail is the first notice — e-mail it first. '}${esc(fuText(n))}.</p>
+    <p class="tr-note ${n && n.isDue ? 'warn' : ''}">${fu && fu.cy_inv && !r.invoice_id ? `Caryaati invoice <b>${esc(fu.cy_inv)}</b> (${esc(fu.cy_status || '—')}). ` : ''}${r.emailed_at ? `E-mailed ${dmy(r.emailed_at)}. ` : 'The e-mail with the invoice and ticket is the first notice — send it first. '}${esc(fuText(n))}.</p>
     ${items.length ? `<div class="timeline">${items.map(x => fuLine(x)).join('')}</div>` : ''}
-    ${edit ? `<div class="tr-actions">${n && !n.stop && !n.done ? `<button class="btn btn-sm ${n.isDue ? 'btn-primary' : ''}" data-pay="email">${icon('mail')}${n.isDue ? 'Prepare ' + n.label.toLowerCase() : 'Reminder now'}</button><button class="btn btn-sm" data-pay="whatsapp">WhatsApp</button>` : ''}
+    ${edit ? `<div class="tr-actions">${fu && fu.cy_inv && !r.invoice_id ? `<button class="btn btn-sm ${r.emailed_at ? '' : 'btn-primary'}" data-pay="send">${icon('mail')}${r.emailed_at ? 'Send again' : 'Send to customer'}</button>` : ''}${n && !n.stop && !n.done && r.emailed_at ? `<button class="btn btn-sm ${n.isDue ? 'btn-primary' : ''}" data-pay="email">${icon('mail')}${n.isDue ? 'Prepare ' + n.label.toLowerCase() : 'Reminder now'}</button><button class="btn btn-sm" data-pay="whatsapp">WhatsApp</button>` : ''}
       ${r.pay_fu_stop ? '<button class="btn btn-sm ghost" data-pay="resume">Resume reminders</button>' : '<button class="btn btn-sm ghost" data-pay="stop">Stop reminders</button>'}</div>` : ''}</div>`;
 }
 const fuLine = x => `<div class="tl ${x.status === 'cancelled' ? 'off' : ''}"><b>${x.kind === 'manual' ? 'Extra reminder' : x.step === 0 ? (x.track === 'payable' ? 'Payment notice' : 'First notice') : x.track === 'nonpayable' && x.step >= conf().np.days.length - 1 ? 'Final reminder' : 'Reminder ' + x.step} · ${x.channel === 'email' ? 'e-mail' : 'WhatsApp'} · <span class="chip sm ${x.status === 'sent' ? 't-green' : x.status === 'cancelled' ? 't-slate' : 't-amber'}">${x.status === 'sent' ? 'Sent' : x.status === 'cancelled' ? 'Cancelled' : 'Prepared'}</span></b>
@@ -360,6 +415,7 @@ async function payPanelClick(e, r) {
   const w = b.dataset.pay;
   if (w === 'stop') { const reason = await A().prompt('Stop payment reminders', 'Reason (e.g. customer promised to pay on …)'); if (!reason) return true; await API.call('tr_np_action', { p_ids: [r.id], p_action: 'stop', p_data: { track: 'payable', reason } }); }
   else if (w === 'resume') await API.call('tr_np_action', { p_ids: [r.id], p_action: 'resume', p_data: { track: 'payable' } });
+  else if (w === 'send') { await sendOpen([r.ticket_no]); return true; }
   else { await payReminders([r], w, true); return true; }
   await A().load('fines', true); A().openRecord('fines', r.id); if (A().S.view === 'fines') A().renderList($('#view-fines'), 'fines');
   return true;
@@ -368,7 +424,9 @@ async function payPanelClick(e, r) {
 async function payReminders(sel, channel = 'email', fromPanel = false) {
   const A_ = A(), S = A_.S;
   const rows = sel.filter(r => ['invoiced', 'emailed'].includes(r.status) && r.invoice_id && r.category !== 'nonpayable');
-  if (!rows.length) return Toast.warn('Payment reminders are for invoiced fines that are not paid.');
+  const cyRows = sel.filter(r => !rows.includes(r) && S.fu && S.fu.get(r.id) && S.fu.get(r.id).cy_inv && r.category !== 'nonpayable');
+  if (cyRows.length) await cyReminders(cyRows, channel, fromPanel);
+  if (!rows.length) { if (!cyRows.length) Toast.warn('Payment reminders are for invoiced fines that are not paid.'); return; }
   const invIds = [...new Set(rows.map(r => r.invoice_id))];
   const invs = (await API.call('tr_invoices', { p_kind: 'fines', p_ids: invIds })).filter(i => i.status === 'issued');
   const jobs = [], skip = [];
@@ -410,6 +468,139 @@ async function payReminders(sel, channel = 'email', fromPanel = false) {
   if (S.view === 'fines') A_.renderList($('#view-fines'), 'fines');
   if (S.openId) A_.openRecord('fines', S.openId);
   if (dup) Toast.warn(`${dup} reminder(s) were already prepared for this step — not prepared twice.`);
+  if (n) Toast.ok(`${n} payment reminder${n === 1 ? '' : 's'} prepared`, channel === 'email' ? 'Check each e-mail in Outlook and press Send, then “Mark sent”.' : 'Press send in WhatsApp, then “Mark sent”.');
+}
+
+/* ------------------------------ fines to customers: Caryaati invoice + tickets (as in the fines workflow project) ------------------------------ */
+// The Caryaati fines report gives each fine's customer, e-mail, mobile, contract, invoice and amounts. One e-mail per customer
+// and contract: the Caryaati "Fines Tax Invoice" (cy-invoice.js, the project's layout) + one ticket picture per fine, opened in
+// Outlook (helper) or downloaded as .eml. WhatsApp: wa.me with the message ready. Each one is recorded (follow-ups, e-mailed).
+const parseNums = v => [...new Set(String(v || '').split(/[\s,;]+/).map(t => t.replace(/[^A-Za-z0-9-]/g, '')).filter(t => /\d/.test(t)))];
+const cyKey = r => `${String(r.customer || '').replace(/\s+/g, ' ').trim().toUpperCase()}|${r.contract_no || ''}`;
+function cyGroups(rows) { const m = new Map(); rows.forEach(r => { const k = cyKey(r); if (!m.has(k)) m.set(k, []); if (!m.get(k).some(x => x.fine_no === r.fine_no)) m.get(k).push(r); }); return [...m.values()]; }
+const cyInvoiceRows = g => g.map(r => ({ customer: r.customer, contract: String(r.contract_no || ''), invoiceNo: r.inv_no, mobile: r.mobile, email: r.email, fineNo: r.fine_no,
+  plate: r.plate, fine: Number(r.fine_amount || 0), rta: Number(r.rta_amount || 0), sur: Number(r.surcharge || 0) + Number(r.vat || 0), total: Number(r.total || 0) }));
+async function cyAttachments(g, J) {
+  const A_ = A(), inv = global.InvoicePDF.makeInvoices(cyInvoiceRows(g), true)[0];
+  const atts = [{ name: `${A_.safe(String(g[0].customer).replace(/\s+/g, ' ').trim()) || 'Invoice'}.pdf`, mime: 'application/pdf', bytes: new Uint8Array(global.InvoicePDF.build(J, inv).output('arraybuffer')) }], noTk = [];
+  for (const r of g) {
+    if (!r.id) { noTk.push(r.fine_no); continue; }
+    const cv = global.TrTicket.render(A_.ticketOf(r), 2, { emirate: A_.settings().emirate });
+    const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.95));
+    atts.push({ name: `${r.fine_no}.jpg`, mime: 'image/jpeg', bytes: new Uint8Array(await blob.arrayBuffer()) });
+  }
+  return { atts, noTk };
+}
+const cyTotal = g => g.reduce((t, r) => t + Number(r.total || 0), 0);
+function cyVars(g, step) {
+  const f = g[0], firstMail = g.map(r => r.emailed_at).filter(Boolean).sort()[0];
+  return { customer_name: String(f.customer || '').replace(/\s+/g, ' ').trim(), invoice_no: [...new Set(g.map(r => r.inv_no).filter(Boolean))].join(', '), amount: money(cyTotal(g)), count: String(g.length),
+    count_text: g.length > 1 ? `${g.length} new traffic fines` : 'a new traffic fine', contract_no: String(f.contract_no || ''), email: f.email || '', invoice_date: longDate(f.inv_date),
+    invoice_emailed: firstMail ? longDate(String(firstMail).slice(0, 10)) : '', fines: g.map(r => `Fine No. ${r.fine_no} – AED ${money(r.total)}`).join('\n'), reminder_no: step > 0 ? String(step) : '' };
+}
+// e-mail / WhatsApp of one customer group; kind: 'notice' (first) or a reminder step number
+async function cySend(g, channel, step) {
+  const A_ = A(), f = g[0], ids = g.map(r => r.id).filter(Boolean);
+  if (channel === 'email' && !okMail(f.email)) throw new Error('no valid e-mail in the Caryaati report');
+  if (channel === 'whatsapp' && !waNumber(f.mobile)) throw new Error('no mobile number in the Caryaati report');
+  const vars = cyVars(g, step || 0), c = conf().pay;
+  // record it (a scheduled step once per fine; a second notice is recorded as an extra one)
+  if (ids.length) {
+    const sent0 = g.some(r => (r.followups || []).some(x => x.step === (step || 0) && x.channel === channel && x.kind === 'scheduled' && x.status !== 'cancelled'));
+    await API.call('tr_followup_log', { p_ids: ids, p_track: 'payable', p_step: step || 0, p_channel: channel, p_kind: sent0 ? 'manual' : 'scheduled', p_recipient: channel === 'email' ? f.email : f.mobile, p_note: vars.invoice_no });
+  }
+  if (channel === 'whatsapp') {
+    const T = step ? (step >= c.days.length ? c.final : c.reminder) : c.first;
+    global.open(`https://wa.me/${waNumber(f.mobile)}?text=${encodeURIComponent(global.TrDocs.fillTpl(T.wa, vars))}`, '_blank', 'noopener');
+    return { opened: true };
+  }
+  const J = await A_.pdfLib();
+  const { atts, noTk } = await cyAttachments(g, J);
+  const base = Object.assign({ kind: 'fines', name: f.customer, contract: String(f.contract_no || ''), total: cyTotal(g), count: g.length, to: f.email,
+    items: g.map(r => ({ ref: r.fine_no, when: r.fine_at ? A_.whenText(r.fine_at) : r.trip_at ? A_.whenText(r.trip_at) : '', plate: r.plate, amount: r.total })) }, sendSettings());
+  const T = step ? (step >= c.days.length ? c.final : c.reminder) : null;
+  const d = T ? Object.assign(base, { vars, tpl: { subject: T.subject, headline: T.headline, body: T.body, attach: 'Please **Download** the attached invoice and traffic fine tickets**!**',
+    lines: g.slice(0, 30).map(r => `Fine No. **${r.fine_no}** – AED ${money(r.total)}`) } }) : base;          // notice = the fines workflow e-mail
+  const blob = new Blob([global.TrDocs.makeEml(d, atts)], { type: 'message/rfc822' });
+  const fname = `${T ? 'Payment reminder' : 'Email'} - ${A_.safe(String(f.customer).replace(/\s+/g, ' ').trim())} - ${g.length > 1 ? g.length + ' fines' : f.fine_no}.eml`;
+  const opened = await A_.helperOpen(blob, fname); if (!opened) A_.saveBlob(blob, fname);
+  if (ids.length && !T) await API.call('tr_update', { p_kind: 'fines', p_ids: ids, p_action: 'emailed', p_data: { summary: `Fine e-mail with Caryaati invoice ${vars.invoice_no} prepared for ${f.email}` } });
+  return { opened, files: atts.length, noTk };
+}
+async function sendOpen(nums) {
+  const A_ = A();
+  if (!global.InvoicePDF || !global.TrTicket) return Toast.err('The invoice files did not load — reload the page.');
+  let groups = [];
+  Modal.open({ title: 'Send fines to customers', sub: 'Caryaati invoice + traffic tickets by e-mail (Outlook draft) or WhatsApp — the customer, e-mail, contract and amounts come from the Caryaati fines report', size: 'wide',
+    body: `<div class="np-send"><label class="field"><span>Fine numbers — separate with space, comma or new line. Leave empty for every fine with a Caryaati invoice that was not e-mailed yet.</span>
+        <textarea class="input" id="sdNums" rows="2" placeholder="6260272269, 6261767316 …">${esc((nums || []).join(' '))}</textarea></label>
+      <div class="tr-actions"><button class="btn btn-sm" id="sdShow">Show customers</button></div><div id="sdInfo" class="tr-hint" style="margin-top:8px"></div><div id="sdRows" class="np-sd-rows"></div></div>`,
+    foot: `<span id="sdAllSt" class="muted"></span><span class="spacer"></span><button class="btn" data-close>Close</button><button class="btn btn-primary" id="sdAll" hidden>E-mail all</button>`,
+    onOpen: m => {
+      const body = $('.m-body', m), rowsEl = $('#sdRows', m);
+      const rowHtml = (g, i) => { const f = g[0], np = g.filter(r => r.category === 'nonpayable'), mailed = g.map(r => r.emailed_at).filter(Boolean).sort().pop();
+        return `<div class="np-sd" data-g="${i}"><div class="np-sd-m"><b>${esc(String(f.customer).replace(/\s+/g, ' ').trim())}</b>
+          <small>${g.length > 1 ? g.length + ' fines' : 'Fine'} no. <b>${g.map(r => esc(r.fine_no)).join(', ')}</b> · CN ${esc(f.contract_no || '—')} · ${esc([...new Set(g.map(r => r.inv_no).filter(Boolean))].join(', ') || 'no invoice no.')} · <b>AED ${money(cyTotal(g))}</b></small>
+          <small>${okMail(f.email) ? esc(f.email) : '<span class="tr-due">no e-mail in the Caryaati report</span>'} · ${esc(f.mobile || 'no mobile')} · Caryaati: ${esc([...new Set(g.map(r => r.cy_status).filter(Boolean))].join(', ') || '—')}${mailed ? ` · <span class="tr-dp">e-mailed ${dmy(mailed)}</span>` : ''}${g.some(r => !r.id) ? ' · <span class="muted">ticket not in the Dubai Police import for ' + g.filter(r => !r.id).map(r => esc(r.fine_no)).join(', ') + '</span>' : ''}</small>
+          ${np.length ? `<small class="tr-due">Ticket Status No (black points) for ${np.map(r => esc(r.fine_no)).join(', ')} — use Non-Payable Fines for those.</small>` : ''}<small class="np-sd-st"></small></div>
+          <div class="np-sd-b"><button class="btn btn-sm btn-primary" data-sd="email" ${okMail(f.email) ? '' : 'disabled'}>${icon('mail')}${mailed ? 'E-mail again' : 'E-mail'}</button><button class="btn btn-sm" data-sd="whatsapp" ${waNumber(f.mobile) ? '' : 'disabled'}>WhatsApp</button></div></div>`; };
+      const show = async () => {
+        const want = parseNums($('#sdNums', m).value);
+        $('#sdInfo', m).textContent = 'Loading…'; rowsEl.innerHTML = '<div class="skeleton" style="height:120px"></div>';
+        try {
+          const r = await API.call('tr_cy_send_list', { p_fines: want.length ? want : null, p_scope: 'todo' });
+          const rows = (r.rows || []);
+          groups = cyGroups(rows.filter(x => x.category !== 'nonpayable' || want.length));
+          $('#sdInfo', m).innerHTML = want.length ? `<b>${rows.length}</b> of ${want.length} fine number(s) found for <b>${groups.length}</b> customer(s).${(r.missing || []).length ? ` <span class="tr-due">Not in the Caryaati fines report (${r.missing.length}): ${r.missing.map(esc).join(', ')} — import it first.</span>` : ''}`
+            : `<b>${groups.length}</b> customer(s) with fines that have a Caryaati invoice and were not e-mailed yet${rows.length >= 300 ? ' (the newest 300 fines)' : ''}.`;
+          rowsEl.innerHTML = groups.map(rowHtml).join('') || '<p class="muted">Nothing to send.</p>';
+          $('#sdAll', m).hidden = !groups.some(g => okMail(g[0].email)); $('#sdAll', m).textContent = `E-mail all (${groups.filter(g => okMail(g[0].email)).length})`;
+        } catch (e) { rowsEl.innerHTML = ''; $('#sdInfo', m).innerHTML = `<span class="tr-due">${esc(e.message)}</span>`; }
+      };
+      const run = async (i, ch) => {
+        const el = $(`[data-g="${i}"]`, m), st = $('.np-sd-st', el), g = groups[i].filter(r => r.category !== 'nonpayable');
+        if (!g.length) { st.innerHTML = '<span class="tr-due">Only non-payable fines — nothing to send here.</span>'; return; }
+        $$('button', el).forEach(b => { b.disabled = true; }); st.textContent = 'Preparing…';
+        try {
+          const r = await cySend(g, ch, 0);
+          st.innerHTML = ch === 'whatsapp' ? '<span class="tr-dp">WhatsApp opened with the message ready — press send there.</span>'
+            : `<span class="tr-dp">${r.opened ? `Opened in Outlook with ${r.files} attachment(s) — review and press Send.` : `E-mail draft downloaded (${r.files} attachment(s)) — open the .eml file in Outlook.`}</span>${r.noTk.length ? `<br><span class="tr-due">No ticket picture for ${r.noTk.join(', ')} (not in the Dubai Police import).</span>` : ''}`;
+          g.forEach(x => { if (ch === 'email') x.emailed_at = new Date().toISOString(); x.followups = (x.followups || []).concat([{ step: 0, channel: ch, kind: 'scheduled', status: 'prepared' }]); });
+        } catch (e) { st.innerHTML = `<span class="tr-due">${esc(e.message)}</span>`; }
+        $$('button', el).forEach(b => { b.disabled = b.dataset.sd === 'email' ? !okMail(groups[i][0].email) : !waNumber(groups[i][0].mobile); });
+      };
+      body.onclick = e => { const b = e.target.closest('[data-sd]'); if (b) run(Number(b.closest('[data-g]').dataset.g), b.dataset.sd); };
+      $('#sdShow', m).onclick = show;
+      $('#sdAll', m).onclick = async () => {
+        const b = $('#sdAll', m), st = $('#sdAllSt', m), list = groups.map((g, i) => i).filter(i => okMail(groups[i][0].email));
+        b.disabled = true;
+        for (let k = 0; k < list.length; k++) { st.textContent = `Preparing ${k + 1} of ${list.length}…`; await run(list[k], 'email'); await new Promise(r => setTimeout(r, 500)); }
+        st.textContent = `Done — ${list.length} e-mail(s) prepared.`; b.disabled = false;
+      };
+      Modal._onClose = () => { A_.load('fines', true).then(() => { if (A_.S.view === 'fines') A_.renderList($('#view-fines'), 'fines'); if (A_.S.openId) A_.openRecord('fines', A_.S.openId); }).catch(() => null); };
+      show();
+    } });
+}
+// payment reminders of fines billed by their Caryaati invoice (one per customer and contract)
+async function cyReminders(sel, channel, fromPanel) {
+  const S = A().S;
+  const r = await API.call('tr_cy_send_list', { p_fines: sel.map(x => x.ticket_no), p_scope: 'todo' });
+  const jobs = [], skip = [];
+  for (const g0 of cyGroups(r.rows || [])) {
+    const g = g0.filter(x => x.id && x.category !== 'nonpayable');
+    if (!g.length) continue;
+    const nx = g.map(x => payNext(Object.assign({}, (S.data.fines || []).find(f => f.id === x.id) || x, { emailed_at: x.emailed_at }), S.fu && S.fu.get(x.id))).filter(Boolean);
+    const stop = nx.find(x => x.stop); if (stop) { skip.push(`${g[0].customer}: ${stop.stop}`); continue; }
+    const pend = nx.filter(x => !x.done).sort((a, b) => a.step - b.step)[0];
+    if ((!pend || !pend.isDue) && !fromPanel) { skip.push(`${g[0].customer}: ${pend ? `${pend.label} due ${dmy(localIso(pend.due))}` : 'all reminders prepared'}`); continue; }
+    jobs.push({ g, step: pend ? pend.step : conf().pay.days.length });
+  }
+  if (!jobs.length) { if (skip.length) Modal.open({ title: 'No reminder to prepare', size: 'narrow', body: `<p class="muted">${skip.map(esc).join('<br>')}</p>`, foot: '<button class="btn btn-primary" data-close>OK</button>' }); return; }
+  if (channel === 'whatsapp' && jobs.length > 1) return Toast.warn('WhatsApp: one customer at a time.');
+  if (jobs.length > 1 && !(await Modal.confirm(`Prepare ${jobs.length} payment reminder${jobs.length === 1 ? '' : 's'}?`, `One per customer and contract, with the Caryaati invoice and the tickets attached. Nothing is sent by itself.${skip.length ? `<br><br><b>Skipped:</b><br>${skip.slice(0, 12).map(esc).join('<br>')}` : ''}`, 'Prepare'))) return;
+  let n = 0;
+  for (const j of jobs) { try { await cySend(j.g, channel, j.step); n += 1; } catch (e) { Toast.err(`${j.g[0].customer}: ${e.message}`); } }
+  await A().load('fines', true); if (S.view === 'fines') A().renderList($('#view-fines'), 'fines'); if (S.openId) A().openRecord('fines', S.openId);
   if (n) Toast.ok(`${n} payment reminder${n === 1 ? '' : 's'} prepared`, channel === 'email' ? 'Check each e-mail in Outlook and press Send, then “Mark sent”.' : 'Press send in WhatsApp, then “Mark sent”.');
 }
 
@@ -622,7 +813,7 @@ async function form(r) {
         await save(true);
         const J = await A().pdfLib(); await Libs.load('pdflib');
         const get = async u => { const x = await fetch(u); if (!x.ok) throw new Error('Could not load ' + u); return x.arrayBuffer(); };
-        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=76`), get('../rentals/fonts/pcr-arabic.ttf?v=76'), get('fonts/pcr-arabic-bold.ttf?v=76')]);
+        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=77`), get('../rentals/fonts/pcr-arabic.ttf?v=77'), get('fonts/pcr-arabic-bold.ttf?v=77')]);
         return T.fill(kind, d, { jsPDF: J, PDFLib: global.PDFLib, blank, fontReg, fontBold });
       };
       $('#npFSave', m).onclick = async () => { try { await save(); } catch (e) { Toast.err(e.message); } };
@@ -635,19 +826,23 @@ async function form(r) {
 /* ------------------------------ settings card ------------------------------ */
 function settingsCard(editable) {
   const c = conf(), dis = editable ? '' : 'disabled';
-  const tpl = (track, key, title) => { const t = c[track][key]; return `<details class="np-tpl"><summary><b>${title}</b> <small class="muted">${esc(t.subject)}</small></summary>
+  const tpl = (track, key, title) => { const t = c[track][key]; if (t.subject == null) return `<details class="np-tpl"><summary><b>${title}</b> <small class="muted">WhatsApp</small></summary>
+      <label class="field"><span>WhatsApp text (the e-mail is the fines e-mail with the invoice and tickets)</span><textarea class="input" rows="7" data-tpl="${track}.${key}.wa" ${dis}>${esc(t.wa)}</textarea></label></details>`;
+    return `<details class="np-tpl"><summary><b>${title}</b> <small class="muted">${esc(t.subject)}</small></summary>
       <label class="field"><span>E-mail subject</span><input class="input" data-tpl="${track}.${key}.subject" value="${esc(t.subject)}" ${dis}></label>
-      <label class="field"><span>Headline (red box)</span><input class="input" data-tpl="${track}.${key}.headline" value="${esc(t.headline)}" ${dis}></label>
+      ${t.opening != null ? `<label class="field"><span>Opening (first line bigger)</span><textarea class="input" rows="2" data-tpl="${track}.${key}.opening" ${dis}>${esc(t.opening)}</textarea></label>` : ''}
+      <label class="field"><span>Headline (red box — leave empty for none)</span><input class="input" data-tpl="${track}.${key}.headline" value="${esc(t.headline)}" ${dis}></label>
       <label class="field"><span>E-mail text</span><textarea class="input" rows="9" data-tpl="${track}.${key}.body" ${dis}>${esc(t.body)}</textarea></label>
       <label class="field"><span>WhatsApp text (short)</span><textarea class="input" rows="3" data-tpl="${track}.${key}.wa" ${dis}>${esc(t.wa)}</textarea></label></details>`; };
   const f = conf().forms;
   return `<div class="card tr-settings tr-np-set" id="npSet"><h3>Follow-ups</h3>
     <p class="muted">Messages are prepared only when someone presses the button (Outlook draft / WhatsApp with the text ready) — nothing is sent by itself, and each step is prepared once per fine. Markup: blank line = new paragraph, “1. ” = numbered steps, “- ” = bullets, **bold**, [[ … ]] = left out when a placeholder in it is empty.</p>
     <div class="tr-grid"><label class="field"><span>Non-payable: first notice, then reminders after (days)</span><input class="input" data-days="np" value="${esc(c.np.days.join(', '))}" ${dis}></label>
-      <label class="field"><span>Payable: reminders after the invoice e-mail (days)</span><input class="input" data-days="pay" value="${esc(c.pay.days.join(', '))}" ${dis}></label></div>
+      <label class="field"><span>Payable: reminders after the invoice e-mail (days)</span><input class="input" data-days="pay" value="${esc(c.pay.days.join(', '))}" ${dis}></label>
+      <label class="field"><span>Our traffic file no. (black points step 5, when the fine has none)</span><input class="input" data-tfile value="${esc(A().settings().traffic_file_no || '')}" placeholder="from the Dubai Police report" ${dis}></label></div>
     <p class="tr-hint">Non-payable placeholders: ${PLACEHOLDERS.np.map(x => `<code>{{${x}}}</code>`).join(' ')}<br>Payable placeholders: ${PLACEHOLDERS.pay.map(x => `<code>{{${x}}}</code>`).join(' ')}</p>
     ${tpl('np', 'first', 'Non-payable · black points notice (first)')}${tpl('np', 'reminder', 'Non-payable · reminder')}${tpl('np', 'final', 'Non-payable · final reminder')}
-    ${tpl('pay', 'reminder', 'Payable · payment reminder')}${tpl('pay', 'final', 'Payable · final payment reminder')}
+    ${tpl('pay', 'first', 'Payable · fine notice (WhatsApp)')}${tpl('pay', 'reminder', 'Payable · payment reminder')}${tpl('pay', 'final', 'Payable · final payment reminder')}
     <h3 style="margin-top:18px">Transfer forms (Abu Dhabi / Sharjah)</h3><p class="muted">Written on the forms as in the originals.</p>
     <div class="tr-grid"><label class="field"><span>Contract written by (Abu Dhabi)</span><input class="input" dir="auto" data-form="writer" value="${esc(f.writer)}" ${dis}></label>
       <label class="field"><span>Applicant (Abu Dhabi)</span><input class="input" dir="auto" data-form="applicant" value="${esc(f.applicant)}" ${dis}></label>
@@ -669,6 +864,7 @@ function settingsBind(el, editable) {
     }
     $$('[data-tpl]', el).forEach(i => { const [t, k, f] = i.dataset.tpl.split('.'); fu[t][k] = fu[t][k] || {}; if (i.value.trim() !== String(DEFAULTS[t][k][f]).trim()) fu[t][k][f] = i.value; });
     v.followups = fu;
+    const tf = $('[data-tfile]', el); if (tf) v.traffic_file_no = tf.value.trim();
     v.forms = {}; $$('[data-form]', el).forEach(i => { v.forms[i.dataset.form] = i.value.trim(); });
     save(v);
   };
@@ -676,5 +872,5 @@ function settingsBind(el, editable) {
     const v = Object.assign({}, A().S.settings || {}); const fu = (v.followups || {}); v.followups = { np: { days: (fu.np || {}).days }, pay: { days: (fu.pay || {}).days } }; await save(v); location.reload(); };
 }
 
-global.TrNP = { route, invalidate, payDue, payNext, npNext, payPanel, payPanelClick, payReminders, settingsCard, settingsBind, conf, DEFAULTS, waNumber, open };
+global.TrNP = { route, invalidate, payDue, payNext, npNext, payPanel, payPanelClick, payReminders, settingsCard, settingsBind, conf, DEFAULTS, waNumber, open, sendOpen };
 })(window);

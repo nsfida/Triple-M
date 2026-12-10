@@ -180,3 +180,13 @@
 .tr-prog-bar { height: 5px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
 .tr-prog-bar i { display: block; height: 100%; background: var(--brand); border-radius: 99px; transition: width .25s; }
 @media (max-width: 640px) { .tr-prog { top: auto; bottom: 16px; right: 16px; } }
+
+/* ---------- v77 · send fines to customers (Caryaati invoice + tickets, WhatsApp) ---------- */
+.np-sd-rows { display: grid; gap: 8px; margin-top: 10px; max-height: 58vh; overflow: auto; }
+.np-sd { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.np-sd-m { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 13px; }
+.np-sd-m small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.np-sd-m small b { color: var(--text); }
+.np-sd-b { display: flex; gap: 6px; flex: none; }
+.np-sd-st:empty { display: none; }
+@media (max-width: 640px) { .np-sd { flex-direction: column; align-items: stretch; } .np-sd-b > * { flex: 1; } }

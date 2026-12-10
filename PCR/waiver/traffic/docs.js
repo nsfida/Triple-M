@@ -194,13 +194,14 @@ function tplHtml(d, mode, assets) {
 <table role="presentation" class="pcr-w" align="center" width="605" cellpadding="0" cellspacing="0" border="0" style="width:605px;max-width:100%;margin:0 auto;background:#ffffff;border:1px solid #CCCCCC;border-collapse:collapse">
 <tr><td style="padding:0;border:none">${img('banner', 605, 93, 'Premium Car Rentals')}</td></tr>
 <tr><td class="pcr-p" style="padding:25px 50px 0 50px;border:none;${CAN}text-align:left">
-  <p style="margin:0 0 2px 0;line-height:115%"><b style="font-size:14pt;color:#2F3542;${CAN}">Dear ${esc(greetName(d.name))}</b><span style="font-size:10pt;color:#000000;${CAN}">,</span></p>
-  <p style="margin:0;font-size:10pt;line-height:115%;color:#000000;${CAN}">We hope this email finds you well.</p>
+  ${T.opening ? fillTpl(T.opening, Object.assign({}, v, { customer_name: greetName(d.name) })).split('\n').filter(l => l.trim()).map((l, i) => `<p style="margin:0 0 3px 0;line-height:125%;${CAN}font-size:${i === 0 ? '13pt' : '11pt'};color:${i === 0 ? '#2F3542' : '#000000'}">${inl(l)}</p>`).join('')
+  : `<p style="margin:0 0 2px 0;line-height:115%"><b style="font-size:14pt;color:#2F3542;${CAN}">Dear ${esc(greetName(d.name))}</b><span style="font-size:10pt;color:#000000;${CAN}">,</span></p>
+  <p style="margin:0;font-size:10pt;line-height:115%;color:#000000;${CAN}">We hope this email finds you well.</p>`}
 </td></tr>
 <tr><td class="pcr-p" style="padding:20px 50px;border:none">${img('bar', 44, 4, '')}</td></tr>
 <tr><td class="pcr-p" style="padding:0 50px;border:none">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%">
-   <tr><td align="center" bgcolor="#EEEEEE" style="background:#EEEEEE;padding:8px 10px;text-align:center;font-size:12pt;line-height:125%;color:#FF0000;${CAN}">${inl(fillTpl(T.headline, v))}${lines ? `<div style="margin-top:8px;font-size:13px;line-height:150%;color:#000000">${lines}</div>` : ''}</td></tr>
+   ${T.headline || lines ? `<tr><td align="center" bgcolor="#EEEEEE" style="background:#EEEEEE;padding:8px 10px;text-align:center;font-size:12pt;line-height:125%;color:#FF0000;${CAN}">${inl(fillTpl(T.headline, v))}${lines ? `<div style="margin-top:8px;font-size:13px;line-height:150%;color:#000000">${lines}</div>` : ''}</td></tr>` : ''}
    ${T.attach ? `<tr><td bgcolor="#FFE599" style="background:#FFE599;padding:0">
      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
        <td align="center" valign="middle" style="padding:6px 8px;text-align:center;font-size:11pt;line-height:115%;color:#000000;${CAN}">${inl(fillTpl(T.attach, v))}</td>
@@ -235,7 +236,8 @@ const plain = t => String(t).replace(/\*\*([\s\S]+?)\*\*/g, '$1');
 function tplText(d) {
   const T = d.tpl, v = d.vars || {};
   const body = mdBlocks(fillTpl(T.body, v)).map(b => b.kind === 'ol' ? b.items.map((x, i) => `${i + 1}. ${plain(x)}`).join('\r\n') : b.kind === 'ul' ? b.items.map(x => '• ' + plain(x)).join('\r\n') : b.items.map(plain).join('\r\n')).join('\r\n\r\n');
-  return [`Dear ${greetName(d.name)},`, '', 'We hope this email finds you well.', '', plain(fillTpl(T.headline, v)), ...(T.lines || []).map(l => plain(fillTpl(l, v))), '', body, '',
+  const open = T.opening ? plain(fillTpl(T.opening, Object.assign({}, v, { customer_name: greetName(d.name) }))).split('\n') : [`Dear ${greetName(d.name)},`, '', 'We hope this email finds you well.'];
+  return [...open, '', ...(T.headline ? [plain(fillTpl(T.headline, v))] : []), ...(T.lines || []).map(l => plain(fillTpl(l, v))), '', body, '',
     'Sincerely,', d.sign.name, d.sign.title, '', `${d.web} | ${d.phone}`, d.address].join('\r\n');
 }
 

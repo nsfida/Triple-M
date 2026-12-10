@@ -553,6 +553,7 @@ function renderList(el, kind) {
       <span class="spacer"></span>
       <label class="tr-scope">${S.scope[kind] === 'all' ? `<input type="date" class="input input-sm" data-range="from" value="${esc(S.range[kind].from)}" title="From"><input type="date" class="input input-sm" data-range="to" value="${esc(S.range[kind].to)}" title="To">` : ''}
         <select class="select input-sm" data-scope><option value="open" ${S.scope[kind] === 'open' ? 'selected' : ''}>Open ${w[1]}</option><option value="all" ${S.scope[kind] === 'all' ? 'selected' : ''}>All, incl. paid (history)</option></select></label>
+      ${kind === 'fines' && S.can[kind] && S.can[kind].edit ? `<button class="btn btn-sm btn-primary" data-act="send" title="E-mail the fines with their Caryaati invoice and tickets, or WhatsApp — as in the fines workflow">${icon('mail')}Send to customers</button>` : ''}
       ${S.can[kind] && S.can[kind].edit ? `<button class="btn btn-sm" data-act="rematch" title="Match the records in Review again — after importing the latest Caryaati contracts in Deposit Waiver">${icon('refresh')}Match again</button>` : ''}
     </div>
     ${kind === 'fines' && S.npCount ? `<a class="tr-np-link" href="#/fines/nonpayable">${icon('alert')}<span><b>${S.npCount} non-payable fine${S.npCount === 1 ? '' : 's'}</b> (Ticket Status No) are not in this list — black points transfer to the renter</span><em>Open Non-Payable Fines →</em></a>` : ''}
@@ -578,7 +579,7 @@ function renderList(el, kind) {
     { key: 'status', label: 'Status', html: statusCell, get: r => STATUS[r.status][0] }
   ];
   const edit = S.can[kind] && S.can[kind].edit;
-  const bulk = edit ? `<button class="btn btn-xs btn-primary" data-bulk="invoice">Make invoices</button><button class="btn btn-xs" data-bulk="email">E-mail</button>${kind === 'fines' ? '<button class="btn btn-xs" data-bulk="remind">Payment reminder</button>' : ''}
+  const bulk = edit ? `<button class="btn btn-xs btn-primary" data-bulk="invoice">Make invoices</button><button class="btn btn-xs" data-bulk="email">E-mail</button>${kind === 'fines' ? '<button class="btn btn-xs" data-bulk="send">Send to customer</button><button class="btn btn-xs" data-bulk="remind">Payment reminder</button>' : ''}
     <button class="btn btn-xs" data-bulk="paid">Mark paid</button><button class="btn btn-xs" data-bulk="assign">Assign to rental</button><button class="btn btn-xs" data-bulk="unassign">Take off customer</button><button class="btn btn-xs" data-bulk="waive">Waive</button>` : '';
   const t = new DataTable($('#trTable', el), { title: VIEWS[kind][0], exportName: `${kind}_${st}`, rowKey: r => r.id, selectable: edit, bulk, pageSize: 50, psKey: 'tr_ps',
     sort: { key: kind === 'fines' ? 'fine_at' : 'trip_at', dir: 'desc' }, columns: cols, onRowClick: r => openRecord(kind, r.id),
@@ -596,6 +597,7 @@ function renderList(el, kind) {
     const sg = e.target.closest('[data-stage]'); if (sg && !e.target.closest('#trTable')) { S.stage[kind] = sg.dataset.stage; renderList(el, kind); return; }
     const sv = e.target.closest('[data-svc]'); if (sv) { S.svc = sv.dataset.svc; renderList(el, kind); return; }
     const a = e.target.closest('[data-act]');
+    if (a && a.dataset.act === 'send') { global.TrNP.sendOpen([]); return; }
     if (a && a.dataset.act === 'rematch') {
       if (Prog.on) return;
       try {
@@ -696,7 +698,7 @@ function renderRecord(kind, r) {
           : `<dt>Toll gate</dt><dd>${esc(r.gate)} ${r.direction ? '(' + esc(r.direction) + ')' : ''}</dd><dt>Tag</dt><dd class="mono">${esc(r.tag_no || '—')}</dd><dt>Posted</dt><dd>${dmy(r.post_date)}</dd><dt>In the report</dt><dd>AED ${money(r.amount)} + VAT ${money(r.report_vat)}</dd>`}
         <dt>First imported</dt><dd>${new Date(r.first_seen_at).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</dd>${r.paid_at ? `<dt>Paid</dt><dd>${dmy(r.paid_at)} ${esc(r.paid_ref || '')}</dd>` : ''}
       </dl>${fines ? `<div class="tr-ticket"><canvas id="trTicket"></canvas></div>` : ''}</div>
-      ${fines && global.TrNP && ['invoiced', 'emailed'].includes(r.status) ? global.TrNP.payPanel(r, S.fu && S.fu.get(r.id), edit) : ''}
+      ${fines && global.TrNP && r.category !== 'nonpayable' && (['invoiced', 'emailed'].includes(r.status) || (S.fu && S.fu.get(r.id) && S.fu.get(r.id).cy_inv && !['paid', 'waived', 'cancelled'].includes(r.status))) ? global.TrNP.payPanel(r, S.fu && S.fu.get(r.id), edit) : ''}
       <div class="panel"><h4>${icon('note')}Notes</h4><textarea class="input" id="trNotes" rows="2" ${edit ? '' : 'disabled'} placeholder="Anything the team should know">${esc(r.notes || '')}</textarea></div>
       <div class="panel"><h4>${icon('history')}History</h4><div class="timeline">${(r.events || []).map(e => `<div class="tl"><b>${esc(e.summary || e.action)}</b><small>${new Date(e.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}${e.username ? ' · ' + esc(e.username) : ''}</small></div>`).join('') || '<small class="muted">Imported — no changes yet.</small>'}</div></div>
     </div>`;
@@ -783,6 +785,7 @@ async function bulkAction(kind, act, sel) {
     }
     if (act === 'unassign') return unassign(kind, sel);
     if (act === 'remind') return global.TrNP.payReminders(sel);
+    if (act === 'send') return global.TrNP.sendOpen(sel.map(r => r.ticket_no));
     if (act === 'assign') {
       if (sel.some(r => r.invoice_id)) return Toast.err('Some of them already belong to a customer — use “Take off customer” first, then assign.');
       const v = await prompt(`Assign ${sel.length} ${KIND_WORD[kind][1]} to a rental`, 'PRS rental (CNo-000123) or Caryaati contract no.'); if (!v) return;
