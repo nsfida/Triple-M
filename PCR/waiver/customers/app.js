@@ -157,7 +157,7 @@ function errMsg(e) {
 const Data = {
   // The list is kept in this browser (IndexedDB) and shown at once; the server sends only what changed since
   // (cu_index_delta, SQL_040). Full reload: first visit, every 6 h, Refresh button, or when the delta is missing.
-  cacheKey() { return 'cu_index2:' + ((S.me && S.me.username) || ''); },
+  cacheKey() { return 'cu_index:' + ((S.me && S.me.username) || ''); },
   apply(r, base) {
     const cols = r.cols;
     S.companies = r.companies || [];
@@ -175,7 +175,7 @@ const Data = {
     S.byId = new Map(S.rows.map(c => [c.id, c]));
     S.rows.forEach(c => this.enrich(c));
     S.archivedCount = r.archived || 0;
-    S.loaded = true; S.missingSql = false;
+    S.loaded = true; S.missingSql = false; S.loadError = null;
     this.badges();
   },
   async save(r) { await Cache.set(this.cacheKey(), { at: r.now || new Date().toISOString(), full: r.full_at || r.now, cols: S.cols, rows: S.rawRows, companies: S.companies, archived: S.archivedCount }); },
@@ -194,16 +194,34 @@ const Data = {
           await this.save({ now: r.now, full_at: c.full || c.at });
         }).catch(() => this.full().then(() => onUpdate && onUpdate()).catch(() => {}));
         if (!onUpdate) await upd;
+        // v80: a list kept from before has no gender column — reload it fully in the background (the cached list stays meanwhile)
+        if (!(c.cols || []).includes('gender')) upd.then(() => this.full()).then(() => onUpdate && onUpdate()).catch(() => {});
       } else await this.full();
       if (manual === true) Toast.ok('Customers reloaded', `${U.int(S.rows.filter(x => !x.driver_of).length)} customers`);
     } catch (e) {
       S.loaded = true;
       if (/cu_index|schema cache|does not exist|Could not find/i.test(e.message || '')) S.missingSql = true;
-      else Toast.err('Could not load the Customers Base', errMsg(e));
+      else { S.loadError = errMsg(e); Toast.err('Could not load the Customers Base', S.loadError); }
     } finally { if (btn) btn.disabled = false; }
   },
+  // v81: the full list comes in parts (cu_index_page, SQL_053) so no call gets near the database time limit;
+  // without SQL_053 it falls back to the single cu_index call
   async full() {
-    const t = new Date().toISOString(), r = await API.call('cu_index');
+    const t = new Date().toISOString();
+    let r;
+    try {
+      let after = 0, first = null, rows = [];
+      for (let i = 0; i < 100; i++) {
+        const pg = await API.call('cu_index_page', { p_after: after, p_limit: 2500 });
+        if (!first) first = pg; rows = rows.concat(pg.rows || []);
+        if (!pg.more || !pg.last) break; after = pg.last;
+      }
+      rows.sort((x, y) => String(x[2] || '').localeCompare(String(y[2] || '')));
+      r = { cols: first.cols, rows, companies: first.companies, archived: first.archived };
+    } catch (e) {
+      if (!/cu_index_page|schema cache|does not exist|Could not find/i.test(e.message || '')) throw e;
+      r = await API.call('cu_index');
+    }
     this.apply(r); await this.save({ now: t, full_at: t });
   },
   enrich(c) {
@@ -742,13 +760,17 @@ const Form = {
     if (tab) tabTo(tab);
     else if (focus && focus.length) { const t = (MISSING[focus[0]] || [])[1] || 'general'; tabTo(t); }
     if (focus && focus.length) setTimeout(() => { const f = $('.cu-pane.on .cu-focus input:not([type=hidden]):not([disabled]), .cu-pane.on .cu-focus button.cu-country-btn', m); if (f) f.focus(); }, 80);
+    // v81: the button turns into a spinner while it works (and cannot be clicked twice)
+    const saveHtml = $('#cuSave', m).innerHTML;
+    const busy = (on, txt = 'Saving…') => { const b = $('#cuSave', m); if (!b) return; b.disabled = on; b.classList.toggle('cu-busy', on); b.innerHTML = on ? `<span class="cu-spin"></span>${txt}` : saveHtml; };
     const save = async () => {
+      if ($('#cuSave', m) && $('#cuSave', m).classList.contains('cu-busy')) return;
       const d = collect();
       if (!d.name) { tabTo('general'); $('[name=name]', m).focus(); return Toast.warn('Customer name is required'); }
       if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) { tabTo('general'); $('[name=email]', m).focus(); return Toast.warn('The email address is not valid'); }
       if (d.eid_no && !eidOk(d.eid_no) && d.eid_no !== (c.eid_no || '')) { tabTo('documents'); return Toast.warn('Emirates ID must be 15 digits starting with 784', 'Format: 784-XXXX-XXXXXXX-X'); }
       if (d.mobile_no && (d.mobile_no.length < 5 || d.mobile_no.length > 14)) { tabTo('general'); return Toast.warn('The mobile number does not look right'); }
-      if (!driver && !d.gender) { tabTo('general'); const g = $('#cuGender', m); if (g) g.classList.add('cu-gneed'); return Toast.warn('Choose the gender (Male / Female)', 'It is printed on the rental agreement.'); }
+      if (!(main || c.driver_of) && !d.gender) { tabTo('general'); const g = $('#cuGender', m); if (g) g.classList.add('cu-gneed'); return Toast.warn('Choose the gender (Male / Female)', 'It is printed on the rental agreement.'); }
       for (const k of ['eid', 'dl', 'passport', 'idl']) {
         const D = DOCS[k];
         if (d[D.issue] && d[D.expiry] && d[D.expiry] < d[D.issue]) { tabTo('documents'); return Toast.warn(`${D.label}: expiry date is before the issue date`); }
@@ -765,7 +787,9 @@ const Form = {
       // a new profile: is this person already in the Customers Base? (same passport, licence, e-mail, or mobile + first name)
       if (isNew) {
         let dups = [];
+        busy(true, 'Checking…');
         try { dups = await API.call('cu_dup_check', { p_data: d }); } catch (e) { dups = []; }
+        busy(false);
         if (dups.length) {
           const x = dups[0];
           const useOld = await Modal.confirm('Already in the Customers Base?', `${dups.map(z => `<b>${esc(z.name)}</b>${z.driver_of ? ' (additional driver)' : ''} — ${esc(z.why)}`).join('<br>')}<br><br>Use the existing profile instead of creating a second one?`, 'Use the existing profile');
@@ -777,7 +801,7 @@ const Form = {
           if (!(await Modal.confirm('Create a new profile anyway?', 'Only when it is really a different person (e.g. two family members sharing one mobile).', 'Create new profile'))) return;
         }
       }
-      const btn = $('#cuSave', m); btn.disabled = true;
+      busy(true);
       try {
         const r = await API.call('cu_save', { p_id: isNew ? null : c.id, p_data: patch, p_driver_of: main ? main.id : null });
         Data.upsert(r);
@@ -789,9 +813,9 @@ const Form = {
         Toast.ok(isNew ? (main ? 'Additional driver added' : 'Customer created') : 'Saved', r.complete ? `${r.name} · profile complete` : `${r.name} · ${r.missing.length} item${r.missing.length === 1 ? '' : 's'} still missing`);
         if (isNew && !main) location.hash = '#/customer/' + r.id;
         else App.refreshView();
-      } catch (e) { btn.disabled = false; Toast.err('Not saved', errMsg(e)); }
+      } catch (e) { busy(false); Toast.err('Not saved', errMsg(e)); }
     };
-    $('#cuSave', m).addEventListener('click', save);
+    $('#cuSave', m).addEventListener('click', () => save().catch(e => { busy(false); Toast.err('Not saved', errMsg(e)); }));
     m.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
   },
 
@@ -928,6 +952,9 @@ const Views = {
   dashboard(el) {
     const m = Data.mains(), dr = Data.drivers(), all = S.rows;
     if (!m.length) {
+      if (S.loadError) { el.innerHTML = `<div class="card empty-state"><div class="dz-ico cu-dz">${icon('alert')}</div><h3>The customer list could not be loaded</h3><p>${esc(S.loadError)}</p><div class="btn-group"><button class="btn btn-primary" data-cu-retry>${icon('refresh')}Try again</button></div></div>`;
+        $('[data-cu-retry]', el).addEventListener('click', async () => { S.loadError = null; el.innerHTML = '<div class="card">' + (Skel ? Skel.lines([30, 30, 30, 30]) : '') + '</div>'; await Data.load(true); Views.dashboard(el); });
+        return; }
       el.innerHTML = `<div class="card empty-state"><div class="dz-ico cu-dz">${icon('people')}</div><h3>The Customers Base is empty</h3>
         <p>Import your existing customer list from Excel (Caryaati <b>CustomerData</b> export or any spreadsheet) — every row is checked before it is saved — or add customers one by one.</p>
         <div class="btn-group">${canC('import') ? `<a class="btn btn-primary" href="#/import">${icon('upload')}Import from Excel</a>` : ''}${canC('add') ? `<button class="btn" data-new-customer>${icon('user-plus')}Add a customer</button>` : ''}</div></div>`;

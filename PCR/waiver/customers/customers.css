@@ -359,3 +359,6 @@ body.cu-side-open { overflow: hidden; }
 .cu-gmiss{color:#b45309}
 .cu-gender{font-size:12.5px}
 .cu-gnote { margin-bottom: 12px; display: flex; align-items: center; gap: 10px; } .cu-gnote .btn { margin-left: auto; flex: none; }
+/* v81: save button spinner */
+.btn.cu-busy { opacity: .9; cursor: progress; }
+.cu-spin { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; flex: none; }
