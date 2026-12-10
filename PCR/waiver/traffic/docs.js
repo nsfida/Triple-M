@@ -159,13 +159,95 @@ const greetName = n => clean(n).split(' ').slice(0, 3).join(' ');
 const m2 = n => (Math.round((+n + Number.EPSILON) * 100) / 100).toFixed(2);
 
 /* d = {kind, name, contract, total, items:[{ref, when, plate, amount, label}], count, to, cc:[], sign:{name,title}, web, phone, address} */
+/* ---------- (v75) template e-mails: black points transfer, reminders ----------
+   d.tpl = { subject, headline, body, lines:[…] } with {{placeholders}} already in d.vars.
+   Markup: blank line = new paragraph · "1. " lines = numbered steps · "- " lines = bullets · **bold** ·
+   [[ … ]] = optional part, left out when a placeholder inside it is empty. */
+function fillTpl(t, vars) {
+  const val = k => { const v = vars ? vars[k] : ''; return v == null ? '' : String(v); };
+  return String(t || '').replace(/\[\[([\s\S]*?)\]\]/g, (m, inner) => { const keys = [...inner.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map(x => x[1]); return keys.some(k => !val(k).trim()) ? '' : inner; })
+    .replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => val(k));
+}
+const inl = t => esc(t).replace(/\*\*([\s\S]+?)\*\*/g, '<b>$1</b>');
+function mdBlocks(text) {
+  return String(text || '').replace(/\r/g, '').split(/\n\s*\n/).map(b => b.split('\n').map(l => l.trimEnd()).filter(l => l.trim())).filter(b => b.length).map(lines => {
+    if (lines.every(l => /^\s*\d+[.)]\s+/.test(l))) return { kind: 'ol', items: lines.map(l => l.replace(/^\s*\d+[.)]\s+/, '')) };
+    if (lines.every(l => /^\s*[-•]\s+/.test(l))) return { kind: 'ul', items: lines.map(l => l.replace(/^\s*[-•]\s+/, '')) };
+    return { kind: 'p', items: lines };
+  });
+}
+function tplHtml(d, mode, assets) {
+  assets = assets || root.EMAIL_ASSETS;
+  const img = (k, w, h, alt) => { const a = assets[k], src = mode === 'cid' ? 'cid:' + k + '@pcr.ae' : `data:${a.mime};base64,${a.b64}`; return `<img src="${src}" width="${w}" height="${h}" alt="${alt || ''}" border="0" style="display:block;border:0;outline:none;max-width:100%;height:auto;">`; };
+  const CAN = 'font-family:Candara,Calibri,Arial,sans-serif;', CAL = "font-family:Calibri,'Segoe UI',Arial,sans-serif;", ARI = 'font-family:Arial,Helvetica,sans-serif;';
+  const BLUE = '#365F91', body = `${CAL}font-size:11pt;line-height:135%;color:${BLUE};`;
+  const T = d.tpl, v = d.vars || {};
+  const blocks = mdBlocks(fillTpl(T.body, v)).map(b => b.kind === 'p'
+    ? `<p style="margin:0 0 14px 0;text-align:left;${body}">${b.items.map(inl).join('<br>')}</p>`
+    : `<${b.kind} style="margin:0 0 14px 0;padding-left:26px;text-align:left;${body}">${b.items.map(x => `<li style="margin:0 0 6px 0;${body}">${inl(x)}</li>`).join('')}</${b.kind}>`).join('');
+  const lines = (T.lines || []).map(l => inl(fillTpl(l, v))).join('<br>');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(subject(d))}</title>
+<style>@media only screen and (max-width:640px){.pcr-w{width:100% !important}.pcr-p{padding-left:18px !important;padding-right:18px !important}}</style></head>
+<body style="margin:0;padding:0;background:#ffffff">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#ffffff"><tr><td align="center" style="padding:0">
+<!--[if mso]><table role="presentation" width="605" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" class="pcr-w" align="center" width="605" cellpadding="0" cellspacing="0" border="0" style="width:605px;max-width:100%;margin:0 auto;background:#ffffff;border:1px solid #CCCCCC;border-collapse:collapse">
+<tr><td style="padding:0;border:none">${img('banner', 605, 93, 'Premium Car Rentals')}</td></tr>
+<tr><td class="pcr-p" style="padding:25px 50px 0 50px;border:none;${CAN}text-align:left">
+  <p style="margin:0 0 2px 0;line-height:115%"><b style="font-size:14pt;color:#2F3542;${CAN}">Dear ${esc(greetName(d.name))}</b><span style="font-size:10pt;color:#000000;${CAN}">,</span></p>
+  <p style="margin:0;font-size:10pt;line-height:115%;color:#000000;${CAN}">We hope this email finds you well.</p>
+</td></tr>
+<tr><td class="pcr-p" style="padding:20px 50px;border:none">${img('bar', 44, 4, '')}</td></tr>
+<tr><td class="pcr-p" style="padding:0 50px;border:none">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%">
+   <tr><td align="center" bgcolor="#EEEEEE" style="background:#EEEEEE;padding:8px 10px;text-align:center;font-size:12pt;line-height:125%;color:#FF0000;${CAN}">${inl(fillTpl(T.headline, v))}${lines ? `<div style="margin-top:8px;font-size:13px;line-height:150%;color:#000000">${lines}</div>` : ''}</td></tr>
+   ${T.attach ? `<tr><td bgcolor="#FFE599" style="background:#FFE599;padding:0">
+     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+       <td align="center" valign="middle" style="padding:6px 8px;text-align:center;font-size:11pt;line-height:115%;color:#000000;${CAN}">${inl(fillTpl(T.attach, v))}</td>
+       <td width="75" valign="middle" style="width:75px;padding:2px 6px 2px 0">${img('pdf', 61, 61, 'PDF')}</td>
+     </tr></table></td></tr>` : ''}
+  </table>
+</td></tr>
+<tr><td class="pcr-p" style="padding:32px 50px 36px 50px;border:none;${body}">
+  ${blocks}
+  <p style="margin:6px 0 15px 0;text-align:center;${body}${CAN}">We appreciate your attention to this matter and thank you for your cooperation. If you have any questions, please do not hesitate to contact us.</p>
+  <p style="margin:0;text-align:center;${body}${CAN}">Sincerely,</p>
+  <p style="margin:0;text-align:center;${body}${CAN}"><b>${esc(d.sign.name)}</b></p>
+  <p style="margin:0;text-align:center;font-size:9pt;line-height:115%;color:${BLUE};${CAN}">${esc(d.sign.title)}</p>
+</td></tr>
+<tr><td style="padding:10px 0 6px 0;border-top:1px solid #CCCCCC" align="center">
+  <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td valign="middle" style="padding:0 10px">${img('logo', 123, 30, 'Premium Car Rentals')}</td>
+    <td valign="middle" align="center" style="padding:0 10px;${ARI}font-size:8.5pt;color:#333333;white-space:nowrap"><a href="http://${esc(d.web)}" style="color:#0563C1;text-decoration:underline">${esc(d.web)}</a> &nbsp;|&nbsp; ${esc(d.phone)}</td>
+  </tr></table>
+</td></tr>
+<tr><td align="center" style="padding:4px 10px 8px 10px;text-align:center;${ARI}font-size:8pt;color:#333333"><b>${esc(d.address)}</b></td></tr>
+<tr><td style="padding:6px 9px 9px 9px;border-top:1px solid #CCCCCC;text-align:center">
+  <p style="margin:0 0 6px 0;text-align:center;${ARI}font-size:6.5pt;line-height:115%;color:#595959">${esc(DISCLAIMER)}</p>
+  <p style="margin:0;text-align:center;${ARI}font-size:5.5pt;line-height:115%;color:#008000">${esc(GREEN)}</p>
+</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table>
+</body></html>`;
+}
+const plain = t => String(t).replace(/\*\*([\s\S]+?)\*\*/g, '$1');
+function tplText(d) {
+  const T = d.tpl, v = d.vars || {};
+  const body = mdBlocks(fillTpl(T.body, v)).map(b => b.kind === 'ol' ? b.items.map((x, i) => `${i + 1}. ${plain(x)}`).join('\r\n') : b.kind === 'ul' ? b.items.map(x => '• ' + plain(x)).join('\r\n') : b.items.map(plain).join('\r\n')).join('\r\n\r\n');
+  return [`Dear ${greetName(d.name)},`, '', 'We hope this email finds you well.', '', plain(fillTpl(T.headline, v)), ...(T.lines || []).map(l => plain(fillTpl(l, v))), '', body, '',
+    'Sincerely,', d.sign.name, d.sign.title, '', `${d.web} | ${d.phone}`, d.address].join('\r\n');
+}
+
 function subject(d) {
+  if (d.tpl) return plain(fillTpl(d.tpl.subject, d.vars || {})).replace(/\s+/g, ' ').trim();
   const n = String(d.count || 1).padStart(2, '0');
   if (d.kind === 'salik' && d.parking) return `${n} Parking Charge${d.count > 1 ? 's' : ''} (Salik) ✦✦✦ CNo${clean(d.contract)} ${clean(d.name)} ✦ (AED ${m2(d.total)})`;
   if (d.kind === 'salik') return `${n} Salik Trip${d.count > 1 ? 's' : ''} ✦✦✦ CNo${clean(d.contract)} ${clean(d.name)} ✦ (AED ${m2(d.total)})`;
   return `${n} New Traffic Ticket${d.count > 1 ? 's' : ''} ✦✦✦ CNo${clean(d.contract)} ${clean(d.name)} ✦ (AED ${m2(d.total)}) ✦ (${d.items.map(i => i.ref).join(', ')})`;
 }
 function emailHtml(d, mode, assets) {
+  if (d.tpl) return tplHtml(d, mode, assets);
   assets = assets || root.EMAIL_ASSETS;
   const salik = d.kind === 'salik';
   const img = (k, w, h, alt) => { const a = assets[k], src = mode === 'cid' ? 'cid:' + k + '@pcr.ae' : `data:${a.mime};base64,${a.b64}`; return `<img src="${src}" width="${w}" height="${h}" alt="${alt || ''}" border="0" style="display:block;border:0;outline:none;max-width:100%;height:auto;">`; };
@@ -236,6 +318,7 @@ function emailHtml(d, mode, assets) {
 </body></html>`;
 }
 function emailText(d) {
+  if (d.tpl) return tplText(d);
   const salik = d.kind === 'salik';
   return [`Dear ${greetName(d.name)},`, '', 'We hope this email finds you well.', '',
     salik && d.parking ? `You have ${d.count} parking charge(s) (paid through Salik) with a total of AED ${m2(d.total)}.` : salik ? `You have ${d.count} Salik toll trip(s) with a total of AED ${m2(d.total)}.` : `You have ${d.count} new traffic fine(s) with a total of AED ${m2(d.total)}.`,
@@ -278,5 +361,5 @@ function makeEml(d, attachments, assets) {
   return out.join('\r\n');
 }
 
-root.TrDocs = { invoicePdf, ticketPdf, emailHtml, emailText, subject, makeEml, money, COMPANY };
+root.TrDocs = { invoicePdf, ticketPdf, emailHtml, emailText, subject, makeEml, money, COMPANY, fillTpl, mdBlocks };
 })(window);
