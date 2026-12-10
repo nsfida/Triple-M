@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '78';   // set by the build (cache-busting)
+const ASSET_V = '79';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -417,6 +417,29 @@ const Libs = {
 };
 
 /* =====================================================================
+   Prefs (v79) — settings of the signed-in user, kept in the database (dw.user_prefs): e.g. the sort column of
+   every table, so each user finds their tables sorted the way they left them, on any computer.
+   ===================================================================== */
+const Prefs = {
+  map: null, pending: null, timers: {},
+  load() {
+    if (this.map) return Promise.resolve(this.map);
+    if (this.pending) return this.pending;
+    if (!API.token) return Promise.resolve({});
+    this.pending = API.call('dw_prefs_get', {}).then(r => { this.map = r || {}; return this.map; }).catch(() => { this.map = {}; return this.map; });
+    return this.pending;
+  },
+  get(k) { return this.map ? this.map[k] : undefined; },
+  set(k, v) {
+    if (!this.map) this.map = {};
+    this.map[k] = v;
+    if (!API.token) return;
+    clearTimeout(this.timers[k]);
+    this.timers[k] = setTimeout(() => { API.call('dw_pref_set', { p_key: k, p_value: v }).catch(() => null); }, 500);
+  }
+};
+
+/* =====================================================================
    DataTable — sortable, searchable, paginated, selectable, exportable
    ===================================================================== */
 class DataTable {
@@ -432,6 +455,12 @@ class DataTable {
     this.pageSize = +(localStorage.getItem(this.o.psKey || 'dw_ps') || this.o.pageSize);   // psKey: a table can keep its own rows-per-page
     this.sort = this.o.sort || null;
     this.sel = new Set();
+    // (v79) the sort column each user chose for this table is remembered (prefKey: false = not remembered)
+    this.prefKey = this.o.prefKey === false ? null : 'sort:' + (this.o.prefKey || (location.pathname.replace(/index\.html$/, '') + '|' + (this.o.exportName || this.o.title || '')));
+    if (this.prefKey) {
+      const useSaved = () => { const sv = Prefs.get(this.prefKey); if (sv && sv.key && this.cols.some(c => c.key === sv.key && c.sortable !== false) && !this._userSorted) { this.sort = { key: sv.key, dir: sv.dir === 'desc' ? 'desc' : 'asc' }; return true; } return false; };
+      if (Prefs.map) useSaved(); else Prefs.load().then(() => { if (useSaved() && this.rows.length) this.apply(); });
+    }
     this.build();
   }
   build() {
@@ -546,7 +575,7 @@ class DataTable {
     const exp = e.target.closest('[data-exp]');
     if (exp) { dd && dd.classList.remove('open'); this.export(exp.dataset.exp); return; }
     const th = e.target.closest('th[data-sort]');
-    if (th) { const k = th.dataset.sort; this.sort = this.sort && this.sort.key === k ? { key: k, dir: this.sort.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: (this.cols.find(c => c.key === k) || {}).numeric ? 'desc' : 'asc' }; this.apply(); return; }
+    if (th) { const k = th.dataset.sort; this.sort = this.sort && this.sort.key === k ? { key: k, dir: this.sort.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: (this.cols.find(c => c.key === k) || {}).numeric ? 'desc' : 'asc' }; this._userSorted = true; if (this.prefKey) Prefs.set(this.prefKey, this.sort); if (this.o.onSort) this.o.onSort(this.sort); this.apply(); return; }
     const pg = e.target.closest('[data-page]');
     if (pg && !pg.disabled) { this.page = +pg.dataset.page; this.render(); this.el.querySelector('.dt-scroll').scrollTop = 0; return; }
     if (e.target.closest('[data-clear]')) { this.clearSel(); return; }
@@ -1107,5 +1136,5 @@ const DDFloat = (() => {
 // Older module code calls these names (shared/apps.js); keep them working
 const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen(id, u), appsFor: u => Apps.forUser(u), norm: u => Apps.norm(u) };
 
-global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Exporter, Libs, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

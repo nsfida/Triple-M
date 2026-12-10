@@ -196,3 +196,24 @@
 .np-f .np-ar { margin-left: 6px; padding: 0 6px; height: 20px; font-size: 11px; }
 .np-sd-f { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
 .np-sd-f b { color: var(--text); }
+
+/* ---------- v79 · follow-ups, message window ---------- */
+.fu-sel { min-width: 170px; max-width: 210px; font-weight: 600; }
+.fu-sel.t-blue { color: #1d4ed8; } .fu-sel.t-violet { color: #6d28d9; } .fu-sel.t-teal { color: #0f766e; } .fu-sel.t-rose { color: #be123c; }
+.fu-sel.t-indigo { color: #4338ca; } .fu-sel.t-sky { color: #0369a1; } .fu-sel.t-green { color: #15803d; } .fu-sel.t-amber { color: #b45309; } .fu-sel.t-orange { color: #c2410c; }
+[data-theme="dark"] .fu-sel { color: var(--text) !important; }
+.tr-fu-chip { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; border-style: dashed !important; }
+.tr-fu-chip svg { width: 13px; height: 13px; }
+.np-msg-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+@media (max-width: 640px) { .np-msg-opts { grid-template-columns: 1fr; } }
+.np-msg-o { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.np-msg-o:has(input:checked) { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 6%, transparent); }
+.np-msg-o input { margin-top: 3px; accent-color: var(--brand); }
+.np-msg-o span { display: grid; gap: 2px; font-size: 13px; } .np-msg-o small { color: var(--muted); font-size: 11.5px; }
+.np-prev-s { display: grid; gap: 2px; margin-bottom: 6px; font-size: 13px; } .np-prev-s small { color: var(--muted); }
+.np-prev { white-space: pre-wrap; font-family: inherit; font-size: 12.5px; line-height: 1.5; max-height: 46vh; overflow: auto; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.tr-actions .spacer { flex: 1; }
+#view-fu .tr-bar .input, #view-fu .tr-bar .select { width: auto; flex: 0 1 auto; }
+#view-fu .tr-bar [data-q] { flex: 0 1 260px; }
+.fu-note { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; } .fu-note .tr-clip { max-width: 190px; }
+@media (max-width: 640px) { #view-fu .tr-bar .input, #view-fu .tr-bar .select { flex: 1 1 140px; } }

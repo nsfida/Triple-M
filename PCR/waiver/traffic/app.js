@@ -202,6 +202,7 @@ async function load(kind, force) {
     S.npCount = res.nonpayable;
     // (v75) payment reminders of invoiced fines (for “Reminders due”)
     try { S.fu = new Map((await API.call('tr_followups', { p_track: 'payable' }) || []).map(x => [x.fine_id, x])); } catch (e) { S.fu = new Map(); }
+    if (global.TrFU) global.TrFU.load(true).then(() => { const c = $('.tr-fu-chip i'); if (c) c.textContent = S.fuCount != null ? S.fuCount : ''; }).catch(() => null);
   }
   badges();
   return S.data[kind];
@@ -314,7 +315,7 @@ async function importFiles(files) {
       Prog.done('dp');
     }
     if (cy) {
-      let cimp = null; const tot = { new: 0, known: 0, invoice_numbers: 0, fines_found: 0 };
+      let cimp = null; const tot = { new: 0, known: 0, invoice_numbers: 0, fines_found: 0, paid: 0, reopened: 0 };
       Prog.step('cy', 'Saving the Caryaati fines report', 0, cy.rows.length);
       await inParts(cy.rows, 300, async part => {
         const r = await API.call('tr_fines_caryaati_import', { p_rows: part, p_file: cy.file.name, p_import: cimp });
@@ -329,7 +330,7 @@ async function importFiles(files) {
       Prog.step('rec', 'Checking which fines are no longer in the report');
       try { res.rec = await API.call('tr_fines_reconcile', { p_import: res.imp, p_apply: false, p_confirm: false }); Prog.done('rec'); } catch (e) { Prog.fail(); res.rec = { complete: false, reasons: [e.message], to_clear: [] }; }
     }
-    Prog.step('load', 'Loading the lists'); if (global.TrNP) global.TrNP.invalidate();
+    Prog.step('load', 'Loading the lists'); if (global.TrNP) global.TrNP.invalidate(); if (global.TrFU) global.TrFU.invalidate();
     await refresh(); Prog.hide();
     processResult('fines', res.n, res.pr, res);
   } catch (e) {
@@ -432,7 +433,7 @@ function processResult(kind, n, pr, x) {
         <div class="tr-pv" style="max-height:220px"><table class="tr-tbl"><thead><tr><th>Fine No.</th><th>Date</th><th>Plate</th><th>Type</th><th>Status here</th><th>Customer</th></tr></thead><tbody>${clear.map(f => `<tr><td class="mono"><b>${esc(f.ticket_no)}</b><small class="tr-sub">${esc(f.source)}</small></td><td class="mono">${dmyhm(f.fine_at)}</td><td><span class="tr-plate">${esc(f.plate)}</span></td><td>${f.category === 'nonpayable' ? '<span class="chip sm t-rose">Non-payable</span>' : '<span class="chip sm t-slate">Payable</span>'}</td><td>${esc((STATUS[f.status] || [f.status])[0])}${f.invoice_no ? ` · ${esc(f.invoice_no)}` : ''}</td><td>${esc(f.customer_name || '')}</td></tr>`).join('')}</tbody></table></div>
         <label class="tr-chk" style="margin-top:8px"><input type="checkbox" id="trRecOk"> <span>Mark them <b>Paid to Dubai Police</b>. Non-payable fines leave the active list and their reminders stop; payable fines keep their invoice and payment status. Every change is in the fine's history and is undone if a fine appears in a later report.</span></label></div>`
     : `<div class="tr-complete"><p>Complete report: every known fine of traffic file ${esc(rec.file_no)} is still listed — nothing to mark.</p></div>`;
-  Modal.open({ title: `${n.new} new ${w[n.new === 1 ? 0 : 1]}${pr ? ` · ${cnt} billed to ${billed.length} rental account${billed.length === 1 ? '' : 's'}` : ''}`, sub: `${n.known} already known${n.changed_after_invoice ? ` · ${n.changed_after_invoice} invoiced record(s) have a different amount now — check them` : ''}${x.cy ? ` · Caryaati report: ${x.cy.new} new, ${x.cy.known} updated, ${x.cy.fines_found} matched to fines` : ''}`, size: 'wide',
+  Modal.open({ title: `${n.new} new ${w[n.new === 1 ? 0 : 1]}${pr ? ` · ${cnt} billed to ${billed.length} rental account${billed.length === 1 ? '' : 's'}` : ''}`, sub: `${n.known} already known${n.changed_after_invoice ? ` · ${n.changed_after_invoice} invoiced record(s) have a different amount now — check them` : ''}${x.cy ? ` · Caryaati report: ${x.cy.new} new, ${x.cy.known} updated, ${x.cy.fines_found} matched to fines${x.cy.paid ? `, ${x.cy.paid} paid in Caryaati → moved to Paid` : ''}${x.cy.reopened ? `, ${x.cy.reopened} unpaid again → reopened` : ''}` : ''}`, size: 'wide',
     body: `${billed.length ? `<div class="tr-pv"><table class="tr-tbl"><thead><tr><th>Rental</th><th>Customer</th><th class="r">${kind === 'fines' ? 'Fines' : 'Trips'}</th><th>Invoice</th><th class="r">AED</th></tr></thead><tbody>
         ${billed.map(b => `<tr><td class="mono"><b>${esc(b.agreement_no)}</b></td><td>${esc(b.customer_name || '')}</td><td class="r">${b.count}</td><td class="mono">${esc(b.invoice_no)}</td><td class="r"><b>${money(b.total)}</b></td></tr>`).join('')}
         </tbody><tfoot><tr><td colspan="2">${billed.length} rental account${billed.length === 1 ? '' : 's'}</td><td class="r">${cnt}</td><td></td><td class="r"><b>${money(amt)}</b></td></tr></tfoot></table></div>` : pr ? `<p class="muted">Nothing new to bill to rental accounts.</p>` : ''}
@@ -479,6 +480,7 @@ async function assignToRental(kind, ids, no) {
 const VIEWS = {
   fines: ['Traffic Fines', 'Dubai Police fines matched to the rental at the time of the fine'],
   'fines-invoices': ['Fine invoices', 'Invoices made for traffic fines'],
+  'fines-fu': ['Follow-ups', 'Unpaid fines sent to the customer — status, notes, reminders; paid ones move to Paid'],
   'fines-np': ['Non-Payable Fines', 'Ticket Status “No”: black points transfer to the renter, follow-ups and transfer forms'],
   salik: ['Salik Trips', 'Salik toll trips and parking matched to the rental at that time'],
   'salik-invoices': ['Salik invoices', 'Invoices made for Salik trips (SK-) and parking (PK-)'],
@@ -491,6 +493,7 @@ async function route(force) {
   let v = parts[0] || '';
   if (v === 'fines' && parts[1] === 'invoices') v = 'fines-invoices';
   if (v === 'fines' && parts[1] === 'nonpayable') v = 'fines-np';
+  if (v === 'fines' && parts[1] === 'followups') v = 'fines-fu';
   if (v === 'salik' && parts[1] === 'invoices') v = 'salik-invoices';
   if (!VIEWS[v]) v = can('tr.fines') ? 'fines' : 'salik';
   if (v.startsWith('fines') && !can('tr.fines')) v = 'salik';
@@ -500,10 +503,10 @@ async function route(force) {
   Shell.appId = S.kind === 'salik' ? 'sl' : 'tf'; Shell.switcher();
   $('.brand-text b').textContent = S.kind === 'salik' ? 'Salik Trips' : 'Traffic Fines';
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === v));
-  const sec = v.endsWith('invoices') ? 'invoices' : v === 'fines-np' ? 'np' : v;
+  const sec = v.endsWith('invoices') ? 'invoices' : v === 'fines-np' ? 'np' : v === 'fines-fu' ? 'fu' : v;
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + sec));
   $('#pageTitle').textContent = VIEWS[v][0]; setPageSub(VIEWS[v][1]); Shell.title(VIEWS[v][0]);
-  $('#importBtn').hidden = !(['fines', 'salik', 'fines-np'].includes(v) && can(AREA[S.kind], 'import'));
+  $('#importBtn').hidden = !(['fines', 'salik', 'fines-np', 'fines-fu'].includes(v) && can(AREA[S.kind], 'import'));
   $('#importBtn span').textContent = S.kind === 'salik' ? 'Import Salik report' : 'Import fine reports';
   $('#fileIn').multiple = S.kind === 'fines';
   const rb = $('#robotBtn'); if (rb) { const was = rb.hidden; rb.hidden = !(v === 'salik' && can('tr.salik', 'import')); if (!rb.hidden && was) robotBadge(); }
@@ -512,6 +515,7 @@ async function route(force) {
     if (v === 'fines' || v === 'salik') { if (!S.data[S.kind] || force) el.innerHTML = skeleton(); await load(S.kind, force); renderList(el, S.kind); }
     else if (sec === 'invoices') { el.innerHTML = skeleton(); await loadInvoices(S.kind, force); renderInvoices(el, S.kind); }
     else if (v === 'fines-np') { await global.TrNP.route(el, force); }
+    else if (v === 'fines-fu') { await global.TrFU.route(el, force); }
     else if (v === 'imports') { await Promise.all(['fines', 'salik'].filter(k => can(AREA[k])).map(k => load(k, force))); renderImports(el); }
     else if (v === 'settings') { if (!S.data.fines && !S.data.salik) await load(can('tr.fines') ? 'fines' : 'salik'); renderSettings(el); }
   } catch (e) {
@@ -548,7 +552,7 @@ function renderList(el, kind) {
       ${kpi('t-indigo', 'clock', 'Waiting for payment', of('emailed').length, `AED ${money(sum(of('emailed')))} · customer told`, 'emailed')}
     </div>
     <div class="tr-bar">
-      <div class="filter-chips" style="margin:0">${stages.map(([k, l]) => `<button class="fchip ${st === k ? 'active' : ''}" data-stage="${k}">${l}<i>${k === 'all' ? rows.length : of(k).length}</i></button>`).join('')}</div>
+      <div class="filter-chips" style="margin:0">${stages.map(([k, l]) => `<button class="fchip ${st === k ? 'active' : ''}" data-stage="${k}">${l}<i>${k === 'all' ? rows.length : of(k).length}</i></button>`).join('')}${kind === 'fines' ? `<a class="fchip tr-fu-chip" href="#/fines/followups">${icon('clock')}Follow-ups<i>${S.fuCount != null ? S.fuCount : '…'}</i></a>` : ''}</div>
       ${kind === 'salik' ? `<div class="filter-chips" style="margin:0">${[['all', 'Tolls + parking'], ['toll', 'Toll trips'], ['parking', 'Parking']].map(([k, l]) => `<button class="fchip ${svc === k ? 'active' : ''}" data-svc="${k}">${l}${k === 'parking' ? `<i>${nPark}</i>` : ''}</button>`).join('')}</div>` : ''}
       <span class="spacer"></span>
       <label class="tr-scope">${S.scope[kind] === 'all' ? `<input type="date" class="input input-sm" data-range="from" value="${esc(S.range[kind].from)}" title="From"><input type="date" class="input input-sm" data-range="to" value="${esc(S.range[kind].to)}" title="To">` : ''}
@@ -616,6 +620,7 @@ function renderList(el, kind) {
   };
 }
 function custCell(r) {
+  if (!r.customer_name && !r.contract_no && !r.agreement_id && r.cy && r.cy.customer) return `<span class="tr-name">${esc(r.cy.customer)}</span><span class="tr-sub">Caryaati report · CN ${esc(r.cy.contract_no || '—')}${r.cy.inv_no ? ' · ' + esc(r.cy.inv_no) : ''} · ${esc(r.cy.status || '')}</span><span class="tr-sub"><span class="chip sm ${MATCH[r.match_kind] ? MATCH[r.match_kind][1] : 't-slate'}">${MATCH[r.match_kind] ? MATCH[r.match_kind][0] : '—'}</span> by plate &amp; time</span>`;
   if (!r.customer_name && !r.contract_no && !r.agreement_id) return `<span class="chip ${MATCH[r.match_kind] ? MATCH[r.match_kind][1] : 't-slate'}">${MATCH[r.match_kind] ? MATCH[r.match_kind][0] : '—'}</span><span class="tr-sub tr-clip" title="${esc(r.match_note)}">${esc(r.match_note)}</span>`;
   return `<span class="tr-name">${esc(r.customer_name)}</span><span class="tr-sub">${r.contract_no ? `CN ${r.contract_no}` : r.agreement_no ? esc(r.agreement_no) : ''}${r.company_name ? ` · ${esc(r.company_name)}` : ''}${r.match_kind === 'manual' ? ' · by hand' : ''}</span>`;
 }
@@ -690,6 +695,7 @@ function renderRecord(kind, r) {
         ${!locked && edit ? `<div class="tr-assign"><input class="input input-sm" id="trCno" placeholder="CNo-000123 or contract no." value=""><button class="btn btn-sm" data-act="assign-no">Assign to rental</button>
           <button class="btn btn-sm ghost" data-act="near">Show contracts of this plate</button>${r.match_kind === 'manual' ? '<button class="btn btn-sm ghost" data-act="auto">Match automatically again</button>' : ''}</div><div id="trNear"></div>` : ''}
       </div>
+      ${fines ? cyPanel(r, edit && !locked) : ''}
       <div class="panel"><h4>${icon('doc')}${fines ? 'Fine details' : r.service === 'parking' ? 'Parking details' : 'Trip details'}</h4><dl class="kv">
         ${fines ? `<dt>Source</dt><dd>${esc(r.source || '—')}</dd><dt>Violation</dt><dd>${esc(r.offense || '—')}</dd><dt>In the report</dt><dd>AED ${money(r.report_fee)} · ${r.rta_included ? 'includes the AED 20 RTA fee' : 'no RTA fee included'}${edit && !locked ? ` <button class="btn btn-xs ghost" data-act="rta">${r.rta_included ? 'No RTA fee' : 'Contains AED 20 RTA fee'}</button>` : ''}</dd>
           <dt>Ticket status</dt><dd>${esc(r.ticket_status || '—')}</dd>${r.booking_days ? `<dt>Booking days</dt><dd>${esc(r.booking_days)}</dd>` : ''}<dt>Traffic file</dt><dd>${esc(r.traffic_file_no || '—')}</dd>`
@@ -719,6 +725,8 @@ function renderRecord(kind, r) {
     const a = e.target.closest('[data-act]')?.dataset.act;
     try {
       if (fines && global.TrNP && await global.TrNP.payPanelClick(e, r)) return;
+      if (a === 'use-cy' && r.cy) { if (!(await Modal.confirm(`Assign to Caryaati contract ${r.cy.contract_no}?`, `${esc(r.cy.customer)} · ${esc(r.cy.email || '')} · ${esc(r.cy.mobile || '')} — from the Caryaati fines report (same fine number). It will not be re-matched automatically.`, 'Assign'))) return;
+        return update(kind, [r.id], 'assign', { contract_no: Number(r.cy.contract_no), customer_name: r.cy.customer, email: r.cy.email, mobile: r.cy.mobile, reason: 'Caryaati fines report', summary: `Assigned to CN ${r.cy.contract_no} (${r.cy.customer}) from the Caryaati fines report` }, true); }
       if (as) return assign(kind, [r.id], Number(as.dataset.assign));
       if (asr) { if (!(await Modal.confirm('Assign to this rental?', 'It is billed to that rental account at once and will not be re-matched automatically.', 'Assign and bill'))) return; const res = await API.call('tr_assign_agreement', { p_kind: kind, p_ids: [r.id], p_agreement: Number(asr.dataset.assignRa) }); replaceRows(kind, res.rows); if (S.view === kind) renderList($('#view-' + kind), kind); Toast.ok('Assigned', 'Billed to that rental account.'); return openRecord(kind, r.id); }
       if (!a) return;
@@ -745,6 +753,22 @@ function renderRecord(kind, r) {
       if (a === 'email') { const inv = r.invoice || (await API.call('tr_invoices', { p_kind: kind, p_ids: [r.invoice_id] }))[0]; return emailInvoices(kind, [inv]); }
     } catch (err) { Toast.err(err.message); }
   };
+}
+// (v79) the Caryaati fines report line of this fine: contract, customer, e-mail, mobile, invoice, amounts, paid / unpaid
+function cyPanel(r, canAssign) {
+  const c = r.cy, k = r.cy_contract, fu = r.fu;
+  if (!c) return `<div class="panel"><h4>${icon('doc')}Caryaati fines report</h4><p class="tr-note warn">No details available — fine ${esc(r.ticket_no)} is not in the Caryaati fines report. Import the latest report (Import fine reports) to see the customer, contract and invoice.</p></div>`;
+  const matched = r.agreement_id || r.contract_no;
+  const other = matched && r.contract_no && c.contract_no && Number(c.contract_no) !== Number(r.contract_no);
+  return `<div class="panel"><h4>${icon('doc')}Caryaati fines report</h4>
+    ${other ? `<div class="tr-warn">The Caryaati report puts this fine on contract ${esc(c.contract_no)}; it is matched here to CN ${esc(r.contract_no)}.</div>` : ''}
+    <dl class="kv"><dt>Contract</dt><dd><b>CN ${esc(c.contract_no || '—')}</b>${c.contract_status ? ` · ${esc(c.contract_status)}` : ''}${k ? ` · ${dmyhm(k.pickup_at)} → ${k.dropoff_at ? dmyhm(k.dropoff_at) : 'open'}` : ''}</dd>
+      <dt>Customer</dt><dd>${esc(c.customer || '—')}</dd><dt>Mobile</dt><dd>${esc(c.mobile || '—')}</dd><dt>E-mail</dt><dd>${esc(c.email || '—')}</dd>
+      <dt>Invoice</dt><dd>${esc(c.inv_no || '—')}${c.inv_date ? ` · ${dmy(c.inv_date)}` : ''} · <span class="chip sm ${/unpaid/i.test(c.status || '') ? 't-amber' : 't-green'}">${esc(c.status || '—')}</span></dd>
+      <dt>Amounts</dt><dd>Fine ${money(c.fine_amount)} + RTA ${money(c.rta_amount)} + surcharge ${money(c.surcharge)} + VAT ${money(c.vat)} = <b>AED ${money(c.total)}</b></dd>
+      <dt>Sent</dt><dd>${c.sent_at ? `${dmyhm(c.sent_at)}${c.sent_by ? ' · ' + esc(c.sent_by) : ''} (${esc(c.sent_how || '')})` : 'not sent yet'}${fu && fu.status ? ` · follow-up: <b>${esc(fu.status)}</b>` : ''}${fu && fu.note ? ` · ${esc(fu.note)}` : ''}</dd>
+      ${c.remarks ? `<dt>Remarks</dt><dd>${esc(c.remarks)}</dd>` : ''}</dl>
+    ${!matched && canAssign && c.contract_no ? `<div class="tr-actions"><button class="btn btn-sm" data-act="use-cy">Use this contract for the fine</button></div>` : ''}</div>`;
 }
 const ticketOf = r => ({ no: r.ticket_no, plate: r.plate_no, cat: r.plate_category, code: r.plate_code, when: r.fine_when || whenText(r.fine_at), src: r.source, fee: String(Number(r.report_fee)), off: r.offense, days: r.booking_days, status: r.ticket_status });
 

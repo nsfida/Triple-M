@@ -286,7 +286,7 @@ function render(el) {
     { key: 'contract_no', label: 'Rental', html: r => `<span class="mono">${esc(r.agreement_no || (r.contract_no ? 'CN ' + r.contract_no : '—'))}</span><span class="tr-sub"><span class="chip sm ${STATE[r.state][1]}" title="${esc(STATE[r.state][2])}">${STATE[r.state][0]}</span></span>`, get: r => r.agreement_no || r.contract_no || '' },
     { key: 'bp_status', label: 'Transfer', html: r => `<span class="chip ${BP[r.bp_status][1]}">${BP[r.bp_status][0]}</span>${r.dp_state === 'cleared' ? '<span class="tr-sub tr-dp">Paid to Dubai Police</span>' : ''}${r.category === 'payable' ? '<span class="tr-sub tr-dp">Now payable (Yes)</span>' : ''}`, get: r => BP[r.bp_status][0] },
     { key: 'fu', label: 'Follow-up', html: r => { const n = npNext(r), c = (r.followups || []).filter(x => x.track === 'nonpayable' && x.status !== 'cancelled').length; return `<span class="${n.isDue ? 'tr-due' : ''}">${esc(fuText(n))}</span><span class="tr-sub">${c ? `${c} message${c === 1 ? '' : 's'} prepared` : 'not contacted'}</span>`; }, get: r => fuText(npNext(r)) },
-    { key: 'form', label: 'Form', html: r => { const k = F().kindOf(r.source); return k ? `<span class="chip sm ${k === 'ad' ? 't-teal' : 't-indigo'}">${k === 'ad' ? 'Abu Dhabi' : 'Sharjah'}</span>` : '<span class="muted">—</span>'; }, get: r => F().kindOf(r.source) || '' }
+    { key: 'emirate', label: 'Emirate · form', html: r => { const e = emirateOf(r), k = F().kindOf(r.source); return `<span class="chip sm ${k === 'ad' ? 't-teal' : k === 'sh' ? 't-indigo' : 't-slate'}">${esc(EM_LABEL[e] || r.source || '—')}</span>${k ? '<span class="tr-sub">transfer form</span>' : ''}`; }, get: r => EM_LABEL[emirateOf(r)] || r.source || '' }
   ];
   const bulk = edit ? `<button class="btn btn-xs btn-primary" data-nb="email">Prepare e-mails</button><button class="btn btn-xs" data-nb="transferred">Mark transfer done</button><button class="btn btn-xs" data-nb="verify">Confirm renter</button><button class="btn btn-xs" data-nb="stop">Stop reminders</button><button class="btn btn-xs" data-nb="resume">Resume reminders</button>` : '';
   const t = new DataTable($('#npTable', el), { title: 'Non-Payable Fines', exportName: 'non_payable_fines', rowKey: r => r.id, selectable: edit, bulk, pageSize: 50, psKey: 'tr_ps',
@@ -376,6 +376,7 @@ async function prepare(rows, channel, manual) {
         const lg = await API.call('tr_followup_log', { p_ids: [r.id], p_track: 'nonpayable', p_step: step, p_channel: 'whatsapp', p_kind: kind, p_recipient: r.mobile, p_note: '' });
         if (!(lg.logged || []).length) { dup += 1; continue; }
         global.open(`https://wa.me/${waNumber(r.mobile)}?text=${encodeURIComponent(txt)}`, '_blank', 'noopener');
+        await API.call('tr_cy_mark_sent', { p_fines: [r.ticket_no], p_sent: true, p_how: 'whatsapp' }).catch(() => null);
         opened += 1; continue;
       }
       const lg = await API.call('tr_followup_log', { p_ids: [r.id], p_track: 'nonpayable', p_step: step, p_channel: 'email', p_kind: kind, p_recipient: r.email, p_note: '' });
@@ -386,6 +387,7 @@ async function prepare(rows, channel, manual) {
       const eml = global.TrDocs.makeEml(d, [{ name: `Fine ticket ${r.ticket_no}.pdf`, mime: 'application/pdf', bytes: new Uint8Array(tk.output('arraybuffer')) }]);
       const blob = new Blob([eml], { type: 'message/rfc822' }), fname = `Black points ${r.ticket_no} ${A_.safe(r.customer_name)}.eml`;
       if (await A_.helperOpen(blob, fname)) opened += 1; else { A_.saveBlob(blob, fname); saved += 1; }
+      await API.call('tr_cy_mark_sent', { p_fines: [r.ticket_no], p_sent: true, p_how: 'email' }).catch(() => null);
       if (ready.length > 1) await new Promise(res => setTimeout(res, 400));
     } catch (e) { Toast.err(`${r.ticket_no}: ${e.message}`); }
   }
@@ -394,6 +396,57 @@ async function prepare(rows, channel, manual) {
   if (dup) Toast.warn(`${dup} already prepared for this step — not prepared twice.`, 'Cancel the earlier one in the fine’s Follow-ups to prepare it again.');
   if (channel === 'whatsapp') { if (opened) Toast.ok('WhatsApp opened with the message ready', 'Press send in WhatsApp, then “Mark sent” here.'); return; }
   if (opened || saved) Toast.ok(opened ? `${opened} e-mail${opened === 1 ? '' : 's'} opened in Outlook` : `${saved} e-mail draft${saved === 1 ? '' : 's'} downloaded`, opened ? 'Check each one, press Send, then “Mark sent”.' : 'Open the .eml files in Outlook to send them. The Outlook helper opens them directly.');
+}
+
+/* (v79) one window per channel: choose the message (first notice / reminder / final reminder), see it, send it */
+function msgOpen(r, channel) {
+  const c = conf().np, last = c.days.length - 1, n = npNext(r);
+  const fus = (r.followups || []).filter(x => x.track === 'nonpayable' && x.status !== 'cancelled');
+  const done = st => fus.filter(x => (st === 'first' ? x.step === 0 : st === 'final' ? x.step >= last : x.step > 0 && x.step < last) && x.channel === channel);
+  const firstAt = (fus.find(x => x.step === 0) || {}).at;
+  const stepOf = key => key === 'first' ? 0 : key === 'final' ? last : (n.step > 0 && n.step < last ? n.step : Math.min(1, last));
+  const def = n.step === 0 || n.stop || n.done ? (fus.length ? 'reminder' : 'first') : n.step >= last ? 'final' : 'reminder';
+  const opts = [['first', 'First notice', c.first], ['reminder', 'Reminder', c.reminder], ['final', 'Final reminder', c.final]];
+  const preview = key => { const T = npTpl(stepOf(key)), v = npVars(r, stepOf(key), firstAt);
+    if (channel === 'whatsapp') return `<pre class="np-prev">${esc(global.TrDocs.fillTpl(T.wa, v))}</pre>`;
+    const d = Object.assign({ kind: 'fines', name: r.customer_name, vars: v, tpl: { subject: T.subject, opening: T.opening, headline: T.headline, body: T.body } }, sendSettings());
+    return `<div class="np-prev-s"><small>Subject</small><b>${esc(global.TrDocs.subject(d))}</b></div><pre class="np-prev">${esc(global.TrDocs.emailText(d))}</pre>`; };
+  const ok = r.state === 'ok', to = channel === 'email' ? r.email : r.mobile, toOk = channel === 'email' ? okMail(r.email) : !!waNumber(r.mobile);
+  Modal.open({ title: `${channel === 'email' ? 'E-mail' : 'WhatsApp'} — fine ${esc(r.ticket_no)}`, sub: `${esc(r.customer_name || '—')} · ${esc(to || (channel === 'email' ? 'no e-mail' : 'no mobile'))}`, size: 'wide',
+    body: `${!ok ? `<div class="tr-warn">${STATE[r.state][0]}: ${esc(STATE[r.state][2])}. Confirm the renter before contacting them.</div>` : ''}${!toOk ? `<div class="tr-warn">No ${channel === 'email' ? 'valid e-mail' : 'mobile number'} for this renter.</div>` : ''}
+      ${n.stop ? `<p class="tr-hint">Note: ${esc(n.stop)}.</p>` : ''}
+      <div class="np-msg-opts">${opts.map(([k, l]) => { const dn = done(k); return `<label class="np-msg-o"><input type="radio" name="npMsg" value="${k}" ${k === def ? 'checked' : ''}> <span><b>${l}</b><small>${dn.length ? `sent ${dn.length}× · last ${dmy(dn[dn.length - 1].at)}` : 'not sent yet'}</small></span></label>`; }).join('')}</div>
+      <div id="npMsgPrev">${preview(def)}</div>`,
+    foot: `<span class="muted small">${channel === 'email' ? 'Opens in Outlook (or downloads) with the ticket attached — nothing is sent by itself.' : 'Opens WhatsApp with the text ready.'}</span><span class="spacer"></span><button class="btn" data-close>Close</button><button class="btn btn-primary" id="npMsgGo" ${ok && toOk ? '' : 'disabled'}>${channel === 'email' ? icon('mail') + 'Prepare e-mail' : 'Open WhatsApp'}</button>`,
+    onOpen: m => {
+      const body = $('.m-body', m);
+      body.addEventListener('change', e => { if (e.target.name === 'npMsg') $('#npMsgPrev', m).innerHTML = preview(e.target.value); });
+      $('#npMsgGo', m).onclick = async () => { const key = $('input[name="npMsg"]:checked', m).value; $('#npMsgGo', m).disabled = true; Modal.close(); await npSendOne(r, channel, key, stepOf(key)); };
+    } });
+}
+// sends the chosen message: a scheduled step the first time, an extra one when that step was already prepared
+async function npSendOne(r, channel, key, step) {
+  const A_ = A(), fus = (r.followups || []).filter(x => x.track === 'nonpayable' && x.status !== 'cancelled');
+  const firstAt = (fus.find(x => x.step === 0) || {}).at;
+  const kind = fus.some(x => x.step === step && x.channel === channel && x.kind === 'scheduled') ? 'manual' : 'scheduled';
+  const T = npTpl(step), vars = npVars(r, step, firstAt);
+  try {
+    if (!vars.company_traffic_file) throw new Error('the traffic file number (step 5) is not known — add it in Settings → Follow-ups');
+    await API.call('tr_followup_log', { p_ids: [r.id], p_track: 'nonpayable', p_step: step, p_channel: channel, p_kind: kind, p_recipient: channel === 'email' ? r.email : r.mobile, p_note: key });
+    if (channel === 'whatsapp') global.open(`https://wa.me/${waNumber(r.mobile)}?text=${encodeURIComponent(global.TrDocs.fillTpl(T.wa, vars))}`, '_blank', 'noopener');
+    else {
+      const J = await A_.pdfLib();
+      const d = Object.assign({ kind: 'fines', name: r.customer_name, to: r.email, vars, tpl: { subject: T.subject, opening: T.opening, headline: T.headline, body: T.body, attach: 'Please **Download** the attached traffic ticket for your reference**!**' } }, sendSettings());
+      const tk = await global.TrDocs.ticketPdf(J, [A_.ticketOf(r)], { emirate: A_.settings().emirate });
+      const blob = new Blob([global.TrDocs.makeEml(d, [{ name: `Fine ticket ${r.ticket_no}.pdf`, mime: 'application/pdf', bytes: new Uint8Array(tk.output('arraybuffer')) }])], { type: 'message/rfc822' });
+      const fname = `Black points ${r.ticket_no} ${A_.safe(r.customer_name)}.eml`;
+      if (!(await A_.helperOpen(blob, fname))) A_.saveBlob(blob, fname);
+    }
+    await API.call('tr_cy_mark_sent', { p_fines: [r.ticket_no], p_sent: true, p_how: channel }).catch(() => null);
+    if (global.TrFU) global.TrFU.invalidate();
+    Toast.ok(channel === 'email' ? 'E-mail prepared' : 'WhatsApp opened with the message ready', 'Send it, then press “Mark sent”. The fine is now in Follow-ups until it is paid.');
+  } catch (e) { Toast.err(`${r.ticket_no}: ${e.message}`); }
+  await load(true); rerender(); if (ST.openId === r.id) open(r.id);
 }
 
 /* ------------------------------ payment reminders (payable fines) ------------------------------ */
@@ -675,9 +728,8 @@ function panel(r) {
       <div class="panel"><h4>${icon('mail')}Follow-ups</h4>
         <p class="tr-note ${n.isDue ? 'warn' : ''}">${esc(fuText(n))}${r.state !== 'ok' && !n.stop ? ' · confirm the renter before contacting them' : ''}</p>
         ${fus.length ? `<div class="timeline">${fus.map(fuLine).join('')}</div>` : '<small class="muted">Nobody contacted yet.</small>'}
-        ${edit && !n.stop ? `<div class="tr-actions">${!n.done ? `<button class="btn btn-sm ${n.isDue ? 'btn-primary' : ''}" data-act="email" ${n.isDue ? '' : 'disabled title="Not due yet — use Extra reminder"'}>${icon('mail')}${esc(n.label)} · e-mail</button><button class="btn btn-sm" data-act="wa" ${n.isDue ? '' : 'disabled'}>WhatsApp</button>` : ''}
-          ${n.step !== 0 ? '<button class="btn btn-sm ghost" data-act="manual">Extra reminder now</button><button class="btn btn-sm ghost" data-act="manual-wa">Extra · WhatsApp</button>' : ''}
-          <button class="btn btn-sm ghost" data-act="stop">Stop reminders</button></div>` : ''}
+        ${edit ? `<div class="tr-actions"><button class="btn btn-sm btn-primary" data-act="msg-email">${icon('mail')}E-mail</button><button class="btn btn-sm" data-act="msg-wa">WhatsApp</button>
+          ${!n.stop ? '<span class="spacer"></span><button class="btn btn-sm ghost" data-act="stop">Stop reminders</button>' : ''}</div>` : ''}
         ${edit && r.np_fu_stop ? '<div class="tr-actions"><button class="btn btn-sm" data-act="resume">Resume reminders</button></div>' : ''}
       </div>
 
@@ -719,6 +771,8 @@ function panel(r) {
       if (a === 'reopen') { await act([r.id], 'reopen', {}); return open(r.id); }
       if (a === 'stop') { const reason = await A().prompt('Stop black points reminders', 'Reason'); if (!reason) return; await act([r.id], 'stop', { track: 'nonpayable', reason }); return open(r.id); }
       if (a === 'resume') { await act([r.id], 'resume', { track: 'nonpayable' }); return open(r.id); }
+      if (a === 'msg-email') return msgOpen(r, 'email');
+      if (a === 'msg-wa') return msgOpen(r, 'whatsapp');
       if (a === 'email' || a === 'manual') return prepare([r], 'email', a === 'manual');
       if (a === 'wa' || a === 'manual-wa') return prepare([r], 'whatsapp', a === 'manual-wa');
       if (a === 'ticket') { const J = await A().pdfLib(); const doc = await global.TrDocs.ticketPdf(J, [A().ticketOf(r)], { emirate: A().settings().emirate }); return A().saveBlob(new Blob([doc.output('arraybuffer')], { type: 'application/pdf' }), `Fine ticket ${r.ticket_no}.pdf`); }
@@ -837,7 +891,7 @@ async function form(r) {
         await save(true);
         const J = await A().pdfLib(); await Libs.load('pdflib');
         const get = async u => { const x = await fetch(u); if (!x.ok) throw new Error('Could not load ' + u); return x.arrayBuffer(); };
-        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=78`), get('../rentals/fonts/pcr-arabic.ttf?v=78'), get('fonts/pcr-arabic-bold.ttf?v=78')]);
+        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=79`), get('../rentals/fonts/pcr-arabic.ttf?v=79'), get('fonts/pcr-arabic-bold.ttf?v=79')]);
         return T.fill(kind, d, { jsPDF: J, PDFLib: global.PDFLib, blank, fontReg, fontBold });
       };
       $('#npFSave', m).onclick = async () => { try { await save(); } catch (e) { Toast.err(e.message); } };
