@@ -165,7 +165,7 @@ function workbookStream(grid) {
 
 /* ---------- OLE2 compound file (one stream "Workbook") ---------- */
 function compound(stream) {
-  const data = stream.slice();
+  const data = stream.slice(), realSize = Math.max(stream.length, 4096);   // v91: the real stream size (no zero padding read as records)
   while (data.length < 4096) data.push(0);                    // below 4096 bytes a stream would go to the mini stream
   while (data.length % 512) data.push(0);
   const nData = data.length / 512, nDir = 1;
@@ -187,7 +187,7 @@ function compound(stream) {
       .bytes(new Array(16).fill(0)).u32(start).u32(size).u32(0);
   };
   entry('Root Entry', 5, 1, END, 0);
-  entry('Workbook', 2, FREE, 0, data.length);
+  entry('Workbook', 2, FREE, 0, realSize);
   while (dir.length < 512) { const e = new Buf(); for (let i = 0; i < 64; i++) e.u8(0); e.u16(0).u8(0).u8(0).u32(FREE).u32(FREE).u32(FREE); while (e.length < 128) e.u8(0); dir.bytes(e.a); }
   const f = new Buf(); fat.forEach(v => f.u32(v >>> 0));
   return new Uint8Array(h.a.concat(data, dir.a, f.a));
@@ -197,7 +197,181 @@ function build(o) {
   const r = rows(o);
   return compound(workbookStream(r.grid));
 }
-const api = { build, rows, HEAD, SCR_HEAD, dU, dT };
+
+/* =====================================================================
+   v91 · Bank report from the bank's own file (payroll/sif-template.js): same fonts, colours, borders, widths,
+   heights, comments, print settings and the Total Salary formula — only the cells are written.
+   Template layout (0-based rows): 0 header · 1..12 EDR · 13 SCR header · 14 SCR · 15..23 formatted empty rows ·
+   24..34 empty rows. With N employees everything from row 13 on moves by N − 12 rows, as when Excel inserts or
+   deletes rows above the SCR header (the comments of the SCR header and the formula move with it).
+   ===================================================================== */
+const b64 = t => { const bin = typeof atob === 'function' ? atob(t) : Buffer.from(t, 'base64').toString('binary'); const a = new Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
+const u16at = (a, i) => a[i] | (a[i + 1] << 8);
+const put16 = (a, i, v) => { a[i] = v & 255; a[i + 1] = (v >>> 8) & 255; };
+const put32 = (a, i, v) => { for (let k = 0; k < 4; k++) a[i + k] = (v >>> (8 * k)) & 255; };
+const f64b = v => { const b = new ArrayBuffer(8); new DataView(b).setFloat64(0, v, true); return [...new Uint8Array(b)]; };
+// RK number (exact only), in the order Excel tries it: truncated double, truncated double ×100, integer, integer ×100
+function rkOf(v) {
+  const hiLo = x => { const dv = new DataView(new ArrayBuffer(8)); dv.setFloat64(0, x, true); return [dv.getUint32(4, true), dv.getUint32(0, true)]; };
+  let [hi, lo] = hiLo(v);
+  if (lo === 0 && (hi & 3) === 0) return hi >>> 0;
+  const c = v * 100;
+  if (Math.abs(Math.round(c) - c) < 1e-9) { [hi, lo] = hiLo(Math.round(c)); if (lo === 0 && (hi & 3) === 0) return (hi | 1) >>> 0; }
+  if (Number.isInteger(v) && Math.abs(v) < 0x1fffffff) return ((v << 2) | 2) >>> 0;
+  const ci = Math.round(c);
+  if (Math.abs(ci - c) < 1e-9 && Math.abs(ci) < 0x1fffffff) return ((ci << 2) | 3) >>> 0;
+  return null;
+}
+// the template's cell styles (XF index) per column
+const XF = {
+  head: [63, 63, 63, 63, 63, 63, 63, 63, 77, 77, 63, 63, 63, 63, 63, 63, 63, 63],
+  edr: [71, 71, 76, 71, 71, 72, 72, 70, 78, 78, 71, 70, 70, 70, 70, 70, 70, 70],
+  scrHead: [67, 68, 67, 68, 69, 69, 67, 67, 79, 79, 67],
+  scr: [66, 75, 71, 74, 74, 74, 74, 80, 80, 80, 73],
+  trail: [62, 62, 62, 62, 62, 62, 62, 62, 81, 81, 62]
+};
+
+// a payroll line → the 18 EDR values; deductions come off the Income Fixed Component first (then the allowances
+// from the last column back), so Fixed + Variable = the net salary that is paid
+const ALLOW_ORDER = ['leave_encashment', 'other', 'overtime', 'annual_passage', 'medical', 'conveyance', 'housing'];
+function netParts(l) {
+  const p = { fixed: r2(l.fixed) }; ['housing', 'conveyance', 'medical', 'annual_passage', 'overtime', 'other', 'leave_encashment'].forEach(k => { p[k] = r2(l[k]); });
+  let d = Math.min(r2(l.deduction), r2(p.fixed + ALLOW_ORDER.reduce((t, k) => t + p[k], 0)));
+  const take = k => { const x = Math.min(p[k], d); p[k] = r2(p[k] - x); d = r2(d - x); };
+  if (d > 0) take('fixed');
+  ALLOW_ORDER.forEach(k => { if (d > 0) take(k); });
+  p.variable = r2(p.housing + p.conveyance + p.medical + p.annual_passage + p.overtime + p.other + p.leave_encashment);
+  p.net = r2(p.fixed + p.variable);
+  return p;
+}
+function bankGrid(o) {
+  const L = o.lines || [], scr = o.scr || {};
+  const S = v => ({ t: 's', v: String(v == null ? '' : v) }), N = v => ({ t: 'n', v: r2(v) }), B = { t: 'b' };
+  const grid = [HEAD.map(S)];
+  let total = 0;
+  L.forEach(l => {
+    const p = netParts(l); total = r2(total + p.net);
+    grid.push([S(l.record_type || 'EDR'), S(l.emp_uid), S(l.name), S(l.routing_code), S(l.account), S(dU(l.pay_start)), S(dU(l.pay_end)), S(l.days_in_period),
+      N(p.fixed), N(p.variable), S(l.days_on_leave || 0), N(p.housing), N(p.conveyance), p.medical ? N(p.medical) : B, N(p.annual_passage), N(p.overtime), N(p.other),
+      p.leave_encashment ? N(p.leave_encashment) : B]);
+  });
+  grid.push(SCR_HEAD.map(S).concat([B]));
+  const now = scr.created_at ? new Date(scr.created_at) : new Date();
+  const mon = L[0] ? MON[+String(L[0].pay_start).slice(5, 7) - 1] : '';
+  grid.push([S('SCR'), S(scr.mol_company_no || ''), S(scr.routing_code || ''), S(scr.file_date || dT(`${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`)),
+    S(scr.file_time || `${pad(now.getHours())}${pad(now.getMinutes())}`), S(scr.salary_month || (mon ? mon[0] + mon.slice(1).toLowerCase() : '')),
+    N(L.length), { t: 'f', v: total }, S(scr.currency || 'AED'), B, B]);
+  return { grid, total, count: L.length };
+}
+function buildBank(o) {
+  const T = global.PCRSifTemplate;
+  if (!T) throw new Error('The bank template (payroll/sif-template.js) is not loaded.');
+  const { grid, total } = bankGrid(o);
+  const n = grid.length - 3, delta = n - 12;               // EDR rows; template has 12
+  const hdrRow = n + 1;                                   // SCR header row (0-based)
+  const mv = r => r >= 13 ? r + delta : (delta < 0 && r >= 13 + delta ? 13 + delta : r);
+  // ---- shared strings (in order of first use)
+  const sst = [], idx = new Map(); let sstTotal = 0;
+  grid.forEach(r => r.forEach(c => { if (c.t === 's') { sstTotal++; if (!idx.has(c.v)) { idx.set(c.v, sst.length); sst.push(c.v); } } }));
+  const out = new Buf();
+  const recAt = (type, body) => { const at = out.length; rec(out, type, body); return at; };
+  // ---- workbook globals
+  let bsAt = -1;
+  T.glob.forEach(g => {
+    if (g[0] === 'SST') {
+      const chunks = []; let cur = new Buf().u32(sstTotal).u32(sst.length).a, starts = [];
+      const pos = [];                                       // [chunk index, offset in chunk data] for each string
+      sst.forEach(str => { const e = ustr16(str); if (cur.length + e.length > 8224) { chunks.push(cur); cur = []; } pos.push([chunks.length, cur.length]); cur = cur.concat(e); });
+      chunks.push(cur);
+      chunks.forEach((c, i) => { starts.push(out.length); rec(out, i === 0 ? 0x00FC : 0x003C, c); });
+      const dsst = Math.max(8, Math.ceil(sst.length / 128)), ext = new Buf().u16(dsst);
+      for (let i = 0; i < sst.length; i += dsst) { const [ci, off] = pos[i]; ext.u32(starts[ci] + 4 + off).u16(4 + off).u16(0); }
+      rec(out, 0x00FF, ext);
+      return;
+    }
+    const body = b64(g[1]);
+    const at = recAt(g[0], body);
+    if (g[0] === 0x0085) bsAt = at;
+  });
+  // ---- worksheet
+  const sheetAt = out.length;
+  put32(out.a, bsAt + 4, sheetAt);                         // BOUNDSHEET.lbPlyPos
+  // rows: the template's ROW records, moved
+  const R = T.rows, rowRecs = [];
+  const protoRow = (src, r) => { const b = b64(R[src]); put16(b, 0, r); return b; };
+  rowRecs.push([0, protoRow(0, 0)]);
+  for (let i = 1; i <= n; i++) rowRecs.push([i, protoRow(1, i)]);
+  rowRecs.push([hdrRow, protoRow(13, hdrRow)], [hdrRow + 1, protoRow(14, hdrRow + 1)]);
+  for (let t = 15; t <= 34; t++) rowRecs.push([t + delta, protoRow(t, t + delta)]);
+  const lastRow = 34 + delta;
+  // cells per row
+  const cellsOf = new Map();
+  const xfRow = ri => ri === 0 ? XF.head : ri <= n ? XF.edr : ri === hdrRow ? XF.scrHead : XF.scr;
+  grid.forEach((row, ri) => {
+    const xs = xfRow(ri), recs = [];
+    for (let ci = 0; ci < row.length;) {
+      const c = row[ci], x = xs[ci];
+      if (c.t === 's') { recs.push([0x00FD, new Buf().u16(ri).u16(ci).u16(x).u32(idx.get(c.v)).a]); ci++; continue; }
+      if (c.t === 'f') {
+        const f = b64(T.formula);
+        if (f[38] !== 0x44) throw new Error('Unexpected template formula.');
+        put16(f, 0, ri); put16(f, 2, ci); put16(f, 4, x); f64b(total).forEach((v, k) => { f[6 + k] = v; }); put16(f, 39, hdrRow);
+        recs.push([0x0006, f]); ci++; continue;
+      }
+      if (c.t === 'b') {
+        let j = ci; while (j < row.length && row[j].t === 'b') j++;
+        if (j - ci === 1) recs.push([0x0201, new Buf().u16(ri).u16(ci).u16(x).a]);
+        else { const b = new Buf().u16(ri).u16(ci); for (let k = ci; k < j; k++) b.u16(xs[k]); b.u16(j - 1); recs.push([0x00BE, b.a]); }
+        ci = j; continue;
+      }
+      // numbers: runs of RK values → MULRK (as Excel writes them), otherwise RK / NUMBER
+      let j = ci; while (j < row.length && row[j].t === 'n' && rkOf(row[j].v) != null) j++;
+      if (j - ci >= 2) { const b = new Buf().u16(ri).u16(ci); for (let k = ci; k < j; k++) b.u16(xs[k]).u32(rkOf(row[k].v)); b.u16(j - 1); recs.push([0x00BD, b.a]); ci = j; continue; }
+      const rk = rkOf(c.v);
+      if (rk != null) recs.push([0x027E, new Buf().u16(ri).u16(ci).u16(x).u32(rk).a]);
+      else recs.push([0x0203, new Buf().u16(ri).u16(ci).u16(x).f64(c.v).a]);
+      ci++;
+    }
+    cellsOf.set(ri, recs);
+  });
+  // the formatted empty rows under the SCR (template rows 15..23)
+  for (let t = 15; t <= 23; t++) { const ri = t + delta, b = new Buf().u16(ri).u16(0); XF.trail.forEach(x => b.u16(x)); b.u16(XF.trail.length - 1); cellsOf.set(ri, [[0x00BE, b.a]]); }
+  let indexAt = -1, defColAt = -1; const dbcells = [];
+  const nBlocks = Math.ceil((lastRow + 1) / 32);
+  T.sheet.forEach(g => {
+    if (g[0] === 'INDEX') { indexAt = recAt(0x020B, new Array(16 + 4 * nBlocks).fill(0)); return; }
+    if (g[0] === 'DIMENSIONS') { recAt(0x0200, new Buf().u32(0).u32(lastRow + 1).u16(0).u16(18).u16(0).a); return; }
+    if (g[0] === 'CELLS') {
+      for (let bk = 0; bk < nBlocks; bk++) {
+        const blk = rowRecs.filter(([r]) => Math.floor(r / 32) === bk).sort((a, b) => a[0] - b[0]);
+        if (!blk.length) continue;
+        const firstRowAt = out.length; blk.forEach(([, b]) => rec(out, 0x0208, b));
+        // DBCELL as Excel writes it: the first offset is from the 2nd ROW record to where row 1's cells start,
+        // then each row's start minus the previous row's start (0 for further rows without cells)
+        const base = firstRowAt + 20, starts = [];
+        blk.forEach(([r]) => { starts.push(out.length); (cellsOf.get(r) || []).forEach(([t, b]) => rec(out, t, b)); });
+        const dbAt = out.length, db = new Buf().u32(dbAt - firstRowAt);
+        starts.forEach((st, i) => db.u16(i === 0 ? st - base : st - starts[i - 1]));
+        rec(out, 0x00D7, db); dbcells.push(dbAt);
+      }
+      return;
+    }
+    const body = b64(g[1]);
+    if (g[0] === 0x00EC) {                                   // drawing: move the comment boxes with their rows
+      for (let i = 0; i + 26 <= body.length; i++) if (body[i] === 0 && body[i + 1] === 0 && body[i + 2] === 0x10 && body[i + 3] === 0xF0 && u16at(body, i + 4) === 18) {
+        put16(body, i + 14, mv(u16at(body, i + 14))); put16(body, i + 22, mv(u16at(body, i + 22)));
+      }
+    }
+    if (g[0] === 0x001C) put16(body, 0, mv(u16at(body, 0)));  // NOTE (comment) row
+    if (g[0] === 0x0055) defColAt = out.length;              // DEFCOLWIDTH (INDEX.ibXF)
+    rec(out, g[0], body);
+  });
+  // INDEX: rows used + where DEFCOLWIDTH and each DBCELL are
+  if (indexAt >= 0) { const a = out.a, b = indexAt + 4; put32(a, b, 0); put32(a, b + 4, 0); put32(a, b + 8, lastRow + 1); put32(a, b + 12, defColAt); dbcells.forEach((p, i) => put32(a, b + 16 + 4 * i, p)); }
+  return compound(out.a);
+}
+const bankRows = o => bankGrid(o);
+const api = { build, buildBank, bankRows, netParts, rows, HEAD, SCR_HEAD, dU, dT };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 global.PCRSif = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -198,3 +198,14 @@
 .ap-alertbar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; margin-bottom: 14px; border-radius: 12px; border: 1px solid #fcd34d; background: #fffbeb; color: #92400e; font-size: 13px; text-decoration: none; }
 .ap-alertbar svg { width: 16px; height: 16px; }
 [data-theme="dark"] .ap-alertbar { background: rgba(245, 158, 11, .08); border-color: rgba(245, 158, 11, .4); color: #fbbf24; }
+
+/* v91 · deductions */
+.ap-ded-sum { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); margin-bottom: 8px; font-size: 13px; }
+.ap-dedt td, .ap-dedt th { vertical-align: top; }
+.ap-dedt td .cell-sub { max-width: 380px; white-space: normal; }
+.ap-dedt input[data-f="label"] { min-width: 200px; }
+.ap-dedrep td { vertical-align: top; }
+.ap-dedline { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 3px 0; border-bottom: 1px dashed var(--border); font-size: 12.5px; }
+.ap-dedline:last-child { border-bottom: 0; }
+.ap-dedline small { flex-basis: 100%; }
+.ap-rv .ap-rv-x { background: var(--surface-2); color: var(--muted); }

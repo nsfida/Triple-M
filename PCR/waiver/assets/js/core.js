@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '90';   // set by the build (cache-busting)
+const ASSET_V = '91';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -479,7 +479,7 @@ class DataTable {
     const canExp = this.o.canExport != null ? this.o.canExport : (DataTable.canExport ? DataTable.canExport(this) : true);
     const exp = !canExp ? '' : `<div class="dd" data-dd><button class="btn btn-sm">${icon('download')}Export<svg viewBox="0 0 24 24" style="transform:rotate(90deg);font-size:12px"><use href="#i-chevron"/></svg></button>
       <div class="dd-menu"><button data-exp="xlsx">${icon('xls')}Excel (.xlsx)</button><button data-exp="csv">${icon('doc')}CSV</button><button data-exp="pdf">${icon('pdf')}PDF report</button>
-      ${this.o.selectable ? '<hr><button data-exp="xlsx-sel">' + icon('xls') + 'Selected rows → Excel</button>' : ''}</div></div>`;
+      ${this.o.selectable ? '<hr><button data-exp="xlsx-sel">' + icon('xls') + 'Selected rows → Excel</button>' : ''}${this.o.exportExtra || ''}</div></div>`;   /* v91: exportExtra = more menu items (handled by the page) */
     this.el.classList.add('card', 'dt');
     this.el.innerHTML = `<div class="dt-bar">
         ${this.o.search ? `<div class="dt-search">${icon('search')}<input type="search" placeholder="Search in table…"></div>` : ''}

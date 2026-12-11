@@ -794,19 +794,27 @@ const Pay = {
     const run = Pay.run = await API.call('ap_payroll_get', { p_month: `${Pay.month}-01` });
     const draft = !run || run.status === 'draft', box = $('#pyBody', el);
     $('#pyActs', el).innerHTML = `${draft ? `<button class="btn btn-sm" data-p="prep">${icon('users')}${run ? 'Add / refresh employees' : 'Prepare payroll'}</button>` : ''}
-      ${run && run.count ? `<button class="btn btn-sm btn-primary" data-p="review">${icon('xls')}Review &amp; download SIF</button>` : ''}
-      ${run && draft && run.count ? `<button class="btn btn-sm" data-p="final">${icon('lock')}Finalize</button>` : ''}`;
+      ${run && draft && run.count ? `<button class="btn btn-sm" data-p="recalc" title="Work out the late / early / absent / unpaid-leave deductions again from the attendance">${icon('refresh')}Recalculate deductions</button>` : ''}
+      ${run && run.count ? `<button class="btn btn-sm" data-p="dedrep">${icon('doc')}Deduction details</button>` : ''}
+      ${run && run.count ? `<button class="btn btn-sm btn-primary" data-p="review">${icon('xls')}Bank report (SIF)</button>` : ''}
+      ${run && draft && run.count ? `<button class="btn btn-sm" data-p="final">${icon('lock')}Finalize</button>` : ''}
+      ${run && draft ? `<button class="btn btn-sm btn-ghost ap-bad" data-p="delete" title="Delete this draft payroll">${icon('trash')}Delete draft</button>` : ''}`;
     if (!run) box.innerHTML = `<div class="card empty-state ap-mt"><h3>No payroll for ${monLabel(Pay.month)} yet</h3><p>Prepare it: every active employee gets a line from their salary structure and their attendance for the month. You can edit every value before you finalize.</p><button class="btn btn-primary" data-p="prep">${icon('users')}Prepare payroll</button></div>`;
     else {
       const lines = run.lines || [];
       box.innerHTML = `<div class="kpis ap-kpis ap-mt">
           ${kpi(run.status === 'finalized' ? 't-green' : 't-amber', run.status === 'finalized' ? 'lock' : 'edit', 'Status', run.status === 'finalized' ? 'Finalized' : 'Draft', run.status === 'finalized' ? `${when(run.finalized_at)} · ${esc(run.finalized_by || '')}` : 'editable')}
           ${kpi('t-indigo', 'users', 'Employees', U.int(lines.length), monLabel(Pay.month))}
-          ${kpi('t-teal', 'wallet', 'Total salary', `<small>AED</small>${money(run.line_total)}`, `fixed ${money(lines.reduce((t, l) => t + Number(l.fixed), 0))} · variable ${money(lines.reduce((t, l) => t + Number(l.variable), 0))}`)}
+          ${kpi('t-teal', 'wallet', 'Net salary (to the bank)', `<small>AED</small>${money(run.line_total)}`, `gross ${money(run.gross_total ?? run.line_total)} · deductions ${money(run.ded_total || 0)}`)}
+          ${kpi('t-rose', 'clock', 'Deductions', `<small>AED</small>${money(run.ded_total || 0)}`, `${lines.filter(l => Number(l.deduction) > 0).length} employee(s) · late / early / absent / unpaid leave`)}
           ${kpi('t-sky', 'download', 'SIF downloads', U.int(run.export_count || 0), run.exported_at ? when(run.exported_at) : 'not downloaded yet')}</div>
-        ${run.status === 'finalized' ? `<div class="notice ap-mb">${icon('lock')}<span>Finalized — these values are frozen (salary changes made later do not touch them). The SIF can be downloaded again at any time.</span></div>` : `<div class="notice amber ap-mb">${icon('info')}<span>Draft: click a line to edit it. Overtime, leave and deductions are not calculated automatically — enter the agreed amounts. Finalize when it is right.</span></div>`}
+        ${run.status === 'finalized' ? `<div class="notice ap-mb">${icon('lock')}<span>Finalized — these values are frozen (salary changes made later do not touch them). The SIF can be downloaded again at any time.</span></div>` : `<div class="notice amber ap-mb">${icon('info')}<span>Draft: deductions are worked out from the attendance — late check-in / early check-out per hour (total salary ÷ days ÷ 10), absent and unpaid-leave days per day (total salary ÷ days). Click a line to see or change its deductions. Overtime is not calculated — enter agreed amounts on the line. Finalize when it is right.</span></div>
+        ${lines.some(l => (l.ded_meta || {}).pending_out) ? `<div class="notice amber ap-mb">${icon('alert')}<span>Some check-outs outside the office are still waiting for approval — the deductions use the recorded times. Approve or reject them in Attendance, then press “Recalculate deductions”.</span></div>` : ''}
+        ${draft && lines.some(l => l.ded_meta && l.ded_meta.counted_to && l.ded_meta.counted_to < l.pay_end) ? `<div class="notice ap-mb">${icon('info')}<span>The attendance was counted up to ${dmy(lines.find(l => l.ded_meta && l.ded_meta.counted_to).ded_meta.counted_to)}. Press “Recalculate deductions” after the month ends so the last days are included.</span></div>` : ''}
+        ${draft && lines.some(l => !l.ded_meta || !l.ded_meta.calc_at) ? `<div class="notice ap-mb">${icon('info')}<span>${lines.filter(l => !l.ded_meta || !l.ded_meta.calc_at).length} line(s) were prepared before automatic deductions — press “Recalculate deductions” to work them out.</span></div>` : ''}`}
         <div class="card"><div class="card-body"><div id="pyTable"></div></div></div>`;
       const t = new DataTable($('#pyTable', box), { title: `Payroll ${monLabel(Pay.month)}`, exportName: `payroll_${Pay.month}`, rowKey: l => l.id, pageSize: 100, search: true, canExport: true, sort: { key: 'name', dir: 'asc' },
+        exportExtra: `<hr><button data-p="review">${icon('xls')}Bank report — SIF (.xls)</button><button data-p="dedxls">${icon('xls')}Deduction details (.xlsx)</button>`,
         columns: [{ key: 'emp_uid', label: 'Employee Unique ID', html: l => `<span class="mono small">${esc(l.emp_uid)}</span>` },
           { key: 'name', label: 'Employee', html: l => `<b>${esc(l.name)}</b>${Object.keys(l.edited || {}).length ? '<span class="cell-sub ap-warn">edited</span>' : ''}${l.staff_active ? '' : '<span class="cell-sub">inactive</span>'}` },
           { key: 'account', label: 'Account', html: l => `<span class="mono small">${esc(maskAcc(l.account))}</span><span class="cell-sub mono">${esc(l.routing_code)}</span>${l.account && /^[A-Z]/.test(l.account) && !l.iban_ok ? '<span class="cell-sub ap-bad">IBAN not valid</span>' : ''}` },
@@ -814,8 +822,10 @@ const Pay = {
           { key: 'att', label: 'Attendance', get: l => (l.attendance || {}).present, html: l => { const a = l.attendance || {}; return `<span class="small">${a.present || 0} present${a.out_pending ? ` · <b class="ap-warn" title="Check-outs outside the office waiting for approval in Attendance">⚠ ${a.out_pending} check-out${a.out_pending === 1 ? '' : 's'} to approve</b>` : ''}${a.absent ? ` · ${a.absent} absent` : ''}${a.incomplete ? ` · ${a.incomplete} incompl.` : ''}${a.late ? ` · ${a.late} late${a.late_hours ? ' (' + a.late_hours + ' h)' : ''}` : ''}${a.early ? ` · ${a.early} early${a.early_hours ? ' (' + a.early_hours + ' h)' : ''}` : ''}${a.leave ? ` · ${a.leave} leave${a.unpaid_leave ? ` (${a.unpaid_leave} unpaid)` : ''}` : ''}${a.off ? ` · ${a.off} off` : ''}</span>`; } },
           ...COMP.map(([k, lbl]) => ({ key: k, label: lbl.replace(' Allowance', '').replace('Income Fixed Component', 'Fixed').replace('Leave Encashment', 'Leave enc.'), align: 'right', numeric: true, sum: true, get: l => Number(l[k]), html: l => Number(l[k]) ? `<span class="mono">${money(l[k])}</span>` : '<span class="muted">0</span>' })),
           { key: 'variable', label: 'Variable', align: 'right', numeric: true, sum: true, get: l => Number(l.variable), html: l => `<span class="mono">${money(l.variable)}</span>` },
-          { key: 'total', label: 'Total', align: 'right', numeric: true, sum: true, get: l => Number(l.total), html: l => `<b class="mono">${money(l.total)}</b>` }],
-        onRowClick: l => draft ? Pay.edit(l, el) : null, emptyText: 'No lines.' });
+          { key: 'total', label: 'Gross', align: 'right', numeric: true, sum: true, get: l => Number(l.total), html: l => `<span class="mono">${money(l.total)}</span>` },
+          { key: 'deduction', label: 'Deductions', align: 'right', numeric: true, sum: true, get: l => Number(l.deduction || 0), html: l => Number(l.deduction) ? `<b class="mono ap-bad">−${money(l.deduction)}</b><span class="cell-sub">${esc(Pay.dedShort(l))}</span>` : '<span class="muted">0</span>' },
+          { key: 'net', label: 'Net (to the bank)', align: 'right', numeric: true, sum: true, get: l => Number(l.net ?? l.total), html: l => `<b class="mono">${money(l.net ?? l.total)}</b>` }],
+        onRowClick: l => Pay.deductions(l, el, draft), emptyText: 'No lines.' });
       t.setRows(lines);
     }
     el.onclick = async e => {
@@ -838,8 +848,130 @@ const Pay = {
           await API.call('ap_payroll_finalize', { p_run: Pay.run.id, p_scr: scr }); Toast.ok('Payroll finalized'); return Pay.load(el);
         }
         if (b.dataset.p === 'review') return Pay.review(el);
+        if (b.dataset.p === 'dedrep') return Pay.dedReport(el);
+        if (b.dataset.p === 'dedxls') return Pay.dedExcel();
+        if (b.dataset.p === 'recalc') {
+          const before = Number(Pay.run.ded_total || 0);
+          const r = await API.call('ap_payroll_deductions_recalc', { p_run: Pay.run.id });
+          Toast.ok('Deductions worked out again', `AED ${money(before)} → AED ${money(r.ded_total)} · deductions added by hand were kept`); return Pay.load(el);
+        }
+        if (b.dataset.p === 'delete') {
+          const v = await ask(`Delete the draft payroll · ${monLabel(Pay.month)}?`, `<p>This deletes the draft and its ${U.plural(Pay.run.count || 0, 'line')} (AED ${money(Pay.run.line_total)}). Salary structures, staff and attendance are not touched. A copy is kept in the log.</p>
+            ${field('reason', 'Reason *', '', { ph: 'e.g. made for a test' })}`, 'Delete draft', '');
+          if (!v) return;
+          await API.call('ap_payroll_delete', { p_run: Pay.run.id, p_reason: v.reason }); Toast.ok('Draft payroll deleted', monLabel(Pay.month)); return Pay.load(el);
+        }
       } catch (err) { Toast.err(err.message); }
     };
+  },
+  // ---- v91 · deductions ----
+  dedShort(l) {
+    return (l.deductions || []).filter(d => Number(d.amount)).map(d => d.key === 'manual' ? d.label : `${d.label.replace('check-in', '').replace('check-out', '').trim()} ${d.qty}${d.unit === 'hour' ? 'h' : 'd'}`).join(' · ');
+  },
+  dedDays(d) {
+    const days = d.days || [];
+    if (!days.length) return '';
+    return days.map(x => `${dmy(x.date).slice(0, 5)}${x.time ? ' ' + x.time : ''}${d.unit === 'hour' ? ` (${x.qty} h)` : ''}${x.info ? ' · ' + x.info : ''}${x.pending ? ' ⚠' : ''}`).join(', ');
+  },
+  async deductions(l, el, draft) {
+    const meta = l.ded_meta || {}, gross = Number(l.total), days = Number(l.days_in_period) || 30;
+    const daily = gross / days, hourly = daily / 10;
+    let items = (l.deductions || []).map(d => Object.assign({}, d));
+    const rowHtml = (d, i) => `<tr data-i="${i}">
+        <td>${d.key === 'manual' && draft ? `<input class="input input-sm" data-f="label" value="${esc(d.label)}" placeholder="e.g. traffic fine">` : `<b>${esc(d.label)}</b>`}
+          ${d.key !== 'manual' ? `<span class="cell-sub">${esc(Pay.dedDays(d))}</span>` : ''}</td>
+        <td class="r mono">${d.key !== 'manual' ? `${d.qty} ${d.unit === 'hour' ? 'h' : d.qty === 1 ? 'day' : 'days'} × ${money(d.rate)}` : '—'}</td>
+        <td class="r">${draft ? `<input class="input input-sm mono r" data-f="amount" type="number" step="0.01" min="0" value="${esc(Number(d.amount).toFixed(2))}" style="width:110px">` : `<b class="mono">${money(d.amount)}</b>`}
+          ${d.key !== 'manual' && d.qty && Math.abs(Number(d.amount) - Math.round(d.qty * d.rate * 100) / 100) > 0.004 ? '<span class="cell-sub ap-warn">changed</span>' : ''}</td>
+        <td>${draft ? `<input class="input input-sm" data-f="note" value="${esc(d.note || '')}" placeholder="note">` : esc(d.note || '')}</td>
+        <td>${draft ? `<button class="icon-btn sm ghost" data-del="${i}" title="Remove">${icon('x')}</button>` : ''}</td></tr>`;
+    const body = () => {
+      const tot = items.reduce((t, d) => t + (Number(d.amount) || 0), 0);
+      return `<div class="ap-ded-sum"><span>Gross <b class="mono">AED ${money(gross)}</b></span><span>Deductions <b class="mono ap-bad">AED ${money(tot)}</b></span><span>Net to the bank <b class="mono">AED ${money(gross - tot)}</b></span></div>
+        <p class="small muted">Per day = ${money(gross)} ÷ ${days} days = <b>AED ${money(daily)}</b> · per hour = ÷ 10 = <b>AED ${money(hourly)}</b>${meta.counted_to ? ` · attendance counted up to ${dmy(meta.counted_to)}` : ''}${meta.edited ? ` · <span class="ap-warn">changed by hand${meta.edited_by ? ' by ' + esc(meta.edited_by) : ''}</span>` : ''}</p>
+        ${meta.pending_out ? `<div class="notice amber ap-mb">${icon('alert')}<span>${meta.pending_out} check-out(s) outside the office wait for approval (⚠) — the recorded time is used.</span></div>` : ''}
+        ${meta.incomplete ? `<div class="notice ap-mb">${icon('info')}<span>${meta.incomplete} day(s) without a check-out (or check-in) — not deducted; correct them in Attendance if needed.</span></div>` : ''}
+        ${meta.absent_before_start ? `<div class="notice ap-mb">${icon('info')}<span>${meta.absent_before_start} working day(s) before attendance recording started (${dmy(meta.att_start)}) are not counted as absent.</span></div>` : ''}
+        <table class="ap-mini ap-dedt"><thead><tr><th>Deduction</th><th class="r">Worked out</th><th class="r">Amount (AED)</th><th>Note</th><th></th></tr></thead>
+          <tbody>${items.length ? items.map(rowHtml).join('') : `<tr><td colspan="5" class="muted">No deductions — no late, early, absent or unpaid-leave days${meta.calc_at ? '' : ' (not worked out yet: press “Work out again”)'}.</td></tr>`}</tbody>
+          <tfoot><tr><td colspan="2"><b>Total deductions</b></td><td class="r"><b class="mono ap-bad">${money(tot)}</b></td><td colspan="2"></td></tr></tfoot></table>
+        ${draft ? `<button class="btn btn-sm ap-mt" data-add>${icon('plus')}Add a deduction</button>` : ''}
+        ${draft ? `<label class="field ap-mt"><span>Reason for the change (kept in the log)</span><input class="input" id="dedNote" placeholder="e.g. late hours waived — approved by the manager"></label>` : ''}`;
+    };
+    Modal.open({ title: `${esc(l.name)} · deductions · ${monLabel(Pay.month)}`, sub: draft ? 'Worked out from the attendance — you can change the amounts, remove a line or add one' : 'Finalized — read only', size: 'wide',
+      body: `<div id="dedBox">${body()}</div>`,
+      foot: draft ? `<button class="btn" data-close>Cancel</button><button class="btn" id="dedRecalc" title="Late / early / absent / unpaid leave from the attendance again (lines added by hand are kept)">${icon('refresh')}Work out again</button><button class="btn" id="dedSalary">${icon('edit')}Salary &amp; bank details</button><span class="spacer"></span><button class="btn btn-primary" id="dedSave">${icon('check')}Save deductions</button>`
+        : `<span class="spacer"></span><button class="btn" data-close>Close</button>`,
+      onOpen: m => {
+        const box = $('#dedBox', m), redraw = () => { const n = ($('#dedNote', m) || {}).value; box.innerHTML = body(); if (n && $('#dedNote', m)) $('#dedNote', m).value = n; };
+        bindM(m, 'input', e => { const tr = e.target.closest('tr[data-i]'), f = e.target.dataset.f; if (!tr || !f) return; const d = items[+tr.dataset.i]; d[f] = f === 'amount' ? e.target.value : e.target.value;
+          const tot = items.reduce((t, x) => t + (Number(x.amount) || 0), 0); const sum = $('.ap-ded-sum', m); if (sum) sum.innerHTML = `<span>Gross <b class="mono">AED ${money(gross)}</b></span><span>Deductions <b class="mono ap-bad">AED ${money(tot)}</b></span><span>Net to the bank <b class="mono">AED ${money(gross - tot)}</b></span>`;
+          const ft = $('tfoot .ap-bad', m); if (ft) ft.textContent = money(tot); });
+        bindM(m, 'click', async e => {
+          if (e.target.closest('[data-add]')) { items.push({ key: 'manual', label: '', amount: 0, note: '' }); redraw(); const ins = $$('[data-f="label"]', m); if (ins.length) ins[ins.length - 1].focus(); return; }
+          const del = e.target.closest('[data-del]'); if (del) { items.splice(+del.dataset.del, 1); redraw(); return; }
+          if (e.target.closest('#dedSalary')) { Modal.close(); return Pay.edit(l, el); }
+          if (e.target.closest('#dedRecalc')) {
+            const btn = $('#dedRecalc', m); busy(btn, true, 'Working out…');
+            try { await API.call('ap_payroll_deductions_recalc', { p_run: Pay.run.id, p_line: l.id }); const fresh = await API.call('ap_payroll_get', { p_month: `${Pay.month}-01` }); Pay.run = fresh;
+              Modal.close(); Toast.ok('Deductions worked out again', l.name); await Pay.load(el); const nl = (fresh.lines || []).find(x => x.id === l.id); if (nl) Pay.deductions(nl, el, draft); }
+            catch (err) { busy(btn, false); Toast.err('Not done', err.message); }
+            return;
+          }
+          if (e.target.closest('#dedSave')) {
+            const bad = items.find(d => !String(d.label || '').trim()); if (bad) return Toast.warn('Enter a description for every deduction.');
+            if (items.some(d => !(Number(d.amount) >= 0))) return Toast.warn('Amounts must be 0 or more.');
+            const tot = items.reduce((t, d) => t + Number(d.amount), 0); if (tot > gross + 0.001) return Toast.warn(`The deductions (AED ${money(tot)}) are more than the salary (AED ${money(gross)}).`);
+            const btn = $('#dedSave', m); busy(btn, true, 'Saving…');
+            try { await API.call('ap_payroll_deductions_save', { p_line: l.id, p_items: items.map(d => Object.assign({}, d, { amount: Math.round(Number(d.amount) * 100) / 100 })), p_note: ($('#dedNote', m) || {}).value || '' });
+              Modal.close(); Toast.ok('Deductions saved', `${l.name} · AED ${money(tot)}`); Pay.load(el); }
+            catch (err) { busy(btn, false); Toast.err('Not saved', err.message); }
+          }
+        });
+      } });
+  },
+  // all deductions of the month, per employee, with the days behind them
+  async dedReport(el) {
+    const run = Pay.run, L = (run.lines || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    const rows = L.map(l => `<tr><td><b>${esc(l.name)}</b><span class="cell-sub mono">${esc(l.emp_uid)}</span></td><td class="r mono">${money(l.total)}</td>
+        <td>${(l.deductions || []).filter(d => Number(d.amount) || d.key !== 'manual').map(d => `<div class="ap-dedline"><span>${esc(d.label)}${d.key !== 'manual' ? ` · ${d.qty} ${d.unit === 'hour' ? 'h' : 'd'} × ${money(d.rate)}` : ''}${d.note ? ` · <i>${esc(d.note)}</i>` : ''}</span><b class="mono">${money(d.amount)}</b>
+          ${d.key !== 'manual' ? `<small class="muted">${esc(Pay.dedDays(d))}</small>` : ''}</div>`).join('') || '<span class="muted">none</span>'}</td>
+        <td class="r mono ap-bad">${Number(l.deduction) ? money(l.deduction) : '0.00'}</td><td class="r mono"><b>${money(l.net ?? l.total)}</b></td></tr>`).join('');
+    Modal.open({ title: `Deduction details · ${monLabel(Pay.month)}`, sub: `${U.plural(L.length, 'employee')} · per hour = total salary ÷ days ÷ 10 · per day = total salary ÷ days`, size: 'xl',
+      body: `<div class="ap-rv-wrap"><table class="ap-mini ap-dedrep"><thead><tr><th>Employee</th><th class="r">Gross</th><th>Deductions (days)</th><th class="r">Deducted</th><th class="r">Net</th></tr></thead><tbody>${rows}</tbody>
+        <tfoot><tr><td><b>Total</b></td><td class="r mono">${money(run.gross_total ?? run.line_total)}</td><td></td><td class="r mono ap-bad"><b>${money(run.ded_total || 0)}</b></td><td class="r mono"><b>${money(run.line_total)}</b></td></tr></tfoot></table></div>`,
+      foot: `<span class="spacer"></span><button class="btn" id="drPrint">${icon('print')}Print</button><button class="btn btn-primary" id="drXls">${icon('xls')}Excel</button><button class="btn" data-close>Close</button>`,
+      onOpen: m => {
+        $('#drXls', m).onclick = () => Pay.dedExcel();
+        $('#drPrint', m).onclick = () => { const w = window.open('', '_blank'); if (!w) return Toast.warn('Allow pop-ups to print.');
+          w.document.write(`<!DOCTYPE html><html><head><title>Deductions ${monLabel(Pay.month)}</title><style>body{font:12px Arial,sans-serif;margin:18px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:5px 7px;vertical-align:top;text-align:left}.r{text-align:right}.ap-dedline{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px}.ap-dedline small{flex-basis:100%;color:#666}.cell-sub{display:block;color:#666;font-size:10px}h2{margin:0 0 4px}</style></head><body>
+            <h2>Premium Car Rentals · Salary deductions · ${esc(monLabel(Pay.month))}</h2><p>Per hour = total salary ÷ days ÷ 10 · per day = total salary ÷ days · ${run.status === 'finalized' ? 'Finalized' : 'Draft'}</p>${$('.ap-dedrep', m).outerHTML}</body></html>`);
+          w.document.close(); w.focus(); setTimeout(() => w.print(), 300); };
+      } });
+  },
+  async dedExcel() {
+    await PCR.Libs.load('xlsx');
+    const run = Pay.run, L = (run.lines || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    const sum = L.map(l => {
+      const by = k => (l.deductions || []).filter(d => d.key === k);
+      const qty = k => by(k).reduce((t, d) => t + Number(d.qty || 0), 0), amt = k => Math.round(by(k).reduce((t, d) => t + Number(d.amount || 0), 0) * 100) / 100;
+      return { 'Employee Unique ID': l.emp_uid, 'Employee Name': l.name, 'Days in Period': l.days_in_period, 'Gross Salary': Number(l.total),
+        'Per Day': Math.round(Number(l.total) / (Number(l.days_in_period) || 30) * 100) / 100, 'Per Hour': Math.round(Number(l.total) / (Number(l.days_in_period) || 30) / 10 * 100) / 100,
+        'Late Hours': qty('late'), 'Late Deduction': amt('late'), 'Early Hours': qty('early'), 'Early Deduction': amt('early'),
+        'Absent Days': qty('absent'), 'Absent Deduction': amt('absent'), 'Unpaid Leave Days': qty('unpaid_leave'), 'Unpaid Leave Deduction': amt('unpaid_leave'),
+        'Other Deductions': amt('manual'), 'Total Deductions': Number(l.deduction || 0), 'Net Salary': Number(l.net ?? l.total) };
+    });
+    const det = [];
+    L.forEach(l => (l.deductions || []).forEach(d => {
+      if (d.key === 'manual' || !(d.days || []).length) det.push({ 'Employee Name': l.name, 'Deduction': d.label, 'Date': '', 'Time': '', 'Hours / Days': d.qty || '', 'Rate': d.rate || '', 'Amount': Number(d.amount), 'Note': d.note || '' });
+      else d.days.forEach((x, i) => det.push({ 'Employee Name': l.name, 'Deduction': d.label, 'Date': dmy(x.date), 'Time': x.time || '', 'Hours / Days': x.qty, 'Rate': Number(d.rate),
+        'Amount': i === d.days.length - 1 ? Number(d.amount) : '', 'Note': [x.info, x.pending ? 'check-out outside the office, waiting for approval' : '', i === d.days.length - 1 ? d.note : ''].filter(Boolean).join(' · ') }));
+    }));
+    const wb = XLSX.utils.book_new();
+    const add = (rows, name) => { const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ '': 'No deductions' }]); const keys = Object.keys(rows[0] || { '': '' });
+      ws['!cols'] = keys.map(k => ({ wch: Math.min(40, Math.max(10, k.length + 2, ...rows.map(r => String(r[k] == null ? '' : r[k]).length + 1))) })); XLSX.utils.book_append_sheet(wb, ws, name); };
+    add(sum, 'Summary'); add(det, 'Details');
+    const name = `Deductions_${Pay.month}.xlsx`; XLSX.writeFile(wb, name, { compression: true }); Toast.ok('Excel downloaded', name);
   },
   async edit(l, el) {
     const v = await ask(`${esc(l.name)} · ${monLabel(Pay.month)}`, `<div class="form-grid ap-form">
@@ -868,20 +1000,21 @@ const Pay = {
     const run = Pay.run, draft = run.status === 'draft';
     const scr = await Pay.scrForm(`SIF file · ${monLabel(Pay.month)}`, 'Next: review the lines'); if (!scr) return;
     const L = run.lines.map(l => Object.assign({}, l));
-    const tot = () => L.reduce((t, l) => t + r2(l.fixed) + ALLOW.reduce((u, k) => u + r2(l[k]), 0), 0);
+    // v91: what goes into the bank file — the amounts after deductions (PCRSif.netParts); amounts are changed in the line / deduction windows
+    L.forEach(l => { l._p = PCRSif.netParts(l); });
+    const tot = () => L.reduce((t, l) => t + l._p.net, 0);
+    const fv = (l, k) => `<span class="mono">${money(l._p[k])}</span>`;
     const inp = (l, k, w) => draft ? `<input class="input input-sm mono ap-ri" data-l="${l.id}" data-k="${k}" value="${esc(l[k])}" ${w ? `style="width:${w}px"` : ''}>` : `<span class="mono">${esc(typeof l[k] === 'number' || /^\d/.test(l[k]) && !['routing_code', 'account', 'emp_uid'].includes(k) ? money(l[k]) : l[k])}</span>`;
     Modal.open({ title: `Review the SIF · ${monLabel(Pay.month)}`, sub: `${draft ? 'Draft — you can still correct values here' : 'Finalized — values are frozen'} · ${U.plural(L.length, 'employee')}`, size: 'xl ap-review',
       body: `<div class="ap-rv-scr">${['mol_company_no', 'routing_code', 'file_date', 'file_time', 'salary_month', 'currency'].map(k => `<span><small>${esc({ mol_company_no: 'MOL company', routing_code: 'Routing bank code', file_date: 'File date', file_time: 'File time', salary_month: 'Salary month', currency: 'Currency' }[k])}</small><b class="mono">${esc(scr[k])}</b></span>`).join('')}</div>
-        <div class="ap-rv-wrap"><table class="ap-rv"><thead><tr><th>Record</th><th>Employee Unique ID</th><th>Employee Name</th><th>Routing Code</th><th>Account with Agent</th><th>Pay start</th><th>Pay end</th><th>Days</th><th>Fixed</th><th>Variable</th><th>Leave days</th>${ALLOW.map(k => `<th>${esc(COMP.find(c => c[0] === k)[1].replace(' Allowance', '').replace('Leave Encashment', 'Leave enc.'))}</th>`).join('')}<th>Total</th></tr></thead>
-        <tbody>${L.map(l => `<tr data-row="${l.id}"><td>${esc(l.record_type)}</td><td class="mono">${esc(l.emp_uid)}</td><td>${inp(l, 'name', 190)}</td><td>${inp(l, 'routing_code', 92)}</td><td>${inp(l, 'account', 200)}</td><td class="mono">${PCRSif.dU(l.pay_start)}</td><td class="mono">${PCRSif.dU(l.pay_end)}</td><td>${inp(l, 'days_in_period', 44)}</td><td>${inp(l, 'fixed', 84)}</td><td class="mono" data-var="${l.id}">${money(l.variable)}</td><td>${inp(l, 'days_on_leave', 44)}</td>${ALLOW.map(k => `<td>${inp(l, k, 74)}</td>`).join('')}<td class="mono" data-tot="${l.id}"><b>${money(l.total)}</b></td></tr>`).join('')}</tbody></table></div>
-        <div class="ap-rv-foot"><span>EDR count <b>${L.length}</b></span><span>Total salary <b class="mono" id="rvTot">AED ${money(tot())}</b></span><span class="muted small">Variable = sum of the 7 allowances (as in the template) · Medical Allowance and Leave Encashment are left empty when 0</span></div>`,
+        <div class="ap-rv-wrap"><table class="ap-rv"><thead><tr><th>Record</th><th>Employee Unique ID</th><th>Employee Name</th><th>Routing Code</th><th>Account with Agent</th><th>Pay start</th><th>Pay end</th><th>Days</th><th>Fixed</th><th>Variable</th><th>Leave days</th>${ALLOW.map(k => `<th>${esc(COMP.find(c => c[0] === k)[1].replace(' Allowance', '').replace('Leave Encashment', 'Leave enc.'))}</th>`).join('')}<th class="ap-rv-x">Gross</th><th class="ap-rv-x">Deductions</th><th>Net</th></tr></thead>
+        <tbody>${L.map(l => `<tr data-row="${l.id}"><td>${esc(l.record_type)}</td><td class="mono">${esc(l.emp_uid)}</td><td>${inp(l, 'name', 190)}</td><td>${inp(l, 'routing_code', 92)}</td><td>${inp(l, 'account', 200)}</td><td class="mono">${PCRSif.dU(l.pay_start)}</td><td class="mono">${PCRSif.dU(l.pay_end)}</td><td class="mono">${esc(l.days_in_period)}</td><td>${fv(l, 'fixed')}</td><td>${fv(l, 'variable')}</td><td class="mono">${esc(l.days_on_leave || 0)}</td>${ALLOW.map(k => `<td>${fv(l, k)}</td>`).join('')}<td class="mono ap-rv-x">${money(l.total)}</td><td class="mono ap-rv-x ap-bad">${Number(l.deduction) ? '−' + money(l.deduction) : '0.00'}</td><td class="mono"><b>${money(l._p.net)}</b></td></tr>`).join('')}</tbody></table></div>
+        <div class="ap-rv-foot"><span>EDR count <b>${L.length}</b></span><span>Total salary <b class="mono" id="rvTot">AED ${money(tot())}</b></span><span class="muted small">The file is the bank's own template. Deductions come off the Income Fixed Component (then the allowances if larger), so Fixed + Variable = net. Variable = sum of the 7 allowances · Medical Allowance and Leave Encashment are left empty when 0. Grey columns are for checking only.</span></div>`,
       foot: `<button class="btn" data-close>Cancel</button><span class="spacer"></span><label class="ap-chk"><input type="checkbox" id="rvOk">I have checked every employee, account and amount</label><button class="btn btn-primary" id="rvGo" disabled>${icon('xls')}Confirm &amp; download .xls</button>`,
       onOpen: m => {
         const changed = new Map();
         bindM(m, 'input', e => {
-          const i = e.target.closest('[data-l]'); if (i) { const l = L.find(x => String(x.id) === i.dataset.l), k = i.dataset.k; l[k] = ['name', 'routing_code', 'account'].includes(k) ? i.value.trim() : i.value; changed.set(l.id, true);
-            const v = r2(ALLOW.reduce((u, kk) => u + Number(l[kk] || 0), 0)); l.variable = v; l.total = r2(Number(l.fixed || 0) + v);
-            $(`[data-var="${l.id}"]`, m).textContent = money(v); $(`[data-tot="${l.id}"]`, m).innerHTML = `<b>${money(l.total)}</b>`; $('#rvTot', m).textContent = 'AED ' + money(tot()); }
+          const i = e.target.closest('[data-l]'); if (i) { const l = L.find(x => String(x.id) === i.dataset.l), k = i.dataset.k; l[k] = i.value.trim(); changed.set(l.id, true); }
           if (e.target.id === 'rvOk') $('#rvGo', m).disabled = !e.target.checked;
         });
         bindM(m, 'change', e => { if (e.target.id === 'rvOk') $('#rvGo', m).disabled = !e.target.checked; });
@@ -889,15 +1022,14 @@ const Pay = {
           const btn = $('#rvGo', m); busy(btn, true, 'Saving & creating…');
           try {
             for (const id of changed.keys()) {
-              const l = L.find(x => x.id === id), d = { name: l.name, routing_code: l.routing_code, account: l.account, days_in_period: l.days_in_period, days_on_leave: l.days_on_leave, fixed: l.fixed };
-              ALLOW.forEach(k => { d[k] = l[k]; });
+              const l = L.find(x => x.id === id), d = { name: l.name, routing_code: l.routing_code, account: l.account };
               await API.call('ap_payroll_line_save', { p_line: id, p_data: d });
             }
             const fresh = changed.size ? await API.call('ap_payroll_get', { p_month: `${Pay.month}-01` }) : run;
-            const bytes = PCRSif.build({ lines: fresh.lines, scr });
+            const bytes = PCRSif.buildBank({ lines: fresh.lines, scr });   // v91: written into the bank's own template
             const name = `SIF_File_${Pay.month}_${scr.mol_company_no || 'PCR'}.xls`;
             download(bytes, name, 'application/vnd.ms-excel');
-            await API.call('ap_payroll_exported', { p_run: run.id, p_scr: Object.assign({ file: name, total: PCRSif.rows({ lines: fresh.lines, scr }).total }, scr) });
+            await API.call('ap_payroll_exported', { p_run: run.id, p_scr: Object.assign({ file: name, total: PCRSif.bankRows({ lines: fresh.lines, scr }).total }, scr) });
             Modal.close(); Toast.ok('SIF downloaded', `${name} · ${U.plural(fresh.lines.length, 'employee')}`); Pay.load(el);
           } catch (err) { busy(btn, false); Toast.err('Not created', err.message); }
         };
