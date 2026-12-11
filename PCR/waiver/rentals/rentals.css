@@ -444,3 +444,10 @@ details.ra-tr-paid[open] .ra-tr-caret { transform: rotate(45deg); }
 .ra-dldd .dd-menu { min-width: 260px; }
 .ra-dldd .dd-menu button { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; gap: 1px; padding: 7px 10px; }
 .ra-dldd .dd-menu button small { color: var(--muted); font-size: 11px; font-weight: 400; }
+
+/* v85 · print pop-up: margins & scale applied to the PDF (Chrome has no margin option for PDFs) */
+.ra-psetup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); font-size: 12.5px; }
+.ra-psetup label { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.ra-psetup input { width: 62px; height: 28px; }
+.ra-psetup small { flex-basis: 100%; }
+.ra-print .m-foot .btn.on { border-color: var(--brand); color: var(--brand); }

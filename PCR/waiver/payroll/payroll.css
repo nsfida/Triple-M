@@ -167,3 +167,5 @@
 @media (max-width: 700px) { .ap-kpis.ap-k7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ap-sheet .ap-dh, .ap-sheet .ap-dc { min-width: 84px; } }
 .ap-sheet td.ap-c.txt { font-family: var(--font); }
 .ap-sheet td.ap-rem { text-align: left; white-space: normal; min-width: 180px; }
+.ap-fillnote { display: flex; gap: 6px; align-items: center; color: var(--sky, #0369a1); background: color-mix(in srgb, var(--sky, #0ea5e9) 9%, transparent); border-radius: var(--radius-sm); padding: 6px 9px; }
+.ap-fillnote svg { width: 15px; height: 15px; flex: none; }

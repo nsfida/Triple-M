@@ -142,6 +142,7 @@ const Dash = {
     const d = S.dash = await API.call('ap_dashboard'); App.badges();
     const b = d.bill, m = d.month || {};
     el.innerHTML = `
+      ${(() => { const v = S.staff.filter(x => x.active && visaDays(x.visa_expiry) != null && visaDays(x.visa_expiry) <= 30); return v.length ? `<div class="notice ${v.some(x => visaDays(x.visa_expiry) < 0) ? 'rose' : 'amber'} ap-mb">${icon('idcard')}<span><b>Visa:</b> ${v.map(x => `${esc(x.name)} (${visaDays(x.visa_expiry) < 0 ? 'expired ' + dmy(x.visa_expiry) : 'expires ' + dmy(x.visa_expiry)})`).join(', ')} — <a href="#/staff">Staff Management</a></span></div>` : ''; })()}
       ${!d.qr_active ? `<div class="notice amber ap-mb">${icon('alert')}<span>No active attendance QR code yet — <a href="#/qr"><b>create and print it</b></a>.</span></div>` : ''}
       <div class="kpis ap-kpis">
         ${kpi('t-teal', 'users', 'Total staff', U.int(d.staff), 'active employees', '#/staff')}
@@ -169,7 +170,7 @@ const Dash = {
 const Staff = {
   f: 'active',
   render(el) {
-    const L = S.staff, F = { active: ['Active', s => s.active], inactive: ['Inactive', s => !s.active], all: ['All', () => true], nosal: ['No salary', s => s.active && !s.salary], nomob: ['No mobile', s => s.active && !s.mobile_key] };
+    const L = S.staff, F = { active: ['Active', s => s.active], inactive: ['Inactive', s => !s.active], all: ['All', () => true], nosal: ['No salary', s => s.active && !s.salary], nomob: ['No mobile', s => s.active && !s.mobile_key], visa: ['Visa expiring', s => s.active && visaDays(s.visa_expiry) != null && visaDays(s.visa_expiry) <= 30], novisa: ['No visa date', s => s.active && !s.visa_expiry] };
     el.innerHTML = `<div class="filter-chips ap-mb">${Object.entries(F).map(([k, [l, fn]]) => `<button class="fchip ${Staff.f === k ? 'active' : ''}" data-sf="${k}">${l}<i>${U.int(L.filter(fn).length)}</i></button>`).join('')}</div><div id="stTable"></div>`;
     const t = new DataTable($('#stTable', el), {
       title: 'Staff', exportName: 'staff', rowKey: s => s.id, sort: { key: 'name', dir: 'asc' }, pageSize: 50, psKey: 'ap_ps', search: true, canExport: true,
@@ -180,6 +181,7 @@ const Staff = {
         { key: 'account', label: 'Account with agent', get: s => s.account, html: s => `<span class="mono">${esc(maskAcc(s.account))}</span><span class="cell-sub">${s.account_kind === 'iban' ? 'IBAN' : 'agent account'} · routing <span class="mono">${esc(s.routing_code)}</span></span>` },
         { key: 'salary', label: 'Total salary', align: 'right', numeric: true, get: s => s.salary ? Number(s.salary.total) : 0, html: s => s.salary ? `<b>${money(s.salary.total)}</b><span class="cell-sub">from ${dmy(s.salary.effective_from)}</span>` : chip('not set', 't-amber plain') },
         { key: 'joining_date', label: 'Joined', html: s => dmy(s.joining_date), get: s => s.joining_date || '' },
+        { key: 'visa_expiry', label: 'Visa expiry', get: s => s.visa_expiry || '9999', html: s => visaCell(s.visa_expiry), exp: s => s.visa_expiry ? dmy(s.visa_expiry) : '' },
         { key: 'devices', label: 'Devices', align: 'right', numeric: true, html: s => s.devices ? chip(U.plural(s.devices, 'device'), 't-teal plain') : '<span class="muted">—</span>' },
         { key: 'active', label: 'Status', get: s => s.active ? 'Active' : 'Inactive', html: s => s.active ? chip('Active', 't-green') : chip('Inactive', 't-slate') },
         { key: 'email', label: 'E-mail', hidden: true }, { key: 'routing_code', label: 'Routing code', hidden: true }, { key: 'department', label: 'Department', hidden: true }, { key: 'designation', label: 'Designation', hidden: true }],
@@ -233,6 +235,7 @@ const Staff = {
         ${field('designation', 'Designation / position', s.designation)}
         ${field('department', 'Department', s.department)}
         ${field('joining_date', 'Joining date', s.joining_date, { type: 'date' })}
+        ${field('visa_expiry', 'Visa expiry date', s.visa_expiry, { type: 'date', hint: s.visa_expiry && visaDays(s.visa_expiry) <= 30 ? (visaDays(s.visa_expiry) < 0 ? '<b class="ap-bad">Expired</b>' : `<b class="ap-warn">Expires in ${visaDays(s.visa_expiry)} days</b>`) : 'Shown in red when expired, amber 30 days before' })}
         <label class="field"><span>Employment status</span><label class="ap-switch"><input type="checkbox" name="active" ${s.active !== false ? 'checked' : ''}><span></span>Active</label><small>Inactive employees keep their history; their attendance devices stop working.</small></label>
         ${field('notes', 'Notes', s.notes, { cls: 'span2' })}
       </div>`;
@@ -252,6 +255,10 @@ const Staff = {
     return `<div class="ap-timeline">${(s.history || []).map(h => `<div><b>${esc(h.summary)}</b><small>${when(h.at)} · ${esc(h.username || 'system')}</small></div>`).join('') || '<p class="muted">No history yet.</p>'}</div>`;
   }
 };
+// visa: expired / expiring within 30 days
+const visaDays = d => { if (!d) return null; const t = new Date(todayISO() + 'T00:00:00'), v = new Date(String(d).slice(0, 10) + 'T00:00:00'); return Math.round((v - t) / 86400000); };
+const visaCell = d => { const n = visaDays(d); if (n == null) return '<span class="muted">—</span>';
+  return `<span class="mono">${dmy(d)}</span>${n < 0 ? `<span class="cell-sub ap-bad">expired ${-n} day${n === -1 ? '' : 's'} ago</span>` : n <= 30 ? `<span class="cell-sub ap-warn">expires in ${n} day${n === 1 ? '' : 's'}</span>` : ''}`; };
 const devName = i => { i = i || {}; const ua = i.ua || i.ua_server || ''; const os = /iPhone|iPad/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : 'Device';
   const br = /CriOS|Chrome/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : /Firefox/.test(ua) ? 'Firefox' : ''; return `${os}${br ? ' · ' + br : ''}${i.screen ? ' · ' + i.screen : ''}`; };
 
@@ -482,11 +489,19 @@ const Att = {
     let info; try { info = await API.call('ap_att_cell', { p_staff: sid, p_date: date }); } catch (e) { return Toast.err(e.message); }
     const dl = (x, def) => x ? String(x).slice(0, 16) : def;
     const dayInfo = Att.G.dayBy[date] || {};
+    // v85: an empty day opens with that date and the working hours (09:00 / 19:30) filled in — change them as needed.
+    // A check-out still in the future (today, before the end of work) is left empty.
+    const cs = Att.G.settings || {}, ws = (cs.work_start || '09:00').slice(0, 5), we = (cs.work_end || '19:30').slice(0, 5);
+    const nowL = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Dubai' })), nowS = `${nowL.getFullYear()}-${pad(nowL.getMonth() + 1)}-${pad(nowL.getDate())}T${pad(nowL.getHours())}:${pad(nowL.getMinutes())}`;
+    const defIn = `${date}T${ws}`, defOut = `${date}T${we}` <= nowS ? `${date}T${we}` : '';
+    const inV = dl(r.in_at, r.out_at ? '' : (defIn <= nowS ? defIn : '')), outV = dl(r.out_at, r.in_at || inV ? defOut : '');
+    const filled = !r.in_at && !r.out_at && (inV || outV);
     const maxOut = (() => { const t = new Date(date + 'T00:00:00'); t.setDate(t.getDate() + 1); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T23:59`; })();
     Modal.open({ title: `${esc(s.name || '')} · ${WD[dayInfo.dow || 0]} ${dmy(date)}`, sub: dayInfo.off_kind ? `Paid day off: ${esc(dayInfo.off_reason)}` : 'Working day', size: '',
       body: `<div class="form-grid ap-form">
-          <label class="field"><span>Check in (date &amp; time)</span><input class="input mono" type="datetime-local" name="in" value="${dl(r.in_at, '')}" min="${date}T00:00" max="${date}T23:59"></label>
-          <label class="field"><span>Check out (date &amp; time)</span><input class="input mono" type="datetime-local" name="out" value="${dl(r.out_at, '')}" min="${date}T00:00" max="${maxOut}"></label>
+          <label class="field"><span>Check in (date &amp; time)</span><input class="input mono" type="datetime-local" name="in" value="${inV}" min="${date}T00:00" max="${date}T23:59"></label>
+          <label class="field"><span>Check out (date &amp; time)</span><input class="input mono" type="datetime-local" name="out" value="${outV}" min="${date}T00:00" max="${maxOut}"></label>
+          ${filled ? `<div class="span2 small ap-fillnote">${icon('info')}No attendance on ${dmy(date)} — the working hours ${esc(ws)} – ${esc(we)} are filled in. Change them if needed, enter the reason and save.</div>` : ''}
           <div class="span2 ap-calc" id="atCalc"></div>
           <label class="field span2"><span>Reason for the change *</span><input class="input" name="reason" placeholder="e.g. forgot the phone — confirmed by the manager"></label></div>
         <p class="muted small">Leave both empty to remove the attendance of this day. The original phone check-ins are never changed; every change is kept with the old and new times, the reason and your name.</p>

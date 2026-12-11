@@ -306,19 +306,54 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=84', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=85', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
-// a PDF shown in a pop-up with Print and Download
+// a PDF shown in a pop-up with Print and Download.
+// v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
+// (pdf-lib: every page placed inside the chosen margins, scaled, centred across). Remembered per document type.
+const PSETUP_KEYS = ['t', 'r', 'b', 'l', 'scale'];
+const psetupGet = kind => { try { const v = JSON.parse(localStorage.getItem('ra_psetup:' + kind) || 'null'); return v && typeof v === 'object' ? v : null; } catch (e) { return null; } };
+const psetupSet = (kind, v) => { try { if (v) localStorage.setItem('ra_psetup:' + kind, JSON.stringify(v)); else localStorage.removeItem('ra_psetup:' + kind); } catch (e) { /* private mode */ } };
+const psetupOn = v => !!v && (['t', 'r', 'b', 'l'].some(k => Number(v[k]) > 0) || (Number(v.scale) || 100) !== 100);
+async function pageSetup(bytes, v) {
+  if (!psetupOn(v)) return bytes;
+  await Libs.load('pdflib');
+  const { PDFDocument } = global.PDFLib;
+  const src = await PDFDocument.load(bytes), out = await PDFDocument.create();
+  const emb = await out.embedPages(src.getPages());
+  const mm = 72 / 25.4, cl = (x, lo, hi) => Math.min(hi, Math.max(lo, Number(x) || 0));
+  const t = cl(v.t, 0, 60) * mm, r = cl(v.r, 0, 60) * mm, b = cl(v.b, 0, 60) * mm, l = cl(v.l, 0, 60) * mm, sc = cl(v.scale || 100, 30, 150) / 100;
+  emb.forEach(e => {
+    const W = e.width, H = e.height, page = out.addPage([W, H]);
+    const k = Math.min((W - l - r) / W, (H - t - b) / H) * sc, w = W * k, h = H * k;
+    page.drawPage(e, { x: l + ((W - l - r) - w) / 2, y: H - t - h, xScale: k, yScale: k });
+  });
+  return out.save();
+}
 function pdfModal(title, sub, make, file, extra = '') {
-  let url = null;
-  const build = () => { const doc = make(); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(new Blob([doc.output('arraybuffer')], { type: 'application/pdf' })); return doc; };
-  Modal.open({ title, sub, size: 'wide ra-print', body: `<div class="ra-pdfwrap">${extra}<iframe id="raPdf" title="${esc(title)}"></iframe></div>`,
-    foot: '<button class="btn" data-close>Close</button><button class="btn" id="raDl">Download PDF</button><button class="btn btn-primary" id="raPrint">Print</button>',
+  let url = null, bytes = null;
+  const kind = ((String(title).replace(/<[^>]+>/g, '').match(/^[A-Za-z ]+/) || ['document'])[0].trim().toLowerCase()) || 'document';
+  let ps = psetupGet(kind) || { t: 0, r: 0, b: 0, l: 0, scale: 100 };
+  const build = async () => { const doc = make(); bytes = await pageSetup(doc.output('arraybuffer'), ps); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); return bytes; };
+  const setupHtml = () => `<div class="ra-psetup" id="raSetupBox" ${psetupOn(ps) ? '' : 'hidden'}>
+      <b>Margins (mm)</b>${[['t', 'Top'], ['r', 'Right'], ['b', 'Bottom'], ['l', 'Left']].map(([k, lb]) => `<label>${lb}<input class="input input-sm" type="number" min="0" max="60" step="1" data-ps="${k}" value="${Number(ps[k]) || 0}"></label>`).join('')}
+      <b>Scale</b><label><input class="input input-sm" type="number" min="30" max="150" step="5" data-ps="scale" value="${Number(ps.scale) || 100}">%</label>
+      <button type="button" class="btn btn-xs btn-ghost" id="raSetupReset">Reset</button><small class="muted">Kept for every ${esc(kind)} printed in this browser.</small></div>`;
+  Modal.open({ title, sub, size: 'wide ra-print', body: `<div class="ra-pdfwrap">${extra}${setupHtml()}<iframe id="raPdf" title="${esc(title)}"></iframe></div>`,
+    foot: `<button class="btn" data-close>Close</button><span class="spacer"></span><button class="btn ${psetupOn(ps) ? 'on' : ''}" id="raSetup" title="Margins and scale for printing and the PDF">${icon('gear')}Margins &amp; scale</button><button class="btn" id="raDl">Download PDF</button><button class="btn btn-primary" id="raPrint">Print</button>`,
     onOpen: m => {
-      const show = () => { build(); $('#raPdf', m).src = url; };
-      $('.ra-pdfwrap', m).addEventListener('change', e => { if (e.target.matches('[data-rebuild]')) show(); }); show();
+      let seq = 0;
+      const show = async () => { const n = ++seq; try { await build(); if (n === seq) $('#raPdf', m).src = url; } catch (e) { Toast.err('Could not prepare the document', e.message); } };
+      $('.ra-pdfwrap', m).addEventListener('change', e => { if (e.target.matches('[data-rebuild]')) show(); });
+      let tmr = null;
+      $('.ra-pdfwrap', m).addEventListener('input', e => { const i = e.target.closest('[data-ps]'); if (!i) return;
+        ps = Object.assign({}, ps, { [i.dataset.ps]: i.value === '' ? 0 : Number(i.value) }); psetupSet(kind, psetupOn(ps) ? ps : null);
+        $('#raSetup', m).classList.toggle('on', psetupOn(ps)); clearTimeout(tmr); tmr = setTimeout(show, 350); });
+      $('#raSetup', m).onclick = () => { const box = $('#raSetupBox', m); box.hidden = !box.hidden; };
+      $('#raSetupReset', m).onclick = () => { ps = { t: 0, r: 0, b: 0, l: 0, scale: 100 }; psetupSet(kind, null); $$('[data-ps]', m).forEach(i => { i.value = i.dataset.ps === 'scale' ? 100 : 0; }); $('#raSetup', m).classList.remove('on'); show(); };
+      show();
       $('#raPrint', m).onclick = () => { const f = $('#raPdf', m); try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(url, '_blank'); } };
-      $('#raDl', m).onclick = () => saveBlob(new Blob([build().output('arraybuffer')], { type: 'application/pdf' }), file);
+      $('#raDl', m).onclick = async () => { await build(); saveBlob(new Blob([bytes], { type: 'application/pdf' }), file); };
     } });
 }
 // security deposit of a reservation / rental for the invoice: agreed amount and what is held now
