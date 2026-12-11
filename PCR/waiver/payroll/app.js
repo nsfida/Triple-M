@@ -18,7 +18,7 @@
    ===================================================================== */
 (function () {
 'use strict';
-const { API, U, $, $$, icon, Toast, Modal, DataTable, Theme, Shell, ROOT, Skel } = window.PCR;
+const { API, U, $, $$, icon, Toast, Modal, DataTable, Theme, Shell, ROOT, Skel, Files } = window.PCR;
 const PCR = window.PCR;
 
 const S = { me: null, view: null, staff: [], settings: null, dash: null, devices: null, qr: null, bills: null, runs: null, built: {} };
@@ -566,7 +566,7 @@ const Att = {
         bindM(m, 'change', e => { if (e.target.name === 'lv_kind') { const t = tOf(e.target.value); $('[name=lv_paid]', m).checked = t.paid !== false; if (t.cert && $('[name=lv_cert]', m).value === 'none') $('[name=lv_cert]', m).value = 'pending'; } lvInfo(); });
         bindM(m, 'click', async e => {
           const tb = e.target.closest('[data-etab]'); if (tb) { cur2 = tb.dataset.etab; $$('[data-etab]', m).forEach(b => b.classList.toggle('on', b === tb)); $$('[data-pane]', m).forEach(p => { p.hidden = p.dataset.pane !== cur2; }); foot(); return; }
-          const fo = e.target.closest('[data-fopen]'); if (fo) { try { const f = await API.call('ap_leave_file_get', { p_file: Number(fo.dataset.fopen) }); const u = URL.createObjectURL(new Blob([fromB64(f.b64)], { type: f.mime })); window.open(u, '_blank'); } catch (err) { Toast.err(err.message); } return; }
+          const fo = e.target.closest('[data-fopen]'); if (fo) { try { const f = await API.call('ap_leave_file_get', { p_file: Number(fo.dataset.fopen) }); const u = URL.createObjectURL(new Blob([await Files.bytes(f, 'b64')], { type: f.mime })); window.open(u, '_blank'); } catch (err) { Toast.err(err.message); } return; }
           const fd = e.target.closest('[data-fdel]'); if (fd) { if (!(await Modal.confirm('Remove this file?', 'It is kept in the log but no longer shown.', 'Remove', true))) return Att.edit(sid, date, 'leave');
             try { await API.call('ap_leave_file_remove', { p_file: Number(fd.dataset.fdel) }); Toast.ok('File removed'); await Att.load(); } catch (err) { Toast.err(err.message); } return Att.edit(sid, date, 'leave'); }
         });
@@ -586,6 +586,7 @@ const Att = {
               paid: $('[name=lv_paid]', m).checked, reason: $('[name=lv_reason]', m).value.trim(), cert_status: $('#lvCert', m).hidden ? 'none' : $('[name=lv_cert]', m).value };
             const saved = await API.call('ap_leave_set', { p_id: lv ? lv.id : null, p_data: data });
             for (const f of files) { const b = new Uint8Array(await f.arrayBuffer()); await API.call('ap_leave_file_add', { p_leave: saved.id, p_name: f.name, p_mime: f.type || (/\.pdf$/i.test(f.name) ? 'application/pdf' : 'image/jpeg'), p_b64: b64(b) }); }
+            if (files.length) Files.sweep({ force: true });   // the certificate goes on to the private file storage
             Modal.close(); Toast.ok(lv ? 'Leave saved' : 'Leave marked', `${s.name} · ${saved.label} · ${dmy(saved.date_from)} – ${dmy(saved.date_to)}${files.length ? ` · ${U.plural(files.length, 'file')}` : ''}`); await Att.load();
           } catch (err) { busy(btn, false); Toast.err('Not saved', err.message); }
         };
@@ -953,7 +954,7 @@ const Bills = {
           issue_date: res.meta.issue_date, due_date: res.meta.due_date, totals: Object.assign({}, t, { cycle: res.meta.cycle, tax_reg_no: res.meta.tax_reg_no }), checks: res.checks, page_results: res.page_results,
           lines: res.lines.map(l => Object.assign({}, l, { warnings: l.warnings, detail: l.detail.concat(l.nontax_items.map(n => ({ label: `Non-taxable item ${n.code}`, amount: n.amount, group: 'nontaxable', page: n.page }))) })) };
         const b = await API.call('ap_bill_import', { p_data: data, p_pdf_b64: b64(res.buffer) });
-        Toast.ok('Bill imported', `${b.line_count} numbers · ${b.matched} matched`); await App.loadBase(); location.hash = '#/bill/' + b.id;
+        Toast.ok('Bill imported', `${b.line_count} numbers · ${b.matched} matched`); Files.sweep({ force: true }); await App.loadBase(); location.hash = '#/bill/' + b.id;   // the PDF goes on to the private file storage
       } catch (err) { busy(btn, false); Toast.err('Not saved', err.message); }
     };
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1013,7 +1014,7 @@ const Bills = {
           download('\ufeff' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n'), `du_${b.bill_no}_employee_charges.csv`, 'text/csv;charset=utf-8');
           return;
         }
-        if (a.dataset.b === 'pdf') { busy(a, true, ''); const r = await API.call('ap_bill_pdf', { p_id: b.id }); busy(a, false); const u = URL.createObjectURL(new Blob([fromB64(r.b64)], { type: 'application/pdf' })); window.open(u, '_blank'); return; }
+        if (a.dataset.b === 'pdf') { busy(a, true, ''); const r = await API.call('ap_bill_pdf', { p_id: b.id }); const pdfBytes = await Files.bytes(r, 'b64'); busy(a, false); const u = URL.createObjectURL(new Blob([pdfBytes], { type: 'application/pdf' })); window.open(u, '_blank'); return; }
         if (a.dataset.b === 'final') {
           let reason = '';
           if (!recon) { const v = await ask('Finalize although it does not reconcile?', `<div class="notice rose">${icon('alert')}<span>The allocation does not reconcile with the du bill. Explain why it is still right.</span></div><label class="field ap-mt"><span>Reason *</span><input class="input" name="reason"></label>`, 'Finalize'); if (!v) return; reason = v.reason; if (!reason) return Toast.warn('Write the reason.'); }

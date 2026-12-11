@@ -194,20 +194,39 @@ const Views = {
     const esc = U.esc;
     const P = window.PCR, F = P.Files, kb = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
     el.innerHTML = `<div class="card" style="padding:16px">${P.Skel.lines([18, 14, 40, 40, 40, 40])}</div>`;
-    const [st, ping] = await Promise.all([API.call('files_status').catch(e => ({ error: e.message })), F.post({ action: 'ping' }).then(() => true).catch(e => e.message)]);
+    // v87: the function checks itself — version, its key, database access and bucket access
+    const NEED = 'v87';
+    const [st, chk] = await Promise.all([API.call('files_status').catch(e => ({ error: e.message })),
+      F.post({ action: 'check' }).catch(e => F.post({ action: 'ping' }).then(p => Object.assign({ old: true }, p)).catch(() => ({ down: e.message })))]);
     if (st.error) { el.innerHTML = `<div class="card empty-state us-empty"><div class="dz-ico">${icon('database')}</div><h3>Run migrations/SQL_041.sql first</h3><p>${esc(st.error)}</p></div>`; return; }
     const k = st.kinds || [], dbN = k.reduce((t, x) => t + x.db_n, 0), dbB = k.reduce((t, x) => t + Number(x.db_bytes), 0), stN = k.reduce((t, x) => t + x.st_n, 0);
-    const ready = ping === true && st.bucket;
+    const oldFn = !chk.down && (chk.old || (chk.version && chk.version < NEED));
+    const ready = !chk.down && !oldFn && chk.ok && st.bucket;
+    let last = null; try { last = JSON.parse(localStorage.getItem('prs_sweep_last') || 'null'); } catch (e) { /* */ }
+    const deploy = `<ol class="fs-steps"><li>Supabase → <b>Edge Functions</b> → <b>prs-files</b> (or <b>Deploy a new function</b> named <code>prs-files</code>).</li>
+        <li><b>Code</b> → replace everything with the file <code>supabase/functions/prs-files/index.ts</code> from this release (version ${NEED}) → <b>Deploy</b>.</li>
+        <li>In the function's <b>Settings</b>: <b>Verify JWT with legacy secret</b> = <b>OFF</b> → Save.</li>
+        <li>Come back here and press <b>Refresh</b> — the checks below must all be green, then press <b>Move now</b>.</li></ol>`;
+    const row = (lbl, good, txt) => `<div class="fs-chk ${good ? 'ok' : 'bad'}">${icon(good ? 'check' : 'alert')}<b>${lbl}</b><span>${esc(txt)}</span></div>`;
     el.innerHTML = `
       ${!st.bucket ? `<div class="notice rose">${icon('alert')}<span><b>The Storage bucket "prs-files" is missing.</b> Run migrations/SQL_041.sql in Supabase → SQL Editor.</span></div>` : ''}
-      ${ping !== true ? `<div class="notice rose">${icon('alert')}<span><b>The Edge Function "prs-files" is not reachable</b> — ${esc(String(ping))}<br>Deploy it once: Supabase → Edge Functions → Deploy a new function → name <code>prs-files</code> → paste <code>supabase/functions/prs-files/index.ts</code> → Deploy, then in its settings turn <b>off</b> “Verify JWT”.</span></div>` : ''}
+      ${!ready ? `<div class="notice rose">${icon('alert')}<span><b>${chk.down ? 'The Edge Function "prs-files" is not reachable' : oldFn ? `The Edge Function "prs-files" is an old version (${esc(chk.version || 'v69')})` : 'The Edge Function "prs-files" cannot reach the database or the bucket'}</b>
+        — uploaded files stay in the database until this is fixed.${oldFn ? ' The old version sends the new secret key the way Supabase no longer accepts ("Invalid JWT"), so every move failed.' : ''}${chk.down ? '<br>' + esc(chk.down) : ''}${deploy}</span></div>` : ''}
+      <div class="card"><div class="card-head"><h3>${icon('shield')}Checks</h3><span class="spacer"></span><button class="btn btn-xs" id="fsRe">${icon('refresh')}Refresh</button></div><div class="card-body fs-chks">
+        ${row('Edge Function', !chk.down && !oldFn, chk.down ? 'not reachable' : `version ${chk.version || '?'}${oldFn ? ` — needs ${NEED}` : ''}`)}
+        ${!chk.down && !oldFn ? row('Key in the function', !!chk.key && chk.key !== 'missing', chk.key || '—') + row('Database access', chk.db === 'ok', chk.db === 'ok' ? 'ok' : chk.db || '—') + row('Bucket access', chk.storage === 'ok', chk.storage === 'ok' ? 'ok' : chk.storage || '—') : ''}
+        ${row('Bucket "prs-files"', !!st.bucket, st.bucket ? 'exists (private)' : 'missing')}
+        ${last ? row('Last background move', last.ok !== false || ready, `${when(last.at)} · ${last.ok === false ? `${ready ? 'earlier attempt failed (before the fix): ' : ''}${last.error || 'failed'}` : `${last.moved || 0} moved${last.left ? `, ${last.left} left` : ''}`}`) : ''}
+      </div></div>
       <div class="card"><div class="card-head"><h3>${icon('database')}Files</h3><span class="spacer"></span><span class="chip ${ready ? 't-green' : 't-rose'}">${ready ? 'Storage ready' : 'Storage not ready'}</span></div>
         <div class="card-body"><table class="tbl"><thead><tr><th>Kind</th><th class="right">Still in the database</th><th class="right">Size</th><th class="right">In Storage</th></tr></thead>
           <tbody>${k.map(x => `<tr><td>${esc(x.kind)}</td><td class="right">${x.db_n}</td><td class="right">${x.db_n ? kb(Number(x.db_bytes)) : '—'}</td><td class="right">${x.st_n}</td></tr>`).join('')}</tbody>
           <tfoot><tr><td><b>Total</b></td><td class="right"><b>${dbN}</b></td><td class="right"><b>${dbN ? kb(dbB) : '—'}</b></td><td class="right"><b>${stN}</b></td></tr></tfoot></table>
           <p class="muted small mt">New files go to Storage right after they are uploaded. Each copy is read back and compared (SHA-256) before the database copy is cleared — a file is never only half moved. Database size now: ${kb(Number(st.db_size || 0))} of 500 MB.${st.trash ? ` · ${st.trash} deleted file(s) waiting to be removed from Storage.` : ''}</p>
+          ${st.oldest_waiting ? `<p class="small mt">Oldest rental file still in the database: ${esc(when(st.oldest_waiting))}.</p>` : ''}
           <div class="us-move"><button class="btn btn-primary" id="fsMove" ${ready && (dbN || st.trash) ? '' : 'disabled'}>${icon('upload')}Move now</button><span class="muted small" id="fsMsg">${dbN ? `${dbN} file(s) · ${kb(dbB)} to move` : 'Everything is in Storage.'}</span></div>
           <div class="us-prog" id="fsProg" hidden><i style="width:0%"></i></div><div id="fsErr"></div></div></div>`;
+    const re = $('#fsRe', el); if (re) re.onclick = () => Views.files(el);
     const btn = $('#fsMove', el); if (!btn) return;
     btn.onclick = async () => {
       btn.disabled = true; const prog = $('#fsProg', el), bar = prog.querySelector('i'), msg = $('#fsMsg', el); prog.hidden = false;
@@ -221,6 +240,7 @@ const Views = {
           if ((!r.moved && !r.trashed) || r.left <= 0 || ++guard > 400) break;
         }
         Toast.ok('Files moved to Storage', `${moved} file(s)${failed ? ` · ${failed} kept in the database` : ''}`);
+        try { localStorage.setItem('prs_sweep_last', JSON.stringify({ at: new Date().toISOString(), ok: !failed || moved > 0, moved, failed, left: 0, error: errs[0] || '' })); } catch (e) { /* */ }
       } catch (e) { Toast.err('Moving stopped', e.message); }
       if (errs.length) $('#fsErr', el).innerHTML = `<div class="notice amber mt">${icon('alert')}<span>${errs.slice(0, 5).map(esc).join('<br>')}</span></div>`;
       setTimeout(() => Views.files(el), 1200);

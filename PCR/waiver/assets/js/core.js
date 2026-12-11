@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '86';   // set by the build (cache-busting)
+const ASSET_V = '87';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -310,7 +310,19 @@ const Files = {
     const k = 'prs_sweep_at'; let last = 0; try { last = +localStorage.getItem(k) || 0; } catch (e) { /* */ }
     if (!opts.force && Date.now() - last < 10 * 60 * 1000) return Promise.resolve(null);
     try { localStorage.setItem(k, String(Date.now())); } catch (e) { /* */ }
-    return this.post({ action: 'sweep', token: opts.key ? null : (API.token || (API.loadSession() || {}).token || null), key: opts.key || null, rounds: opts.rounds || 1 }).catch(() => null);
+    // v87: the result is kept (Users & Access → File storage shows it); an administrator is told once a day when files
+    // cannot move, instead of the error being hidden
+    const keep = v => { try { localStorage.setItem('prs_sweep_last', JSON.stringify(Object.assign({ at: new Date().toISOString() }, v))); } catch (e) { /* */ } };
+    return this.post({ action: 'sweep', token: opts.key ? null : (API.token || (API.loadSession() || {}).token || null), key: opts.key || null, rounds: opts.rounds || 1 })
+      .then(r => { keep({ ok: !(r.failed > 0 && !r.moved), moved: r.moved || 0, failed: r.failed || 0, left: r.left || 0, error: (r.errors || [])[0] || '' }); return r; })
+      .catch(e => { keep({ ok: false, error: e.message });
+        let admin = false; try { admin = !opts.key && Perms.isAdmin(API.loadSession() && API.loadSession().user || {}); } catch (x) { /* */ }
+        let told = 0; try { told = +localStorage.getItem('prs_sweep_told') || 0; } catch (x) { /* */ }
+        if (admin && Date.now() - told > 20 * 3600 * 1000 && global.PCR && global.PCR.Toast) {
+          try { localStorage.setItem('prs_sweep_told', String(Date.now())); } catch (x) { /* */ }
+          global.PCR.Toast.warn('Uploaded files are not moving to Storage', `${e.message} — see Users & Access → File storage.`);
+        }
+        return null; });
   }
 };
 

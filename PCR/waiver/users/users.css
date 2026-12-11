@@ -143,3 +143,10 @@
 .us-move { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .us-prog { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; margin-top: 10px; }
 .us-prog i { display: block; height: 100%; background: var(--brand); transition: width .3s ease; }
+/* v87 · File storage checks */
+.fs-chks { display: grid; gap: 6px; }
+.fs-chk { display: grid; grid-template-columns: 18px 190px 1fr; gap: 8px; align-items: center; font-size: 13px; }
+.fs-chk svg { width: 16px; height: 16px; } .fs-chk.ok svg { color: var(--green); } .fs-chk.bad svg { color: var(--rose); } .fs-chk.bad span { color: var(--rose); }
+.fs-chk span { word-break: break-word; }
+.fs-steps { margin: 8px 0 0; padding-left: 18px; line-height: 1.7; }
+@media (max-width: 640px) { .fs-chk { grid-template-columns: 18px 1fr; } .fs-chk span { grid-column: 2; } }
