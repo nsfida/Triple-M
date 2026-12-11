@@ -291,6 +291,7 @@ export function createReports(app) {
     const counts = new Map(app.cashCounts().filter(item => item.count_date).map(item => [item.count_date, app.countCents(item)]));
     const dates = [...new Set([...cashIn.keys(), ...cashOut.keys(), ...staff.keys(), ...counts.keys()])].sort();
     let running = 0;
+    let staffRun = 0;               // v83: cash held by staff (Staff Balance) at that moment
     let lastDiff = 0;
     let lastCountDate = null;
     const byDate = new Map();
@@ -299,10 +300,12 @@ export function createReports(app) {
       const outCents = cashOut.get(date) || 0;
       const staffCents = staff.get(date) || 0;
       const open = running;
+      const staffOpen = staffRun;
       running += inCents - outCents - staffCents;
+      staffRun += staffCents;
       const counted = counts.has(date) ? counts.get(date) : null;
       const diff = counted == null ? null : counted - running;
-      const row = { date, open, in: inCents, out: outCents, staff: staffCents, close: running, counted, diff,
+      const row = { date, open, staffOpen, staffClose: staffRun, in: inCents, out: outCents, staff: staffCents, close: running, counted, diff,
         prevDiff: lastDiff, prevCountDate: lastCountDate, newDiff: diff == null ? null : diff - lastDiff };
       if (diff != null) { lastDiff = diff; lastCountDate = date; }
       byDate.set(date, row);
@@ -318,7 +321,8 @@ export function createReports(app) {
     const prev = before ? series.byDate.get(before) : null;
     const counted = [...series.dates].filter(d => d < date && series.byDate.get(d).diff != null).pop();
     const lastDiff = counted ? series.byDate.get(counted).diff : 0;
-    return { date, open: prev ? prev.close : 0, in: 0, out: 0, staff: 0, close: prev ? prev.close : 0, counted: null, diff: null, prevDiff: lastDiff, prevCountDate: counted || null, newDiff: null };
+    const sb = prev ? (prev.staffClose || 0) : 0;
+    return { date, open: prev ? prev.close : 0, staffOpen: sb, staffClose: sb, in: 0, out: 0, staff: 0, close: prev ? prev.close : 0, counted: null, diff: null, prevDiff: lastDiff, prevCountDate: counted || null, newDiff: null };
   }
   function buildCashBook(from, to, receivedFields, expenseFields) {
     const series = cashSeries(receivedFields, expenseFields);
@@ -1343,13 +1347,13 @@ export function createReports(app) {
   const SM_GROUPS = [['', 1], ['Collections & cash', 12], ['Received in bank (net)', 4], ['As per bank / link reports', 6], ['', 1]];
   const SM_COLS = [
     { k: 'date', label: 'Date' },
-    { k: 'open', label: 'On Hand', cls: 'b', tip: 'Cash in hand at the start of the day (balance of the previous day)' },
+    { k: 'open', label: 'On Hand', cls: 'b', tip: 'Total cash on hand at the start of the day = Available Cash (in the vault) + Staff Balance (cash held by staff)' },
     { k: 'cash', label: 'Cash', tip: 'Cash received (without Withdraw and Sold Cars)' }, { k: 'card', label: 'Card' }, { k: 'link', label: 'Link' }, { k: 'bank', label: 'Bank' }, { k: 'other', label: 'Others' },
     { k: 'total', label: 'Total Collection', cls: 'b', tip: 'Cash + Card + Link + Bank + Others = revenue. Withdraw and Sold Cars are not included' },
     { k: 'nonrev', label: 'W/D & Sold', cls: 'amber', tip: 'Withdraw + Sold Cars: money received that is not revenue (not in Total Collection). Their cash is part of the Balance, like in Cash Vault' },
     { k: 'expense', label: 'Expense', tip: 'Expenses paid in cash (they come out of the cash in hand)' },
     { k: 'banked', label: 'Banked', tip: 'Cash taken out of the vault: Staff Balance movements (banked / given to staff, minus returned)' },
-    { k: 'balance', label: 'Balance', cls: 'b', tip: 'On Hand + Cash + W/D & Sold paid in cash − Expense − Banked = cash that should be in hand' },
+    { k: 'balance', label: 'Balance', cls: 'b', tip: 'Available Cash at the start of the day + Cash + W/D & Sold paid in cash − Expense − Banked = cash that should be in the vault (compared with the cash count)' },
     { k: 'diff', label: 'Difference', cls: 'red', tip: 'Cash Vault count − Balance (only on days with a cash count)' },
     { k: 'rFab', label: 'FAB', tip: 'Card machine: net paid by the bank (bank report, after charges and refunds)', grp: 1 },
     { k: 'rRefund', label: 'Refund', tip: 'Card refunds taken out of the settlement (added back here)' },
@@ -1375,7 +1379,7 @@ export function createReports(app) {
       const day = byDay.get(date) || { cash: 0, card: 0, link: 0, bank: 0, other: 0, received: 0, nonRev: 0, nrCash: 0, nrCard: 0, nrLink: 0, nrBank: 0, nrOther: 0 };
       // card / link as they reach the bank (incl. a withdraw / sold car paid by card or link) for the comparisons with the reports
       const cardAll = day.card + (day.nrCard || 0), linkAll = day.link + (day.nrLink || 0);
-      const book = cashDay(date) || { open: 0, in: 0, out: 0, staff: 0, close: 0, diff: null, counted: null };
+      const book = cashDay(date) || { open: 0, staffOpen: 0, in: 0, out: 0, staff: 0, close: 0, diff: null, counted: null };
       const t = recon.get(date);
       const pos = t && t.posReport != null;
       const lnk = t && t.linkReport != null;
@@ -1395,7 +1399,8 @@ export function createReports(app) {
       const paid = Boolean(payouts[mondayOf(date)]);
       rows.push({
         date, sunday: parseIso(date).getDay() === 0,
-        open: book.open, cash: day.cash, card: day.card, link: day.link, bank: day.bank, other: day.other,
+        // v83: On Hand = Available Cash (vault) + Staff Balance (cash held by staff), both at the start of the day
+        open: (book.open || 0) + (book.staffOpen || 0), avail: book.open || 0, staffBal: book.staffOpen || 0, cash: day.cash, card: day.card, link: day.link, bank: day.bank, other: day.other,
         total: day.cash + day.card + day.link + day.bank + day.other, nonrev: day.nonRev || 0,
         expense: book.out, banked: book.staff, balance: book.close, diff: book.diff, counted: book.counted,
         rFab, rRefund, rLink, rTotal, eFab, eLink, eTotal,
@@ -1492,7 +1497,7 @@ export function createReports(app) {
   function tipCash(row) {
     const book = row._book || {};
     let h = `<h5>Cash difference ${sgn(row.diff)} · ${dmy(row.date)}</h5><p class="st-sub">Cash Vault count − Balance (cash that should be in hand)</p>`;
-    h += `${tipRow('On hand (start of day)', num(row.open))}${tipRow('+ Cash received', num(book.in != null ? book.in : row.cash))}${(row._day?.nrCash) ? tipRow('&nbsp;&nbsp;of which withdraw / sold cars', num(row._day.nrCash)) : ''}${tipRow('− Cash expenses', num(row.expense))}${tipRow('− Banked / staff', num(row.banked))}${tipRow('= Balance', num(row.balance), 'strong')}${tipRow('Counted in Cash Vault', num(row.counted))}${tipRow('Difference', sgn(row.diff), Math.round(row.diff) ? 'bad' : 'ok')}`;
+    h += `${tipRow('Available Cash (start of day)', num(row.avail))}${tipRow('+ Cash received', num(book.in != null ? book.in : row.cash))}${(row._day?.nrCash) ? tipRow('&nbsp;&nbsp;of which withdraw / sold cars', num(row._day.nrCash)) : ''}${tipRow('− Cash expenses', num(row.expense))}${tipRow('− Banked / staff', num(row.banked))}${tipRow('= Balance', num(row.balance), 'strong')}${tipRow('Counted in Cash Vault', num(row.counted))}${tipRow('Difference', sgn(row.diff), Math.round(row.diff) ? 'bad' : 'ok')}`;
     if (book.prevDiff != null || book.newDiff != null) {
       const carried = book.prevDiff || 0, fresh = book.newDiff != null ? book.newDiff : (row.diff || 0) - carried;
       h += `<div class="st-sec">Where it started</div>${tipRow(`Carried from ${book.prevCountDate ? dmy(book.prevCountDate) : 'earlier'}`, sgn(carried))}${tipRow('New on this day', sgn(fresh), Math.round(fresh) ? 'bad' : 'ok')}`;
@@ -1671,7 +1676,8 @@ export function createReports(app) {
     const col = SM_COLS.find(item => item.k === key);
     const mark = k => (k === key ? 'strong hl' : '');
     let h = `<h5>${col.label} ${num(row[key])} · ${SM_DAYS[parseIso(row.date).getDay()]} ${dmy(row.date)}</h5><p class="st-sub">${col.tip ? escapeHtml(col.tip) : ''}</p>`;
-    h += `${tipRow('On hand (start of day)', num(row.open), mark('open'))}${tipRow('+ Cash received (incl. withdraw / sold cars)', num(book.in || 0))}${tipRow('− Cash expenses', num(row.expense), mark('expense'))}${tipRow('− Banked / staff', num(row.banked), mark('banked'))}${tipRow('= Balance', num(row.balance), mark('balance') || 'strong')}`;
+    if (key === 'open') h += `${tipRow('Available Cash (in the vault)', num(row.avail))}${tipRow('+ Staff Balance (cash held by staff)', num(row.staffBal))}${tipRow('= On Hand (start of day)', num(row.open), 'strong hl')}<div class="st-sec">Cash in the vault during the day</div>`;
+    h += `${tipRow('Available Cash (start of day)', num(row.avail), key === 'open' ? '' : mark('open'))}${tipRow('+ Cash received (incl. withdraw / sold cars)', num(book.in || 0))}${tipRow('− Cash expenses', num(row.expense), mark('expense'))}${tipRow('− Banked / staff', num(row.banked), mark('banked'))}${tipRow('= Balance', num(row.balance), mark('balance') || 'strong')}`;
     if (row.counted != null) h += `${tipRow('Counted in Cash Vault', num(row.counted))}${tipRow('Difference', sgn(row.diff), Math.round(row.diff) ? 'bad' : 'ok')}`;
     if (key === 'expense') h += '<p class="st-note">Only expenses paid in cash come out of the cash in hand — see Expenses below.</p>';
     if (key === 'banked') h += '<p class="st-note">Staff Balance movements of the day: cash banked or given to staff, minus cash returned — see Staff balance below.</p>';

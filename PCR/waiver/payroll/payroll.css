@@ -105,3 +105,65 @@
 .ap-billtab td:nth-child(2) { white-space: normal; min-width: 150px; max-width: 220px; }
 .ap-billtab th { white-space: normal; }
 .ap-billtab td, .ap-billtab th { padding-left: 6px; padding-right: 6px; }
+
+/* v84 · attendance sheet (dates × employees, In / Out) */
+.ap-attbar .btn-group { flex-wrap: wrap; }
+.ap-legend { margin: 8px 2px 0; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.ap-menu { position: relative; display: inline-block; }
+.ap-menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; width: 330px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg, 0 12px 32px rgba(0,0,0,.15)); padding: 6px; }
+.ap-menu-pop button { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; border: 0; background: none; padding: 8px; border-radius: var(--radius-sm); cursor: pointer; color: inherit; font: inherit; }
+.ap-menu-pop button:hover { background: var(--surface-2); }
+.ap-menu-pop button svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--brand); }
+.ap-menu-pop b { display: block; font-size: 13px; } .ap-menu-pop small { color: var(--muted); font-size: 11.5px; }
+.ap-sheetcard { padding: 0; overflow: hidden; }
+.ap-sheetwrap { overflow: auto; max-height: calc(100vh - 230px); }
+.ap-sheet { border-collapse: separate; border-spacing: 0; font-size: 12px; min-width: 100%; }
+.ap-sheet th, .ap-sheet td { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 0 6px; height: 30px; white-space: nowrap; text-align: center; }
+.ap-sheet thead th { position: sticky; top: 0; z-index: 3; background: var(--surface-2); font-size: 11px; color: var(--muted); font-weight: 600; }
+.ap-sheet thead tr:nth-child(2) th { top: 44px; height: 22px; text-transform: uppercase; letter-spacing: .04em; font-size: 10px; }
+.ap-psheet thead th { height: 34px; }
+.ap-sheet thead .ap-nh { height: 44px; cursor: pointer; color: var(--text); min-width: 124px; }
+.ap-sheet thead .ap-nh:hover { background: color-mix(in srgb, var(--brand) 10%, var(--surface-2)); color: var(--brand); }
+.ap-sheet thead .ap-nh b { display: block; font-size: 12px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; margin: 0 auto; }
+.ap-sheet thead .ap-nh small { display: block; font-weight: 400; color: var(--muted); font-size: 10px; }
+.ap-sheet .ap-dh, .ap-sheet .ap-dc { position: sticky; left: 0; z-index: 2; background: var(--surface); text-align: left; min-width: 112px; border-right: 2px solid var(--border-2); }
+.ap-sheet thead .ap-dh { z-index: 4; background: var(--surface-2); }
+.ap-sheet .ap-dc { cursor: pointer; font-weight: 400; color: var(--text); }
+.ap-sheet .ap-dc b { font-family: var(--mono); display: inline-block; width: 20px; }
+.ap-sheet .ap-dc small { display: block; font-size: 10px; color: var(--muted); line-height: 1.1; max-width: 140px; overflow: hidden; text-overflow: ellipsis; margin-top: -2px; }
+.ap-sheet .ap-dc:hover { color: var(--brand); }
+.ap-sheet td.ap-c { font-family: var(--mono); font-size: 12px; cursor: pointer; min-width: 60px; position: relative; }
+.ap-sheet td.ap-c:hover { outline: 2px solid var(--brand); outline-offset: -2px; }
+.ap-sheet td.fut, .ap-sheet td.na { cursor: default; }
+.ap-sheet td.fut:hover, .ap-sheet td.na:hover { outline: 0; }
+.ap-sheet td.r { text-align: right; }
+.ap-sheet tr.off td, .ap-sheet tr.off .ap-dc { background: repeating-linear-gradient(135deg, var(--surface-2), var(--surface-2) 6px, var(--surface) 6px, var(--surface) 12px); }
+.ap-sheet tr.today td, .ap-sheet tr.today .ap-dc { box-shadow: inset 0 2px 0 var(--brand), inset 0 -2px 0 var(--brand); }
+.ap-sheet td.late { background: color-mix(in srgb, var(--amber) 16%, transparent); }
+.ap-sheet td.early { background: color-mix(in srgb, var(--orange, #f97316) 15%, transparent); }
+.ap-sheet td.abs { background: color-mix(in srgb, var(--rose) 11%, transparent); color: var(--rose); font-family: var(--font); font-size: 11.5px; }
+.ap-sheet td.cor { box-shadow: inset 3px 0 0 var(--sky, #0ea5e9); }
+.ap-sheet .ap-off { color: var(--muted); font-family: var(--font); font-size: 10.5px; letter-spacing: .08em; }
+.ap-sheet .ap-missing { color: var(--amber); font-family: var(--font); font-size: 11px; }
+.ap-sheet sup { font-size: 9px; color: var(--muted); margin-left: 1px; }
+.ap-b { font-style: normal; font-family: var(--font); font-size: 9.5px; font-weight: 700; border-radius: 4px; padding: 0 3px; margin-left: 4px; vertical-align: 1px; }
+.ap-b.late { background: var(--amber); color: #fff; }
+.ap-b.early { background: var(--orange, #f97316); color: #fff; }
+.ap-sheet tfoot td, .ap-sheet tfoot th { background: var(--surface-2); font-weight: 600; font-family: var(--font); font-size: 11.5px; }
+.ap-sheet tfoot .ap-dc { background: var(--surface-2); }
+.ap-sheet tfoot tr:first-child td, .ap-sheet tfoot tr:first-child th { border-top: 2px solid var(--border-2); }
+.ap-sheet tfoot .ap-dc { cursor: default; }
+.ap-person-h { display: flex; gap: 12px; align-items: center; }
+.ap-person-h h2 { margin: 0; font-size: 18px; }
+.ap-av { width: 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg, #0f766e, #0ea5e9); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.ap-kpis.ap-k7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.ap-calc { display: flex; gap: 12px; font-size: 12.5px; min-height: 18px; }
+.ap-cellinfo { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 12.5px; }
+.ap-cellinfo h4 { margin: 8px 0 4px; font-size: 12px; } .ap-cellinfo ul { margin: 0; padding-left: 18px; }
+.ap-det summary { cursor: pointer; padding: 12px 14px; font-weight: 600; display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.ap-det summary svg { width: 16px; height: 16px; }
+.ap-mini tr.click { cursor: pointer; } .ap-mini tr.click:hover td { background: var(--surface-2); }
+@media (max-width: 1300px) { .ap-kpis.ap-k7 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .ap-kpis.ap-k7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ap-sheet .ap-dh, .ap-sheet .ap-dc { min-width: 84px; } }
+.ap-sheet td.ap-c.txt { font-family: var(--font); }
+.ap-sheet td.ap-rem { text-align: left; white-space: normal; min-width: 180px; }

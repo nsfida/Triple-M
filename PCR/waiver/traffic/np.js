@@ -896,7 +896,7 @@ async function form(r) {
         await save(true);
         const J = await A().pdfLib(); await Libs.load('pdflib');
         const get = async u => { const x = await fetch(u); if (!x.ok) throw new Error('Could not load ' + u); return x.arrayBuffer(); };
-        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=83`), get('../rentals/fonts/pcr-arabic.ttf?v=83'), get('fonts/pcr-arabic-bold.ttf?v=83')]);
+        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=84`), get('../rentals/fonts/pcr-arabic.ttf?v=84'), get('fonts/pcr-arabic-bold.ttf?v=84')]);
         return T.fill(kind, d, { jsPDF: J, PDFLib: global.PDFLib, blank, fontReg, fontBold });
       };
       $('#npFSave', m).onclick = async () => { try { await save(); } catch (e) { Toast.err(e.message); } };

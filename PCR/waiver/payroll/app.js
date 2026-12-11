@@ -19,6 +19,7 @@
 (function () {
 'use strict';
 const { API, U, $, $$, icon, Toast, Modal, DataTable, Theme, Shell, ROOT, Skel } = window.PCR;
+const PCR = window.PCR;
 
 const S = { me: null, view: null, staff: [], settings: null, dash: null, devices: null, qr: null, bills: null, runs: null, built: {} };
 const esc = U.esc;
@@ -145,7 +146,7 @@ const Dash = {
       <div class="kpis ap-kpis">
         ${kpi('t-teal', 'users', 'Total staff', U.int(d.staff), 'active employees', '#/staff')}
         ${kpi('t-green', 'check', 'Present today', U.int(d.present), `${U.int(d.checked_out)} checked out · ${dmy(d.today)}`, '#/attendance')}
-        ${kpi('t-rose', 'alert', 'Absent today', d.workday ? U.int(d.absent) : '—', d.workday ? 'not checked in yet' : 'not a working day', '#/attendance')}
+        ${kpi('t-rose', 'alert', 'Absent today', d.workday ? U.int(d.absent) : '—', d.workday ? 'not checked in yet' : d.holiday ? 'day off: ' + esc(d.holiday) : 'weekly day off', '#/attendance')}
         ${kpi('t-amber', 'phone', 'Pending device approvals', U.int(d.pending_devices), 'registration requests', '#/devices')}
       </div>
       <div class="kpis ap-kpis">
@@ -158,8 +159,8 @@ const Dash = {
         <div class="card"><div class="card-head"><h3>${icon('clock')}Today</h3><span class="spacer"></span><a class="btn btn-xs btn-ghost" href="#/attendance">Month sheet</a></div>
           <div class="card-body">${(d.today_rows || []).length ? `<table class="ap-mini"><thead><tr><th>Employee</th><th>Check in</th><th>Check out</th></tr></thead><tbody>${d.today_rows.map(r => `<tr><td>${esc(r.name)}</td><td class="mono">${hm(r.in_at)}</td><td class="mono">${r.out_at ? hm(r.out_at) : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nobody has checked in today yet.</p>'}
           ${(d.absent_names || []).length ? `<p class="small muted ap-mt">Not checked in: ${d.absent_names.map(esc).join(', ')}</p>` : ''}</div></div>
-        <div class="card"><div class="card-head"><h3>${icon('calendar')}${monLabel(d.today.slice(0, 7))}</h3><span class="spacer"></span><small class="muted">${U.int(m.present || 0)} present · ${U.int(m.late || 0)} late · ${U.int(m.incomplete || 0)} incomplete · ${U.int(m.absent || 0)} absent</small></div>
-          <div class="card-body">${(d.month_staff || []).length ? `<table class="ap-mini"><thead><tr><th>Employee</th><th class="r">Present</th><th class="r">Late</th><th class="r">Incomplete</th><th class="r">Absent</th><th class="r">Hours</th></tr></thead><tbody>${d.month_staff.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.present}</td><td class="r">${r.late || ''}</td><td class="r">${r.incomplete || ''}</td><td class="r">${r.absent || ''}</td><td class="r mono">${Number(r.hours || 0).toFixed(1)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Add your employees in Staff Management.</p>'}</div></div>
+        <div class="card"><div class="card-head"><h3>${icon('calendar')}${monLabel(d.today.slice(0, 7))}</h3><span class="spacer"></span><small class="muted">${U.int(m.present || 0)} present · ${U.int(m.late || 0)} late${m.late_hours ? ' (' + m.late_hours + ' h)' : ''} · ${U.int(m.incomplete || 0)} incomplete · ${U.int(m.absent || 0)} absent</small></div>
+          <div class="card-body">${(d.month_staff || []).length ? `<table class="ap-mini"><thead><tr><th>Employee</th><th class="r">Present</th><th class="r">Late (h)</th><th class="r">Incomplete</th><th class="r">Absent</th><th class="r">Hours</th></tr></thead><tbody>${d.month_staff.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.present}</td><td class="r">${r.late ? `${r.late} (${r.late_hours}h)` : ''}</td><td class="r">${r.incomplete || ''}</td><td class="r">${r.absent || ''}</td><td class="r mono">${Number(r.hours || 0).toFixed(1)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Add your employees in Staff Management.</p>'}</div></div>
       </div>`;
   }
 };
@@ -342,59 +343,316 @@ const Devices = {
   }
 };
 
-/* =============================== monthly attendance =============================== */
-const ST_LABEL = { present: ['Present', 't-green'], missing_out: ['No check-out', 't-amber'], missing_in: ['No check-in', 't-amber'], in: ['Checked in', 't-sky'], absent: ['Absent', 't-rose'], not_yet: ['Not yet', 't-slate'] };
+/* =============================== monthly attendance (v84: the month as a sheet) ===============================
+   Rows = the days of the month, columns = employees, each with In / Out. Sundays (days not in work_days) and
+   marked days off (public holiday, Eid…) are paid days off. Late: check-in after 09:15 = 1 h, after 10:15 = 2 h…;
+   early: check-out before 18:30 = 1 h, before 17:30 = 2 h… (Settings: late_after / early_before / late_step_min).
+   Click a time → change it (with reason, kept in the log) · a date → day off · an employee → their month.
+   Print / PDF / Excel of the same sheet, plus detailed reports (daily log, summary, days off, changes, refused). */
+const ST_LABEL = { present: ['Present', 't-green'], missing_out: ['No check-out', 't-amber'], missing_in: ['No check-in', 't-amber'], in: ['Checked in', 't-sky'],
+  absent: ['Absent', 't-rose'], not_yet: ['Not yet', 't-slate'], off: ['Paid off', 't-slate'] };
+const OFF_KINDS = [['public_holiday', 'Public holiday'], ['national_day', 'National Day'], ['eid', 'Eid holiday'], ['government', 'Government-announced holiday'], ['company', 'Company day off'], ['other', 'Other']];
+const offKind = k => k === 'weekly' ? 'Weekly off' : ((OFF_KINDS.find(x => x[0] === k) || [0, 'Day off'])[1]);
+const WD = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const hhmm = s => s ? String(s).slice(11, 16) : '';
+const minOf = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
 const Att = {
-  month: null, staff: '',
-  async render(el) {
-    Att.month = Att.month || monthISO();
-    el.innerHTML = `<div class="card ap-bar"><label class="field"><span>Month</span><input class="input input-sm" type="month" id="atMonth" value="${Att.month}"></label>
-        <label class="field"><span>Employee</span><select class="select input-sm" id="atStaff"><option value="">All employees</option>${S.staff.map(s => `<option value="${s.id}" ${String(Att.staff) === String(s.id) ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (inactive)'}</option>`).join('')}</select></label>
-        <span class="spacer"></span><button class="btn btn-sm" id="atAdd">${icon('plus')}Add / correct a day</button></div><div id="atBody">${Skel ? Skel.panel(4) : ''}</div>`;
-    $('#atMonth', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { Att.month = e.target.value; Att.load(el); } };
-    $('#atStaff', el).onchange = e => { Att.staff = e.target.value; Att.load(el); };
-    $('#atAdd', el).onclick = () => Att.correct({ staff_id: Att.staff ? Number(Att.staff) : null, date: todayISO() < `${Att.month}-01` ? `${Att.month}-01` : (todayISO().slice(0, 7) === Att.month ? todayISO() : `${Att.month}-01`) }, el);
-    await Att.load(el);
+  month: null, staff: '', G: null, el: null,
+  cfg() { const c = (Att.G && Att.G.settings) || S.settings || {}; return { la: c.late_after || '09:15', eb: c.early_before || '18:30', step: Number(c.late_step_min) || 60 }; },
+  lateH(t) { const c = Att.cfg(), m = minOf(t), a = minOf(c.la); return m != null && m > a ? Math.ceil((m - a) / c.step) : 0; },
+  earlyH(t) { const c = Att.cfg(), m = minOf(t), b = minOf(c.eb); return m != null && m < b ? Math.ceil((b - m) / c.step) : 0; },
+  async render(el, parts) {
+    Att.el = el;
+    const person = parts && parts[0] === 'p' ? Number(parts[1]) : null;
+    if (parts && parts[2] && /^\d{4}-\d{2}$/.test(parts[2])) Att.month = parts[2];
+    Att.month = Att.month || monthISO(); Att.person = person;
+    const c = Att.cfg();
+    el.innerHTML = `<div class="card ap-bar ap-attbar">
+        ${person ? `<a class="btn btn-sm btn-ghost" href="#/attendance">← All employees</a>` : ''}
+        <label class="field"><span>Month</span><input class="input input-sm" type="month" id="atMonth" value="${Att.month}"></label>
+        ${person ? '' : `<label class="field"><span>Employees</span><select class="select input-sm" id="atStaff"><option value="">All employees</option>${S.staff.map(s => `<option value="${s.id}" ${String(Att.staff) === String(s.id) ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (inactive)'}</option>`).join('')}</select></label>`}
+        <span class="spacer"></span>
+        <div class="btn-group"><button class="btn btn-sm" data-r="print">${icon('print')}Print</button><button class="btn btn-sm" data-r="pdf">${icon('pdf')}PDF</button><button class="btn btn-sm" data-r="xlsx">${icon('xls')}Excel</button>
+        <div class="ap-menu"><button class="btn btn-sm" data-r="menu">${icon('download')}Detailed reports ▾</button><div class="ap-menu-pop" hidden>
+          <button data-r="d-log">${icon('xls')}<span><b>Detailed workbook (Excel)</b><small>Daily log, summary, days off, changes, refused attempts</small></span></button>
+          <button data-r="d-people">${icon('pdf')}<span><b>Employee reports (PDF)</b><small>${person ? 'This employee' : 'One page per employee'} — every day, late / early hours, totals</small></span></button>
+          <button data-r="d-sum">${icon('pdf')}<span><b>Monthly summary (PDF)</b><small>Present, late, early, absent, days off, hours per employee</small></span></button>
+        </div></div></div></div>
+      <div class="ap-legend small muted">Late = check-in after <b>${esc(c.la)}</b> (1 h, after ${esc(Att.plusH(c.la, 1))} 2 h…) · Early = check-out before <b>${esc(c.eb)}</b> (1 h, before ${esc(Att.plusH(c.eb, -1))} 2 h…) ·
+        ${chip('late', 't-amber plain')} ${chip('early', 't-orange plain')} ${chip('absent', 't-rose plain')} ${chip('paid off', 't-slate plain')} ${chip('changed by hand', 't-sky plain')} · click a time to change it, a date for a day off${person ? '' : ', a name for the employee\'s month'}</div>
+      <div id="atBody">${Skel ? Skel.panel(5) : ''}</div>`;
+    $('#atMonth', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { Att.month = e.target.value; Att.load(); } };
+    const sf = $('#atStaff', el); if (sf) sf.onchange = e => { Att.staff = e.target.value; Att.load(); };
+    el.onclick = e => Att.click(e);
+    await Att.load();
   },
-  async load(el) {
-    const box = $('#atBody', el);
-    const r = await API.call('ap_att_month', { p_month: `${Att.month}-01`, p_staff: Att.staff ? Number(Att.staff) : null });
-    const rows = r.rows || [];
-    const by = {}; rows.forEach(x => { const s = by[x.staff_id] = by[x.staff_id] || { name: x.name, emp_uid: x.emp_uid, present: 0, absent: 0, incomplete: 0, late: 0, early: 0, hours: 0 };
-      if (x.status === 'present') s.present++; if (x.status === 'absent') s.absent++; if (['missing_out', 'missing_in'].includes(x.status)) s.incomplete++; if (x.late_min > 0) s.late++; if (x.early_min > 0 && x.out_at) s.early++; s.hours += Number(x.hours || 0); });
-    box.innerHTML = `<div class="card ap-mt"><div class="card-head"><h3>${icon('chart')}Summary · ${monLabel(Att.month)}</h3><span class="spacer"></span><small class="muted">Working hours ${esc(r.settings.work_start)}–${esc(r.settings.work_end)} · late after ${esc(r.settings.work_start)}${Number(r.settings.late_grace_min) ? ' + ' + r.settings.late_grace_min + ' min' : ''}</small></div>
-        <div class="card-body"><table class="ap-mini"><thead><tr><th>Employee Unique ID</th><th>Employee</th><th class="r">Present</th><th class="r">Incomplete</th><th class="r">Absent</th><th class="r">Late</th><th class="r">Early out</th><th class="r">Hours</th></tr></thead>
-        <tbody>${Object.values(by).map(s => `<tr><td class="mono">${esc(s.emp_uid)}</td><td>${esc(s.name)}</td><td class="r">${s.present}</td><td class="r">${s.incomplete || ''}</td><td class="r">${s.absent || ''}</td><td class="r">${s.late || ''}</td><td class="r">${s.early || ''}</td><td class="r mono">${s.hours.toFixed(2)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No employees / records this month.</td></tr>'}</tbody></table></div></div>
-      <div class="card ap-mt"><div class="card-head"><h3>${icon('calendar')}Daily sheet</h3></div><div class="card-body"><div id="atTable"></div></div></div>
-      <div class="ap-grid2 ap-mt"><div class="card"><div class="card-head"><h3>${icon('edit')}Corrections</h3></div><div class="card-body">${(r.corrections || []).length ? `<table class="ap-mini"><thead><tr><th>Day</th><th>Employee</th><th>Was</th><th>Now</th><th>Reason</th><th>By</th></tr></thead><tbody>${r.corrections.map(c => `<tr><td class="mono">${dmy(c.work_date)}</td><td>${esc((S.staff.find(s => s.id === c.staff_id) || {}).name || '')}</td><td class="mono small">${tm(c.old_in)}–${tm(c.old_out)}</td><td class="mono small">${tm(c.new_in)}–${tm(c.new_out)}</td><td class="small">${esc(c.reason)}</td><td class="small">${esc(c.by_user || '')}<br>${when(c.at)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No corrections this month.</p>'}</div></div>
-        <div class="card"><div class="card-head"><h3>${icon('alert')}Refused attempts</h3><span class="spacer"></span><small class="muted">outside the office, poor GPS, duplicates…</small></div><div class="card-body">${(r.refused || []).length ? `<table class="ap-mini"><thead><tr><th>When</th><th>Employee</th><th></th><th>Reason</th></tr></thead><tbody>${r.refused.slice(0, 80).map(a => `<tr><td class="small">${when(a.at)}</td><td>${esc(a.name || 'unknown device')}</td><td>${esc(a.kind || '')}</td><td class="small">${esc(a.reason)}${a.accuracy_m ? ` · ±${Math.round(a.accuracy_m)} m` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">None this month.</p>'}</div></div></div>`;
-    const t = new DataTable($('#atTable', box), { title: 'Attendance', exportName: `attendance_${Att.month}`, rowKey: x => x.staff_id + '_' + x.date, pageSize: 100, search: true, canExport: true, sort: { key: 'date', dir: 'asc' },
-      columns: [{ key: 'emp_uid', label: 'Employee Unique ID', html: x => `<span class="mono small">${esc(x.emp_uid)}</span>` },
-        { key: 'name', label: 'Employee', html: x => `<b>${esc(x.name)}</b>` },
-        { key: 'date', label: 'Date', html: x => `<span class="mono">${dmy(x.date)}</span><span class="cell-sub">${new Date(x.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' })}${x.workday ? '' : ' · day off'}</span>` },
-        { key: 'in_at', label: 'Check-in', get: x => tm(x.in_at), html: x => x.in_at ? `<span class="mono">${hm(x.in_at)}</span>${x.in_distance != null ? `<span class="cell-sub">${Math.round(x.in_distance)} m</span>` : ''}` : '<span class="muted">—</span>' },
-        { key: 'out_at', label: 'Check-out', get: x => tm(x.out_at), html: x => x.out_at ? `<span class="mono">${hm(x.out_at)}</span>${x.out_distance != null ? `<span class="cell-sub">${Math.round(x.out_distance)} m</span>` : ''}` : '<span class="muted">—</span>' },
-        { key: 'hours', label: 'Working hours', align: 'right', numeric: true, html: x => x.hours != null ? `<span class="mono">${Number(x.hours).toFixed(2)}</span>` : '<span class="muted">—</span>' },
-        { key: 'status', label: 'Status', get: x => (ST_LABEL[x.status] || [x.status])[0], html: x => chip((ST_LABEL[x.status] || [x.status])[0], (ST_LABEL[x.status] || [0, 't-slate'])[1]) + (x.corrected ? `<span class="cell-sub" title="${esc(x.note)}">corrected</span>` : '') },
-        { key: 'late_min', label: 'Late arrival', align: 'right', numeric: true, get: x => x.late_min || 0, html: x => x.late_min > 0 ? `<span class="ap-warn">${x.late_min} min</span>` : '<span class="muted">—</span>' },
-        { key: 'early_min', label: 'Early departure', align: 'right', numeric: true, get: x => x.early_min || 0, html: x => x.early_min > 0 ? `<span class="ap-warn">${x.early_min} min</span>` : '<span class="muted">—</span>' },
-        { key: 'missing', label: 'Missing', get: x => x.status === 'missing_out' ? 'Check-out' : x.status === 'missing_in' ? 'Check-in' : '', html: x => x.status === 'missing_out' ? chip('check-out', 't-amber plain') : x.status === 'missing_in' ? chip('check-in', 't-amber plain') : '' },
-        { key: 'fix', label: '', html: () => `<button class="btn btn-xs ghost" data-fix>Correct</button>` }],
-      onRowClick: x => Att.correct(x, el), emptyText: 'Nothing for this month.' });
-    t.setRows(rows);
+  plusH(t, h) { const m = minOf(t) + h * 60; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; },
+  async load() {
+    const el = Att.el, box = $('#atBody', el);
+    const sid = Att.person || (Att.staff ? Number(Att.staff) : null);
+    const G = Att.G = await API.call('ap_att_grid', { p_month: `${Att.month}-01`, p_staff: sid });
+    G.cell = {}; G.rows.forEach(r => { (G.cell[r.staff_id] = G.cell[r.staff_id] || {})[r.date] = r; });
+    G.dayBy = {}; G.days.forEach(d => { G.dayBy[d.date] = d; });
+    if (Att.person) return Att.renderPerson(box, G.staff.find(s => s.id === Att.person));
+    const offN = G.days.filter(d => d.off_kind).length, hol = G.holidays.filter(h => h.active);
+    box.innerHTML = `<div class="card ap-mt ap-sheetcard">${G.staff.length ? `<div class="ap-sheetwrap">${Att.sheetHtml(G)}</div>` : '<div class="empty-state"><h3>No employees</h3><p>Add employees in Staff Management.</p></div>'}</div>
+      <div class="ap-grid2 ap-mt">
+        <div class="card"><div class="card-head"><h3>${icon('calendar')}Days off · ${monLabel(Att.month)}</h3><span class="spacer"></span><small class="muted">${offN} paid days off</small></div><div class="card-body">
+          <table class="ap-mini"><tbody>${G.days.filter(d => d.off_kind).map(d => `<tr class="click" data-day="${d.date}"><td class="mono">${dmy(d.date)}</td><td>${WD[d.dow]}</td><td>${chip(offKind(d.off_kind), d.off_kind === 'weekly' ? 't-slate plain' : 't-violet plain')}</td><td>${esc(d.off_reason || '')}</td></tr>`).join('') || '<tr><td class="muted">None.</td></tr>'}</tbody></table>
+          ${G.holidays.filter(h => !h.active).length ? `<p class="small muted ap-mt">Removed: ${G.holidays.filter(h => !h.active).map(h => `${dmy(h.work_date)} (${esc(h.reason)})`).join(', ')}</p>` : ''}
+          <p class="small muted ap-mt">Click a date in the sheet to mark a public holiday, Eid or another day off.</p></div></div>
+        <div class="card"><div class="card-head"><h3>${icon('edit')}Changes made by hand</h3><span class="spacer"></span><small class="muted">${G.corrections.length}</small></div><div class="card-body">${G.corrections.length ? `<table class="ap-mini"><thead><tr><th>Day</th><th>Employee</th><th>Was</th><th>Now</th><th>Reason</th><th>By</th></tr></thead><tbody>${G.corrections.slice(0, 60).map(x => `<tr><td class="mono">${dmy(x.work_date)}</td><td>${esc((S.staff.find(s => s.id === x.staff_id) || {}).name || '')}</td><td class="mono small">${hhmm(x.old_in_l) || '—'}–${hhmm(x.old_out_l) || '—'}</td><td class="mono small">${hhmm(x.new_in_l) || '—'}–${hhmm(x.new_out_l) || '—'}</td><td class="small">${esc(x.reason)}</td><td class="small">${esc(x.by_user || '')}<br>${when(x.at_l)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No changes this month.</p>'}</div></div></div>
+      <details class="card ap-mt ap-det"><summary>${icon('alert')}Refused check-ins / check-outs (${G.refused.length}) — outside the office, poor GPS, duplicates…</summary><div class="card-body">${G.refused.length ? `<table class="ap-mini"><thead><tr><th>When</th><th>Employee</th><th></th><th>Reason</th></tr></thead><tbody>${G.refused.slice(0, 120).map(a => `<tr><td class="small">${when(a.at)}</td><td>${esc(a.name || 'unknown device')}</td><td>${esc(a.kind || '')}</td><td class="small">${esc(a.reason)}${a.accuracy_m ? ` · ±${Math.round(a.accuracy_m)} m` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">None this month.</p>'}</div></details>`;
+    if (hol.length === 0) { /* nothing */ }
   },
-  async correct(x, el) {
-    const v = await ask('Correct attendance', `<div class="form-grid ap-form">
-      <label class="field span2"><span>Employee *</span><select class="select" name="staff"><option value="">— choose —</option>${S.staff.map(s => `<option value="${s.id}" ${x.staff_id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
-      ${field('date', 'Date *', x.date, { type: 'date', attrs: `max="${todayISO()}"` })}<span></span>
-      ${field('in', 'Check-in', tm(x.in_at) === '—' ? '' : tm(x.in_at), { type: 'time' })}${field('out', 'Check-out', tm(x.out_at) === '—' ? '' : tm(x.out_at), { type: 'time' })}
-      ${field('reason', 'Reason *', '', { cls: 'span2', ph: 'e.g. forgot the phone — confirmed by the manager' })}</div>
-      <p class="muted small">The original check-ins / check-outs are never changed; this correction is kept with the old and new times and your name.</p>`, 'Save correction', '');
+  // one cell pair of the sheet → { html, print text, class } for screen, print, PDF and Excel
+  pair(r, d, G) {
+    const future = d.date > G.today;
+    if (!r) return { one: true, cls: future ? 'fut' : 'na', text: '', html: '', title: future ? '' : 'Not employed yet / no record' };
+    const inT = hhmm(r.in_at), outT = hhmm(r.out_at), nd = r.out_at && r.out_at.slice(0, 10) !== r.date;
+    if (!inT && !outT) {
+      if (r.status === 'off') return { one: true, cls: 'off', text: 'OFF', html: '<span class="ap-off">OFF</span>', title: r.off_reason || 'Paid day off' };
+      if (r.status === 'absent') return { one: true, cls: 'abs', text: 'Absent', html: 'Absent', title: 'No check-in on a working day' };
+      if (r.status === 'not_yet') return { one: true, cls: 'na', text: '', html: '<span class="muted">—</span>', title: 'Not checked in yet today' };
+    }
+    const iCls = ['in', r.late_h > 0 ? 'late' : '', r.corrected ? 'cor' : '', !inT ? 'miss' : ''].filter(Boolean).join(' ');
+    const oCls = ['out', r.early_h > 0 ? 'early' : '', r.corrected ? 'cor' : '', !outT && r.status === 'missing_out' ? 'miss' : ''].filter(Boolean).join(' ');
+    return { one: false,
+      a: { cls: iCls, text: inT ? inT + (r.late_h ? ` (+${r.late_h}h)` : '') : (r.status === 'missing_in' ? 'missing' : ''), html: inT ? `${inT}${r.late_h ? `<i class="ap-b late">${r.late_h}h</i>` : ''}` : (r.status === 'missing_in' ? '<span class="ap-missing">missing</span>' : '') },
+      b: { cls: oCls, text: outT ? outT + (nd ? ' +1d' : '') + (r.early_h ? ` (-${r.early_h}h)` : '') : (r.status === 'missing_out' ? 'missing' : r.status === 'in' ? 'in office' : ''),
+           html: outT ? `${outT}${nd ? '<sup>+1</sup>' : ''}${r.early_h ? `<i class="ap-b early">${r.early_h}h</i>` : ''}` : (r.status === 'missing_out' ? '<span class="ap-missing">missing</span>' : r.status === 'in' ? '<span class="muted small">in office</span>' : '') },
+      title: `${r.name} · ${dmy(r.date)}${r.hours != null ? ` · ${Number(r.hours).toFixed(2)} h` : ''}${r.late_h ? ` · ${r.late_h} h late` : ''}${r.early_h ? ` · ${r.early_h} h early` : ''}${r.corrected ? ` · changed: ${r.note}` : ''}${r.off_kind ? ` · worked on a day off (${r.off_reason})` : ''}` };
+  },
+  sumRows(staff) {
+    const s = x => x.summary || {};
+    return [['Present (days)', x => s(x).present || 0], ['Late (days · hours)', x => s(x).late ? `${s(x).late} · ${s(x).late_hours} h` : '0'],
+      ['Early out (days · hours)', x => s(x).early ? `${s(x).early} · ${s(x).early_hours} h` : '0'], ['Absent (days)', x => s(x).absent || 0],
+      ['Paid off (days)', x => s(x).off || 0], ['Missing check-in/out', x => s(x).incomplete || 0], ['Hours worked', x => Number(s(x).hours || 0).toFixed(2)]];
+  },
+  sheetHtml(G) {
+    const st = G.staff;
+    let h = `<table class="ap-sheet"><thead><tr><th class="ap-dh" rowspan="2">Date</th>${st.map(s => `<th colspan="2" class="ap-nh" data-person="${s.id}" title="Open ${esc(s.name)}'s month"><b>${esc(s.name)}</b><small>${esc(s.emp_uid)}${(s.summary || {}).late ? ` · ${s.summary.late} late` : ''}</small></th>`).join('')}</tr>
+      <tr>${st.map(() => '<th class="ap-io">In</th><th class="ap-io">Out</th>').join('')}</tr></thead><tbody>`;
+    G.days.forEach(d => {
+      const off = !!d.off_kind, today = d.date === G.today;
+      h += `<tr class="${off ? 'off' : ''} ${today ? 'today' : ''} ${d.dow === 7 ? 'sun' : ''}"><th class="ap-dc" data-day="${d.date}" title="${off ? esc(d.off_reason) + ' — click to change' : 'Click to mark as day off'}"><b>${d.date.slice(8)}</b> ${WD[d.dow]}${off ? `<small>${esc(d.off_kind === 'weekly' ? 'Paid off' : d.off_reason)}</small>` : ''}</th>`;
+      st.forEach(s => {
+        const p = Att.pair((G.cell[s.id] || {})[d.date], d, G), k = d.date <= G.today ? `data-cell="${s.id}|${d.date}"` : '';
+        h += p.one ? `<td colspan="2" class="ap-c ${p.cls}" ${k} title="${esc(p.title)}">${p.html}</td>`
+          : `<td class="ap-c ${p.a.cls}" ${k} title="${esc(p.title)}">${p.a.html}</td><td class="ap-c ${p.b.cls}" ${k} title="${esc(p.title)}">${p.b.html}</td>`;
+      });
+      h += '</tr>';
+    });
+    h += `</tbody><tfoot>${Att.sumRows(st).map(([l, f]) => `<tr><th class="ap-dc">${l}</th>${st.map(s => `<td colspan="2" class="ap-c ap-sum" data-person="${s.id}">${f(s)}</td>`).join('')}</tr>`).join('')}</tfoot></table>`;
+    return h;
+  },
+  renderPerson(box, s) {
+    const G = Att.G; if (!s) { box.innerHTML = '<div class="card empty-state"><h3>Employee not found</h3></div>'; return; }
+    const m = s.summary || {}, rows = G.days.map(d => ({ d, r: (G.cell[s.id] || {})[d.date] }));
+    box.innerHTML = `<div class="ap-person-h ap-mt"><span class="ap-av">${esc(s.name.split(/\s+/).map(w => w[0]).slice(0, 2).join(''))}</span><div><h2>${esc(s.name)}</h2><small class="muted">${esc(s.emp_uid)}${s.designation ? ' · ' + esc(s.designation) : ''} · ${monLabel(Att.month)}</small></div></div>
+      <div class="kpis ap-kpis ap-k7 ap-mt">
+        ${kpi('t-green', 'check', 'Present', U.int(m.present || 0), `of ${U.int(m.workdays || 0)} working days`)}
+        ${kpi('t-amber', 'clock', 'Late', `${U.int(m.late || 0)}<small> days</small>`, `${U.int(m.late_hours || 0)} hours late in total`)}
+        ${kpi('t-orange', 'clock', 'Early out', `${U.int(m.early || 0)}<small> days</small>`, `${U.int(m.early_hours || 0)} hours early in total`)}
+        ${kpi('t-rose', 'alert', 'Absent', U.int(m.absent || 0), 'working days without check-in')}
+        ${kpi('t-slate', 'calendar', 'Paid off', U.int(m.off || 0), 'Sundays & holidays')}
+        ${kpi('t-sky', 'alert', 'Missing in/out', U.int(m.incomplete || 0), 'check-in or check-out missing')}
+        ${kpi('t-indigo', 'history', 'Hours worked', Number(m.hours || 0).toFixed(1), 'from check-in to check-out')}</div>
+      <div class="card ap-mt"><div class="ap-sheetwrap"><table class="ap-sheet ap-psheet"><thead><tr><th class="ap-dh">Date</th><th>Check in</th><th>Check out</th><th>Hours</th><th>Late</th><th>Early out</th><th>Status</th><th>Remarks</th></tr></thead><tbody>
+        ${rows.map(({ d, r }) => { const p = Att.pair(r, d, G), k = d.date <= G.today ? `data-cell="${s.id}|${d.date}"` : '', off = !!d.off_kind;
+          return `<tr class="${off ? 'off' : ''} ${d.date === G.today ? 'today' : ''}"><th class="ap-dc" data-day="${d.date}"><b>${d.date.slice(8)}</b> ${WD[d.dow]}</th>
+            ${p.one ? `<td colspan="2" class="ap-c ${p.cls}" ${k}>${p.html}</td>` : `<td class="ap-c ${p.a.cls}" ${k}>${p.a.html}</td><td class="ap-c ${p.b.cls}" ${k}>${p.b.html}</td>`}
+            <td class="ap-c r" ${k}>${r && r.hours != null ? Number(r.hours).toFixed(2) : ''}</td><td class="ap-c r ${r && r.late_h ? 'late' : ''}" ${k}>${r && r.late_h ? r.late_h + ' h' : ''}</td><td class="ap-c r ${r && r.early_h ? 'early' : ''}" ${k}>${r && r.early_h ? r.early_h + ' h' : ''}</td>
+            <td class="ap-c txt" ${k}>${r ? chip((ST_LABEL[r.status] || [r.status])[0], (ST_LABEL[r.status] || [0, 't-slate'])[1]) : ''}</td>
+            <td class="ap-c txt small ap-rem" ${k}>${esc([off ? d.off_reason : '', r && r.corrected ? 'Changed: ' + r.note : ''].filter(Boolean).join(' · '))}</td></tr>`; }).join('')}
+      </tbody><tfoot><tr><th class="ap-dc">Total</th><td colspan="2" class="ap-c">${U.int(m.present || 0)} present · ${U.int(m.absent || 0)} absent · ${U.int(m.off || 0)} off</td><td class="ap-c r"><b>${Number(m.hours || 0).toFixed(2)}</b></td><td class="ap-c r"><b>${U.int(m.late_hours || 0)} h</b></td><td class="ap-c r"><b>${U.int(m.early_hours || 0)} h</b></td><td colspan="2" class="ap-c">${U.int(m.late || 0)} late days · ${U.int(m.early || 0)} early days</td></tr></tfoot></table></div></div>`;
+  },
+  click(e) {
+    const r = e.target.closest('[data-r]');
+    if (r) { const k = r.dataset.r, pop = $('.ap-menu-pop', Att.el);
+      if (k === 'menu') { pop.hidden = !pop.hidden; return; } pop.hidden = true;
+      return Att.report(k).catch(err => Toast.err('Report not created', err.message)); }
+    if (!e.target.closest('.ap-menu')) { const pop = $('.ap-menu-pop', Att.el); if (pop) pop.hidden = true; }
+    const p = e.target.closest('[data-person]'); if (p) { location.hash = `#/attendance/p/${p.dataset.person}/${Att.month}`; return; }
+    const c = e.target.closest('[data-cell]'); if (c) { const [sid, date] = c.dataset.cell.split('|'); return Att.edit(Number(sid), date); }
+    const d = e.target.closest('[data-day]'); if (d) return Att.day(d.dataset.day);
+  },
+  async edit(sid, date) {
+    const s = (Att.G.staff.find(x => x.id === sid)) || S.staff.find(x => x.id === sid) || {}, r = (Att.G.cell[sid] || {})[date] || {};
+    let info; try { info = await API.call('ap_att_cell', { p_staff: sid, p_date: date }); } catch (e) { return Toast.err(e.message); }
+    const dl = (x, def) => x ? String(x).slice(0, 16) : def;
+    const dayInfo = Att.G.dayBy[date] || {};
+    const maxOut = (() => { const t = new Date(date + 'T00:00:00'); t.setDate(t.getDate() + 1); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T23:59`; })();
+    Modal.open({ title: `${esc(s.name || '')} · ${WD[dayInfo.dow || 0]} ${dmy(date)}`, sub: dayInfo.off_kind ? `Paid day off: ${esc(dayInfo.off_reason)}` : 'Working day', size: '',
+      body: `<div class="form-grid ap-form">
+          <label class="field"><span>Check in (date &amp; time)</span><input class="input mono" type="datetime-local" name="in" value="${dl(r.in_at, '')}" min="${date}T00:00" max="${date}T23:59"></label>
+          <label class="field"><span>Check out (date &amp; time)</span><input class="input mono" type="datetime-local" name="out" value="${dl(r.out_at, '')}" min="${date}T00:00" max="${maxOut}"></label>
+          <div class="span2 ap-calc" id="atCalc"></div>
+          <label class="field span2"><span>Reason for the change *</span><input class="input" name="reason" placeholder="e.g. forgot the phone — confirmed by the manager"></label></div>
+        <p class="muted small">Leave both empty to remove the attendance of this day. The original phone check-ins are never changed; every change is kept with the old and new times, the reason and your name.</p>
+        <div class="ap-cellinfo">
+          <h4>From the phone</h4>${info.events.length ? `<ul>${info.events.map(x => `<li><b>${x.kind === 'in' ? 'Check in' : 'Check out'}</b> ${when(x.at)} · ${x.distance_m != null ? Math.round(x.distance_m) + ' m from the office' : ''}${x.accuracy_m ? ` · ±${Math.round(x.accuracy_m)} m` : ''}${x.lat ? ` · <a href="https://www.google.com/maps?q=${x.lat},${x.lng}" target="_blank" rel="noopener">map</a>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">No check-in / check-out from the phone.</p>'}
+          ${info.refused.length ? `<h4>Refused attempts</h4><ul>${info.refused.map(x => `<li>${when(x.at)} · ${esc(x.kind || '')} · ${esc(x.reason)}</li>`).join('')}</ul>` : ''}
+          ${info.corrections.length ? `<h4>Changes</h4><ul>${info.corrections.map(x => `<li>${when(x.at)} · ${esc(x.by_user || '')}: in ${hhmm(x.old_in) || '—'} → ${hhmm(x.new_in) || '—'}, out ${hhmm(x.old_out) || '—'} → ${hhmm(x.new_out) || '—'} · ${esc(x.reason)}</li>`).join('')}</ul>` : ''}</div>`,
+      foot: `<button class="btn" data-close>Cancel</button><span class="spacer"></span><button class="btn btn-ghost" id="atClear">Remove attendance</button><button class="btn btn-primary" id="atSave">${icon('check')}Save</button>`,
+      onOpen: m => {
+        const calc = () => { const i = $('[name=in]', m).value, o = $('[name=out]', m).value, lh = i ? Att.lateH(i.slice(11)) : 0, eh = o && o.slice(0, 10) === date ? Att.earlyH(o.slice(11)) : 0;
+          const hrs = i && o ? (new Date(o) - new Date(i)) / 3600000 : null;
+          $('#atCalc', m).innerHTML = `${hrs != null ? `<span>${hrs > 0 ? hrs.toFixed(2) + ' h worked' : '<b class="ap-bad">check-out before check-in</b>'}</span>` : ''}${lh ? `<span class="ap-warn">${lh} h late</span>` : i ? '<span>on time</span>' : ''}${eh ? `<span class="ap-warn">${eh} h early</span>` : ''}`; };
+        bindM(m, 'input', calc); calc();
+        const save = async (inV, outV, btn) => {
+          const reason = $('[name=reason]', m).value.trim(); if (!reason) { Toast.warn('Enter the reason for the change.'); $('[name=reason]', m).focus(); return; }
+          busy(btn, true, 'Saving…');
+          try { await API.call('ap_att_set', { p_staff: sid, p_date: date, p_in: inV, p_out: outV, p_reason: reason }); Modal.close(); Toast.ok('Attendance saved', `${s.name} · ${dmy(date)}`); await Att.load(); }
+          catch (err) { busy(btn, false); Toast.err('Not saved', err.message); }
+        };
+        $('#atSave', m).onclick = e => save($('[name=in]', m).value, $('[name=out]', m).value, e.currentTarget);
+        $('#atClear', m).onclick = e => save('', '', e.currentTarget);
+      } });
+  },
+  async day(date) {
+    const d = Att.G.dayBy[date]; if (!d) return;
+    const hol = d.off_kind && d.off_kind !== 'weekly';
+    if (d.off_kind === 'weekly') {
+      return Modal.open({ title: `${WD[d.dow]} ${dmy(date)}`, sub: 'Weekly day off (paid)', size: 'narrow',
+        body: `<p>${esc(d.off_reason)}: nobody is counted absent; anybody who checks in is shown as working on a day off.</p><p class="muted small">The weekly days off follow the working days in Settings (Monday – Saturday).</p>`,
+        foot: '<button class="btn" data-close>Close</button>' });
+    }
+    if (hol) {
+      const v = await ask(`${WD[d.dow]} ${dmy(date)} · ${esc(offKind(d.off_kind))}`, `<p><b>${esc(d.off_reason)}</b> — a paid day off for everybody${d.off_by ? ` (set by ${esc(d.off_by)})` : ''}.</p>
+        <p class="muted small">Make it a working day again? Employees without a check-in will then count as absent.</p><label class="field"><span>Why (optional)</span><input class="input" name="reason"></label>`, 'Make it a working day');
+      if (!v) return;
+      try { await API.call('ap_holiday_clear', { p_date: date, p_reason: v.reason }); Toast.ok('Working day again', dmy(date)); await Att.load(); } catch (e) { Toast.err(e.message); }
+      return;
+    }
+    const v = await ask(`Day off · ${WD[d.dow]} ${dmy(date)}`, `<div class="form-grid ap-form">
+        <label class="field span2"><span>Type *</span><select class="select" name="kind">${OFF_KINDS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+        <label class="field span2"><span>Reason *</span><input class="input" name="reason" placeholder="e.g. UAE National Day, Eid Al Fitr (announced by the government)"></label>
+        <label class="field"><span>From</span><input class="input" type="date" name="from" value="${date}" readonly></label>
+        <label class="field"><span>Until (for more days)</span><input class="input" type="date" name="to" value="${date}" min="${date}"></label></div>
+      <p class="muted small">A paid day off for everybody: nobody is counted absent. Anybody who checks in that day is shown as working on a day off.</p>`, 'Mark as day off');
     if (!v) return;
-    try { await API.call('ap_att_correct', { p_staff: Number(v.staff) || null, p_date: v.date, p_in: v.in, p_out: v.out, p_reason: v.reason }); Toast.ok('Attendance corrected'); Att.load(el); }
-    catch (err) { Toast.err('Not saved', err.message); }
+    try { const r = await API.call('ap_holiday_set', { p_from: date, p_to: v.to || date, p_kind: v.kind, p_reason: v.reason }); Toast.ok('Day off saved', `${U.plural(r.days, 'day')} · ${v.reason}`); await Att.load(); }
+    catch (e) { Toast.err('Not saved', e.message); }
+  },
+
+  /* ----------------------------- reports: one model → print, PDF, Excel ----------------------------- */
+  model(G, person) {
+    const st = person ? [person] : G.staff;
+    const title = person ? `Attendance — ${person.name}` : 'Attendance sheet', sub = `${monLabel(Att.month)} · ${dmy(G.from)} – ${dmy(G.to)}`;
+    if (person) {
+      const head = [['Date', 'Day', 'Check in', 'Check out', 'Hours', 'Late (h)', 'Early (h)', 'Status', 'Remarks']];
+      const body = G.days.map(d => { const r = (G.cell[person.id] || {})[d.date], p = Att.pair(r, d, G);
+        const c = [{ t: dmy(d.date) }, { t: WD[d.dow] }];
+        if (p.one) c.push({ t: p.text, cls: p.cls, span: 2 }); else c.push({ t: p.a.text, cls: p.a.cls }, { t: p.b.text, cls: p.b.cls });
+        c.push({ t: r && r.hours != null ? Number(r.hours).toFixed(2) : '' }, { t: r && r.late_h ? String(r.late_h) : '', cls: r && r.late_h ? 'late' : '' }, { t: r && r.early_h ? String(r.early_h) : '', cls: r && r.early_h ? 'early' : '' },
+          { t: r ? (ST_LABEL[r.status] || [r.status])[0] : '' }, { t: [d.off_kind ? d.off_reason : '', r && r.corrected ? 'Changed: ' + r.note : ''].filter(Boolean).join(' · ') });
+        return { off: !!d.off_kind, cells: c }; });
+      const m = person.summary || {};
+      const foot = [[{ t: 'Total', span: 2 }, { t: `${m.present || 0} present · ${m.absent || 0} absent · ${m.off || 0} paid off`, span: 2 }, { t: Number(m.hours || 0).toFixed(2) }, { t: `${m.late_hours || 0}` }, { t: `${m.early_hours || 0}` }, { t: `${m.late || 0} late days · ${m.early || 0} early days`, span: 2 }]];
+      return { title, sub, person, head, body, foot, cols: 9 };
+    }
+    const head = [[{ t: 'Date', rows: 2 }, ...st.map(s => ({ t: s.name, span: 2 }))], [...st.flatMap(() => [{ t: 'In' }, { t: 'Out' }])]];
+    const body = G.days.map(d => ({ off: !!d.off_kind, cells: [{ t: `${d.date.slice(8)} ${WD[d.dow]}${d.off_kind ? ' — ' + (d.off_kind === 'weekly' ? 'Paid off' : d.off_reason) : ''}` },
+      ...st.flatMap(s => { const p = Att.pair((G.cell[s.id] || {})[d.date], d, G); return p.one ? [{ t: p.text, cls: p.cls, span: 2 }] : [{ t: p.a.text, cls: p.a.cls }, { t: p.b.text, cls: p.b.cls }]; })] }));
+    const foot = Att.sumRows(st).map(([l, f]) => [{ t: l }, ...st.map(s => ({ t: String(f(s)), span: 2 }))]);
+    return { title, sub, head, body, foot, cols: 1 + st.length * 2, staff: st };
+  },
+  async report(k) {
+    const G = Att.G; if (!G) return;
+    const person = Att.person ? G.staff.find(s => s.id === Att.person) : null;
+    const base = person ? `attendance_${person.name.replace(/\W+/g, '_')}_${Att.month}` : `attendance_${Att.month}`;
+    if (k === 'print') return Att.print([Att.model(G, person)]);
+    if (k === 'pdf') return Att.pdf([Att.model(G, person)], base + '.pdf');
+    if (k === 'xlsx') return Att.xlsx([Att.model(G, person)], base + '.xlsx');
+    if (k === 'd-people') return Att.pdf((person ? [person] : G.staff).map(s => Att.model(G, s)), (person ? base : `attendance_employees_${Att.month}`) + '.pdf');
+    if (k === 'd-sum') return Att.pdf([Att.summaryModel(G)], `attendance_summary_${Att.month}.pdf`);
+    if (k === 'd-log') return Att.workbook(G, base + '_detailed.xlsx');
+  },
+  summaryModel(G) {
+    const head = [['Employee Unique ID', 'Employee', 'Working days', 'Present', 'Late days', 'Late hours', 'Early days', 'Early hours', 'Absent', 'Paid off', 'Missing in/out', 'Hours worked']];
+    const body = G.staff.map(s => { const m = s.summary || {}; return { cells: [s.emp_uid, s.name, m.workdays || 0, m.present || 0, m.late || 0, m.late_hours || 0, m.early || 0, m.early_hours || 0, m.absent || 0, m.off || 0, m.incomplete || 0, Number(m.hours || 0).toFixed(2)].map((t, i) => ({ t: String(t), cls: (i === 4 || i === 5) && Number(t) ? 'late' : (i === 8 && Number(t) ? 'abs' : '') })) }; });
+    return { title: 'Attendance summary', sub: `${monLabel(Att.month)} · ${dmy(G.from)} – ${dmy(G.to)}`, head, body, foot: [], cols: 12 };
+  },
+  cellHtml(c, tag = 'td') { const o = typeof c === 'string' ? { t: c } : c; return `<${tag}${o.span ? ` colspan="${o.span}"` : ''}${o.rows ? ` rowspan="${o.rows}"` : ''} class="${o.cls || ''}">${esc(o.t)}</${tag}>`; },
+  print(models) {
+    const w = window.open('', '_blank'); if (!w) return Toast.warn('Allow pop-ups to print.');
+    const wide = Math.max(...models.map(m => m.cols)) > 12;
+    w.document.write(`<!DOCTYPE html><html><head><title>${esc(models[0].title)}</title><style>
+      @page{size:${wide ? 'A3' : 'A4'} landscape;margin:9mm}body{font-family:Arial,sans-serif;color:#0f172a;font-size:${wide ? 8 : 9.5}px;margin:0}
+      h1{font-size:16px;margin:0}.sub{color:#475569;margin:2px 0 8px;font-size:11px}.hd{display:flex;gap:12px;align-items:center;border-bottom:2px solid #cc1414;padding-bottom:6px;margin-bottom:8px}.hd img{height:46px;width:46px;object-fit:contain}
+      table{border-collapse:collapse;width:100%;page-break-inside:auto}th,td{border:1px solid #cbd5e1;padding:2px 4px;text-align:center;white-space:nowrap}thead th{background:#e2e8f0}
+      tbody th,tbody td:first-child,tfoot th,tfoot td:first-child{text-align:left}tbody th{font-weight:normal;width:1%;white-space:nowrap}tr{page-break-inside:avoid}tr.off td,tr.off th{background:#f1f5f9;color:#64748b}
+      .late{background:#fef3c7}.early{background:#ffedd5}.abs{background:#fee2e2;color:#991b1b}.miss{color:#b45309}.off{color:#64748b}.cor{text-decoration:underline dotted}
+      tfoot td,tfoot th{background:#f8fafc;font-weight:bold}.pb{page-break-after:always}.lg{color:#64748b;font-size:9px;margin-top:6px}</style></head><body>
+      ${models.map((m, i) => `<div class="${i < models.length - 1 ? 'pb' : ''}"><div class="hd"><img src="${new URL(ROOT + 'assets/brand/pcr/pcr_logo.png', location.href).href}" alt=""><div><h1>${esc(m.title)}</h1><div class="sub">Premium Car Rentals · ${esc(m.sub)}</div></div></div>
+        <table><thead>${m.head.map((r, ri) => `<tr>${r.map(c => Att.cellHtml(typeof c === 'string' ? { t: c } : c, 'th')).join('')}</tr>`).join('')}</thead>
+        <tbody>${m.body.map(r => `<tr class="${r.off ? 'off' : ''}">${r.cells.map((c, ci) => Att.cellHtml(c, ci === 0 && !m.person ? 'th' : 'td')).join('')}</tr>`).join('')}</tbody>
+        ${m.foot.length ? `<tfoot>${m.foot.map(r => `<tr>${r.map(c => Att.cellHtml(c)).join('')}</tr>`).join('')}</tfoot>` : ''}</table>
+        <div class="lg">Late = check-in after ${esc(Att.cfg().la)} (1 h; each further ${Att.cfg().step} min +1 h) · Early = check-out before ${esc(Att.cfg().eb)} · (+1h) late, (-1h) early · OFF = paid day off · printed ${esc(when(new Date().toISOString()))} by ${esc(S.me.username || '')}</div></div>`).join('')}
+      <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`);
+    w.document.close();
+  },
+  async pdf(models, name) {
+    await PCR.Libs.load('pdf');
+    const cols = Math.max(...models.map(m => m.cols));
+    const doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'pt', format: cols > 13 ? 'a3' : 'a4' });
+    const FILL = { late: [254, 243, 199], early: [255, 237, 213], abs: [254, 226, 226], off: [241, 245, 249] };
+    models.forEach((m, i) => {
+      if (i) doc.addPage();
+      const y = PCR.Exporter.pdfHeader(doc, m.title, m.sub);
+      const cv = c => { const o = typeof c === 'string' ? { t: c } : c; return { content: PCR.Exporter.ascii ? PCR.Exporter.ascii(o.t) : o.t, colSpan: o.span || 1, rowSpan: o.rows || 1, _cls: o.cls || '' }; };
+      doc.autoTable({ startY: y, head: m.head.map(r => r.map(cv)), body: m.body.map(r => r.cells.map(cv).map(c => Object.assign(c, { _off: r.off }))), foot: m.foot.map(r => r.map(cv)),
+        theme: 'grid', margin: { left: 24, right: 24 }, styles: { fontSize: cols > 20 ? 5.5 : cols > 13 ? 6.5 : 7.5, cellPadding: 2, halign: 'center', lineColor: [203, 213, 225], lineWidth: .4, textColor: [15, 23, 42] },
+        headStyles: { fillColor: [226, 232, 240], textColor: [15, 23, 42], fontStyle: 'bold' }, footStyles: { fillColor: [248, 250, 252], textColor: [15, 23, 42], fontStyle: 'bold' },
+        columnStyles: { 0: { halign: 'left' } }, showFoot: 'lastPage',
+        didParseCell: h => { const raw = h.cell.raw || {}; if (h.section !== 'body') return; const cls = String(raw._cls || '');
+          const f = cls.includes('abs') ? FILL.abs : cls.includes('late') ? FILL.late : cls.includes('early') ? FILL.early : (raw._off || cls.includes('off')) ? FILL.off : null;
+          if (f) h.cell.styles.fillColor = f; if (cls.includes('abs')) h.cell.styles.textColor = [153, 27, 27]; if (cls.includes('miss')) h.cell.styles.textColor = [180, 83, 9]; } });
+    });
+    PCR.Exporter.pdfFooter(doc); doc.save(name); Toast.ok('PDF downloaded', name);
+  },
+  async xlsx(models, name) {
+    await PCR.Libs.load('xlsx');
+    const wb = XLSX.utils.book_new();
+    models.forEach((m, i) => XLSX.utils.book_append_sheet(wb, Att.sheetOf(m), (m.person ? m.person.name : 'Attendance ' + Att.month).replace(/[\\/?*[\]:]/g, '').slice(0, 31) || 'Sheet' + (i + 1)));
+    XLSX.writeFile(wb, name, { compression: true }); Toast.ok('Excel downloaded', name);
+  },
+  sheetOf(m) {
+    const aoa = [[m.title], [`Premium Car Rentals · ${m.sub}`], []], merges = [], start = 3;
+    const put = (rows, offset) => rows.forEach((r, ri) => { const out = []; let c = 0;
+      if (offset === start + 1 && m.head.length === 2 && m.head[0][0] && m.head[0][0].rows) { out.push(''); c = 1; }   // under the 2-row "Date"
+      r.forEach(cell => { const o = typeof cell === 'string' ? { t: cell } : cell; out[c] = o.t;
+        if ((o.span || 1) > 1) { merges.push({ s: { r: offset + ri, c }, e: { r: offset + ri, c: c + o.span - 1 } }); for (let k = 1; k < o.span; k++) out[c + k] = ''; }
+        if ((o.rows || 1) > 1) merges.push({ s: { r: offset + ri, c }, e: { r: offset + ri + o.rows - 1, c } });
+        c += o.span || 1; });
+      aoa[offset + ri] = out; });
+    put([m.head[0]], start); if (m.head[1]) put([m.head[1]], start + 1);
+    const b0 = start + m.head.length; put(m.body.map(r => r.cells), b0); put(m.foot, b0 + m.body.length);
+    aoa.push([], [`Late = check-in after ${Att.cfg().la} (1 h; each further ${Att.cfg().step} min +1 h) · Early = check-out before ${Att.cfg().eb} · OFF = paid day off`]);
+    const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!merges'] = merges;
+    ws['!cols'] = Array.from({ length: m.cols }, (_, i) => ({ wch: i === 0 ? (m.person ? 12 : 26) : m.person && i === 8 ? 40 : 12 }));
+    ws['!freeze'] = { xSplit: 1, ySplit: b0 };
+    return ws;
+  },
+  async workbook(G, name) {
+    await PCR.Libs.load('xlsx');
+    const wb = XLSX.utils.book_new(), add = (rows, title) => { const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ '': 'Nothing this month' }]);
+      const keys = Object.keys(rows[0] || { '': '' }); ws['!cols'] = keys.map(k => ({ wch: Math.min(50, Math.max(10, k.length + 2, ...rows.slice(0, 300).map(r => String(r[k] == null ? '' : r[k]).length + 1))) })); XLSX.utils.book_append_sheet(wb, ws, title); };
+    add(G.staff.map(s => { const m = s.summary || {}; return { 'Employee Unique ID': s.emp_uid, Employee: s.name, 'Working days': m.workdays || 0, Present: m.present || 0, 'Late days': m.late || 0, 'Late hours': m.late_hours || 0,
+      'Early days': m.early || 0, 'Early hours': m.early_hours || 0, Absent: m.absent || 0, 'Paid off': m.off || 0, 'Missing in/out': m.incomplete || 0, 'Hours worked': Number(m.hours || 0) }; }), 'Summary');
+    add(G.rows.map(r => ({ 'Employee Unique ID': r.emp_uid, Employee: r.name, Date: dmy(r.date), Day: WD[(G.dayBy[r.date] || {}).dow || 0], Status: (ST_LABEL[r.status] || [r.status])[0],
+      'Day off': r.off_kind ? `${offKind(r.off_kind)} — ${r.off_reason}` : '', 'Check in': hhmm(r.in_at), 'Check out': r.out_at ? (r.out_at.slice(0, 10) !== r.date ? dmy(r.out_at.slice(0, 10)) + ' ' : '') + hhmm(r.out_at) : '',
+      Hours: r.hours != null ? Number(r.hours) : '', 'Late (h)': r.late_h || 0, 'Early (h)': r.early_h || 0, 'Late (min after start)': r.late_min || 0,
+      'In: m from office': r.in_distance != null ? Math.round(r.in_distance) : '', 'Out: m from office': r.out_distance != null ? Math.round(r.out_distance) : '', 'Changed by hand': r.corrected ? 'Yes' : '', Note: r.note || '' })), 'Daily log');
+    add(G.days.filter(d => d.off_kind).map(d => ({ Date: dmy(d.date), Day: WD[d.dow], Type: offKind(d.off_kind), Reason: d.off_reason, 'Set by': d.off_by || '' })), 'Days off');
+    add(G.corrections.map(x => ({ Date: dmy(x.work_date), Employee: (S.staff.find(s => s.id === x.staff_id) || {}).name || '', 'Was in': hhmm(x.old_in_l), 'Was out': hhmm(x.old_out_l), 'Now in': hhmm(x.new_in_l), 'Now out': hhmm(x.new_out_l), Reason: x.reason, By: x.by_user || '', When: when(x.at_l) })), 'Changes');
+    add(G.refused.map(a => ({ When: when(a.at), Employee: a.name || 'unknown device', Kind: a.kind || '', Reason: a.reason, 'Distance (m)': a.distance_m != null ? Math.round(a.distance_m) : '', 'Accuracy (m)': a.accuracy_m != null ? Math.round(a.accuracy_m) : '' })), 'Refused attempts');
+    XLSX.utils.book_append_sheet(wb, Att.sheetOf(Att.model(G, null)), 'Sheet');
+    XLSX.writeFile(wb, name, { compression: true }); Toast.ok('Detailed workbook downloaded', name);
   }
 };
+
 const tm = s => { if (!s) return '—'; const m = /(\d{2}):(\d{2})/.exec(dz(s).slice(10)); return m ? `${m[1]}:${m[2]}` : '—'; };
 
 /* =============================== payroll =============================== */
@@ -428,7 +686,7 @@ const Pay = {
           { key: 'name', label: 'Employee', html: l => `<b>${esc(l.name)}</b>${Object.keys(l.edited || {}).length ? '<span class="cell-sub ap-warn">edited</span>' : ''}${l.staff_active ? '' : '<span class="cell-sub">inactive</span>'}` },
           { key: 'account', label: 'Account', html: l => `<span class="mono small">${esc(maskAcc(l.account))}</span><span class="cell-sub mono">${esc(l.routing_code)}</span>${l.account && /^[A-Z]/.test(l.account) && !l.iban_ok ? '<span class="cell-sub ap-bad">IBAN not valid</span>' : ''}` },
           { key: 'days', label: 'Days', align: 'right', get: l => l.days_in_period, html: l => `${l.days_in_period}${l.days_on_leave ? `<span class="cell-sub">${l.days_on_leave} leave</span>` : ''}` },
-          { key: 'att', label: 'Attendance', get: l => (l.attendance || {}).present, html: l => { const a = l.attendance || {}; return `<span class="small">${a.present || 0} present${a.absent ? ` · ${a.absent} absent` : ''}${a.incomplete ? ` · ${a.incomplete} incompl.` : ''}${a.late ? ` · ${a.late} late` : ''}</span>`; } },
+          { key: 'att', label: 'Attendance', get: l => (l.attendance || {}).present, html: l => { const a = l.attendance || {}; return `<span class="small">${a.present || 0} present${a.absent ? ` · ${a.absent} absent` : ''}${a.incomplete ? ` · ${a.incomplete} incompl.` : ''}${a.late ? ` · ${a.late} late${a.late_hours ? ' (' + a.late_hours + ' h)' : ''}` : ''}${a.early ? ` · ${a.early} early${a.early_hours ? ' (' + a.early_hours + ' h)' : ''}` : ''}${a.off ? ` · ${a.off} off` : ''}</span>`; } },
           ...COMP.map(([k, lbl]) => ({ key: k, label: lbl.replace(' Allowance', '').replace('Income Fixed Component', 'Fixed').replace('Leave Encashment', 'Leave enc.'), align: 'right', numeric: true, sum: true, get: l => Number(l[k]), html: l => Number(l[k]) ? `<span class="mono">${money(l[k])}</span>` : '<span class="muted">0</span>' })),
           { key: 'variable', label: 'Variable', align: 'right', numeric: true, sum: true, get: l => Number(l.variable), html: l => `<span class="mono">${money(l.variable)}</span>` },
           { key: 'total', label: 'Total', align: 'right', numeric: true, sum: true, get: l => Number(l.total), html: l => `<b class="mono">${money(l.total)}</b>` }],
@@ -756,8 +1014,10 @@ const Settings = {
         ${field('max_accuracy_m', 'Required GPS accuracy (±m)', s.max_accuracy_m, { type: 'number', attrs: 'min="10" max="150"', hint: 'Readings less accurate than this are refused' })}
         ${field('max_position_age_s', 'Maximum age of the reading (s)', s.max_position_age_s, { type: 'number', attrs: 'min="15" max="600"' })}
         ${field('work_start', 'Working hours start', s.work_start, { type: 'time' })}${field('work_end', 'Working hours end', s.work_end, { type: 'time' })}
-        ${field('late_grace_min', 'Late after (minutes of grace)', s.late_grace_min || 0, { type: 'number', attrs: 'min="0" max="120"' })}
-        <div class="field span2"><span>Working days</span><div class="ap-days">${DAYS.map((d, i) => `<label class="ap-chk"><input type="checkbox" data-wd="${i + 1}" ${(s.work_days || []).map(Number).includes(i + 1) ? 'checked' : ''}>${d}</label>`).join('')}</div><small>Days counted as absent when nobody checks in.</small></div>
+        ${field('late_after', 'Late after', s.late_after || '09:15', { type: 'time', hint: 'Check-in after this = 1 hour late; each further step +1 hour' })}
+        ${field('early_before', 'Early out before', s.early_before || '18:30', { type: 'time', hint: 'Check-out before this = 1 hour early; each further step +1 hour' })}
+        ${field('late_step_min', 'Step (minutes)', s.late_step_min || 60, { type: 'number', attrs: 'min="15" max="240" step="5"', hint: '60: after 09:15 = 1 h, after 10:15 = 2 h…' })}
+        <div class="field span2"><span>Working days</span><div class="ap-days">${DAYS.map((d, i) => `<label class="ap-chk"><input type="checkbox" data-wd="${i + 1}" ${(s.work_days || []).map(Number).includes(i + 1) ? 'checked' : ''}>${d}</label>`).join('')}</div><small>Other days (Sunday) are paid days off. Public holidays: click the date in Monthly Attendance.</small></div>
       </div><p class="muted small ap-mt">Map check: <a href="https://www.google.com/maps?q=${s.office_lat},${s.office_lng}" target="_blank" rel="noopener">open the office coordinates</a>.</p></div></div>
       <div class="card ap-mt"><div class="card-head"><h3>${icon('xls')}WPS / SIF file</h3></div><div class="card-body"><div class="form-grid ap-form">
         ${field('mol_company_no', 'MOL Company Number', s.mol_company_no, { mono: true, ph: 'DMCC000126805' })}${field('employer_routing_code', 'Employer Routing Bank Code', s.employer_routing_code, { mono: true, ph: '9 digits' })}${field('currency', 'Payment currency', s.currency || 'AED', { mono: true })}</div></div></div>
@@ -772,7 +1032,7 @@ const Settings = {
       const btn = e.target.closest('button'), v = vals(el);
       v.work_days = $$('[data-wd]', el).filter(x => x.checked).map(x => Number(x.dataset.wd));
       v.du_nontaxable_codes = String(v.du_nontaxable_codes || '').split(/[\s,;]+/).filter(Boolean);
-      ['office_lat', 'office_lng', 'radius_m', 'max_accuracy_m', 'max_position_age_s', 'late_grace_min'].forEach(k => { v[k] = Number(v[k]); });
+      ['office_lat', 'office_lng', 'radius_m', 'max_accuracy_m', 'max_position_age_s', 'late_step_min'].forEach(k => { v[k] = Number(v[k]); });
       busy(btn, true, 'Saving…');
       try { S.settings = await API.call('ap_settings_save', { p_data: v }); Toast.ok('Settings saved'); } catch (err) { Toast.err('Not saved', err.message); } finally { busy(btn, false); }
     };
