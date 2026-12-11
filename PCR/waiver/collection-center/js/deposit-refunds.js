@@ -82,7 +82,7 @@ export function createDepositRefunds(app) {
   const panelFoot = document.getElementById('refundPanelFooter');
   const panelTitle = document.getElementById('refundPanelTitle');
   const panelSub = document.getElementById('refundPanelSub');
-  let rows = [], can = { add: false, edit: false, delete: false }, lastImport = null;
+  let rows = [], can = { add: false, edit: null, delete: false }   /* edit: null = not known yet */, lastImport = null;
   let loaded = false, loading = null, missing = false, loadError = '';
   let stage = 'due', table = null, currentId = null, panelMode = 'refund', helperOnline = null, lastInfo = null, lastReconcile = 0;
   const settings = () => ({ refund_after_days: 30, merchant_id: '713585314000', from_name: 'Premium Car Rentals DMCC', from_email: 'contact@pcr.ae',
@@ -96,13 +96,14 @@ export function createDepositRefunds(app) {
     if (loading && !force) return loading;
     loading = (async () => {
       try {
-        let data = await app.call('cc_refunds_list');
-        can = data.can || can;
-        // the deductions PRS can find (Caryaati balance, Salik trips, traffic fines) — once per visit and after an import
-        if (can.edit && (force === 'autofill' || !autoDone)) {
+        // the deductions PRS can find (Caryaati balance, Salik trips, traffic fines) — once per visit and after an import.
+        // v89: filled first, so the list is read once (the function checks the edit permission itself).
+        if (can.edit !== false && (force === 'autofill' || !autoDone)) {
           autoDone = true;
-          try { const f = await app.call('cc_refund_autofill', { p_ids: null }); if (f && f.updated) data = await app.call('cc_refunds_list'); } catch (e) { /* SQL_035 not run yet */ }
+          try { await app.call('cc_refund_autofill', { p_ids: null }); } catch (e) { /* view-only user, or SQL_035 not run yet */ }
         }
+        const data = await app.call('cc_refunds_list');
+        can = data.can || can;
         rows = (data.rows || []).map(enrich); lastImport = data.last_import || null; missing = false; loadError = '';
       } catch (e) {
         if (e.missing) { missing = true; rows = []; }
@@ -168,6 +169,12 @@ export function createDepositRefunds(app) {
     }
   }
   // FD REFUND already paid in Expenses (e.g. cash refunds)
+  // v89: skeleton while the refunds list loads (KPI cards + table rows), instead of a line of text
+  function loadingSkel() {
+    if (!(window.PCR && PCR.Skel)) return '<div class="dpr-loading">Loading deposit refunds…</div>';
+    const card = '<div class="dpr-sk-card"><div class="skeleton" style="height:10px;width:45%"></div><div class="skeleton" style="height:22px;width:60%;margin-top:10px"></div></div>';
+    return `<div class="dpr-skel" aria-busy="true" aria-label="Loading deposit refunds"><div class="dpr-sk-kpis">${card.repeat(5)}</div>${PCR.Skel.table(10)}</div>`;
+  }
   function findPaidRefunds(r) {
     return (app.expenseRows() || []).filter(row => num(row.fd_refund) > 0 && (shareTokens(row.supplier || row.description || row.details || '', r.customer_name) >= 2
       || new RegExp(`\\b${r.contract_no}\\b`).test(`${row.supplier || ''} ${row.description || ''} ${row.invoice_number || ''} ${row.details || ''}`)))
@@ -191,7 +198,7 @@ export function createDepositRefunds(app) {
   }
   function render() {
     if (!pane || pane.classList.contains('hidden')) return;
-    if (!loaded) { pane.innerHTML = '<div class="dpr-loading">Loading deposit refunds…</div>'; load(); return; }
+    if (!loaded) { pane.innerHTML = loadingSkel(); load(); return; }
     if (missing) {
       pane.innerHTML = `<div class="dpr-empty card"><h3>Deposit refunds are not set up yet</h3><p>Run <b>migrations/SQL_014.sql</b> in Supabase (SQL Editor → paste → Run), then refresh this page.</p></div>`;
       return;
@@ -343,7 +350,7 @@ export function createDepositRefunds(app) {
     const r = byId(id); if (!r) return;
     panelTitle.textContent = `${titleCase(r.customer_name)} · CN ${r.contract_no}`;
     panelSub.textContent = [r.vehicle, r.open_date ? `opened ${dmy(r.open_date)}` : '', r.close_date ? `closed ${dmy(r.close_date)}` : 'contract still open'].filter(Boolean).join(' · ');
-    panelBody.innerHTML = '<div class="dpr-loading">Looking for the deposit payment…</div>';
+    panelBody.innerHTML = (window.PCR && PCR.Skel) ? `<div class="dpr-skel" aria-busy="true">${PCR.Skel.lines([40, 14, 14])}${PCR.Skel.panel(3)}${PCR.Skel.panel(4)}${PCR.Skel.panel(2)}</div>` : '<div class="dpr-loading">Looking for the deposit payment…</div>';
     panelFoot.innerHTML = '';
     if (!panel.open) panel.showModal();
     let info;
@@ -496,7 +503,7 @@ export function createDepositRefunds(app) {
       </section>
 
       <section class="dpr-sec"><h4>2 · Deductions <small>outstanding charges taken from the deposit</small></h4>
-        ${suggestBalance && editable ? `<div class="dpr-suggest">Caryaati shows an outstanding balance of <b>AED ${money(k.balance)}</b> on this contract (rent ${money(k.rent)}, Salik ${money(k.salik)}, fines ${money(k.fine)}). <button type="button" class="sp-btn" data-rf="refill">Add as deductions</button></div>` : ''}
+        ${suggestBalance && editable ? `<div class="dpr-suggest">Caryaati shows an outstanding balance of <b>AED ${money(k.balance)}</b> on this contract${k.itemised === false ? ` (${esc(k.balance_from || 'Caryaati')}${k.balance_at ? ', ' + dmy(String(k.balance_at).slice(0, 10)) : ''})` : ` (rent ${money(k.rent)}, Salik ${money(k.salik)}, fines ${money(k.fine)})`}. <button type="button" class="sp-btn" data-rf="refill">Add as deductions</button></div>` : ''}
         <div id="rfDeds" class="dpr-deds"></div>
         ${editable ? `<div class="dpr-presets">${r.status === 'open' ? '<button type="button" class="dpr-preset dpr-refill" data-rf="refill" title="Replace these lines with what is found now on the Caryaati contract, Salik Trips and Traffic Fines">↻ Fill again from Caryaati</button>' : ''}${DEDUCTION_PRESETS.map(p => `<button type="button" class="dpr-preset" data-ded="${esc(p)}">+ ${esc(p)}</button>`).join('')}</div>` : ''}
       </section>
@@ -1038,7 +1045,7 @@ export function createDepositRefunds(app) {
     if (a === 'bankfile') openBankFile();
     if (a === 'match') matchBank();
     if (a === 'helper') openHelper();
-    if (a === 'retry') { pane.innerHTML = '<div class="dpr-loading">Loading deposit refunds…</div>'; load(true); }
+    if (a === 'retry') { pane.innerHTML = loadingSkel(); load(true); }
   });
   pane?.addEventListener('change', event => { if (event.target.id === 'rfFile' && event.target.files[0]) { importFile(event.target.files[0]); event.target.value = ''; } });
   panelFoot?.addEventListener('click', event => {

@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '88';   // set by the build (cache-busting)
+const ASSET_V = '89';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -1151,6 +1151,26 @@ const DDFloat = (() => {
 
 // Older module code calls these names (shared/apps.js); keep them working
 const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen(id, u), appsFor: u => Apps.forUser(u), norm: u => Apps.norm(u) };
+
+/* ---------- v89: start-up skeleton — instead of a logo splash, a signed-in user sees the page's layout (sidebar,
+   header, KPI cards, table rows) shimmering until the module has its data. The module removes #boot as before. ---------- */
+(function bootSkeleton() {
+  try {
+    const b = document.getElementById('boot');
+    const inModule = /\/(deposit-waiver|collection-center|vehicles|customers|rentals|traffic|users|payroll)\//.test(location.pathname);
+    if (!b || !inModule || b.dataset.skel) return;
+    let s = null; try { s = JSON.parse(sessionStorage.getItem(STORE_KEY) || localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { /* */ }
+    if (!s || !s.token) return;                       // signing in: keep the logo
+    let collapsed = false; try { collapsed = localStorage.getItem('dw_side') === 'collapsed'; } catch (e) { /* */ }
+    const bar = (w, h = 12, extra = '') => `<div class="skeleton" style="width:${w};height:${h}px;${extra}"></div>`;
+    b.dataset.skel = '1'; b.classList.add('boot-skel'); if (collapsed) b.classList.add('collapsed');
+    b.innerHTML = `<aside class="bs-side"><div class="bs-brand">${bar('34px', 34, 'border-radius:10px')}${bar('90px', 12)}</div>
+        ${Array.from({ length: 9 }, (_, i) => `<div class="bs-nav">${bar('18px', 18, 'border-radius:6px')}${bar(`${60 + (i * 23) % 70}px`, 10)}</div>`).join('')}</aside>
+      <main class="bs-main"><header class="bs-top">${bar('34px', 34, 'border-radius:10px')}<div>${bar('180px', 16)}${bar('260px', 10, 'margin-top:7px')}</div><span></span>${bar('220px', 34, 'border-radius:10px')}${bar('34px', 34, 'border-radius:10px')}</header>
+        <div class="bs-body"><div class="bs-kpis">${Array.from({ length: 4 }, () => `<div class="bs-card">${bar('40%', 10)}${bar('55%', 24, 'margin-top:12px')}${bar('70%', 9, 'margin-top:10px')}</div>`).join('')}</div>
+        <div class="bs-card bs-table">${bar('100%', 34, 'border-radius:10px')}${Array.from({ length: 9 }, () => bar('100%', 26, 'margin-top:10px')).join('')}</div></div></main>`;
+  } catch (e) { /* the logo stays */ }
+})();
 
 global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

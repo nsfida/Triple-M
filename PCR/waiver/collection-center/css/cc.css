@@ -1949,3 +1949,10 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .cc-root .dpr-pay.used.on { opacity: 1; }
 .cc-root .dpr-ch[hidden], .cc-root .dpr-rch[hidden] { display: none !important; }
 .cc-root .dpr-ch > .dpr-grid, .cc-root .dpr-rch > .dpr-grid { padding: 10px; border: 1px dashed var(--border); border-radius: 10px; background: var(--surface-2, transparent); }
+
+/* v89 · refunds skeleton */
+.cc-root .dpr-skel { display: grid; gap: 14px; padding: 4px 0; }
+.cc-root .dpr-sk-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.cc-root .dpr-sk-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+.cc-root .dpr-skel .sk-panel { margin-top: 4px; }
+@media (max-width: 760px) { .cc-root .dpr-sk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

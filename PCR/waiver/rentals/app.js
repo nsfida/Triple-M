@@ -111,7 +111,7 @@ async function route(force) {
     else if (v === 'calendar') { el.innerHTML = el.innerHTML || skel(); await renderCal(el); }
     else if (v === 'payments') { el.innerHTML = el.innerHTML || skel(); if (S.can.edit === undefined) await loadAgr().catch(() => {}); await renderPayIn(el); }
     else if (v === 'renewals') { el.innerHTML = el.innerHTML || skel(); if (S.can.edit === undefined) await loadAgr().catch(() => {}); await renderRenewals(el); }
-    else { if (!S.agr && can('ra.agreements')) await loadAgr(); renderSettings(el); }
+    else { if (!S.agr && can('ra.agreements')) { el.innerHTML = el.innerHTML || skel(); await loadAgr(); } renderSettings(el); }
   } catch (e) {
     el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(/not set up|Could not find/i.test(e.message) ? 'Run migrations/SQL_017.sql in Supabase (SQL Editor → paste → Run), then reload.' : e.message)}</p></div>`;
   }
@@ -306,7 +306,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=88', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=89', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself

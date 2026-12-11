@@ -1222,3 +1222,19 @@ a.hm-user:hover { border-color: var(--border-2); background: var(--surface-2); }
 .fv-other { display: grid; place-items: center; gap: 6px; padding: 40px; text-align: center; }
 .fv-other svg { width: 36px; height: 36px; color: var(--muted); }
 .fv-dl[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+
+/* v89 · start-up skeleton (replaces the logo splash for signed-in users) */
+.boot.boot-skel { display: grid; grid-template-columns: 248px 1fr; place-content: stretch; justify-items: stretch; gap: 0; }
+.boot.boot-skel.collapsed { grid-template-columns: 72px 1fr; }
+.boot-skel .bs-side { background: linear-gradient(180deg, var(--sidebar) 0%, var(--sidebar-2) 100%); padding: 16px 14px; display: flex; flex-direction: column; gap: 14px; }
+.boot-skel .bs-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.boot-skel .bs-nav { display: flex; align-items: center; gap: 10px; padding: 4px 6px; }
+.boot-skel.collapsed .bs-nav > :last-child, .boot-skel.collapsed .bs-brand > :last-child { display: none; }
+.boot-skel .bs-main { min-width: 0; display: flex; flex-direction: column; }
+.boot-skel .bs-top { display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.boot-skel .bs-top > span { flex: 1; }
+.boot-skel .bs-body { padding: 18px 22px; display: grid; gap: 14px; align-content: start; }
+.boot-skel .bs-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.boot-skel .bs-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 14px); padding: 16px; }
+.boot-skel .bs-side .skeleton { background: linear-gradient(90deg, rgba(255,255,255,.10) 25%, rgba(255,255,255,.22) 50%, rgba(255,255,255,.10) 75%); background-size: 200% 100%; }
+@media (max-width: 900px) { .boot.boot-skel { grid-template-columns: 1fr; } .boot-skel .bs-side { display: none; } .boot-skel .bs-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .boot-skel .bs-top > div:last-child { display: none; } }
