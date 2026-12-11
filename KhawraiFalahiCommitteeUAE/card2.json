@@ -1980,7 +1980,7 @@
     "Validity": "UAE VISA EXPIRY"
   },
   {
-    "name": "Rifat Kamal Said Kamal",
+    "name": "Rifat Kamal Syed Kamal",
     "Desg": "Committee Member",
     "CNo": "746-210-166",
     "BG": "N/A",
@@ -2237,7 +2237,7 @@
     "CNo": "746-210-187",
     "BG": "N/A",
     "mobile": "+971563490122",
-    "Status": "Active",
+    "Status": "Cancel",
     "Room": "Room - (-)",
     "Issue": "28-05-2025",
     "Authority": "001",
@@ -2600,6 +2600,54 @@
   "Status": "Active",
   "Room": "C/O Raj Zameer",
   "Issue": "20-Apr-2026",
+  "Authority": "001",
+  "Validity": "UAE VISA EXPIRY"
+},
+  {
+  "name": "Wahab Shah Muhammad Shah",
+  "Desg": "Committee Member",
+  "CNo": "746-210-218",
+  "BG": "B+",
+  "mobile": "+923161820940",
+  "Status": "Active",
+  "Room": "C/O Danish Khan 746-210-120",
+  "Issue": "10-May-2026",
+  "Authority": "001",
+  "Validity": "UAE VISA EXPIRY"
+},
+  {
+  "name": "Kiramat Shah Muhammad Shah",
+  "Desg": "Committee Member",
+  "CNo": "746-210-219",
+  "BG": "B+",
+  "mobile": "+‪971564382919‬",
+  "Status": "Active",
+  "Room": "C/O Danish Khan 746-210-120",
+  "Issue": "10-May-2026",
+  "Authority": "001",
+  "Validity": "UAE VISA EXPIRY"
+},
+  {
+  "name": "Zaib Ullah Alam Khan",
+  "Desg": "Committee Member",
+  "CNo": "746-210-220",
+  "BG": "O+",
+  "mobile": "+‪971558909413‬",
+  "Status": "Active",
+  "Room": "C/O Touqeer Ali 746-210-149",
+  "Issue": "11-Dec-2026",
+  "Authority": "001",
+  "Validity": "UAE VISA EXPIRY"
+},
+  {
+  "name": "Alam Zaib Alam Khan",
+  "Desg": "Committee Member",
+  "CNo": "746-210-221",
+  "BG": "O+",
+  "mobile": "+‪971552191480‬",
+  "Status": "Active",
+  "Room": "C/O Touqeer Ali 746-210-149",
+  "Issue": "11-Dec-2026",
   "Authority": "001",
   "Validity": "UAE VISA EXPIRY"
 }
