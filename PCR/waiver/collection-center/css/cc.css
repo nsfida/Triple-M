@@ -1943,3 +1943,9 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .cc-root .dpr-grid input[readonly] { background: var(--surface-2, var(--bg)); color: var(--text-2); cursor: default; }
 .cc-root .dpr-grid .sp-field { align-content: start; }
 .cc-root .dpr-grid .sp-field > .dpr-fieldmsg:empty { display: none; }
+
+/* v88 · deposit refunds: a payment already used by another refund */
+.cc-root .dpr-pay.used { border-style: dashed; opacity: .78; }
+.cc-root .dpr-pay.used.on { opacity: 1; }
+.cc-root .dpr-ch[hidden], .cc-root .dpr-rch[hidden] { display: none !important; }
+.cc-root .dpr-ch > .dpr-grid, .cc-root .dpr-rch > .dpr-grid { padding: 10px; border: 1px dashed var(--border); border-radius: 10px; background: var(--surface-2, transparent); }
