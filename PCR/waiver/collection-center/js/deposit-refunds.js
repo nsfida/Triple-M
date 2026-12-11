@@ -62,6 +62,7 @@ const waNumber = raw => {
 
 export const STAGES = [
   ['due', 'Due now', 'Closed 30+ days ago — check and approve'],
+  ['owes', 'Deduction more than 1K', 'Deductions over the limit (AED 1,000) — send the balance notice, reminders and a follow-up'],
   ['waiting', 'Not due yet', 'Closed, waiting for the 30 days'],
   ['held', 'Deposit held', 'Contract still open'],
   ['approved', 'Approved', 'Ready for the bank file'],
@@ -71,8 +72,8 @@ export const STAGES = [
   ['hold', 'On hold / no refund', 'Kept aside, nothing to refund, or not in Caryaati any more'],
   ['all', 'All', 'Every contract with a deposit']
 ];
-const STAGE_TONE = { due: 'amber', waiting: 'slate', held: 'blue', approved: 'violet', sent: 'indigo', refunded: 'green', done: 'teal', hold: 'rose', cancelled: 'slate', gone: 'slate' };
-const STAGE_LABEL = { due: 'Due now', waiting: 'Not due yet', held: 'Deposit held', approved: 'Approved', sent: 'Sent to bank', refunded: 'Refunded', done: 'Done', hold: 'On hold', no_refund: 'No refund', cancelled: 'Cancelled', gone: 'Not in Caryaati' };
+const STAGE_TONE = { owes: 'rose', due: 'amber', waiting: 'slate', held: 'blue', approved: 'violet', sent: 'indigo', refunded: 'green', done: 'teal', hold: 'rose', cancelled: 'slate', gone: 'slate' };
+const STAGE_LABEL = { owes: 'Deduction > 1K', due: 'Due now', waiting: 'Not due yet', held: 'Deposit held', approved: 'Approved', sent: 'Sent to bank', refunded: 'Refunded', done: 'Done', hold: 'On hold', no_refund: 'No refund', cancelled: 'Cancelled', gone: 'Not in Caryaati' };
 const DEDUCTION_PRESETS = ['Rent', 'Salik', 'Fines', 'Car Collection Charges', 'Less Fuel charges', 'Pickup / Delivery', 'Damage', 'Extra KM', 'Cleaning', 'Late return', 'Other'];
 
 export function createDepositRefunds(app) {
@@ -86,7 +87,10 @@ export function createDepositRefunds(app) {
   let loaded = false, loading = null, missing = false, loadError = '';
   let stage = 'due', table = null, currentId = null, panelMode = 'refund', helperOnline = null, lastInfo = null, lastReconcile = 0;
   const settings = () => ({ refund_after_days: 30, merchant_id: '713585314000', from_name: 'Premium Car Rentals DMCC', from_email: 'contact@pcr.ae',
-    cc: 'Premium Car Rentals (Accounts) <accounts@pcr.ae>; Premium Car Rentals (Billing Dept) <billing@pcr.ae>', signature: 'Accounts Department', ...(app.getRefundSettings() || {}) });
+    cc: 'Premium Car Rentals (Accounts) <accounts@pcr.ae>; Premium Car Rentals (Billing Dept) <billing@pcr.ae>', signature: 'Accounts Department',
+    big_deduction: 1000, owe_remind_days: 7, owe_follow_days: 7, ...(app.getRefundSettings() || {}) });
+  const bigLimit = () => Math.max(0, Number(settings().big_deduction) || 1000);
+  const kLabel = n => n % 1000 === 0 ? `${n / 1000}K` : money(n).replace(/\.00$/, '');
   const today = () => app.today();
   const quiet = async fn => { try { if (fn) await fn(); } catch (e) { /* the section is not available to this user */ } };
 
@@ -122,9 +126,25 @@ export function createDepositRefunds(app) {
     const cu = r.customer || {}, k = r.contract || {};
     r.c_email = r.email || cu.email || k.email || '';
     r.c_mobile = r.mobile || cu.whatsapp || cu.mobile || k.mobile || '';
+    r.ded_total = (Array.isArray(r.deductions) ? r.deductions : []).reduce((t, d) => t + num(d.amount), 0);
+    r.owed = Math.round(Math.max(r.ded_total - num(r.deposit_amount), 0) * 100) / 100;
+    r.owe = oweState(r, s);
     r.stage = stageOf(r);
     r.search = [r.contract_no, r.customer_name, r.vehicle, r.card_no, r.auth_code, r.c_email, r.c_mobile, r.batch_no, r.refund_arn, ...Object.values(r.pay_details || {}), ...Object.values(r.refund_details || {})].join(' ').toLowerCase();
     return r;
+  }
+  // balance messages already sent and the next one (notice → reminder after N days → final follow-up after N days)
+  function oweState(r, s) {
+    const mails = Array.isArray(r.owe_mails) ? r.owe_mails : [];
+    const last = k => mails.filter(m => m.kind === k).map(m => String(m.at)).sort().pop() || null;
+    const n = last('notice'), rm = last('reminder'), fu = last('followup');
+    const plus = (at, d) => addDays(String(at).slice(0, 10), Number(d) || 7);
+    let next = null, due = null;
+    if (!n) { next = 'notice'; due = today(); }
+    else if (r.owed > 0 && !rm) { next = 'reminder'; due = plus(n, s.owe_remind_days); }
+    else if (r.owed > 0 && !fu) { next = 'followup'; due = plus(rm, s.owe_follow_days); }
+    const lastMail = mails.slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).pop() || null;
+    return { mails, next, due, overdue: !!(next && due && due <= today()), last: lastMail };
   }
   function stageOf(r) {
     if (r.status === 'cancelled') return 'cancelled';
@@ -135,6 +155,7 @@ export function createDepositRefunds(app) {
     if (r.status === 'approved') return 'approved';
     if (!r.in_last_import) return 'gone';
     if (/open/i.test(r.caryaati_status) || !r.close_date) return 'held';
+    if (r.ded_total > bigLimit()) return 'owes';   // v90: deductions over the limit get their own tab, not "Due now"
     return r.days_to_due > 0 ? 'waiting' : 'due';
   }
   const inStage = (r, s) => s === 'all' ? r.stage !== 'cancelled' : s === 'hold' ? ['hold', 'gone', 'cancelled'].includes(r.stage) : r.stage === s;
@@ -184,11 +205,12 @@ export function createDepositRefunds(app) {
   function kpis() {
     const sum = list => list.reduce((s, r) => s + Number(r.refund_amount || 0), 0);
     const of = s => rows.filter(r => r.stage === s);
-    const card = (k, label, list, note, tone) => `<button type="button" class="dpr-kpi ${tone} ${stage === k ? 'on' : ''}" data-stage="${k}"><span>${label}</span><strong>${list.length}</strong><small>AED ${money(sum(list))}${note ? ` · ${note}` : ''}</small></button>`;
+    const card = (k, label, list, note, tone, total = null) => `<button type="button" class="dpr-kpi ${tone} ${stage === k ? 'on' : ''}" data-stage="${k}"><span>${label}</span><strong>${list.length}</strong><small>AED ${money(total ?? sum(list))}${note ? ` · ${note}` : ''}</small></button>`;
     const due = of('due');
     const soon = of('waiting').filter(r => r.days_to_due <= 7);
     return `<div class="dpr-kpis">
       ${card('due', 'Due now', due, due.length ? `${due.filter(r => r.days_to_due < -14).length} over 2 weeks late` : 'nothing waiting', 'amber')}
+      ${card('owes', `Deduction more than ${kLabel(bigLimit())}`, of('owes'), `owed · ${of('owes').filter(r => r.owe.overdue).length} message${of('owes').filter(r => r.owe.overdue).length === 1 ? '' : 's'} to send`, 'rose', of('owes').reduce((t, r) => t + r.owed, 0))}
       ${card('waiting', 'Not due yet', of('waiting'), `${soon.length} due within 7 days`, 'slate')}
       ${card('held', 'Deposits held', of('held'), 'open contracts', 'blue')}
       ${card('approved', 'Approved', of('approved'), 'for the bank file', 'violet')}
@@ -223,8 +245,8 @@ export function createDepositRefunds(app) {
         </div>
       </div>
       ${kpis()}
-      <div class="dpr-stages" role="tablist">${STAGES.map(([k, label, hint]) => `<button type="button" role="tab" class="dpr-stage ${stage === k ? 'on' : ''}" data-stage="${k}" title="${esc(hint)}">${label}<i>${counts[k]}</i></button>`).join('')}</div>
-      <p class="dpr-hint">${esc((STAGES.find(x => x[0] === stage) || [])[2] || '')}</p>
+      <div class="dpr-stages" role="tablist">${STAGES.map(([k, label, hint]) => k === 'owes' ? [k, `Deduction more than ${kLabel(bigLimit())}`, `Deductions over AED ${money(bigLimit())} — send the balance notice, reminders and a follow-up`] : [k, label, hint]).map(([k, label, hint]) => `<button type="button" role="tab" class="dpr-stage ${stage === k ? 'on' : ''}" data-stage="${k}" title="${esc(hint)}">${label}<i>${counts[k]}</i></button>`).join('')}</div>
+      <p class="dpr-hint">${esc(stage === 'owes' ? `Deductions over AED ${money(bigLimit())} — these are not in “Due now”. Send the balance notice, then a reminder after ${settings().owe_remind_days} days and a final follow-up ${settings().owe_follow_days} days later (Email & settings).` : (STAGES.find(x => x[0] === stage) || [])[2] || '')}</p>
       <div id="rfTable"></div>`;
     buildTable();
   }
@@ -243,9 +265,15 @@ export function createDepositRefunds(app) {
       const pd = r.pay_details || {};
       if (r.pay_channel === 'link') return `<span class="dpr-chip violet">Payment link</span>${pd.link_ref ? `<span class="dpr-sub dpr-mono">${esc(pd.link_ref)}</span>` : ''}`;
       if (r.pay_channel === 'cash') return `<span class="dpr-chip slate">Cash</span>${pd.receipt_no ? `<span class="dpr-sub">receipt ${esc(pd.receipt_no)}</span>` : ''}`;
-      if (r.pay_channel === 'bank') return `<span class="dpr-chip slate">Bank transfer</span>${pd.sender_account ? `<span class="dpr-sub dpr-mono">${esc(pd.sender_account)}</span>` : ''}`;
+      if (r.pay_channel === 'bank') return `<span class="dpr-chip slate">Bank transfer</span>${pd.transfer_ref || pd.sender_account ? `<span class="dpr-sub dpr-mono">${esc(pd.transfer_ref ? 'ref ' + pd.transfer_ref : pd.sender_account)}</span>` : ''}`;
       if (r.card_no) return `<span class="dpr-mono">${esc(r.card_no)}</span>${r.auth_code ? `<span class="dpr-sub">auth ${esc(r.auth_code)} · ${dmy(r.txn_date)}</span>` : ''}${cardOk(r.card_no) ? '' : '<span class="dpr-chip amber">first 6 digits missing</span>'}`;
       return '<span class="dpr-chip amber">not set</span>';
+    };
+    const oweCell = r => {
+      const o = r.owe, last = o.last ? `<span class="dpr-sub">${esc(OWE_KIND[o.last.kind])} ${o.last.via === 'whatsapp' ? 'WhatsApp' : '✉'} ${dmy(String(o.last.at).slice(0, 10))}</span>` : '';
+      if (!o.next) return `<span class="dpr-chip green">${r.owed > 0 ? 'all sent' : 'told'}</span>${last}`;
+      const d = diffDays(o.due, today());
+      return `<span class="dpr-chip ${o.overdue ? 'rose' : 'slate'}">${esc(OWE_KIND[o.next])} ${o.overdue ? (o.next === 'notice' ? 'to send' : d < 0 ? `due ${-d}d ago` : 'due today') : `on ${ddmm(o.due)}`}</span>${last}`;
     };
     const contactCell = r => `${r.customer ? `<span class="dpr-chip ${r.customer.matched_by === 'linked' ? 'teal' : 'blue'}" title="Customers Base">CB</span>` : ''}${r.c_email ? '<span class="dpr-ico" title="' + esc(r.c_email) + '">✉</span>' : '<span class="dpr-ico off" title="No email">✉</span>'}${r.c_mobile ? '<span class="dpr-ico" title="' + esc(r.c_mobile) + '">✆</span>' : '<span class="dpr-ico off" title="No mobile">✆</span>'}${r.emailed_at ? '<span class="dpr-chip green">emailed</span>' : ''}${r.whatsapp_at ? '<span class="dpr-chip green">WhatsApp</span>' : ''}`;
     const cols = [
@@ -259,6 +287,8 @@ export function createDepositRefunds(app) {
       { key: 'refund_amount', label: 'Refund', align: 'right', numeric: true, sum: true, html: r => `<b>${money(r.refund_amount)}</b>`, get: r => Number(r.refund_amount) },
       { key: 'card_no', label: 'Deposit paid with', html: payCell, get: r => r.pay_channel === 'card' || !r.pay_channel ? r.card_no : r.pay_channel },
       { key: 'contact', label: 'Customer contact', sortable: false, html: contactCell, get: r => [r.c_email, r.c_mobile].filter(Boolean).join(' ') },
+      ...(stage === 'owes' ? [{ key: 'owe_next', label: 'Balance messages', html: r => oweCell(r), sortGet: r => r.owe.next ? (r.owe.due || '') : '9999', get: r => r.owe.last ? `${OWE_KIND[r.owe.last.kind]} ${dmy(String(r.owe.last.at).slice(0, 10))}` : 'none sent' },
+        { key: 'owed', label: 'Customer owes', align: 'right', numeric: true, sum: true, html: r => r.owed ? `<b class="dpr-neg">${money(r.owed)}</b>` : '<span class="dpr-muted">—</span>', get: r => r.owed }] : []),
       { key: 'stage', label: 'Stage', html: r => `<span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage] || r.stage}</span>${r.refunded_at ? `<span class="dpr-sub">refunded ${dmy(r.refunded_at)}</span>` : ''}`, get: r => STAGE_LABEL[r.stage] }
     ];
     const bulkHtml = can.edit ? `${stage === 'due' || stage === 'all' ? '<button class="btn btn-xs btn-primary" data-bulk="approve">✓ Approve</button>' : ''}
@@ -267,7 +297,7 @@ export function createDepositRefunds(app) {
       <button class="btn btn-xs" data-bulk="hold">On hold</button>` : '';
     table = new DataTable(host, {
       title: 'Deposit refunds', exportName: `deposit_refunds_${stage}`, rowKey: r => r.id, selectable: can.edit, bulk: bulkHtml, pageSize: 50, psKey: 'rf_ps',
-      sort: stage === 'due' ? { key: 'due_date', dir: 'asc' } : stage === 'waiting' ? { key: 'due_date', dir: 'asc' } : { key: 'close_date', dir: 'desc' },
+      sort: stage === 'owes' ? { key: 'owe_next', dir: 'asc' } : stage === 'due' ? { key: 'due_date', dir: 'asc' } : stage === 'waiting' ? { key: 'due_date', dir: 'asc' } : { key: 'close_date', dir: 'desc' },
       columns: cols, onRowClick: r => open(r.id),
       emptyText: stage === 'due' ? 'No deposit is due for refund right now.' : 'Nothing here.'
     });
@@ -372,7 +402,7 @@ export function createDepositRefunds(app) {
         <dt>Customer</dt><dd>${esc(titleCase(r.customer_name))}${r.customer ? ' <span class="dpr-chip teal">Customers Base</span>' : ''}</dd>
         <dt>Rental</dt><dd>CN ${r.contract_no}${r.vehicle ? ` · ${esc(r.vehicle)}` : ''}${k.pickup_at ? ` · ${dmy(String(k.pickup_at).slice(0, 10))} – ${k.dropoff_at ? dmy(String(k.dropoff_at).slice(0, 10)) : 'open'}` : ''}</dd>
         <dt>Original transaction</dt><dd>${has ? `${r.txn_date ? dmy(String(r.txn_date).slice(0, 10)) : '—'} · ${HOW[r.pay_channel] || '—'} · <b>AED ${r.original_amount != null ? money(r.original_amount) : '—'}</b>` : '<span class="dpr-muted">not set yet</span>'}</dd>
-        ${(r.pay_channel || 'card') === 'card' ? `<dt>Card · auth code</dt><dd class="dpr-mono">${esc(r.card_no || '—')} · ${esc(r.auth_code || '—')}</dd>` : `<dt>${esc(HOW[r.pay_channel] || 'Payment')} details</dt><dd>${esc(detailsText(r.pay_details, PAY_FIELDS[r.pay_channel])) || '<span class="dpr-muted">not entered yet</span>'}</dd>`}
+        ${(r.pay_channel || 'card') === 'card' ? `<dt>Card · auth code</dt><dd class="dpr-mono">${esc(r.card_no || '—')} · ${esc(r.auth_code || '—')}</dd>` : `<dt>${esc(HOW[r.pay_channel] || 'Payment')} details</dt><dd>${esc(detailsText(r.pay_details, PAY_FIELDS[r.pay_channel], PAY_OLD[r.pay_channel])) || '<span class="dpr-muted">not entered yet</span>'}</dd>`}
         ${(() => { const l = info.linked || {}; const auths = [...new Set(l.auths || [])], arns = [...new Set(l.arns || [])], rrns = [...new Set(l.rrns || [])];
           return auths.length || arns.length || rrns.length ? `<dt>Bank details <small>(linked transaction, live)</small></dt><dd class="dpr-mono">${auths.length ? 'Auth ' + esc(auths.join(', ')) : ''}${arns.length ? `${auths.length ? ' · ' : ''}ARN ${esc(arns.join(', '))}` : ''}${rrns.length ? ` · RRN ${esc(rrns.join(', '))}` : ''}${r.auth_code && auths.length && !auths.includes(r.auth_code) ? ' <span class="dpr-chip amber">differs from the auth on this refund</span>' : ''}</dd>` : ''; })()}
         <dt>Refund</dt><dd><b>AED ${money(r.refund_amount)}</b> (deposit ${money(r.deposit_amount)}${Number(r.deductions_total) ? ` − deductions ${money(r.deductions_total)}` : ''})</dd>
@@ -384,16 +414,19 @@ export function createDepositRefunds(app) {
   const PAY_FIELDS = {
     cash: [['receipt_no', 'Receipt number', 'Caryaati / PRS receipt', false], ['received_by', 'Received by', 'staff who took the cash', false]],
     link: [['link_ref', 'Payment-link transaction ID', 'reference in the payment-link report', true], ['payer', 'Paid by (name / email)', 'as shown in the link report', false]],
-    bank: [['sender_name', 'Sender name', 'account holder who sent the money', false], ['sender_bank', 'Sender bank', '', false], ['sender_account', 'Sender IBAN / account', 'needed to send the refund back', true], ['transfer_ref', 'Transfer reference', 'from the bank statement', false]]
+    // v90: a bank transfer only needs the reference and the sender (Premium Car Rentals DMCC by default, can be changed);
+    // the amount is the "Amount paid" field. Older records keep showing what they had (PAY_OLD).
+    bank: [['transfer_ref', 'Reference number', 'from the bank statement', false], ['sender_name', 'Sender', '', false, 'Premium Car Rentals DMCC']]
   };
+  const PAY_OLD = { bank: [['sender_bank', 'Sender bank'], ['sender_account', 'Sender IBAN / account']] };
   const REFUND_FIELDS = {
     card: [['refund_auth', 'Refund auth code', '', false], ['refund_arn', 'ARN', '', false]],
     cash: [['paid_by', 'Paid by (staff)', 'who handed over the cash', false], ['handed_to', 'Handed to', 'customer or the person who collected it', false], ['voucher_no', 'Voucher / receipt number', '', false]],
     link: [['link_ref', 'Refund reference', 'from the payment-link provider', true]],
     bank: [['beneficiary', 'Beneficiary name', '', false], ['iban', 'IBAN / account', '', true], ['bank_name', 'Bank', '', false], ['transfer_ref', 'Transfer reference', '', false]]
   };
-  const fieldsHtml = (defs, vals, attr, editable) => defs.map(([k, label, hint, wide]) => `<label class="sp-field ${wide ? 'dpr-wide' : ''}"><span>${label}${hint ? ` <small>${hint}</small>` : ''}</span><input ${attr}="${k}" ${/iban|account|ref|_no/.test(k) ? 'class="dpr-mono"' : ''} value="${esc((vals || {})[k] || '')}" ${editable ? '' : 'disabled'}></label>`).join('');
-  const detailsText = (d, defs) => (defs || []).filter(([k]) => d && d[k]).map(([k, label]) => `${label}: ${d[k]}`).join(' · ');
+  const fieldsHtml = (defs, vals, attr, editable) => defs.map(([k, label, hint, wide, def]) => `<label class="sp-field ${wide ? 'dpr-wide' : ''}"><span>${label}${hint ? ` <small>${hint}</small>` : ''}</span><input ${attr}="${k}" ${/iban|account|ref|_no/.test(k) ? 'class="dpr-mono"' : ''} value="${esc((vals || {})[k] || (editable && def ? def : ''))}" ${editable ? '' : 'disabled'}></label>`).join('');
+  const detailsText = (d, defs, old) => [...(defs || []), ...(old || [])].filter(([k]) => d && d[k]).map(([k, label]) => `${label}: ${d[k]}`).join(' · ');
   // a payment already used by another refund (approved, sent to the bank, refunded): shown as such everywhere
   const LIVE = ['approved', 'requested', 'refunded', 'notified'];
   function payUsedBy(p, r) {
@@ -458,6 +491,7 @@ export function createDepositRefunds(app) {
     const editable = can.edit && !['done', 'cancelled'].includes(r.stage);
     const suggestBalance = Number(k.balance) > 0 && !draft.deductions.some(d => /balance|outstanding/i.test(d.label) || /^(cy_|caryaati)/.test(d.auto || ''));
     const stageNote = {
+      owes: `Deductions AED ${money(r.ded_total)} are more than AED ${money(bigLimit())}${r.owed > 0 ? ` — the customer owes AED ${money(r.owed)} after the deposit` : ''}. ${r.owe.next ? `Next: ${OWE_KIND[r.owe.next]}${r.owe.next === 'notice' ? '' : ` on ${dmy(r.owe.due)}`}.` : 'All balance messages were sent.'}`,
       due: `Due since ${dmy(r.due_date)} (${-r.days_to_due} day${r.days_to_due === -1 ? '' : 's'}). Check the payment and the deductions, then approve.`,
       waiting: `Due on ${dmy(r.due_date)} — in ${r.days_to_due} day${r.days_to_due === 1 ? '' : 's'}. You can prepare it now.`,
       held: 'The contract is still open in Caryaati. The deposit is held.',
@@ -518,6 +552,11 @@ export function createDepositRefunds(app) {
         </div>
       </section>
 
+      ${r.stage === 'owes' || (r.owe && r.owe.mails.length) ? `<section class="dpr-sec dpr-owe"><h4>Balance messages <small>deductions more than AED ${money(bigLimit())}</small></h4>
+        <div class="dpr-owe-sum"><span>Charges <b>AED ${money(r.ded_total)}</b></span><span>Deposit <b>AED ${money(r.deposit_amount)}</b></span><span>${r.owed > 0 ? `Customer owes <b class="dpr-neg">AED ${money(r.owed)}</b>` : `Refund <b>AED ${money(Math.max(num(r.deposit_amount) - r.ded_total, 0))}</b>`}</span></div>
+        ${r.owe.mails.length ? `<ul class="dpr-owe-list">${r.owe.mails.slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).map(m => `<li><span class="dpr-chip ${m.kind === 'followup' ? 'rose' : m.kind === 'reminder' ? 'amber' : 'blue'}">${esc(OWE_KIND[m.kind] || m.kind)}</span>${m.via === 'whatsapp' ? 'WhatsApp' : 'E-mail'}${m.to ? ` to ${esc(m.to)}` : ''} · ${esc(new Date(m.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))} · ${esc(m.by || '')}</li>`).join('')}</ul>` : '<p class="dpr-help">Nothing sent yet. Start with the balance notice.</p>'}
+        ${r.owe.next ? `<p class="dpr-help">Next: <b>${OWE_KIND[r.owe.next]}</b>${r.owe.next === 'notice' ? ' — now' : ` — ${r.owe.overdue ? 'due since' : 'on'} ${dmy(r.owe.due)}`}. Use “✉ Balance message” below; the e-mail opens in Outlook for you to check and send.</p>` : ''}
+      </section>` : ''}
       ${['sent', 'refunded', 'done', 'approved'].includes(r.stage) || r.refunded_at || bank.length ? `<section class="dpr-sec"><h4>4 · ${(r.pay_channel || 'card') === 'card' ? 'Bank refund <small>from the bank POS report (Received → Import → Refunds)</small>' : `Refund paid <small>${HOW[r.pay_channel] || ''} deposit — record how it was paid back</small>`}</h4>
         ${r.refunded_at && r.refund_amount_bank != null && Number(r.refund_amount_bank) < Number(r.refund_amount) - 0.005 ? `<div class="dpr-warn">The bank refunded <b>AED ${money(r.refund_amount_bank)}</b>, <b>AED ${money(Number(r.refund_amount) - Number(r.refund_amount_bank))}</b> less than the refund in this record (deposit ${money(r.deposit_amount)}${Number(r.deductions_total) ? ` − deductions ${money(r.deductions_total)}` : ''}). Add the deductions that explain it (section 2) and press Save before telling the customer — the email and WhatsApp list them.${editable ? ' <button type="button" class="sp-btn" data-rf="adddiff">+ Add the difference as a deduction</button>' : ''}</div>` : ''}
         ${r.refunded_at ? `<div class="dpr-okbox">Refunded <b>AED ${money(r.refund_amount_bank ?? r.refund_amount)}</b> on ${dmy(r.refunded_at)}${r.refund_details && r.refund_details.method ? ` · ${esc(HOW[r.refund_details.method] || r.refund_details.method)}${detailsText(r.refund_details, REFUND_FIELDS[r.refund_details.method]) ? ' · ' + esc(detailsText(r.refund_details, REFUND_FIELDS[r.refund_details.method])) : ''}` : ''}${r.refund_card ? ` · ${esc(r.refund_card)}` : ''}${r.refund_auth ? ` · auth ${esc(r.refund_auth)}` : ''}${r.refund_arn ? ` · ARN ${esc(r.refund_arn)}` : ''} <small>(${r.refund_source === 'bank_report' ? 'bank report' : 'entered by hand'})</small></div>` : ''}
@@ -526,7 +565,7 @@ export function createDepositRefunds(app) {
         ${!r.refunded_at && editable ? `<div class="dpr-grid dpr-manual">
           <label class="sp-field"><span>Refunded on</span><input id="rfRefDate" type="date" value="${today()}"></label>
           <label class="sp-field"><span>Refunded by</span><select id="rfRefHow">${[['card', 'Card (bank refund)'], ['cash', 'Cash'], ['bank', 'Bank transfer'], ['link', 'Payment-link refund']].map(([v, l]) => `<option value="${v}" ${(r.pay_channel || 'card') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-          ${Object.keys(REFUND_FIELDS).map(c => `<div class="dpr-wide dpr-rch" data-rch="${c}" ${(r.pay_channel || 'card') === c ? '' : 'hidden'}><div class="dpr-grid">${fieldsHtml(REFUND_FIELDS[c], c === 'bank' ? { beneficiary: (r.pay_details || {}).sender_name || r.customer_name || '', iban: (r.pay_details || {}).sender_account || '', bank_name: (r.pay_details || {}).sender_bank || '' } : {}, 'data-rd', true)}</div></div>`).join('')}
+          ${Object.keys(REFUND_FIELDS).map(c => `<div class="dpr-wide dpr-rch" data-rch="${c}" ${(r.pay_channel || 'card') === c ? '' : 'hidden'}><div class="dpr-grid">${fieldsHtml(REFUND_FIELDS[c], c === 'bank' ? { beneficiary: titleCase(r.customer_name || ''), iban: (r.pay_details || {}).sender_account || '', bank_name: (r.pay_details || {}).sender_bank || '' } : {}, 'data-rd', true)}</div></div>`).join('')}
           <div class="dpr-wide"><button type="button" class="sp-btn" data-rf="manualref">Mark refunded</button></div></div>` : ''}
       </section>` : ''}
 
@@ -542,15 +581,18 @@ export function createDepositRefunds(app) {
         ${['approved', 'requested'].includes(r.status) ? '<button data-status="open">Back to “due”</button>' : ''}
         ${can.delete ? '<hr><button data-status="cancelled" class="danger">Cancel this refund</button>' : ''}</div></div>` : ''}
       <span class="dpr-spacer"></span>
+      ${can.edit && (r.stage === 'owes' || (r.owe && r.owe.mails.length)) && !r.refunded_at ? `<div class="dpr-more dd" data-dd><button type="button" class="sp-btn ${r.owe.overdue ? 'sp-btn-warn' : ''}" data-rf="owemenu">✉ Balance message${r.owe.next ? ` · ${OWE_KIND[r.owe.next]}` : ''} ▾</button><div class="dd-menu dd-up">
+        ${['notice', 'reminder', 'followup'].map(k => `<button data-owe="${k}|email">${k === r.owe.next ? '● ' : ''}E-mail · ${OWE_KIND[k]}</button>`).join('')}<hr>
+        ${['notice', 'reminder', 'followup'].map(k => `<button data-owe="${k}|whatsapp">${k === r.owe.next ? '● ' : ''}WhatsApp · ${OWE_KIND[k]}</button>`).join('')}</div></div>` : ''}
       ${canNotify ? `<button type="button" class="sp-btn" data-rf="whatsapp">WhatsApp</button><button type="button" class="sp-btn" data-rf="email">✉ Email customer</button>` : ''}
       ${editable ? '<button type="button" class="sp-btn" data-rf="save">Save</button>' : ''}
-      ${editable && ['due', 'waiting', 'held', 'gone'].includes(r.stage) ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="approve">✓ Save &amp; approve</button>' : ''}
+      ${editable && ['due', 'owes', 'waiting', 'held', 'gone'].includes(r.stage) ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="approve">✓ Save &amp; approve</button>' : ''}
       ${editable && r.stage === 'approved' ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="bankfile1">⬇ Bank file</button>' : ''}`;
   }
   function paintDeductions(r, editable) {
     const box = panelBody.querySelector('#rfDeds');
     const total = draft.deductions.reduce((s, d) => s + num(d.amount), 0);
-    const autoNote = r.ded_source === 'auto' && draft.deductions.some(d => d.auto) ? `<div class="dpr-suggest dpr-auto">Filled in automatically from ${[...new Set(draft.deductions.filter(d => d.auto).map(d => /^(cy_|caryaati)/.test(d.auto) ? 'the Caryaati contract (Deposit Waiver)' : ({ salik: 'Salik Trips', fines: 'Traffic Fines' })[d.auto] || 'PRS'))].join(', ')}. Check them — change an amount, remove a line or add one before approving.</div>` : '';
+    const autoNote = r.ded_source === 'auto' && draft.deductions.some(d => d.auto) ? `<div class="dpr-suggest dpr-auto">Filled in automatically from ${[...new Set(draft.deductions.filter(d => d.auto).map(d => d.auto === 'cy_rest' && /Customers Base|contracts import/i.test(d.note || '') ? 'the Caryaati contracts import (Customers Base)' : /^(cy_|caryaati)/.test(d.auto) ? 'the Caryaati contract (Deposit Waiver)' : ({ salik: 'Salik Trips', fines: 'Traffic Fines' })[d.auto] || 'PRS'))].join(', ')}. Check them — change an amount, remove a line or add one before approving.</div>` : '';
     box.innerHTML = autoNote + (draft.deductions.length ? draft.deductions.map((d, i) => `<div class="dpr-ded ${d.auto ? 'is-auto' : ''}">
         <input data-dl="${i}" value="${esc(d.label)}" placeholder="What for" ${editable ? '' : 'disabled'} title="${d.auto ? 'Found automatically' : ''}">
         <input data-dn="${i}" value="${esc(d.note || '')}" placeholder="Note (optional)" title="${esc(d.note || '')}" ${editable ? '' : 'disabled'}>
@@ -605,7 +647,7 @@ export function createDepositRefunds(app) {
       if (!(patch.auth_code ?? r.auth_code)) return 'The auth code of the deposit payment is needed for the bank.';
       if (!(patch.txn_date ?? r.txn_date)) return 'The date of the deposit payment is needed for the bank.';
     }
-    if (forBank && channel === 'bank' && !((patch.pay_details ?? r.pay_details ?? {}).sender_account)) return 'Enter the IBAN / account the deposit came from — the refund is sent back to it.';
+    if (forBank && channel === 'bank' && !((patch.pay_details ?? r.pay_details ?? {}).transfer_ref)) return 'Enter the reference number of the bank transfer.';
     const orig = num(patch.original_amount ?? r.original_amount), deds = (patch.deductions ?? r.deductions ?? []).reduce((s, d) => s + num(d.amount), 0);
     const refund = Math.max(num(r.deposit_amount) - deds, 0);
     if (orig && refund > orig + 0.001) return `The refund (${money(refund)}) can not be more than the original transaction (${money(orig)}).`;
@@ -648,7 +690,7 @@ export function createDepositRefunds(app) {
         const pdSet = (k, val) => { const i = panelBody.querySelector(`.dpr-ch[data-ch="${p.how}"] [data-pd="${k}"]`); if (i && val && !i.value) i.value = val; };
         if (p.how === 'link') { pdSet('link_ref', p.ref || p.rrn || p.arn || ''); pdSet('payer', p.name || ''); }
         if (p.how === 'cash') pdSet('receipt_no', p.ref || '');
-        if (p.how === 'bank') { pdSet('transfer_ref', p.ref || ''); pdSet('sender_name', p.name || ''); }
+        if (p.how === 'bank') pdSet('transfer_ref', p.ref || '');
         panelBody.querySelector('#rfTxnDate').value = p.date || '';
         panelBody.querySelector('#rfCard').value = p.how === 'card' ? (p.card || '') : '';
         panelBody.querySelector('#rfAuth').value = p.how === 'card' ? (p.auth || '') : '';
@@ -840,24 +882,42 @@ export function createDepositRefunds(app) {
   }
 
   // ---- customer email (same layout as the Outlook email) -----------------------------------
-  function emailParts(r) {
+  // ---- customer e-mails (v90) ------------------------------------------------------------------
+  // One layout for every e-mail: grey page, white centred card (600px on desktop, full width on a phone), tables + inline
+  // styles so Outlook (desktop / web / mobile) and Gmail show it the same way.
+  //   refundMail(r)        "deposit refunded" — the wording follows how it was refunded (card / POS, payment link, cash, bank)
+  //   oweMail(r, kind)     deductions more than the limit: balance notice, reminder, final follow-up
+  const REFUND_NOTES = {
+    card: 'Please note that this is not a bank transfer but a POS refund issued to the same card it was originally paid with, which typically takes 01 to 02 working days to reflect in your account. In case you don’t receive the funds within this timeframe, kindly let us know so we can provide you the ARN#, which you can email to your bank to trace the transaction.',
+    link: 'This refund was made through our online payment-link provider, back to the same card you used to pay online. The time it takes to appear in your account depends on your bank. If you don’t see it after a few working days, kindly let us know and we will send you the refund reference to share with your bank.',
+    cash: 'This refund was paid to you in cash at our office. Please keep the receipt voucher for your records. If anything in this email is not correct, simply reply to it.',
+    bank: 'This refund was sent by bank transfer to the account you gave us. Depending on your bank, it can take a few working days to appear in your account. If it has not arrived, kindly let us know and we will send you the transfer confirmation.'
+  };
+  const OWE_TEXTS = {
+    notice: 'Thank you for renting with Premium Car Rentals. After rental contract {contract} was closed, the charges below came to more than your security deposit of AED {deposit}. Your deposit was used towards these charges and a balance of AED {amount} is still due.',
+    reminder: 'This is a friendly reminder that the balance of AED {amount} for rental contract {contract} is still unpaid. The details are below.',
+    followup: 'We have not yet received the balance of AED {amount} for rental contract {contract}, despite our earlier reminders. Please settle it as soon as possible, or contact us if you have any questions about these charges.'
+  };
+  const OWE_PAY = 'How to pay: reply to this email and we will send you a secure payment link, or pay at our office.';
+  const OWE_KIND = { notice: 'Balance notice', reminder: 'Reminder', followup: 'Final follow-up' };
+  const refundMethod = r => (r.refund_details && r.refund_details.method) || (r.refund_source === 'bank_report' ? 'card' : (r.pay_channel || 'card'));
+  const maskAcc = v => { const t = String(v || '').replace(/\s+/g, ''); return t.length > 4 ? `****${t.slice(-4)}` : t; };
+  const custLabel = l => String(l || '').replace(/^less\s+/i, '').replace(/\s*\((Caryaati|Deposit Waiver|Customers Base)\)\s*/gi, ' ').trim();
+  const fillText = (t, m) => String(t || '').replace(/\{(\w+)\}/g, (x, k) => (k in m ? m[k] : x));
+  function mailHtml(o) {
     const s = settings();
-    const name = String(r.customer_name || '').toUpperCase();
-    const subject = `Deposit Refund******Cno${r.contract_no} ${name}`;
-    const card = r.refund_card || (r.card_no ? r.card_no.replace(/X{6}/, 'XXX') : '');
-    const auth = r.auth_code || r.refund_auth || '';
-    const amount = money(r.refund_amount_bank ?? r.refund_amount);
-    const deds = (r.deductions || []).filter(d => num(d.amount));
-    const dedTotal = deds.reduce((s2, d) => s2 + num(d.amount), 0);
-    const refundedOn = dMonY(String(r.refunded_at || today()).slice(0, 10)).replace(/-/g, ' ');
-    const brand = /^4/.test(card) ? 'VISA' : /^(5[1-5]|2[2-7])/.test(card) ? 'Mastercard' : /^3[47]/.test(card) ? 'AMEX' : 'Card';
-    const last4 = last4Of(card);
-    // Card-style layout: grey page, white centred card (600px on desktop, full width on a phone).
-    // Tables + inline styles so Outlook (desktop / web / mobile) and Gmail show it the same way.
     const F = "font-family:'Segoe UI',Calibri,Arial,Helvetica,sans-serif;";
     const ink = '#1F2A44', soft = '#5B6476', line = '#E3E7EF', red = '#D7141A', green = '#0F8A4B';
     const row = (k, v, style = '') => `<tr><td style="${F}padding:7px 0;font-size:13px;color:${soft};border-bottom:1px solid ${line};">${k}</td><td align="right" style="${F}padding:7px 0;font-size:13px;color:${ink};border-bottom:1px solid ${line};${style}">${v}</td></tr>`;
-    const html = `<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="x-apple-disable-message-reformatting">
+    const rowsHtml = o.rows.map(x => x.last
+      ? `<tr><td style="${F}padding:7px 0;font-size:13px;color:${soft};">${x.k}</td><td align="right" style="${F}padding:7px 0;font-size:13px;color:${x.tone === 'red' ? red : green};font-weight:600;">${x.v}</td></tr>`
+      : row(x.k, x.v, x.tone === 'red' ? `color:${red};${x.big ? 'font-size:14px;' : ''}` : x.mono ? 'font-family:Consolas,Menlo,monospace;' : '')).join('');
+    // the first sentence of the note is highlighted (as in the card refund e-mail the team has been sending)
+    const note = String(o.note || '').trim(), cut = note.search(/[.!?](\s|$)/);
+    const noteHtml = !note ? '' : cut > 0
+      ? `<b><u><span style="background:#FFF200;">${esc(note.slice(0, cut + 1))}</span></u></b>${esc(note.slice(cut + 1))}`
+      : `<b><u><span style="background:#FFF200;">${esc(note)}</span></u></b>`;
+    return `<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="x-apple-disable-message-reformatting">
 <style>@media only screen and (max-width:620px){.pcr-card{width:100% !important;}.pcr-pad{padding-left:18px !important;padding-right:18px !important;}.pcr-amt{font-size:30px !important;}}</style></head>
 <body style="margin:0;padding:0;background:#EEF1F6;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#EEF1F6;"><tr><td align="center" style="padding:28px 10px;">
@@ -865,39 +925,25 @@ export function createDepositRefunds(app) {
 <table role="presentation" class="pcr-card" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background:#FFFFFF;border-radius:14px;border:1px solid ${line};">
 <tr><td class="pcr-pad" style="padding:28px 34px 6px 34px;"><img src="cid:pcrlogo" width="96" height="96" alt="Premium Car Rentals" style="display:block;width:96px;height:96px;border:0;border-radius:12px;"></td></tr>
 <tr><td class="pcr-pad" style="${F}padding:18px 34px 0 34px;color:${ink};">
-  <div style="font-size:14px;line-height:21px;">Dear ${esc(titleCase(r.customer_name) || 'Customer')},<br>Hope you are doing well.</div>
-  <div style="font-size:22px;line-height:28px;font-weight:600;margin-top:18px;">Deposit Refunded Successfully</div>
-  <div class="pcr-amt" style="font-size:34px;line-height:42px;font-weight:600;color:${ink};margin-top:6px;">AED ${esc(amount)}</div>
-  <div style="font-size:13px;color:${soft};margin-top:4px;">Reversed on <b style="color:${ink};">${esc(refundedOn)}</b> to your card</div>
-  <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:12px;"><tr><td style="${F}border:1px solid ${line};border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;color:${ink};">${esc(brand)}&nbsp;&nbsp;****${esc(last4)}</td></tr></table>
+  <div style="font-size:14px;line-height:21px;">Dear ${esc(o.name || 'Customer')},<br>Hope you are doing well.</div>
+  ${o.intro ? `<div style="font-size:14px;line-height:21px;margin-top:12px;">${esc(o.intro)}</div>` : ''}
+  <div style="font-size:22px;line-height:28px;font-weight:600;margin-top:18px;">${esc(o.title)}</div>
+  <div class="pcr-amt" style="font-size:34px;line-height:42px;font-weight:600;color:${o.amountTone === 'red' ? red : ink};margin-top:6px;">AED ${esc(o.amount)}</div>
+  ${o.sub ? `<div style="font-size:13px;color:${soft};margin-top:4px;">${o.sub}</div>` : ''}
+  ${o.chip ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:12px;"><tr><td style="${F}border:1px solid ${line};border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;color:${ink};">${esc(o.chip)}</td></tr></table>` : ''}
 </td></tr>
 <tr><td class="pcr-pad" style="padding:22px 34px 0 34px;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid ${line};border-radius:12px;">
-    <tr><td style="${F}background:#F5F7FB;border-radius:12px 12px 0 0;padding:13px 16px;font-size:14px;font-weight:600;color:${ink};border-bottom:1px solid ${line};">Premium Car Rentals · Deposit refund</td></tr>
-    <tr><td style="padding:6px 16px 10px 16px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-      ${row('Rental contract no.', esc(r.contract_no))}
-      ${r.vehicle ? row('Vehicle', esc(r.vehicle)) : ''}
-      ${row('Original transaction date', esc(dmy(String(r.txn_date || '').slice(0, 10)) || '—'))}
-      ${row('Card no.', esc(card || '—'), 'font-family:Consolas,Menlo,monospace;')}
-      ${row('Type', 'REFUNDS')}
-      ${row('Auth code', esc(auth || '—'), 'font-family:Consolas,Menlo,monospace;')}
-      ${row('Deposit', `AED ${esc(money(r.deposit_amount))}`)}
-      ${deds.map(d => row(`Less: ${esc(String(d.label).replace(/^less\s+/i, ""))}`, `AED ${esc(money(d.amount))}`, `color:${red};`)).join('')}
-      ${deds.length ? row('<b>Total deductions</b>', `<b>AED ${esc(money(dedTotal))}</b>`, `color:${red};`) : ''}
-      ${row('<b>Refund amount</b>', `<b>AED ${esc(amount)}</b>`, `color:${red};font-size:14px;`)}
-      <tr><td style="${F}padding:7px 0;font-size:13px;color:${soft};">Transaction status</td><td align="right" style="${F}padding:7px 0;font-size:13px;color:${green};font-weight:600;">Refunded</td></tr>
-    </table></td></tr>
+    <tr><td style="${F}background:#F5F7FB;border-radius:12px 12px 0 0;padding:13px 16px;font-size:14px;font-weight:600;color:${ink};border-bottom:1px solid ${line};">${esc(o.boxTitle)}</td></tr>
+    <tr><td style="padding:6px 16px 10px 16px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rowsHtml}</table></td></tr>
   </table>
 </td></tr>
-<tr><td class="pcr-pad" style="${F}padding:20px 34px 0 34px;font-size:13px;line-height:20px;color:${ink};">
-  <b>Note:</b> <b><u><span style="background:#FFF200;">Please note that this is not a bank transfer but a POS refund issue to the same card it was originaly paid, which typically takes 01 to 02 working days to reflect in your account.</span></u></b>
-  In case if you don’t receive the funds within this timeframe kindly let us know so we can provide you the <b style="color:${red};">ARN#</b> which needs to be emailed it your bank to trace the transaction.
-</td></tr>
-<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
+${note ? `<tr><td class="pcr-pad" style="${F}padding:20px 34px 0 34px;font-size:13px;line-height:20px;color:${ink};"><b>Note:</b> ${noteHtml}</td></tr>` : ''}
+${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="${F}background:#F5F7FB;border-radius:10px;padding:12px 14px;font-size:13px;line-height:19px;color:${ink};">
-    Please confirm once you have received the funds — simply reply to this email${s.from_email ? ` or write to <a href="mailto:${esc(s.from_email)}" style="color:#1F5FBF;font-weight:600;">${esc(s.from_email)}</a>` : ''}.
+    ${esc(o.ask)}${s.from_email ? ` You can also write to <a href="mailto:${esc(s.from_email)}" style="color:#1F5FBF;font-weight:600;">${esc(s.from_email)}</a>.` : ''}
   </td></tr></table>
-</td></tr>
+</td></tr>` : ''}
 <tr><td class="pcr-pad" style="${F}padding:20px 34px 28px 34px;font-size:13px;line-height:19px;color:${ink};">
   Thanks &amp; Regards,<br><b>${esc(s.signature || 'Accounts Department')}</b><br><span style="color:${soft};">${esc(s.from_name || '')}</span>
 </td></tr>
@@ -905,7 +951,93 @@ export function createDepositRefunds(app) {
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>
 </body></html>`;
-    return { subject, html, card, auth, amount, deds };
+  }
+  function refundFacts(r) {
+    const s = settings(), method = refundMethod(r), rd = r.refund_details || {}, pd = r.pay_details || {};
+    const card = r.refund_card || (r.card_no ? r.card_no.replace(/X{6}/, 'XXX') : '');
+    const auth = r.auth_code || r.refund_auth || '';
+    const amount = money(r.refund_amount_bank ?? r.refund_amount);
+    const deds = (r.deductions || []).filter(d => num(d.amount));
+    const dedTotal = deds.reduce((s2, d) => s2 + num(d.amount), 0);
+    const iso = String(r.refunded_at || today()).slice(0, 10), refundedOn = dMonY(iso).replace(/-/g, ' ');
+    const brand = /^4/.test(card) ? 'VISA' : /^(5[1-5]|2[2-7])/.test(card) ? 'Mastercard' : /^3[47]/.test(card) ? 'AMEX' : 'Card';
+    const note = (s[`note_${method}`] || '').trim() || REFUND_NOTES[method] || REFUND_NOTES.card;
+    return { s, method, rd, pd, card, auth, amount, deds, dedTotal, iso, refundedOn, brand, last4: last4Of(card), note };
+  }
+  function emailParts(r) {
+    const f = refundFacts(r), { method, rd, pd, card, auth, amount, deds, dedTotal, refundedOn } = f;
+    const name = String(r.customer_name || '').toUpperCase();
+    const rows = [{ k: 'Rental contract no.', v: esc(r.contract_no) }];
+    if (r.vehicle) rows.push({ k: 'Vehicle', v: esc(r.vehicle) });
+    let sub, chip = '';
+    if (method === 'card') {
+      sub = `Reversed on <b>${esc(refundedOn)}</b> to your card`; chip = `${f.brand}  ****${f.last4}`;
+      rows.push({ k: 'Original transaction date', v: esc(dmy(String(r.txn_date || '').slice(0, 10)) || '—') }, { k: 'Card no.', v: esc(card || '—'), mono: true },
+        { k: 'Type', v: 'REFUNDS' }, { k: 'Auth code', v: esc(auth || '—'), mono: true });
+    } else if (method === 'link') {
+      sub = `Refunded on <b>${esc(refundedOn)}</b> through the payment link, to the card you paid with online`;
+      rows.push({ k: 'Paid by', v: 'Online payment link' });
+      if (r.txn_date) rows.push({ k: 'Original payment date', v: esc(dmy(String(r.txn_date).slice(0, 10))) });
+      if (pd.link_ref) rows.push({ k: 'Payment reference', v: esc(pd.link_ref), mono: true });
+      if (rd.link_ref) rows.push({ k: 'Refund reference', v: esc(rd.link_ref), mono: true });
+    } else if (method === 'cash') {
+      sub = `Paid to you in cash on <b>${esc(refundedOn)}</b>`;
+      rows.push({ k: 'Refunded by', v: 'Cash' });
+      if (rd.handed_to) rows.push({ k: 'Handed to', v: esc(rd.handed_to) });
+      if (rd.voucher_no) rows.push({ k: 'Voucher / receipt no.', v: esc(rd.voucher_no), mono: true });
+    } else {
+      sub = `Sent by bank transfer on <b>${esc(refundedOn)}</b>`; chip = rd.iban ? `Account ${maskAcc(rd.iban)}` : '';
+      rows.push({ k: 'Refunded by', v: 'Bank transfer' });
+      if (rd.beneficiary) rows.push({ k: 'Beneficiary', v: esc(rd.beneficiary) });
+      if (rd.bank_name) rows.push({ k: 'Bank', v: esc(rd.bank_name) });
+      if (rd.iban) rows.push({ k: 'Account / IBAN', v: esc(maskAcc(rd.iban)), mono: true });
+      if (rd.transfer_ref) rows.push({ k: 'Transfer reference', v: esc(rd.transfer_ref), mono: true });
+    }
+    rows.push({ k: 'Deposit', v: `AED ${esc(money(r.deposit_amount))}` });
+    deds.forEach(d => rows.push({ k: `Less: ${esc(custLabel(d.label))}`, v: `AED ${esc(money(d.amount))}`, tone: 'red' }));
+    if (deds.length) rows.push({ k: '<b>Total deductions</b>', v: `<b>AED ${esc(money(dedTotal))}</b>`, tone: 'red' });
+    rows.push({ k: '<b>Refund amount</b>', v: `<b>AED ${esc(amount)}</b>`, tone: 'red', big: true });
+    rows.push({ k: 'Transaction status', v: 'Refunded', last: true });
+    const html = mailHtml({ name: titleCase(r.customer_name), title: 'Deposit Refunded Successfully', amount, sub, chip, boxTitle: 'Premium Car Rentals · Deposit refund',
+      rows, note: f.note, ask: method === 'cash' ? '' : 'Please confirm once you have received the funds — simply reply to this email.' });
+    return { subject: `Deposit Refund******Cno${r.contract_no} ${name}`, html, card, auth, amount, deds, method };
+  }
+  // ---- deductions more than the limit: what the customer owes ----
+  function oweFacts(r) {
+    const s = settings(), deds = (r.deductions || []).filter(d => num(d.amount));
+    const dedTotal = deds.reduce((t, d) => t + num(d.amount), 0), deposit = num(r.deposit_amount);
+    const owed = Math.round(Math.max(dedTotal - deposit, 0) * 100) / 100, refund = Math.round(Math.max(deposit - dedTotal, 0) * 100) / 100;
+    return { s, deds, dedTotal, deposit, owed, refund, map: { contract: r.contract_no, amount: money(owed), deposit: money(deposit), deductions: money(dedTotal), refund: money(refund), vehicle: r.vehicle || '' } };
+  }
+  function oweMail(r, kind) {
+    const f = oweFacts(r), { s, deds, dedTotal, deposit, owed, refund } = f;
+    const name = String(r.customer_name || '').toUpperCase();
+    const intro = owed > 0 ? fillText((s[`owe_${kind}_text`] || '').trim() || OWE_TEXTS[kind], f.map)
+      : `After rental contract ${r.contract_no} was closed, the charges below were deducted from your security deposit of AED ${money(deposit)}. The remaining AED ${money(refund)} will be refunded to you.`;
+    const rows = [{ k: 'Rental contract no.', v: esc(r.contract_no) }];
+    if (r.vehicle) rows.push({ k: 'Vehicle', v: esc(r.vehicle) });
+    if (r.open_date || r.close_date) rows.push({ k: 'Rental period', v: `${esc(dmy(r.open_date) || '—')} – ${esc(dmy(r.close_date) || '—')}` });
+    deds.forEach(d => rows.push({ k: esc(custLabel(d.label)), v: `AED ${esc(money(d.amount))}` }));
+    rows.push({ k: '<b>Total charges</b>', v: `<b>AED ${esc(money(dedTotal))}</b>` });
+    rows.push({ k: 'Less: security deposit', v: `AED ${esc(money(Math.min(deposit, dedTotal)))}` });
+    rows.push(owed > 0 ? { k: '<b>Balance due</b>', v: `<b>AED ${esc(money(owed))}</b>`, tone: 'red', big: true } : { k: '<b>Refund to you</b>', v: `<b>AED ${esc(money(refund))}</b>`, big: true });
+    rows.push(owed > 0 ? { k: 'Payment status', v: 'Unpaid', last: true, tone: 'red' } : { k: 'Status', v: 'Refund pending', last: true });
+    const title = owed <= 0 ? 'Deductions from your security deposit' : kind === 'notice' ? 'Outstanding balance on your rental' : kind === 'reminder' ? 'Payment reminder' : 'Final reminder';
+    const pre = owed <= 0 ? 'Security deposit' : kind === 'notice' ? 'Outstanding balance' : kind === 'reminder' ? 'Reminder: outstanding balance' : 'Final reminder: outstanding balance';
+    const html = mailHtml({ name: titleCase(r.customer_name), intro, title, amount: money(owed > 0 ? owed : dedTotal), amountTone: owed > 0 ? 'red' : '',
+      sub: owed > 0 ? `Balance after your security deposit of AED ${esc(money(deposit))}` : `Deducted from your security deposit of AED ${esc(money(deposit))}`,
+      boxTitle: 'Premium Car Rentals · Rental charges', rows,
+      note: owed > 0 ? ((s.owe_pay_text || '').trim() || OWE_PAY) : '',
+      ask: owed > 0 ? 'If you have already paid, please reply with the payment details so we can update our records.' : 'If you have any questions about these charges, simply reply to this email.' });
+    return { subject: `${pre}******Cno${r.contract_no} ${name}`, html, owed, refund, dedTotal, deds, deposit };
+  }
+  function oweWhatsapp(r, kind) {
+    const f = oweFacts(r), first = titleCase(String(r.customer_name || '').split(' ')[0]);
+    const intro = f.owed > 0 ? fillText((f.s[`owe_${kind}_text`] || '').trim() || OWE_TEXTS[kind], f.map).replace(/AED ([\d,.]+)/, '*AED $1*')
+      : `After rental contract *${r.contract_no}* was closed, the charges below were deducted from your security deposit of AED ${money(f.deposit)}. The remaining *AED ${money(f.refund)}* will be refunded to you.`;
+    return [`Dear ${first || 'Customer'},`, '', intro, '', ...f.deds.map(d => `• ${custLabel(d.label)}: AED ${money(d.amount)}`), `Total charges: AED ${money(f.dedTotal)}`,
+      `Less security deposit: AED ${money(Math.min(f.deposit, f.dedTotal))}`, f.owed > 0 ? `*Balance due: AED ${money(f.owed)}*` : `*Refund to you: AED ${money(f.refund)}*`,
+      ...(f.owed > 0 ? ['', (f.s.owe_pay_text || '').trim() || OWE_PAY] : []), '', `${f.s.signature} – ${f.s.from_name}`].join('\n');
   }
   const b64 = text => { const bytes = typeof text === 'string' ? new TextEncoder().encode(text) : new Uint8Array(text); let bin = ''; for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]); return btoa(bin).replace(/.{76}/g, '$&\r\n'); };
   const mimeWord = text => /^[\x20-\x7e]*$/.test(text) ? text : `=?UTF-8?B?${b64(text).replace(/\r\n/g, '')}?=`;
@@ -916,9 +1048,9 @@ export function createDepositRefunds(app) {
     return logoB64;
   }
   // .eml: the HTML plus the PCR logo as an inline picture (cid:pcrlogo), so Outlook shows it without "download pictures"
-  async function buildEml(r, to) {
+  async function buildEml(r, to, parts = null) {
     const s = settings();
-    const { subject, html } = emailParts(r);
+    const { subject, html } = parts || emailParts(r);
     const img = await logo();
     const boundary = `pcr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     // no From header: Outlook opens the draft in the signed-in user's own account (each team member sends as themselves)
@@ -966,25 +1098,51 @@ export function createDepositRefunds(app) {
     } catch (e) { app.showToast(e.message, true); }
   }
   function whatsappText(r) {
-    const { card, auth, amount, deds } = emailParts(r);
+    const { card, auth, amount, deds, method } = emailParts(r), f = refundFacts(r), rd = f.rd, pd = f.pd;
     const first = titleCase(String(r.customer_name || '').split(' ')[0]);
-    return [
-      `Dear ${first || 'Customer'},`,
-      '',
-      `Your deposit for rental contract *${r.contract_no}* has been refunded on *${dMonY(String(r.refunded_at || today()).slice(0, 10))}*.`,
-      '',
-      `• Amount: *AED ${amount}*`,
-      `• Card: ${card || '—'}`,
-      `• Original payment: ${ddmm(String(r.txn_date || '').slice(0, 10)) || '—'}`,
-      `• Auth code: ${auth || '—'}`,
-      ...(deds.length ? ['', '*Deductions:*', ...deds.map(d => `• ${d.label}: AED ${money(d.amount)}`), `Total: AED ${money(deds.reduce((s, d) => s + num(d.amount), 0))}`] : []),
-      '',
-      'This is a POS refund to the same card you paid with (not a bank transfer). It usually shows in your account within 1–2 working days. If you do not receive it, let us know and we will send you the ARN for your bank.',
-      '',
-      'Please confirm once you have received the funds.',
-      '',
-      `${settings().signature} – ${settings().from_name}`
-    ].join('\n');
+    const on = dMonY(String(r.refunded_at || today()).slice(0, 10));
+    const how = {
+      card: [`Your deposit for rental contract *${r.contract_no}* has been refunded to your card on *${on}*.`, '', `• Amount: *AED ${amount}*`, `• Card: ${card || '—'}`,
+        `• Original payment: ${ddmm(String(r.txn_date || '').slice(0, 10)) || '—'}`, `• Auth code: ${auth || '—'}`],
+      link: [`Your deposit for rental contract *${r.contract_no}* has been refunded through the payment link on *${on}*, to the card you paid with online.`, '', `• Amount: *AED ${amount}*`,
+        ...(pd.link_ref ? [`• Payment reference: ${pd.link_ref}`] : []), ...(rd.link_ref ? [`• Refund reference: ${rd.link_ref}`] : [])],
+      cash: [`Your deposit for rental contract *${r.contract_no}* was refunded to you in cash on *${on}*.`, '', `• Amount: *AED ${amount}*`,
+        ...(rd.handed_to ? [`• Handed to: ${rd.handed_to}`] : []), ...(rd.voucher_no ? [`• Voucher / receipt: ${rd.voucher_no}`] : [])],
+      bank: [`Your deposit for rental contract *${r.contract_no}* was sent to you by bank transfer on *${on}*.`, '', `• Amount: *AED ${amount}*`,
+        ...(rd.beneficiary ? [`• Beneficiary: ${rd.beneficiary}`] : []), ...(rd.iban ? [`• Account: ${maskAcc(rd.iban)}`] : []), ...(rd.transfer_ref ? [`• Transfer reference: ${rd.transfer_ref}`] : [])]
+    }[method] || [];
+    return [`Dear ${first || 'Customer'},`, '', ...how,
+      ...(deds.length ? ['', '*Deductions:*', ...deds.map(d => `• ${custLabel(d.label)}: AED ${money(d.amount)}`), `Total: AED ${money(deds.reduce((s, d) => s + num(d.amount), 0))}`] : []),
+      '', f.note, ...(method === 'cash' ? [] : ['', 'Please confirm once you have received the funds.']), '', `${settings().signature} – ${settings().from_name}`].join('\n');
+  }
+  // ---- balance messages for deductions more than the limit (notice → reminder → final follow-up) ----
+  async function sendOwe(r, kind, via) {
+    const patch = readForm(r);
+    if (patch.deductions) { try { r = await save(r.id, { deductions: patch.deductions }, 'updated', 'Deductions updated before writing to the customer'); } catch (e) { app.showToast(e.message, true); return; } }
+    r = byId(r.id) || r;
+    let to = '';
+    if (via === 'email') {
+      to = (panelBody.querySelector('#rfEmail')?.value || '').trim() || r.c_email;
+      if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { app.showToast('Enter the customer’s email address first (section 3).', true); panelBody.querySelector('#rfEmail')?.focus(); return; }
+      if (to !== r.c_email && can.edit) { try { r = await save(r.id, { email: to }); } catch (e) { /* keep going */ } }
+      const parts = oweMail(r, kind), eml = await buildEml(r, to, parts);
+      const name = `${OWE_KIND[kind]} Cno${r.contract_no} ${r.customer_name}`.slice(0, 80);
+      let opened = false;
+      try { const res = await fetch(`http://127.0.0.1:8765/open?name=${encodeURIComponent(name)}`, { method: 'POST', body: new Blob([eml], { type: 'message/rfc822' }) }); opened = res.ok; } catch (e) { opened = false; }
+      if (!opened) {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([eml], { type: 'message/rfc822' })); a.download = `${name}.eml`; document.body.appendChild(a); a.click(); a.remove();
+        app.showToast('The email was downloaded (.eml) — open it to send from Outlook.');
+      } else app.showToast('The email is open in Outlook — check it and press Send.');
+    } else {
+      const number = waNumber((panelBody.querySelector('#rfMobile')?.value || '').trim() || r.c_mobile);
+      to = number ? '+' + number : '';
+      window.open(`https://wa.me/${number}?text=${encodeURIComponent(oweWhatsapp(r, kind))}`, '_blank', 'noopener');
+    }
+    try {
+      const saved = replaceRow(await app.call('cc_refund_owe_mail', { p_id: r.id, p_kind: kind, p_via: via, p_to: to }));
+      if (currentId === r.id) { renderRefund(saved); loadHistory(r.id); }
+      render();
+    } catch (e) { app.showToast(/cc_refund_owe_mail|Could not find/i.test(e.message) ? 'Opened, but not recorded: run migrations/SQL_062.sql in Supabase.' : e.message, true); }
   }
   async function whatsappCustomer(r) {
     r = await readyToNotify(r); if (!r) return;
@@ -1017,6 +1175,22 @@ export function createDepositRefunds(app) {
         <label class="sp-field"><span>Contact address shown in the email text (the email itself is sent from your own Outlook account)</span><input id="rfsFrom" type="email" value="${esc(s.from_email)}"></label>
         <label class="sp-field dpr-wide"><span>Cc (separate with ;)</span><input id="rfsCc" value="${esc(s.cc)}"></label>
         <label class="sp-field dpr-wide"><span>Signature</span><input id="rfsSig" value="${esc(s.signature)}"></label>
+      </div></section>
+      <section class="dpr-sec"><h4>Refund e-mail · note per refund method <small>empty = the standard wording (shown in grey); the first sentence is highlighted</small></h4><div class="dpr-grid">
+        <label class="sp-field dpr-wide"><span>Card (POS refund)</span><textarea id="rfsNoteCard" rows="3" placeholder="${esc(REFUND_NOTES.card)}">${esc(s.note_card || '')}</textarea></label>
+        <label class="sp-field dpr-wide"><span>Payment link</span><textarea id="rfsNoteLink" rows="3" placeholder="${esc(REFUND_NOTES.link)}">${esc(s.note_link || '')}</textarea></label>
+        <label class="sp-field dpr-wide"><span>Cash</span><textarea id="rfsNoteCash" rows="3" placeholder="${esc(REFUND_NOTES.cash)}">${esc(s.note_cash || '')}</textarea></label>
+        <label class="sp-field dpr-wide"><span>Bank transfer</span><textarea id="rfsNoteBank" rows="3" placeholder="${esc(REFUND_NOTES.bank)}">${esc(s.note_bank || '')}</textarea></label>
+      </div></section>
+      <section class="dpr-sec"><h4>Deductions more than the limit <small>own tab, balance notice → reminder → final follow-up</small></h4><div class="dpr-grid">
+        <label class="sp-field"><span>Limit (AED) — deductions above it leave “Due now”</span><input id="rfsBig" type="number" min="0" step="100" value="${esc(s.big_deduction)}"></label>
+        <label class="sp-field"><span>Reminder after the notice (days)</span><input id="rfsRemind" type="number" min="1" max="90" value="${esc(s.owe_remind_days)}"></label>
+        <label class="sp-field"><span>Final follow-up after the reminder (days)</span><input id="rfsFollow" type="number" min="1" max="90" value="${esc(s.owe_follow_days)}"></label>
+        <p class="dpr-help dpr-wide">In the texts you can use {contract}, {amount} (balance due), {deposit}, {deductions} and {vehicle}. Empty = the standard wording.</p>
+        <label class="sp-field dpr-wide"><span>Balance notice — opening text</span><textarea id="rfsOweNotice" rows="3" placeholder="${esc(OWE_TEXTS.notice)}">${esc(s.owe_notice_text || '')}</textarea></label>
+        <label class="sp-field dpr-wide"><span>Reminder — opening text</span><textarea id="rfsOweReminder" rows="3" placeholder="${esc(OWE_TEXTS.reminder)}">${esc(s.owe_reminder_text || '')}</textarea></label>
+        <label class="sp-field dpr-wide"><span>Final follow-up — opening text</span><textarea id="rfsOweFollow" rows="3" placeholder="${esc(OWE_TEXTS.followup)}">${esc(s.owe_followup_text || '')}</textarea></label>
+        <label class="sp-field dpr-wide"><span>How to pay (shown as the note)</span><textarea id="rfsOwePay" rows="2" placeholder="${esc(OWE_PAY)}">${esc(s.owe_pay_text || '')}</textarea></label>
       </div>${app.canSettings() ? '' : '<p class="dpr-help">Only users who can change Collection Center settings can save these.</p>'}</section>`;
     panelFoot.innerHTML = `<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button>${app.canSettings() ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="savesettings">Save settings</button>' : ''}`;
     if (!panel.open) panel.showModal();
@@ -1031,7 +1205,10 @@ export function createDepositRefunds(app) {
   }
   async function saveSettings() {
     const v = id => panelBody.querySelector(id).value.trim();
-    const next = { ...settings(), refund_after_days: Math.max(0, Number(v('#rfsDays')) || 30), merchant_id: onlyDigits(v('#rfsMid')), from_name: v('#rfsFromName'), from_email: v('#rfsFrom'), cc: v('#rfsCc'), signature: v('#rfsSig') };
+    const next = { ...settings(), refund_after_days: Math.max(0, Number(v('#rfsDays')) || 30), merchant_id: onlyDigits(v('#rfsMid')), from_name: v('#rfsFromName'), from_email: v('#rfsFrom'), cc: v('#rfsCc'), signature: v('#rfsSig'),
+      note_card: v('#rfsNoteCard'), note_link: v('#rfsNoteLink'), note_cash: v('#rfsNoteCash'), note_bank: v('#rfsNoteBank'),
+      big_deduction: Math.max(0, Number(v('#rfsBig')) || 1000), owe_remind_days: Math.min(90, Math.max(1, Number(v('#rfsRemind')) || 7)), owe_follow_days: Math.min(90, Math.max(1, Number(v('#rfsFollow')) || 7)),
+      owe_notice_text: v('#rfsOweNotice'), owe_reminder_text: v('#rfsOweReminder'), owe_followup_text: v('#rfsOweFollow'), owe_pay_text: v('#rfsOwePay') };
     if (next.merchant_id && next.merchant_id.length !== 12) { app.showToast('The Merchant ID must be 12 digits.', true); return; }
     try { await app.saveRefundSettings(next); rows = rows.map(enrich); app.showToast('Refund settings saved.'); panel.close(); render(); }
     catch (e) { app.showToast(e.message, true); }
@@ -1052,9 +1229,11 @@ export function createDepositRefunds(app) {
     const st = event.target.closest('[data-status]');
     if (st) { event.target.closest('.dd')?.classList.remove('open'); setStatus(st.dataset.status); return; }
     if (event.target.closest('[data-close-panel]')) { panel.close(); return; }
+    const ow = event.target.closest('[data-owe]');
+    if (ow) { event.target.closest('.dd')?.classList.remove('open'); const r = byId(currentId); const [k, via] = ow.dataset.owe.split('|'); if (r) sendOwe(r, k, via); return; }
     const a = event.target.closest('[data-rf]')?.dataset.rf;
     if (!a) return;
-    if (a === 'moremenu') { event.target.closest('.dd')?.classList.toggle('open'); return; }
+    if (a === 'moremenu' || a === 'owemenu') { panelFoot.querySelectorAll('.dd.open').forEach(d => { if (d !== event.target.closest('.dd')) d.classList.remove('open'); }); event.target.closest('.dd')?.classList.toggle('open'); return; }
     if (a === 'downloadbank') downloadBankFile();
     else if (a === 'confirmmatch') confirmMatch();
     else if (a === 'savesettings') saveSettings();

@@ -7,7 +7,8 @@
    First scan: name → registration request (an administrator approves it and chooses the employee).
    Approved: Check In / Check Out — the phone's GPS position is required and checked in the database
    (distance to the office, accuracy, age of the reading); the time is the server's.
-   Database functions: pub_att_hello, pub_att_register, pub_att_mark (migrations/SQL_054.sql).
+   Database functions: pub_att_hello, pub_att_register, pub_att_mark (migrations/SQL_054.sql; v90 SQL_062: check-out away
+   from the office is recorded, flagged and waits for an administrator's approval).
    ===================================================================== */
 (function (global) {
 'use strict';
@@ -16,7 +17,9 @@ const box = document.getElementById('atBody'), clock = document.getElementById('
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const SK = 'pcr_att_q', DK = 'pcr_att_dev';
 let qr = (/[#&]q=([0-9a-f]{48})/.exec(location.hash) || [])[1] || '';
-try { if (qr) sessionStorage.setItem(SK, qr); else qr = sessionStorage.getItem(SK) || ''; } catch (e) { /* private mode */ }
+// v90: the key is also kept on this phone, so the page opens again later from anywhere (e.g. a driver checking out on
+// a delivery) without scanning. Check-in is still only accepted at the office (the location is checked by the database).
+try { if (qr) { sessionStorage.setItem(SK, qr); localStorage.setItem(SK, qr); } else qr = sessionStorage.getItem(SK) || localStorage.getItem(SK) || ''; } catch (e) { /* private mode */ }
 if (location.hash) history.replaceState(null, '', location.pathname);
 let skew = 0;   // server − phone clock (ms), only for the clock shown on the page
 
@@ -63,7 +66,7 @@ async function start() {
   if (!qr) return fail('Scan the office QR code', 'Open this page by scanning the attendance QR code at the office entrance with your phone camera.');
   const key = await deviceKey(false);
   let d; try { d = await call('pub_att_hello', { p_qr: qr, p_token: key || '' }); } catch (e) { return fail('Something went wrong', e.message); }
-  if (!d || !d.ok) { try { sessionStorage.removeItem(SK); } catch (e) { /* */ } return fail('This QR code is not valid', 'It may have been replaced. Please scan the current QR code at the office.'); }
+  if (!d || !d.ok) { try { sessionStorage.removeItem(SK); localStorage.removeItem(SK); } catch (e) { /* */ } return fail('This QR code is not valid', 'It may have been replaced. Please scan the current QR code at the office.'); }
   if (d.server_time) skew = new Date(d.server_time + '+04:00').getTime() - Date.now();
   if (d.state === 'approved') return approved(d, key);
   if (d.state === 'pending') return box.innerHTML = `<div class="at-msg"><div class="at-ico wait">⏳</div><h1>Waiting for approval</h1><p>Your registration request${d.name ? ` as <b>${esc(d.name)}</b>` : ''} was sent. Once the administrator approves this phone, scan the QR code again to check in.</p><button class="at-btn" id="atAgain">Check again</button></div>`, document.getElementById('atAgain').onclick = start;
@@ -95,11 +98,11 @@ function register(state) {
 function approved(d, key) {
   const t = d.today || {}, inAt = t.in_at, outAt = t.out_at;
   box.innerHTML = `<div class="at-who"><span class="at-av">${esc((d.name || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join(''))}</span><div><b>${esc(d.name)}</b><small>${esc(d.emp_uid || '')}</small></div></div>
-    <div class="at-today"><div class="${inAt ? 'done' : ''}"><small>Check in</small><b>${inAt ? tm(inAt) : '—'}</b></div><div class="${outAt ? 'done' : ''}"><small>Check out</small><b>${outAt ? tm(outAt) : '—'}</b></div></div>
+    <div class="at-today"><div class="${inAt ? 'done' : ''}"><small>Check in</small><b>${inAt ? tm(inAt) : '—'}</b></div><div class="${outAt ? 'done' : ''}"><small>Check out</small><b>${outAt ? tm(outAt) : '—'}</b>${outAt && t.out_review === 'pending' ? '<i class="at-pend">⚠ outside the office · waiting for approval</i>' : ''}</div></div>
     <div class="at-acts"><button class="at-big in" data-k="in" ${inAt ? 'disabled' : ''}><span>CHECK IN</span><small>${inAt ? 'done today' : `office hours ${esc(d.work_start)} – ${esc(d.work_end)}`}</small></button>
       <button class="at-big out" data-k="out" ${!inAt || outAt ? 'disabled' : ''}><span>CHECK OUT</span><small>${outAt ? 'done today' : !inAt ? 'check in first' : 'when you leave'}</small></button></div>
     <div class="at-status" id="atStat" hidden></div>
-    <p class="at-small">Your location is required and must be inside the office (within ${esc(d.radius_m)} m of ${esc(d.office)}).</p>`;
+    <p class="at-small">Your location is required. <b>Check in</b> only at the office (within ${esc(d.radius_m)} m of ${esc(d.office)}). <b>Check out</b> from anywhere — away from the office it is recorded with your location and the administrator must approve it.</p>`;
   box.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => mark(b.dataset.k, key, d); });
 }
 
@@ -141,7 +144,10 @@ async function mark(kind, key, d) {
       return setTimeout(() => approved(d, key), r.reason === 'location' ? 8000 : 5000);
     }
     d.today = r.today;
-    box.innerHTML = `<div class="at-msg ok"><div class="at-ico">✓</div><h1>${kind === 'in' ? 'Checked in' : 'Checked out'}</h1><p class="at-time">${tm(r.at)}</p><p>${esc(r.name)} · ${Math.round(r.distance_m)} m from the office</p><button class="at-btn" id="atBack">Done</button></div>`;
+    const far = m => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+    box.innerHTML = r.remote
+      ? `<div class="at-msg ok pend"><div class="at-ico">⚠</div><h1>Checked out — outside the office</h1><p class="at-time">${tm(r.at)}</p><p>${esc(r.name)} · ${far(r.distance_m)} from the office</p><p class="at-note">Your check-out time and location are recorded. Because you were not at the office, the administrator must approve it.</p><button class="at-btn" id="atBack">Done</button></div>`
+      : `<div class="at-msg ok"><div class="at-ico">✓</div><h1>${kind === 'in' ? 'Checked in' : 'Checked out'}</h1><p class="at-time">${tm(r.at)}</p><p>${esc(r.name)} · ${far(r.distance_m)} from the office</p><button class="at-btn" id="atBack">Done</button></div>`;
     document.getElementById('atBack').onclick = () => approved(d, key);
   } catch (e) { st.className = 'at-status bad'; st.textContent = e.message; setTimeout(() => approved(d, key), 6000); }
 }
@@ -149,7 +155,7 @@ async function mark(kind, key, d) {
 // the QR scanned again while this page is still open: only the "#q=" part changes, so start again
 window.addEventListener('hashchange', () => {
   const k = (/[#&]q=([0-9a-f]{48})/.exec(location.hash) || [])[1]; if (!k) return;
-  qr = k; try { sessionStorage.setItem(SK, qr); } catch (e) { /* */ } history.replaceState(null, '', location.pathname);
+  qr = k; try { sessionStorage.setItem(SK, qr); localStorage.setItem(SK, qr); } catch (e) { /* */ } history.replaceState(null, '', location.pathname);
   box.innerHTML = '<div class="at-load"><span class="at-spin"></span>Opening…</div>'; start();
 });
 // coming back to the tab (e.g. after the administrator approved): refresh what is shown

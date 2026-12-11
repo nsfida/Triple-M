@@ -156,6 +156,7 @@ const Dash = {
         ${kpi('t-violet', 'cash', 'Pending mobile payments', U.int(d.pending_pay), `employees · AED ${money(d.pending_amount)} open`, '#/bill-payments')}
         ${kpi('t-orange', 'alert', 'Unmatched numbers', U.int(d.unmatched), 'on bills under review', b ? '#/bill/' + b.id : '#/bills')}
       </div>
+      ${m.out_pending ? `<a class="ap-alertbar" href="#/attendance">${icon('alert')}<b>${m.out_pending} check-out${m.out_pending === 1 ? '' : 's'} outside the office</b> this month ${m.out_pending === 1 ? 'is' : 'are'} waiting for your approval — open the attendance sheet</a>` : ''}
       <div class="ap-grid2">
         <div class="card"><div class="card-head"><h3>${icon('clock')}Today</h3><span class="spacer"></span><a class="btn btn-xs btn-ghost" href="#/attendance">Month sheet</a></div>
           <div class="card-body">${(d.today_rows || []).length ? `<table class="ap-mini"><thead><tr><th>Employee</th><th>Check in</th><th>Check out</th></tr></thead><tbody>${d.today_rows.map(r => `<tr><td>${esc(r.name)}</td><td class="mono">${hm(r.in_at)}</td><td class="mono">${r.out_at ? hm(r.out_at) : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nobody has checked in today yet.</p>'}
@@ -405,7 +406,11 @@ const Att = {
     if (Att.person) return Att.renderPerson(box, G.staff.find(s => s.id === Att.person));
     const offN = G.days.filter(d => d.off_kind).length, hol = G.holidays.filter(h => h.active);
     const lvs = G.leaves || [], certOpen = lvs.filter(l => l.cert_status === 'pending').length;
-    box.innerHTML = `<div class="card ap-mt ap-sheetcard">${G.staff.length ? `<div class="ap-sheetwrap">${Att.sheetHtml(G)}</div>` : '<div class="empty-state"><h3>No employees</h3><p>Add employees in Staff Management.</p></div>'}</div>
+    const pend = Object.values(G.cell || {}).flatMap(m => Object.values(m)).filter(r => r && r.out_review === 'pending').sort((a, b) => (a.date + a.name).localeCompare(b.date + b.name));
+    box.innerHTML = `${pend.length ? `<div class="card ap-mt ap-revcard"><div class="card-head"><h3>${icon('alert')}Check-outs outside the office · waiting for approval</h3><span class="spacer"></span>${chip(String(pend.length), 't-amber')}</div>
+        <div class="card-body"><table class="ap-mini"><thead><tr><th>Day</th><th>Employee</th><th>Check in</th><th>Check out</th><th class="r">From the office</th><th></th></tr></thead><tbody>${pend.map(r => `<tr class="click" data-review="${r.staff_id}|${r.date}">
+          <td class="mono">${dmy(r.date)}</td><td><b>${esc(r.name)}</b></td><td class="mono">${hhmm(r.in_at)}</td><td class="mono">${hhmm(r.out_at)} <i class="ap-b rev">⚠</i></td><td class="r">${r.out_distance != null ? (r.out_distance >= 1000 ? (r.out_distance / 1000).toFixed(1) + ' km' : Math.round(r.out_distance) + ' m') : '—'}</td><td class="r"><button class="btn btn-sm">Review</button></td></tr>`).join('')}</tbody></table>
+        <p class="small muted">The check-out was recorded away from the office. Open it to see the location, then approve it or reject it with the correct time.</p></div></div>` : ''}<div class="card ap-mt ap-sheetcard">${G.staff.length ? `<div class="ap-sheetwrap">${Att.sheetHtml(G)}</div>` : '<div class="empty-state"><h3>No employees</h3><p>Add employees in Staff Management.</p></div>'}</div>
       <div class="card ap-mt"><div class="card-head"><h3>${icon('calendar')}Leave · ${monLabel(Att.month)}</h3><span class="spacer"></span>${certOpen ? chip(`${certOpen} certificate${certOpen === 1 ? '' : 's'} to be submitted`, 't-amber') : ''}<small class="muted">click an absent day to mark leave</small></div><div class="card-body">
         ${lvs.length ? `<table class="ap-mini"><thead><tr><th>Employee</th><th>Type</th><th>From</th><th>Until</th><th class="r">Days</th><th>Paid</th><th>Certificate</th><th>Reason</th><th>Entered</th></tr></thead><tbody>${lvs.map(l => `<tr class="click" data-cell="${l.staff_id}|${l.date_from < G.from ? G.from : l.date_from}">
           <td><b>${esc(l.staff_name)}</b></td><td>${chip(l.short, 't-violet plain')}</td><td class="mono">${dmy(l.date_from)}</td><td class="mono">${dmy(l.date_to)}</td><td class="r">${l.days}</td><td>${l.paid ? 'Paid' : '<b class="ap-warn">Unpaid</b>'}</td>
@@ -437,12 +442,15 @@ const Att = {
       if (r.status === 'not_yet') return { one: true, cls: 'na', text: '', html: '<span class="muted">—</span>', title: 'Not checked in yet today' };
     }
     const iCls = ['in', r.late_h > 0 ? 'late' : '', r.corrected ? 'cor' : '', !inT ? 'miss' : ''].filter(Boolean).join(' ');
-    const oCls = ['out', r.early_h > 0 ? 'early' : '', r.corrected ? 'cor' : '', !outT && r.status === 'missing_out' ? 'miss' : ''].filter(Boolean).join(' ');
+    const oCls = ['out', r.early_h > 0 ? 'early' : '', r.corrected ? 'cor' : '', !outT && r.status === 'missing_out' ? 'miss' : '', r.out_review === 'pending' ? 'rev' : ''].filter(Boolean).join(' ');
+    // v90: check-out made away from the office — a small warning mark until an administrator approves it
+    const rv = r.out_review === 'pending' ? '<i class="ap-b rev" title="Checked out outside the office — waiting for approval">⚠</i>' : '';
+    const rvT = r.out_review === 'pending' ? ' ⚠ outside office, not approved' : '';
     return { one: false,
       a: { cls: iCls, text: inT ? inT + (r.late_h ? ` (+${r.late_h}h)` : '') : (r.status === 'missing_in' ? 'missing' : ''), html: inT ? `${inT}${r.late_h ? `<i class="ap-b late">${r.late_h}h</i>` : ''}` : (r.status === 'missing_in' ? '<span class="ap-missing">missing</span>' : '') },
-      b: { cls: oCls, text: outT ? outT + (nd ? ' +1d' : '') + (r.early_h ? ` (-${r.early_h}h)` : '') : (r.status === 'missing_out' ? 'missing' : r.status === 'in' ? 'in office' : ''),
-           html: outT ? `${outT}${nd ? '<sup>+1</sup>' : ''}${r.early_h ? `<i class="ap-b early">${r.early_h}h</i>` : ''}` : (r.status === 'missing_out' ? '<span class="ap-missing">missing</span>' : r.status === 'in' ? '<span class="muted small">in office</span>' : '') },
-      title: `${r.leave ? `On ${r.leave.label} — still checked in · ` : ''}${r.name} · ${dmy(r.date)}${r.hours != null ? ` · ${Number(r.hours).toFixed(2)} h` : ''}${r.late_h ? ` · ${r.late_h} h late` : ''}${r.early_h ? ` · ${r.early_h} h early` : ''}${r.corrected ? ` · changed: ${r.note}` : ''}${r.off_kind ? ` · worked on a day off (${r.off_reason})` : ''}` };
+      b: { cls: oCls, text: outT ? outT + (nd ? ' +1d' : '') + (r.early_h ? ` (-${r.early_h}h)` : '') + rvT : (r.status === 'missing_out' ? 'missing' : r.status === 'in' ? 'in office' : ''),
+           html: outT ? `${outT}${nd ? '<sup>+1</sup>' : ''}${r.early_h ? `<i class="ap-b early">${r.early_h}h</i>` : ''}${rv}` : (r.status === 'missing_out' ? '<span class="ap-missing">missing</span>' : r.status === 'in' ? '<span class="muted small">in office</span>' : '') },
+      title: `${r.leave ? `On ${r.leave.label} — still checked in · ` : ''}${r.name} · ${dmy(r.date)}${r.hours != null ? ` · ${Number(r.hours).toFixed(2)} h` : ''}${r.late_h ? ` · ${r.late_h} h late` : ''}${r.early_h ? ` · ${r.early_h} h early` : ''}${r.corrected ? ` · changed: ${r.note}` : ''}${r.off_kind ? ` · worked on a day off (${r.off_reason})` : ''}${r.out_review === 'pending' ? ' · ⚠ checked out outside the office — waiting for approval' : r.out_review === 'approved' ? ` · check-out outside the office approved by ${r.out_review_by}` : r.out_review === 'rejected' ? ` · check-out outside the office rejected by ${r.out_review_by}` : ''}` };
   },
   sumRows(staff) {
     const s = x => x.summary || {};
@@ -498,6 +506,7 @@ const Att = {
       return Att.report(k).catch(err => Toast.err('Report not created', err.message)); }
     if (!e.target.closest('.ap-menu')) { const pop = $('.ap-menu-pop', Att.el); if (pop) pop.hidden = true; }
     const p = e.target.closest('[data-person]'); if (p) { location.hash = `#/attendance/p/${p.dataset.person}/${Att.month}`; return; }
+    const rv = e.target.closest('[data-review]'); if (rv) { const [sid, date] = rv.dataset.review.split('|'); return Att.edit(Number(sid), date, 'time'); }
     const c = e.target.closest('[data-cell]'); if (c) { const [sid, date] = c.dataset.cell.split('|'); return Att.edit(Number(sid), date); }
     const d = e.target.closest('[data-day]'); if (d) return Att.day(d.dataset.day);
   },
@@ -506,7 +515,7 @@ const Att = {
     const s = (Att.G.staff.find(x => x.id === sid)) || S.staff.find(x => x.id === sid) || {}, r = (Att.G.cell[sid] || {})[date] || {};
     let info; try { info = await API.call('ap_att_cell', { p_staff: sid, p_date: date }); } catch (e) { return Toast.err(e.message); }
     const lv = Att.leaveOn(sid, date);
-    tab = tab || (lv || r.status === 'absent' || r.status === 'leave' || date > Att.G.today ? 'leave' : 'time');
+    tab = tab || (info.day && info.day.out_review === 'pending' ? 'time' : lv || r.status === 'absent' || r.status === 'leave' || date > Att.G.today ? 'leave' : 'time');
     const dl = (x, def) => x ? String(x).slice(0, 16) : def;
     const dayInfo = Att.G.dayBy[date] || {};
     // an empty day opens with that date and the working hours (09:00 / 19:30) filled in; a future check-out stays empty
@@ -516,6 +525,18 @@ const Att = {
     const inV = dl(r.in_at, r.out_at ? '' : (defIn <= nowS ? defIn : '')), outV = dl(r.out_at, r.in_at || inV ? defOut : '');
     const filled = !r.in_at && !r.out_at && (inV || outV);
     const maxOut = (() => { const t = new Date(date + 'T00:00:00'); t.setDate(t.getDate() + 1); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T23:59`; })();
+    // v90: check-out away from the office — location, approve / reject with the time to use
+    const dy = info.day || {}, oEv = [...(info.events || [])].reverse().find(x => x.kind === 'out');
+    const km = m => m == null ? '—' : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+    const mapUrl = oEv && oEv.lat != null ? `https://www.google.com/maps/search/?api=1&query=${oEv.lat},${oEv.lng}` : '';
+    const reviewHtml = dy.out_review === 'pending' ? `<div class="ap-review" id="atReview">
+        <div class="ap-review-h"><i class="ap-b rev">⚠</i><b>Checked out outside the office — waiting for approval</b></div>
+        <div class="ap-review-g"><span>Recorded</span><b class="mono">${when(dy.out_at)}</b><span>Where</span><b>${km(oEv && oEv.distance_m)} from the office${oEv && oEv.accuracy_m ? ` · GPS ±${Math.round(oEv.accuracy_m)} m` : ''}</b>
+          <span>Location</span><b>${mapUrl ? `<a href="${mapUrl}" target="_blank" rel="noopener" id="atMap">${icon('external')}Open in Google Maps</a> <small class="muted mono">${Number(oEv.lat).toFixed(5)}, ${Number(oEv.lng).toFixed(5)}</small>` : '<span class="muted">not available</span>'}</b></div>
+        <div class="form-grid ap-form"><label class="field"><span>Check-out time to use</span><input class="input mono" type="datetime-local" name="rv_out" value="${dl(dy.out_at, '')}" min="${date}T00:00" max="${maxOut}"><small>Approve keeps it (or the time you enter). Reject uses the time you enter — leave it empty for no check-out.</small></label>
+          <label class="field"><span>Note</span><input class="input" name="rv_note" placeholder="e.g. delivery in Sharjah — confirmed with the customer"></label></div>
+        <div class="ap-review-b"><button class="btn btn-danger" id="atReject">${icon('x')}Reject</button><button class="btn btn-primary" id="atApprove">${icon('check')}Approve</button></div></div>`
+      : dy.out_review === 'approved' || dy.out_review === 'rejected' ? `<div class="ap-review done"><i class="ap-b rev">⚠</i> Checked out outside the office · <b>${dy.out_review}</b> by ${esc(dy.out_review_by || '')} ${when(dy.out_review_at)}${dy.out_review_note ? ' · ' + esc(dy.out_review_note) : ''}${mapUrl ? ` · <a href="${mapUrl}" target="_blank" rel="noopener">location</a>` : ''}</div>` : '';
     const types = Att.leaveTypes(), cur = lv || { kind: (types[0] || {}).key, date_from: date, date_to: date, paid: (types[0] || {}).paid !== false, reason: '', cert_status: 'none', files: [] };
     const tOf = k => types.find(t => t.key === k) || Att.leaveTypes(true).find(t => t.key === k) || {};
     const CERT = [['none', 'Not needed / not asked'], ['pending', 'To be submitted'], ['submitted', 'Submitted'], ['verified', 'Submitted & checked']];
@@ -537,7 +558,7 @@ const Att = {
           ${lv && lv.files.length ? `<div class="ap-files"><b>Attached</b>${lv.files.map(f => `<div class="ap-file"><span>${icon(f.mime === 'application/pdf' ? 'pdf' : 'doc')}${esc(f.file_name)} <small class="muted">${(f.size / 1024).toFixed(0)} KB · ${esc(f.uploaded_by || '')} ${when(f.uploaded_at)}</small></span><button type="button" class="btn btn-xs" data-fopen="${f.id}">View</button><button type="button" class="btn btn-xs btn-ghost" data-fdel="${f.id}">Remove</button></div>`).join('')}</div>` : ''}
           ${lv ? `<p class="muted small">Entered by ${esc(lv.created_by || '')} ${when(lv.created_at)}${lv.updated_by && lv.updated_at !== lv.created_at ? ` · changed by ${esc(lv.updated_by)} ${when(lv.updated_at)}` : ''}</p>` : '<p class="muted small">Every working day in this period shows the leave instead of “Absent” (Sundays and public holidays stay paid days off). If the employee checks in on one of these days, the times are shown.</p>'}
         </div>
-        <div data-pane="time" ${tab === 'time' ? '' : 'hidden'}>
+        <div data-pane="time" ${tab === 'time' ? '' : 'hidden'}>${reviewHtml}
           <div class="form-grid ap-form">
             <label class="field"><span>Check in (date &amp; time)</span><input class="input mono" type="datetime-local" name="in" value="${inV}" min="${date}T00:00" max="${date}T23:59"></label>
             <label class="field"><span>Check out (date &amp; time)</span><input class="input mono" type="datetime-local" name="out" value="${outV}" min="${date}T00:00" max="${maxOut}"></label>
@@ -565,6 +586,15 @@ const Att = {
         bindM(m, 'input', e => { calc(); if (e.target.name && e.target.name.startsWith('lv_')) lvInfo(); });
         bindM(m, 'change', e => { if (e.target.name === 'lv_kind') { const t = tOf(e.target.value); $('[name=lv_paid]', m).checked = t.paid !== false; if (t.cert && $('[name=lv_cert]', m).value === 'none') $('[name=lv_cert]', m).value = 'pending'; } lvInfo(); });
         bindM(m, 'click', async e => {
+          const rvb = e.target.closest('#atApprove, #atReject'); if (rvb) {
+            const decision = rvb.id === 'atApprove' ? 'approved' : 'rejected', outV2 = $('[name=rv_out]', m).value, note = $('[name=rv_note]', m).value.trim();
+            if (decision === 'rejected' && outV2 && outV2 === dl(dy.out_at, '') && !(await Modal.confirm('Remove the check-out?', 'To reject, enter the correct check-out time. Press Remove to reject it with no check-out for this day.', 'Remove', true))) return;
+            busy(rvb, true, decision === 'approved' ? 'Approving…' : 'Rejecting…');
+            try { await API.call('ap_att_out_review', { p_staff: sid, p_date: date, p_decision: decision, p_out: decision === 'rejected' && outV2 === dl(dy.out_at, '') ? '' : outV2, p_note: note });
+              Modal.close(); Toast.ok(decision === 'approved' ? 'Check-out approved' : 'Check-out rejected', `${s.name} · ${dmy(date)}`); await Att.load(); }
+            catch (err) { busy(rvb, false); Toast.err('Not saved', err.message); }
+            return;
+          }
           const tb = e.target.closest('[data-etab]'); if (tb) { cur2 = tb.dataset.etab; $$('[data-etab]', m).forEach(b => b.classList.toggle('on', b === tb)); $$('[data-pane]', m).forEach(p => { p.hidden = p.dataset.pane !== cur2; }); foot(); return; }
           const fo = e.target.closest('[data-fopen]'); if (fo) { try { const f = await API.call('ap_leave_file_get', { p_file: Number(fo.dataset.fopen) }); const u = URL.createObjectURL(new Blob([await Files.bytes(f, 'b64')], { type: f.mime })); window.open(u, '_blank'); } catch (err) { Toast.err(err.message); } return; }
           const fd = e.target.closest('[data-fdel]'); if (fd) { if (!(await Modal.confirm('Remove this file?', 'It is kept in the log but no longer shown.', 'Remove', true))) return Att.edit(sid, date, 'leave');
@@ -781,7 +811,7 @@ const Pay = {
           { key: 'name', label: 'Employee', html: l => `<b>${esc(l.name)}</b>${Object.keys(l.edited || {}).length ? '<span class="cell-sub ap-warn">edited</span>' : ''}${l.staff_active ? '' : '<span class="cell-sub">inactive</span>'}` },
           { key: 'account', label: 'Account', html: l => `<span class="mono small">${esc(maskAcc(l.account))}</span><span class="cell-sub mono">${esc(l.routing_code)}</span>${l.account && /^[A-Z]/.test(l.account) && !l.iban_ok ? '<span class="cell-sub ap-bad">IBAN not valid</span>' : ''}` },
           { key: 'days', label: 'Days', align: 'right', get: l => l.days_in_period, html: l => `${l.days_in_period}${l.days_on_leave ? `<span class="cell-sub">${l.days_on_leave} leave</span>` : ''}` },
-          { key: 'att', label: 'Attendance', get: l => (l.attendance || {}).present, html: l => { const a = l.attendance || {}; return `<span class="small">${a.present || 0} present${a.absent ? ` · ${a.absent} absent` : ''}${a.incomplete ? ` · ${a.incomplete} incompl.` : ''}${a.late ? ` · ${a.late} late${a.late_hours ? ' (' + a.late_hours + ' h)' : ''}` : ''}${a.early ? ` · ${a.early} early${a.early_hours ? ' (' + a.early_hours + ' h)' : ''}` : ''}${a.leave ? ` · ${a.leave} leave${a.unpaid_leave ? ` (${a.unpaid_leave} unpaid)` : ''}` : ''}${a.off ? ` · ${a.off} off` : ''}</span>`; } },
+          { key: 'att', label: 'Attendance', get: l => (l.attendance || {}).present, html: l => { const a = l.attendance || {}; return `<span class="small">${a.present || 0} present${a.out_pending ? ` · <b class="ap-warn" title="Check-outs outside the office waiting for approval in Attendance">⚠ ${a.out_pending} check-out${a.out_pending === 1 ? '' : 's'} to approve</b>` : ''}${a.absent ? ` · ${a.absent} absent` : ''}${a.incomplete ? ` · ${a.incomplete} incompl.` : ''}${a.late ? ` · ${a.late} late${a.late_hours ? ' (' + a.late_hours + ' h)' : ''}` : ''}${a.early ? ` · ${a.early} early${a.early_hours ? ' (' + a.early_hours + ' h)' : ''}` : ''}${a.leave ? ` · ${a.leave} leave${a.unpaid_leave ? ` (${a.unpaid_leave} unpaid)` : ''}` : ''}${a.off ? ` · ${a.off} off` : ''}</span>`; } },
           ...COMP.map(([k, lbl]) => ({ key: k, label: lbl.replace(' Allowance', '').replace('Income Fixed Component', 'Fixed').replace('Leave Encashment', 'Leave enc.'), align: 'right', numeric: true, sum: true, get: l => Number(l[k]), html: l => Number(l[k]) ? `<span class="mono">${money(l[k])}</span>` : '<span class="muted">0</span>' })),
           { key: 'variable', label: 'Variable', align: 'right', numeric: true, sum: true, get: l => Number(l.variable), html: l => `<span class="mono">${money(l.variable)}</span>` },
           { key: 'total', label: 'Total', align: 'right', numeric: true, sum: true, get: l => Number(l.total), html: l => `<b class="mono">${money(l.total)}</b>` }],

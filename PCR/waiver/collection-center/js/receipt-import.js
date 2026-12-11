@@ -17,7 +17,7 @@
  */
 
 import { parseRtaReceiptPdf } from './rta-receipt-parser.js?v=recon-8';
-import { createCollectionsImport } from './collections-import.js?v=89';
+import { createCollectionsImport } from './collections-import.js?v=90';
 import { createRefundsImport } from './refunds.js?v=37';
 import { parseDelimitedText, isCaryaatiRows, parseCaryaati, isLinkReportRows, parseLinkReport, isBankPosPdf, parseBankPosPdf } from './daily-reports.js?v=recon-12';
 
