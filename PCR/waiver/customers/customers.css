@@ -362,3 +362,9 @@ body.cu-side-open { overflow: hidden; }
 /* v81: save button spinner */
 .btn.cu-busy { opacity: .9; cursor: progress; }
 .cu-spin { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; flex: none; }
+
+/* v83 · loading progress: the list shows after the first part, the rest is added while you work */
+.cu-prog { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.cu-prog-bar { flex: 1; max-width: 320px; height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.cu-prog-bar i { display: block; height: 100%; width: 4%; background: linear-gradient(90deg, var(--brand), var(--teal)); transition: width .25s; }
+.cu-prog.done span { color: var(--green); }

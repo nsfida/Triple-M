@@ -109,6 +109,12 @@ function art(kind, fallback) {
     <circle cx="66" cy="79" r="7.5" fill="#1e293b"/><circle cx="66" cy="79" r="3" fill="#e2e8f0"/>
     <rect x="42" y="69" width="12" height="5" rx="1.5" fill="#fff"/>
     <circle cx="74" cy="28" r="14" fill="url(#hmC3)"/><path d="M68 28.5l4.2 4.2 7.8-8.4" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  if (kind === 'ap') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmAP1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f766e"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient></defs>
+    <rect x="12" y="16" width="54" height="64" rx="11" fill="#ccfbf1"/><rect x="18" y="12" width="54" height="64" rx="11" fill="#fff" stroke="#99f6e4"/>
+    <rect x="27" y="22" width="16" height="16" rx="3" fill="url(#hmAP1)"/><rect x="47" y="22" width="16" height="16" rx="3" fill="none" stroke="url(#hmAP1)" stroke-width="3"/>
+    <rect x="27" y="42" width="16" height="16" rx="3" fill="none" stroke="url(#hmAP1)" stroke-width="3"/><rect x="51" y="46" width="8" height="8" fill="url(#hmAP1)"/>
+    <circle cx="68" cy="66" r="17" fill="url(#hmAP1)"/><path d="M68 57v10l6 4" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   if (kind === 'users') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
     <defs><linearGradient id="hmD1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a855f7"/><stop offset="1" stop-color="#6366f1"/></linearGradient></defs>
     <rect x="12" y="18" width="56" height="62" rx="11" fill="#e9d5ff"/><rect x="18" y="12" width="56" height="62" rx="11" fill="#fff" stroke="#e9d5ff"/>

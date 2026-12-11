@@ -153,6 +153,16 @@ function errMsg(e) {
   return /cu_[a-z_]+|schema cache|function .* does not exist/i.test(m) ? 'The Customers Base needs migrations/SQL_012.sql to be run in Supabase first.' : m;
 }
 
+/* ------------------------------ loading progress (thin bar + count under the page header) ------------------------------ */
+const Progress = {
+  el() { let e = $('#cuProg'); if (!e) { e = document.createElement('div'); e.id = 'cuProg'; e.className = 'cu-prog'; e.hidden = true;
+    e.innerHTML = '<div class="cu-prog-bar"><i></i></div><span></span>'; const v = $('#views'); if (v) v.prepend(e); } return e; },
+  start(label) { const e = this.el(); this.label = label; e.hidden = false; e.classList.remove('done'); $('i', e).style.width = '4%'; $('span', e).textContent = label; },
+  set(n, total) { const e = this.el(); $('i', e).style.width = total ? Math.max(4, Math.min(100, Math.round(n / total * 100))) + '%' : '50%';
+    $('span', e).textContent = `${this.label} ${U.int(n)}${total ? ' of ' + U.int(total) : ''}`; },
+  done() { const e = $('#cuProg'); if (!e || e.hidden) return; $('i', e).style.width = '100%'; e.classList.add('done'); setTimeout(() => { e.hidden = true; }, 600); }
+};
+
 /* ------------------------------ data ------------------------------ */
 const Data = {
   // The list is kept in this browser (IndexedDB) and shown at once; the server sends only what changed since
@@ -179,50 +189,72 @@ const Data = {
     this.badges();
   },
   async save(r) { await Cache.set(this.cacheKey(), { at: r.now || new Date().toISOString(), full: r.full_at || r.now, cols: S.cols, rows: S.rawRows, companies: S.companies, archived: S.archivedCount }); },
+  // v83: never leave the page empty. A list kept in this browser is shown at once (even when older than 6 h — it is
+  // then refreshed in the background). Without one, the list appears after the first part (1,000 customers) and the
+  // rest is added part by part while you work; a bar shows the progress. If loading fails but a list is shown, it stays.
   async load(manual, onUpdate) {
     const btn = $('#refreshBtn'); if (btn) btn.disabled = true;
+    let shown = false;
     try {
       const c = manual ? null : await Cache.get(this.cacheKey());
-      const fresh = c && c.rows && c.at && Date.now() - new Date(c.full || c.at).getTime() < 6 * 3600 * 1000;
-      if (fresh) {
-        this.apply({ cols: c.cols, rows: c.rows, companies: c.companies, archived: c.archived });     // at once from this browser
-        // then what changed since, in the background
-        const upd = API.call('cu_index_delta', { p_since: c.at }).then(async r => {
-          if (r.rows.length || (r.ids || []).length !== c.rows.length || JSON.stringify(r.companies) !== JSON.stringify(c.companies) || r.archived !== c.archived) {
-            this.apply(r, c.rows); if (onUpdate) onUpdate();
-          }
-          await this.save({ now: r.now, full_at: c.full || c.at });
-        }).catch(() => this.full().then(() => onUpdate && onUpdate()).catch(() => {}));
-        if (!onUpdate) await upd;
-        // v80: a list kept from before has no gender column — reload it fully in the background (the cached list stays meanwhile)
-        if (!(c.cols || []).includes('gender')) upd.then(() => this.full()).then(() => onUpdate && onUpdate()).catch(() => {});
-      } else await this.full();
+      if (c && c.rows && c.at) {
+        this.apply({ cols: c.cols, rows: c.rows, companies: c.companies, archived: c.archived }); shown = true;   // at once from this browser
+        const fresh = Date.now() - new Date(c.full || c.at).getTime() < 6 * 3600 * 1000 && (c.cols || []).includes('gender');
+        const bg = fresh
+          ? API.call('cu_index_delta', { p_since: c.at }).then(async r => {           // only what changed since
+              if (r.rows.length || (r.ids || []).length !== c.rows.length || JSON.stringify(r.companies) !== JSON.stringify(c.companies) || r.archived !== c.archived) {
+                this.apply(r, c.rows); if (onUpdate) onUpdate();
+              }
+              await this.save({ now: r.now, full_at: c.full || c.at });
+            }).catch(() => this.full({ background: true }).then(() => onUpdate && onUpdate()))
+          : this.full({ background: true }).then(() => onUpdate && onUpdate());      // older than 6 h: refresh behind the list
+        bg.catch(e => { Progress.done(); Toast.warn('Showing the list saved in this browser', 'It could not be refreshed: ' + errMsg(e)); });
+        if (!onUpdate) await bg.catch(() => {});
+      } else {
+        if (manual && S.rows && S.rows.length) await this.full({ background: true });   // Refresh: the current list stays until the new one is complete
+        else await this.full({ onFirst: () => { shown = true; if (onUpdate) onUpdate('first'); }, onPart: () => onUpdate && onUpdate('part') });
+      }
       if (manual === true) Toast.ok('Customers reloaded', `${U.int(S.rows.filter(x => !x.driver_of).length)} customers`);
     } catch (e) {
+      Progress.done();
       S.loaded = true;
-      if (/cu_index|schema cache|does not exist|Could not find/i.test(e.message || '')) S.missingSql = true;
+      if (/cu_index|schema cache|does not exist|Could not find/i.test(e.message || '') && !/read-only|permission/i.test(e.message || '')) S.missingSql = true;
+      else if (shown || (S.rows && S.rows.length)) { S.partial = false; Toast.err('The customer list is not complete', errMsg(e) + ' — press Refresh to try again.'); }
       else { S.loadError = errMsg(e); Toast.err('Could not load the Customers Base', S.loadError); }
     } finally { if (btn) btn.disabled = false; }
   },
-  // v81: the full list comes in parts (cu_index_page, SQL_053) so no call gets near the database time limit;
-  // without SQL_053 it falls back to the single cu_index call
-  async full() {
+  // the full list in parts (cu_index_page, SQL_053/055): a small first part so something shows quickly, then 2,500 at a
+  // time. Each part is tried twice. Without SQL_053 it falls back to the single cu_index call.
+  async full(o = {}) {
     const t = new Date().toISOString();
+    const part = async (after, lim) => { try { return await API.call('cu_index_page', { p_after: after, p_limit: lim }); }
+      catch (e) { if (/cu_index_page|schema cache|does not exist|Could not find|SESSION_EXPIRED|session/i.test(e.message || '')) throw e; await new Promise(r => setTimeout(r, 800)); return API.call('cu_index_page', { p_after: after, p_limit: lim }); } };
     let r;
     try {
       let after = 0, first = null, rows = [];
-      for (let i = 0; i < 100; i++) {
-        const pg = await API.call('cu_index_page', { p_after: after, p_limit: 2500 });
+      Progress.start(o.background ? 'Updating the customer list…' : 'Loading customers…');
+      for (let i = 0; i < 200; i++) {
+        const pg = await part(after, i === 0 ? 1000 : 2500);
         if (!first) first = pg; rows = rows.concat(pg.rows || []);
-        if (!pg.more || !pg.last) break; after = pg.last;
+        const total = first.total || null, more = pg.more && pg.last;
+        Progress.set(rows.length, total);
+        if (!o.background && more) {                               // show what is here; the rest follows
+          const sorted = rows.slice().sort((x, y) => String(x[2] || '').localeCompare(String(y[2] || '')));
+          this.apply({ cols: first.cols, rows: sorted, companies: first.companies, archived: first.archived });
+          S.partial = { loaded: rows.length, total };
+          if (i === 0 && o.onFirst) o.onFirst(); else if (o.onPart) o.onPart();
+        }
+        if (!more) break; after = pg.last;
       }
       rows.sort((x, y) => String(x[2] || '').localeCompare(String(y[2] || '')));
       r = { cols: first.cols, rows, companies: first.companies, archived: first.archived };
     } catch (e) {
-      if (!/cu_index_page|schema cache|does not exist|Could not find/i.test(e.message || '')) throw e;
+      if (!/cu_index_page|schema cache|does not exist|Could not find/i.test(e.message || '') || /read-only/i.test(e.message || '')) throw e;
       r = await API.call('cu_index');
     }
-    this.apply(r); await this.save({ now: t, full_at: t });
+    S.partial = false;
+    this.apply(r); Progress.done(); await this.save({ now: t, full_at: t });
+    if (!o.background && o.onPart) o.onPart('done');
   },
   enrich(c) {
     c.companies = c.companies || [];
@@ -312,9 +344,10 @@ const App = {
     const vw = $('#views'); const sk = document.createElement('div'); sk.className = 'cu-boot-sk';
     sk.innerHTML = `<div class="cu-sk-kpis">${'<div class="skeleton" style="height:96px"></div>'.repeat(4)}</div><div class="card" style="margin-top:12px;padding:14px">${Skel.table(10)}</div>`;
     if (vw) vw.prepend(sk); this.hideBoot();
-    await Data.load(false, () => this.refreshView());
+    let routed = false;
+    await Data.load(false, what => { if (!routed) { routed = true; sk.remove(); this.route(); } else this.refreshView(); });
     sk.remove();
-    this.route();
+    if (!routed) this.route();
   },
   hideBoot() { const b = $('#boot'); if (!b) return; b.classList.add('out'); setTimeout(() => b.remove(), 350); },
   bind() {

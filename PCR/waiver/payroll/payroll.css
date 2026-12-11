@@ -1,0 +1,107 @@
+/* PRS · Attendance & Payroll (payroll/payroll.css, v83) — only what core.css does not already have */
+.ap-mb { margin-bottom: 12px; }
+.ap-mt { margin-top: 14px; }
+.ap-h4 { margin: 16px 0 8px; font-size: 13px; }
+.ap-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ap-kpis.ap-k8 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ap-kpis .kpi.click { text-decoration: none; color: inherit; }
+.ap-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ap-denied { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+.ap-denied .card { max-width: 460px; }
+.ap-spin { width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; margin-right: 6px; vertical-align: -2px; }
+.ap-warn { color: var(--amber); }
+.ap-bad { color: var(--rose); }
+.ap-bar { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding: 12px 14px; }
+.ap-bar .field { min-width: 180px; }
+
+/* small tables */
+.ap-mini { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ap-mini th { text-align: left; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.ap-mini td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.ap-mini td .cell-sub { display: block; }
+.ap-mini .r { text-align: right; }
+.ap-mini tr.ap-tot td { font-weight: 700; border-top: 2px solid var(--border-2); background: var(--surface-2); }
+.ap-mini tr.ap-grp td { font-weight: 700; font-size: 11px; color: var(--muted); text-transform: uppercase; background: var(--surface-2); }
+.ap-mini tr.ap-cur td { background: color-mix(in srgb, var(--green) 9%, transparent); }
+.ap-mini tr.ap-void td { opacity: .55; text-decoration: line-through; }
+.ap-mini tr.ap-due td:first-child { box-shadow: inset 3px 0 0 var(--green); }
+.ap-billtab td { white-space: nowrap; }
+.ap-rv-wrap { overflow-x: auto; }
+
+/* forms / modal tabs */
+.ap-form .span2 { grid-column: span 2; }
+.ap-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: -4px 0 14px; }
+.ap-tabs button { border: 0; background: none; padding: 9px 12px; font: 600 12.5px var(--font); color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; }
+.ap-tabs button.on { color: var(--brand); border-bottom-color: var(--brand); }
+.ap-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.ap-switch input { width: 18px; height: 18px; accent-color: var(--green); }
+.ap-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
+.ap-chk input { accent-color: var(--brand); }
+.ap-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; max-height: 340px; overflow: auto; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ap-days { display: flex; gap: 12px; flex-wrap: wrap; }
+.ap-sal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.ap-salform h4, .ap-sal h4 { margin: 0 0 6px; }
+.ap-saltot { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); display: flex; justify-content: space-between; font-size: 13px; }
+.ap-timeline > div { padding: 7px 0; border-bottom: 1px dashed var(--border); display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+.ap-timeline small { color: var(--muted); }
+.ap-howto p { margin: 0 0 8px; line-height: 1.55; }
+
+/* QR */
+.ap-qrcard { display: flex; gap: 18px; padding: 18px; align-items: flex-start; flex-wrap: wrap; }
+.ap-qrimg { width: 230px; height: 230px; flex: none; background: #fff; border-radius: 12px; padding: 6px; border: 1px solid var(--border); }
+.ap-qrimg svg { width: 100%; height: 100%; display: block; }
+.ap-qrmeta { flex: 1; min-width: 220px; }
+.ap-qrmeta h3 { margin: 0 0 4px; }
+.ap-url { word-break: break-all; font-size: 11.5px; }
+
+/* du bill import */
+.ap-drop { border: 2px dashed var(--border-2); background: var(--surface); padding: 22px; cursor: pointer; transition: border-color .15s, background .15s; }
+.ap-drop.over, .ap-drop:hover { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 5%, var(--surface)); }
+.ap-drop-in { display: flex; gap: 14px; align-items: center; }
+.ap-drop-in > svg { width: 34px; height: 34px; color: var(--brand); flex: none; }
+.ap-drop-in b { display: block; font-size: 15px; margin-bottom: 3px; }
+.ap-drop-in span { color: var(--muted); font-size: 12.5px; }
+.ap-prog { margin-top: 14px; }
+.ap-prog-h { display: flex; gap: 10px; align-items: center; font-size: 12.5px; margin-bottom: 6px; }
+.ap-prog-bar { height: 8px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
+.ap-prog-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--brand), var(--teal)); transition: width .2s; }
+.ap-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.ap-facts span { background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.ap-facts small { color: var(--muted); font-size: 11px; }
+.ap-checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.ap-checklist li { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; }
+.ap-checklist li svg { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+.ap-checklist li.ok svg { color: var(--green); }
+.ap-checklist li.bad svg { color: var(--rose); }
+.ap-checklist li.bad { color: var(--rose); }
+.ap-billrow { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--border); color: inherit; text-decoration: none; font-size: 12.5px; }
+.ap-billrow:hover { background: var(--surface-2); }
+.ap-bill-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.ap-bill-head h2 { margin: 0; font-size: 16px; }
+.ap-pages { display: flex; flex-wrap: wrap; gap: 4px; }
+.ap-pg { min-width: 30px; text-align: center; padding: 3px 4px; border-radius: 6px; font: 600 11px var(--mono); background: var(--green-bg); color: var(--green); }
+.ap-pg.reviewed { background: var(--teal-bg); color: var(--teal); }
+.ap-pg.ocr, .ap-pg.unrecognised { background: var(--amber-bg); color: var(--amber); cursor: pointer; }
+.ap-pg.no_text, .ap-pg.failed { background: var(--rose-bg); color: var(--rose); cursor: pointer; }
+
+/* SIF review */
+.modal.xl { width: min(1400px, 96vw); max-width: none; }
+.ap-rv-scr { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.ap-rv-scr span { background: var(--surface-2); border-radius: var(--radius-sm); padding: 6px 10px; display: flex; flex-direction: column; font-size: 12px; }
+.ap-rv-scr small { color: var(--muted); font-size: 10.5px; }
+.ap-rv { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+.ap-rv th { position: sticky; top: 0; background: #ffff00; color: #111; font-weight: 700; font-size: 11px; padding: 6px; border: 1px solid #d4d4d4; white-space: nowrap; }
+.ap-rv td { border: 1px solid var(--border); padding: 4px 6px; white-space: nowrap; }
+.ap-rv .ap-ri { height: 26px; padding: 0 6px; font-size: 12px; }
+.ap-rv-wrap { max-height: 58vh; overflow: auto; }
+.ap-rv-foot { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: 13px; }
+[data-theme="dark"] .ap-rv th { background: #a16207; color: #fff; border-color: #713f12; }
+
+@media (max-width: 1100px) { .ap-kpis, .ap-kpis.ap-k8 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ap-grid2 { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .ap-form .span2 { grid-column: auto; } .ap-billrow { grid-template-columns: 1fr; } .ap-qrimg { width: 100%; height: auto; aspect-ratio: 1; } .ap-bar .field { min-width: 0; flex: 1; } }
+.ap-billtab td.ap-wrap { white-space: normal; min-width: 130px; }
+.ap-billtab .cell-sub { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.ap-billtab select.input-sm { max-width: 200px; }
+.ap-billtab td:nth-child(2) { white-space: normal; min-width: 150px; max-width: 220px; }
+.ap-billtab th { white-space: normal; }
+.ap-billtab td, .ap-billtab th { padding-left: 6px; padding-right: 6px; }

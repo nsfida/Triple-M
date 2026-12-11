@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '82';   // set by the build (cache-busting)
+const ASSET_V = '83';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -914,6 +914,10 @@ const APPS = [
     desc: 'Salik toll trips matched to the rental, invoices & customer e-mails', icon: 'tag', art: 'sl', assets: ['app.js?v=' + ASSET_V, 'traffic.css?v=' + ASSET_V],
     keys: 'salik toll gate trips rta invoice email customer',
     access: n => Perms.can(n.user, 'tr.salik') },
+  { id: 'ap', path: 'payroll/', name: 'Attendance & Payroll', short: 'Staff & Payroll', full: 'Attendance & Payroll', color: '#0f766e', color2: '#0ea5e9',
+    desc: 'Staff, QR attendance, payroll (WPS SIF) & du mobile bills', icon: 'clock', art: 'ap', assets: ['app.js?v=' + ASSET_V, 'payroll.css?v=' + ASSET_V],
+    keys: 'attendance payroll salary staff employees wps sif check in check out qr mobile bill du phone',
+    access: n => n.admin },
   { id: 'users', path: 'users/', name: 'Users & Access', full: 'Users & Access', color: '#a855f7', color2: '#6366f1', system: true,
     desc: 'Create users, sign-ins and detailed access for every module', icon: 'users', art: 'users', assets: ['app.js?v=' + ASSET_V],
     keys: 'users access permissions roles administrator password sign in sessions team staff',
@@ -977,7 +981,7 @@ const Shell = {
     const html = `<div class="asw" id="appSwitch">
       <button type="button" class="asw-btn" aria-haspopup="menu" aria-expanded="false" title="Switch module (Alt+M)">
         ${Brand.prsTile('asw-logo')}
-        <span class="brand-text"><b>${U.esc(cur.name)}</b></span>
+        <span class="brand-text"><b>${U.esc(cur.short || cur.name)}</b></span>
         <svg viewBox="0 0 24 24" class="asw-caret"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <div class="asw-menu" role="menu" aria-label="Modules" hidden>
