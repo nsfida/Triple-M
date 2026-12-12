@@ -65,7 +65,7 @@ export const STAGES = [
   ['owes', 'Deduction more than 1K', 'Deductions over the limit (AED 1,000) — send the balance notice, reminders and a follow-up'],
   ['waiting', 'Not due yet', 'Closed, waiting for the 30 days'],
   ['held', 'Deposit held', 'Contract still open'],
-  ['approved', 'Approved', 'Ready for the bank file'],
+  ['approved', 'Approved', 'Card refunds go into the bank file; cash / bank transfer / payment-link refunds: pay back, then “Mark refunded”'],
   ['sent', 'Sent to bank', 'In a bank refund file — waiting for the bank'],
   ['refunded', 'Refunded · tell customer', 'The bank refunded it — send the email / WhatsApp'],
   ['done', 'Done', 'Refunded and the customer was told'],
@@ -179,11 +179,17 @@ export function createDepositRefunds(app) {
     if (!force && Date.now() - lastReconcile < 20000) return 0;
     lastReconcile = Date.now();
     try {
-      const res = await app.call('cc_refund_reconcile', { p_ids: ids });
-      (res.rows || []).forEach(replaceRow);
-      if (res.filled) app.showToast(`The deposit payment (date, card, auth code) was found for ${res.filled} refund${res.filled === 1 ? '' : 's'}.`);
-      if ((res.rows || []).length) render();
-      return res.filled || 0;
+      // v92 (SQL_064): without ids the database checks only the refunds that need it, 15 per call, and says how many
+      // remain — called again until done, so no single request runs long
+      let filled = 0, guard = 0, res;
+      do {
+        res = await app.call('cc_refund_reconcile', { p_ids: ids });
+        (res.rows || []).forEach(replaceRow);
+        filled += res.filled || 0;
+        if ((res.rows || []).length) render();
+      } while (!ids && res.remaining > 0 && ++guard < 200);
+      if (filled) app.showToast(`The deposit payment (date, card, auth code) was found for ${filled} refund${filled === 1 ? '' : 's'}.`);
+      return filled;
     } catch (e) {
       if (/cc_refund_reconcile|Could not find the function/i.test(e.message)) app.showToast('Run migrations/SQL_018.sql in Supabase to match refunds with historical reports.', true);
       return 0;
@@ -213,7 +219,7 @@ export function createDepositRefunds(app) {
       ${card('owes', `Deduction more than ${kLabel(bigLimit())}`, of('owes'), `owed · ${of('owes').filter(r => r.owe.overdue).length} message${of('owes').filter(r => r.owe.overdue).length === 1 ? '' : 's'} to send`, 'rose', of('owes').reduce((t, r) => t + r.owed, 0))}
       ${card('waiting', 'Not due yet', of('waiting'), `${soon.length} due within 7 days`, 'slate')}
       ${card('held', 'Deposits held', of('held'), 'open contracts', 'blue')}
-      ${card('approved', 'Approved', of('approved'), 'for the bank file', 'violet')}
+      ${card('approved', 'Approved', of('approved'), (() => { const c = of('approved').filter(r => refundHow(r) === 'card').length, o = of('approved').length - c; return o ? `${c} for the bank file · ${o} to pay back (cash / transfer / link)` : 'for the bank file'; })(), 'violet')}
       ${card('sent', 'Sent to bank', of('sent'), 'waiting for the bank', 'indigo')}
       ${card('refunded', 'Tell the customer', of('refunded'), 'refunded, not told yet', 'green')}
     </div>`;
@@ -239,7 +245,7 @@ export function createDepositRefunds(app) {
           <p>Deposits are due ${s.refund_after_days} days after the contract is closed. ${lastImport && lastImport.at ? `Caryaati report imported ${esc(new Date(lastImport.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}${lastImport.file ? ` · ${esc(lastImport.file)}` : ''}.` : 'Import the Caryaati “To Refund” report to start.'}</p></div>
         <div class="dpr-actions">
           ${can.add ? `<label class="sp-btn sp-btn-primary dpr-import">⬆ Import Caryaati report<input type="file" id="rfFile" accept=".xlsx,.xls,.csv" hidden></label>` : ''}
-          ${can.edit ? `<button type="button" class="sp-btn" data-rf="bankfile">⬇ Bank refund file <i class="dpr-badge">${counts.approved}</i></button>
+          ${can.edit ? `<button type="button" class="sp-btn" data-rf="bankfile">⬇ Bank refund file <i class="dpr-badge">${rows.filter(r => r.stage === 'approved' && refundHow(r) === 'card').length}</i></button>
           <button type="button" class="sp-btn" data-rf="match">⇄ Match bank refunds</button>` : ''}
           <button type="button" class="sp-btn" data-rf="helper" title="Outlook helper and settings">⚙ Email &amp; settings</button>
         </div>
@@ -366,7 +372,7 @@ export function createDepositRefunds(app) {
       });
       if (!out.length) throw new Error('No contracts were found in the file.');
       const res = await app.call('cc_refund_import', { p_rows: out, p_file: file.name });
-      app.showToast(`Caryaati report imported: ${res.new} new, ${res.updated} updated, ${res.unchanged} unchanged${res.gone ? `, ${res.gone} no longer in the report` : ''}.`);
+      app.showToast(`Caryaati report imported: ${res.new} new, ${res.updated} updated, ${res.unchanged} unchanged. Refunds not in this file were not changed.`);
       await load('autofill');
       reconcile(true);
     } catch (e) {
@@ -423,8 +429,12 @@ export function createDepositRefunds(app) {
     card: [['refund_auth', 'Refund auth code', '', false], ['refund_arn', 'ARN', '', false]],
     cash: [['paid_by', 'Paid by (staff)', 'who handed over the cash', false], ['handed_to', 'Handed to', 'customer or the person who collected it', false], ['voucher_no', 'Voucher / receipt number', '', false]],
     link: [['link_ref', 'Refund reference', 'from the payment-link provider', true]],
-    bank: [['beneficiary', 'Beneficiary name', '', false], ['iban', 'IBAN / account', '', true], ['bank_name', 'Bank', '', false], ['transfer_ref', 'Transfer reference', '', false]]
+    // v92: a refund by bank transfer asks the reference and the sender (the company, can be changed); the amount is "Amount refunded"
+    bank: [['transfer_ref', 'Reference number', 'from the bank statement', false], ['sender', 'Sender', '', false, 'Premium Car Rentals DMCC']]
   };
+  const REFUND_OLD = { bank: [['beneficiary', 'Beneficiary name'], ['iban', 'IBAN / account'], ['bank_name', 'Bank']] };
+  // how a refund is paid back: what was chosen when it was refunded, else how the deposit was paid
+  const refundHow = r => (r.refund_details && r.refund_details.method) || r.pay_channel || 'card';
   const fieldsHtml = (defs, vals, attr, editable) => defs.map(([k, label, hint, wide, def]) => `<label class="sp-field ${wide ? 'dpr-wide' : ''}"><span>${label}${hint ? ` <small>${hint}</small>` : ''}</span><input ${attr}="${k}" ${/iban|account|ref|_no/.test(k) ? 'class="dpr-mono"' : ''} value="${esc((vals || {})[k] || (editable && def ? def : ''))}" ${editable ? '' : 'disabled'}></label>`).join('');
   const detailsText = (d, defs, old) => [...(defs || []), ...(old || [])].filter(([k]) => d && d[k]).map(([k, label]) => `${label}: ${d[k]}`).join(' · ');
   // a payment already used by another refund (approved, sent to the bank, refunded): shown as such everywhere
@@ -559,13 +569,14 @@ export function createDepositRefunds(app) {
       </section>` : ''}
       ${['sent', 'refunded', 'done', 'approved'].includes(r.stage) || r.refunded_at || bank.length ? `<section class="dpr-sec"><h4>4 · ${(r.pay_channel || 'card') === 'card' ? 'Bank refund <small>from the bank POS report (Received → Import → Refunds)</small>' : `Refund paid <small>${HOW[r.pay_channel] || ''} deposit — record how it was paid back</small>`}</h4>
         ${r.refunded_at && r.refund_amount_bank != null && Number(r.refund_amount_bank) < Number(r.refund_amount) - 0.005 ? `<div class="dpr-warn">The bank refunded <b>AED ${money(r.refund_amount_bank)}</b>, <b>AED ${money(Number(r.refund_amount) - Number(r.refund_amount_bank))}</b> less than the refund in this record (deposit ${money(r.deposit_amount)}${Number(r.deductions_total) ? ` − deductions ${money(r.deductions_total)}` : ''}). Add the deductions that explain it (section 2) and press Save before telling the customer — the email and WhatsApp list them.${editable ? ' <button type="button" class="sp-btn" data-rf="adddiff">+ Add the difference as a deduction</button>' : ''}</div>` : ''}
-        ${r.refunded_at ? `<div class="dpr-okbox">Refunded <b>AED ${money(r.refund_amount_bank ?? r.refund_amount)}</b> on ${dmy(r.refunded_at)}${r.refund_details && r.refund_details.method ? ` · ${esc(HOW[r.refund_details.method] || r.refund_details.method)}${detailsText(r.refund_details, REFUND_FIELDS[r.refund_details.method]) ? ' · ' + esc(detailsText(r.refund_details, REFUND_FIELDS[r.refund_details.method])) : ''}` : ''}${r.refund_card ? ` · ${esc(r.refund_card)}` : ''}${r.refund_auth ? ` · auth ${esc(r.refund_auth)}` : ''}${r.refund_arn ? ` · ARN ${esc(r.refund_arn)}` : ''} <small>(${r.refund_source === 'bank_report' ? 'bank report' : 'entered by hand'})</small></div>` : ''}
+        ${r.refunded_at ? `<div class="dpr-okbox">Refunded <b>AED ${money(r.refund_amount_bank ?? r.refund_amount)}</b> on ${dmy(r.refunded_at)}${r.refund_details && r.refund_details.method ? ` · ${esc(HOW[r.refund_details.method] || r.refund_details.method)}${detailsText(r.refund_details, REFUND_FIELDS[r.refund_details.method], REFUND_OLD[r.refund_details.method]) ? ' · ' + esc(detailsText(r.refund_details, REFUND_FIELDS[r.refund_details.method], REFUND_OLD[r.refund_details.method])) : ''}` : ''}${r.refund_card ? ` · ${esc(r.refund_card)}` : ''}${r.refund_auth ? ` · auth ${esc(r.refund_auth)}` : ''}${r.refund_arn ? ` · ARN ${esc(r.refund_arn)}` : ''} <small>(${r.refund_source === 'bank_report' ? 'bank report' : 'entered by hand'})</small></div>` : ''}
         ${!r.refunded_at && bank.length ? `<div class="dpr-found">${bank.map(x => `<button type="button" class="dpr-pay" data-bankref="${esc(x.id || 'L' + x.line_id)}" ${x.used_by || !editable ? `disabled title="${x.used_by ? `Already used for CN ${x.used_by}` : ''}"` : ''}><span class="dpr-chip green">Bank refund</span><b>AED ${money(x.amount)}</b>${x.src ? `<small>${esc(x.src)}</small>` : ''}<span>${dmy(x.refund_date)} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')}</span><small>${x.original_date ? `refunds the payment of ${dmy(x.original_date)} · ` : ''}ARN ${esc(x.arn || '—')}${x.customer_name ? ` · ${esc(x.customer_name)}` : ''}${x.used_by ? ` · already used for CN ${x.used_by}` : ''}</small><small>${esc(x.why || '')}</small></button>`).join('')}</div><p class="dpr-help">${['sent', 'approved', 'refunded', 'done'].includes(r.stage) ? 'Click the bank refund line to mark this refund as done.' : 'The bank already shows a refund that fits this deposit (e.g. refunded directly in the bank portal). Click it to mark this refund as done.'}</p>` : ''}
         ${!r.refunded_at && !bank.length ? ((r.pay_channel || 'card') === 'card' ? '<p class="dpr-help">Not in the imported bank reports yet. After the bank refunds it, import that day’s bank POS report in Received → Import, or enter it below.</p>' : '<p class="dpr-help">Not a card payment, so it is not in the bank refund file. When the deposit is paid back, enter how below and mark it as refunded.</p>') : ''}
         ${!r.refunded_at && editable ? `<div class="dpr-grid dpr-manual">
           <label class="sp-field"><span>Refunded on</span><input id="rfRefDate" type="date" value="${today()}"></label>
           <label class="sp-field"><span>Refunded by</span><select id="rfRefHow">${[['card', 'Card (bank refund)'], ['cash', 'Cash'], ['bank', 'Bank transfer'], ['link', 'Payment-link refund']].map(([v, l]) => `<option value="${v}" ${(r.pay_channel || 'card') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-          ${Object.keys(REFUND_FIELDS).map(c => `<div class="dpr-wide dpr-rch" data-rch="${c}" ${(r.pay_channel || 'card') === c ? '' : 'hidden'}><div class="dpr-grid">${fieldsHtml(REFUND_FIELDS[c], c === 'bank' ? { beneficiary: titleCase(r.customer_name || ''), iban: (r.pay_details || {}).sender_account || '', bank_name: (r.pay_details || {}).sender_bank || '' } : {}, 'data-rd', true)}</div></div>`).join('')}
+          <label class="sp-field" id="rfRefAmtF" ${(r.pay_channel || 'card') === 'card' ? 'hidden' : ''}><span>Amount refunded</span><input id="rfRefAmt" type="number" step="0.01" min="0" value="${esc(Number(r.refund_amount || 0).toFixed(2))}"></label>
+          ${Object.keys(REFUND_FIELDS).map(c => `<div class="dpr-wide dpr-rch" data-rch="${c}" ${(r.pay_channel || 'card') === c ? '' : 'hidden'}><div class="dpr-grid">${fieldsHtml(REFUND_FIELDS[c], {}, 'data-rd', true)}</div></div>`).join('')}
           <div class="dpr-wide"><button type="button" class="sp-btn" data-rf="manualref">Mark refunded</button></div></div>` : ''}
       </section>` : ''}
 
@@ -587,7 +598,8 @@ export function createDepositRefunds(app) {
       ${canNotify ? `<button type="button" class="sp-btn" data-rf="whatsapp">WhatsApp</button><button type="button" class="sp-btn" data-rf="email">✉ Email customer</button>` : ''}
       ${editable ? '<button type="button" class="sp-btn" data-rf="save">Save</button>' : ''}
       ${editable && ['due', 'owes', 'waiting', 'held', 'gone'].includes(r.stage) ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="approve">✓ Save &amp; approve</button>' : ''}
-      ${editable && r.stage === 'approved' ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="bankfile1">⬇ Bank file</button>' : ''}`;
+      ${editable && r.stage === 'approved' ? (refundHow(r) === 'card' ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="bankfile1">⬇ Bank file</button>'
+        : `<button type="button" class="sp-btn sp-btn-primary" data-rf="markref">✓ Mark refunded · ${esc(HOW[refundHow(r)] || refundHow(r))}</button>`) : ''}`;
   }
   function paintDeductions(r, editable) {
     const box = panelBody.querySelector('#rfDeds');
@@ -667,7 +679,8 @@ export function createDepositRefunds(app) {
       const ol = panelBody.querySelector('#rfOrigLbl'); if (ol) ol.textContent = ch === 'card' ? 'Original transaction amount' : 'Amount paid';
     };
     panelBody.querySelector('#rfChannel')?.addEventListener('change', e => showChannel(e.target.value));
-    panelBody.querySelector('#rfRefHow')?.addEventListener('change', e => { panelBody.querySelectorAll('.dpr-rch').forEach(x => { x.hidden = x.dataset.rch !== e.target.value; }); });
+    panelBody.querySelector('#rfRefHow')?.addEventListener('change', e => { panelBody.querySelectorAll('.dpr-rch').forEach(x => { x.hidden = x.dataset.rch !== e.target.value; });
+      const af = panelBody.querySelector('#rfRefAmtF'); if (af) af.hidden = e.target.value === 'card'; });
     panelBody.querySelector('#rfCard')?.addEventListener('input', event => {
       const input = event.target; let v = input.value.toUpperCase().replace(/[^0-9X*]/g, '');
       // 16 digits typed or pasted → masked to the bank format
@@ -733,19 +746,28 @@ export function createDepositRefunds(app) {
         } catch (e) { app.showToast(e.message, true); }
         return;
       }
-      if (event.target.closest('[data-rf="manualref"]')) {
-        const date = panelBody.querySelector('#rfRefDate').value;
-        if (!date) { app.showToast('Enter the refund date.', true); return; }
-        const how = panelBody.querySelector('#rfRefHow') ? panelBody.querySelector('#rfRefHow').value : 'card';
-        const rd = { method: how }; panelBody.querySelectorAll(`.dpr-rch[data-rch="${how}"] [data-rd]`).forEach(i => { const t = i.value.trim(); if (t) rd[i.dataset.rd] = t; });
-        if (how === 'link' && !rd.link_ref) { app.showToast('Enter the refund reference of the payment-link provider.', true); return; }
-        if (how === 'bank' && !rd.iban) { app.showToast('Enter the IBAN / account the refund was sent to.', true); return; }
-        try {
-          const saved = await save(r.id, { status: 'refunded', refunded_at: date, refund_auth: rd.refund_auth || '', refund_arn: rd.refund_arn || '', refund_card: how === 'card' ? r.card_no : '', refund_details: rd, refund_amount_bank: Number(r.refund_amount), refund_source: 'manual' }, 'refunded', `Marked refunded on ${dmy(date)} · ${HOW[how] || how}`);
-          app.showToast('Marked as refunded.'); renderRefund(saved); loadHistory(r.id); render();
-        } catch (e) { app.showToast(e.message, true); }
-      }
+      if (event.target.closest('[data-rf="manualref"]')) { markRefundedManual(r); return; }
     };
+  }
+  // record a refund paid back by hand (cash, bank transfer, payment link — or a card refund not in a bank report yet)
+  async function markRefundedManual(r) {
+    const dateIn = panelBody.querySelector('#rfRefDate');
+    if (!dateIn) { app.showToast('Open the refund to enter how it was paid back.', true); return; }
+    const date = dateIn.value;
+    if (!date) { app.showToast('Enter the refund date.', true); dateIn.focus(); return; }
+    const how = panelBody.querySelector('#rfRefHow') ? panelBody.querySelector('#rfRefHow').value : 'card';
+    const rd = { method: how }; panelBody.querySelectorAll(`.dpr-rch[data-rch="${how}"] [data-rd]`).forEach(i => { const t = i.value.trim(); if (t) rd[i.dataset.rd] = t; });
+    const focusSec = sel => { const el = panelBody.querySelector(sel); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus(); } };
+    if (how === 'link' && !rd.link_ref) { app.showToast('Enter the refund reference of the payment-link provider.', true); focusSec('.dpr-rch[data-rch="link"] [data-rd="link_ref"]'); return; }
+    if (how === 'bank' && !rd.transfer_ref) { app.showToast('Enter the reference number of the bank transfer.', true); focusSec('.dpr-rch[data-rch="bank"] [data-rd="transfer_ref"]'); return; }
+    const amtIn = panelBody.querySelector('#rfRefAmt');
+    const amount = how === 'card' || !amtIn ? Number(r.refund_amount) : Number(amtIn.value);
+    if (!(amount >= 0)) { app.showToast('Enter the amount refunded.', true); focusSec('#rfRefAmt'); return; }
+    try {
+      const saved = await save(r.id, { status: 'refunded', refunded_at: date, refund_auth: rd.refund_auth || '', refund_arn: rd.refund_arn || '', refund_card: how === 'card' ? r.card_no : '', refund_details: rd,
+        refund_amount_bank: Math.round(amount * 100) / 100, refund_source: 'manual' }, 'refunded', `Marked refunded on ${dmy(date)} · ${HOW[how] || how} · AED ${money(amount)}${rd.transfer_ref ? ' · ref ' + rd.transfer_ref : ''}${rd.link_ref ? ' · ref ' + rd.link_ref : ''}${rd.voucher_no ? ' · voucher ' + rd.voucher_no : ''}`);
+      app.showToast('Marked as refunded — now tell the customer.'); renderRefund(saved); loadHistory(r.id); render();
+    } catch (e) { app.showToast(e.message, true); }
   }
   async function loadHistory(id) {
     try {
@@ -766,13 +788,14 @@ export function createDepositRefunds(app) {
       if (action === 'approve') Object.assign(patch, { status: 'approved', approved_at: new Date().toISOString(), approved_by: app.userName() });
       try {
         const saved = await save(r.id, patch, action === 'approve' ? 'approved' : 'updated', action === 'approve' ? `Approved · refund AED ${money(Math.max(num(r.deposit_amount) - (patch.deductions || r.deductions || []).reduce((s, d) => s + num(d.amount), 0), 0))}` : null);
-        app.showToast(action === 'approve' ? 'Approved — it will go into the next bank file.' : 'Saved.');
+        app.showToast(action === 'approve' ? (refundHow(saved) === 'card' ? 'Approved — it will go into the next bank file.' : `Approved — pay it back by ${(HOW[refundHow(saved)] || '').toLowerCase()}, then press “Mark refunded”.`) : 'Saved.');
         renderRefund(saved); loadHistory(r.id); render();
       } catch (e) { app.showToast(e.message, true); }
     }
     if (action === 'email') emailCustomer(r);
     if (action === 'whatsapp') whatsappCustomer(r);
     if (action === 'bankfile1') openBankFile([r.id]);
+    if (action === 'markref') markRefundedManual(r);
   }
   async function setStatus(status) {
     const r = byId(currentId); if (!r) return;
