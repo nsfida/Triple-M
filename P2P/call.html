@@ -38,6 +38,14 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
 .audio-output-panel select{width:100%;min-height:42px;padding:8px 10px;border:1px solid #dce3ec;border-radius:10px;background:#fff;color:#263247;font-size:13px}
 .audio-output-panel button{margin-top:9px;width:100%;min-height:38px;border:1px solid var(--line);border-radius:10px;background:#f1f5f9;color:#344157;font-size:12px;font-weight:650}
 .audio-output-hint{font-size:11px;line-height:1.45;color:#7b8798;margin:9px 0 0}
+.relay-settings{width:100%;margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:12px;color:#667085;font-size:12px}
+.relay-settings summary{cursor:pointer;font-weight:700;color:#475467}
+.relay-settings p{line-height:1.5;color:#7b8798}
+.relay-settings label{display:block;margin:10px 0 5px;font-weight:650;color:#475467}
+.relay-settings input{width:100%;min-height:40px;border:1px solid #dce3ec;border-radius:9px;padding:8px 10px;background:white;color:#263247;font-size:13px}
+.relay-actions{display:flex;gap:8px;margin-top:10px}
+.relay-actions button{flex:1;min-height:38px;border:1px solid var(--line);border-radius:9px;background:#f1f5f9;color:#344157;font-size:12px;font-weight:650}
+#relayConfigStatus{min-height:18px;margin:9px 0 0;font-size:11px}
 .hidden{display:none!important}
 .status{font-size:12px;color:#9aa4b4;text-align:center;min-height:18px;margin-top:12px}
 .error{font-size:12px;color:#d64b4b;text-align:center;margin-top:12px;line-height:1.45}
@@ -95,6 +103,20 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
     <button class="btn copy hidden" id="enableAudio" type="button">Enable incoming audio</button>
   </section>
 
+  <details class="relay-settings" id="relaySettings">
+    <summary>Free mobile-network relay setup</summary>
+    <p>Configure the free Metered Open Relay credential on each device once. Direct P2P remains preferred; TURN is used only when a direct route cannot connect. The API key is stored locally in this browser and is never included in call diagnostics.</p>
+    <label for="meteredDomain">Metered app domain</label>
+    <input id="meteredDomain" type="text" inputmode="url" autocomplete="url" placeholder="yourappname.metered.live" spellcheck="false">
+    <label for="meteredApiKey">TURN credential API key</label>
+    <input id="meteredApiKey" type="password" autocomplete="off" placeholder="Paste the API key for this TURN credential">
+    <div class="relay-actions">
+      <button id="saveRelayConfig" type="button">Save &amp; verify</button>
+      <button id="clearRelayConfig" type="button">Clear</button>
+    </div>
+    <p id="relayConfigStatus">TURN relay is not configured on this device yet.</p>
+  </details>
+
   <details class="diagnostics" id="diagnostics">
     <summary>Network diagnostics</summary>
     <p class="diag-note">Useful when a call cannot connect over mobile data. No IP addresses are recorded here.</p>
@@ -123,35 +145,19 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
   let peerOpenTimer = null;
   const diagnosticLines = [];
 
-  // PeerJS 1.5.5's bundled eu-0/us-0 TURN hosts returned DNS/connection
-  // errors in both of the user's test networks. Keep direct ICE first, and
-  // add Metered Open Relay's documented public demo TURN endpoints as a
-  // best-effort free fallback. Relay is used only when direct ICE cannot work.
-  // The public demo credentials are shared and have no uptime guarantee.
-  const RTC_CONFIG = {
-    iceServers: [
-      { urls: [
-        'stun:stun.l.google.com:19302',
-        'stun:stun1.l.google.com:19302'
-      ]},
-      { urls: [
-        'stun:stun.cloudflare.com:3478',
-        'stun:openrelay.metered.ca:80'
-      ]},
-      {
-        urls: [
-          'turn:openrelay.metered.ca:80',
-          'turn:openrelay.metered.ca:80?transport=tcp',
-          'turn:openrelay.metered.ca:443',
-          'turn:openrelay.metered.ca:443?transport=tcp'
-        ],
-        username: 'openrelayproject',
-        credential: 'openrelayproject'
-      }
-    ],
-    sdpSemantics: 'unified-plan',
-    iceTransportPolicy: 'all'
-  };
+  // Keep direct ICE discovery independent from TURN. Current Metered Open Relay
+  // credentials are fetched from the user's free credential-specific API endpoint;
+  // the retired shared-demo hostname/credentials must not be hard-coded here.
+  const BASE_ICE_SERVERS = [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+    { urls: 'stun:stun.cloudflare.com:3478' }
+  ];
+  const RELAY_STORAGE_KEY = 'privateCall.meteredTurn.v2';
+  let activeIceServerSummary = 'Google STUN + Cloudflare STUN; TURN not configured';
+  let cachedMeteredIceServers = null;
+  let cachedMeteredAt = 0;
+  let cachedMeteredSettingsKey = '';
+
 
   const show = id => ['owner','guest','active'].forEach(x => $(x).classList.toggle('hidden', x !== id));
   const randomCode = () => {
@@ -198,6 +204,171 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
     return 'Network hint: ' + (parts.join(', ') || 'not available');
   }
 
+  function readRelaySettings() {
+    try {
+      const value = JSON.parse(localStorage.getItem(RELAY_STORAGE_KEY) || '{}');
+      return {
+        domain: String(value.domain || '').trim().toLowerCase(),
+        apiKey: String(value.apiKey || '').trim()
+      };
+    } catch (_) {
+      return { domain: '', apiKey: '' };
+    }
+  }
+
+  function normalizeMeteredDomain(value) {
+    let domain = String(value || '').trim().toLowerCase();
+    domain = domain.replace(/^https?:\/\//, '').split('/')[0].replace(/:\d+$/, '');
+    if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.metered\.live$/.test(domain)) {
+      throw new Error('Enter the full app domain shown in your Metered dashboard, ending in .metered.live.');
+    }
+    return domain;
+  }
+
+  async function fetchMeteredIceServers(settings, announce = true) {
+    const domain = normalizeMeteredDomain(settings.domain);
+    const apiKey = String(settings.apiKey || '').trim();
+    if (!apiKey) throw new Error('Paste the TURN credential API key from the Metered dashboard.');
+
+    const cacheKey = domain + '|' + apiKey;
+    const now = Date.now();
+    if (cachedMeteredIceServers && cachedMeteredSettingsKey === cacheKey && now - cachedMeteredAt < 5 * 60 * 1000) {
+      return cachedMeteredIceServers;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    const url = 'https://' + domain + '/api/v1/turn/credentials?apiKey=' + encodeURIComponent(apiKey);
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: { 'Accept': 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        const reason = body && typeof body.error === 'string' ? body.error : ('HTTP ' + response.status);
+        throw new Error('Metered credential request failed: ' + reason + '. Check the app domain/API key in Relay setup.');
+      }
+      if (!Array.isArray(body)) {
+        throw new Error('Metered returned an unexpected response. Open the dashboard and copy the TURN ICE server configuration again.');
+      }
+      const valid = body.filter(item => item && item.urls &&
+        (typeof item.urls === 'string' || Array.isArray(item.urls)));
+      const turnEntries = valid.filter(item => {
+        const urls = Array.isArray(item.urls) ? item.urls : [item.urls];
+        return urls.some(value => /^turns?:/i.test(value));
+      });
+      if (!turnEntries.length) throw new Error('Metered returned no TURN servers for this credential.');
+
+      cachedMeteredIceServers = valid;
+      cachedMeteredAt = now;
+      cachedMeteredSettingsKey = cacheKey;
+      const hostnames = [];
+      for (const item of valid) {
+        for (const entry of (Array.isArray(item.urls) ? item.urls : [item.urls])) {
+          const match = String(entry).match(/^turns?:([^:?/]+)/i);
+          if (match && !hostnames.includes(match[1])) hostnames.push(match[1]);
+        }
+      }
+      activeIceServerSummary = 'Google STUN + Cloudflare STUN + Metered authenticated TURN (' + hostnames.join(', ') + ')';
+      if (announce) logDiag('Metered TURN credentials retrieved successfully. ' + turnEntries.length + ' TURN server entries; hostnames=' + hostnames.join(', ') + '. API key omitted.');
+      return valid;
+    } catch (error) {
+      if (error && error.name === 'AbortError') throw new Error('Metered credential request timed out after 12 seconds.');
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function buildRtcConfig() {
+    const settings = readRelaySettings();
+    let iceServers = BASE_ICE_SERVERS.slice();
+    if (settings.domain && settings.apiKey) {
+      try {
+        const relayServers = await fetchMeteredIceServers(settings, true);
+        iceServers = iceServers.concat(relayServers);
+      } catch (error) {
+        activeIceServerSummary = 'Google STUN + Cloudflare STUN; Metered TURN fetch failed';
+        logDiag('TURN setup error: ' + (error?.message || error) + ' Continuing with direct STUN paths only.');
+      }
+    } else {
+      activeIceServerSummary = 'Google STUN + Cloudflare STUN; TURN not configured on this device';
+      logDiag('TURN relay is not configured on this device. Direct P2P will be attempted, but restrictive mobile networks may fail.');
+    }
+    logDiag('ICE configuration: ' + activeIceServerSummary + '; iceTransportPolicy=all.');
+    return { iceServers, sdpSemantics: 'unified-plan', iceTransportPolicy: 'all' };
+  }
+
+  function restoreRelaySettingsForm() {
+    const settings = readRelaySettings();
+    $('meteredDomain').value = settings.domain;
+    $('meteredApiKey').value = settings.apiKey;
+    $('relayConfigStatus').textContent = settings.domain && settings.apiKey
+      ? 'Saved relay settings found. They will be verified when this device creates its next call connection.'
+      : 'TURN relay is not configured on this device yet.';
+  }
+
+  async function verifyAndSaveRelaySettings() {
+    if (currentCall) {
+      $('relayConfigStatus').textContent = 'End the current call before changing relay settings.';
+      return;
+    }
+    const button = $('saveRelayConfig');
+    button.disabled = true;
+    button.textContent = 'Checking…';
+    $('relayConfigStatus').textContent = 'Contacting Metered to verify the free TURN credential…';
+    try {
+      const settings = {
+        domain: normalizeMeteredDomain($('meteredDomain').value),
+        apiKey: $('meteredApiKey').value.trim()
+      };
+      const servers = await fetchMeteredIceServers(settings, true);
+      localStorage.setItem(RELAY_STORAGE_KEY, JSON.stringify(settings));
+      $('meteredDomain').value = settings.domain;
+      $('relayConfigStatus').textContent = 'Verified. ' + servers.filter(item => {
+        const urls = Array.isArray(item.urls) ? item.urls : [item.urls];
+        return urls.some(value => /^turns?:/i.test(value));
+      }).length + ' TURN entries loaded. This device will use them on its next call.';
+      logDiag('Metered relay settings saved locally. API key is excluded from diagnostics.');
+      // The host creates its Peer immediately on page load. Recreate the idle
+      // signalling peer so the newly fetched TURN configuration takes effect.
+      if (isOwner && peer) {
+        try { peer.destroy(); } catch (_) {}
+        peer = null;
+        await startOwner();
+      }
+    } catch (error) {
+      $('relayConfigStatus').textContent = error?.message || 'Could not verify the TURN settings.';
+      logDiag('Metered relay verification failed: ' + (error?.message || error));
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Save & verify';
+    }
+  }
+
+  function clearRelaySettings() {
+    if (currentCall) {
+      $('relayConfigStatus').textContent = 'End the current call before changing relay settings.';
+      return;
+    }
+    localStorage.removeItem(RELAY_STORAGE_KEY);
+    cachedMeteredIceServers = null;
+    cachedMeteredAt = 0;
+    cachedMeteredSettingsKey = '';
+    $('meteredDomain').value = '';
+    $('meteredApiKey').value = '';
+    $('relayConfigStatus').textContent = 'Saved TURN settings cleared. This device will attempt direct STUN connectivity only.';
+    logDiag('Metered relay settings cleared from this browser.');
+    if (isOwner && peer) {
+      try { peer.destroy(); } catch (_) {}
+      peer = null;
+      startOwner();
+    }
+  }
+
   async function getMic() {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('Please open this page in a supported browser using HTTPS.');
@@ -221,7 +392,8 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
     return (error.type ? error.type + ': ' : '') + (error.message || String(error));
   }
 
-  function createPeer(id) {
+  async function createPeer(id) {
+    const rtcConfig = await buildRtcConfig();
     return new Promise((resolve, reject) => {
       if (!window.Peer) {
         reject(new Error('PeerJS could not load. Check your internet connection and refresh.'));
@@ -236,7 +408,7 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
         path: '/',
         secure: true,
         debug: 0,
-        config: RTC_CONFIG
+        config: rtcConfig
       });
 
       const finish = (error) => {
@@ -645,7 +817,9 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
       hint.textContent = outputs.length
         ? 'Choose an available output. Automatic uses the operating system default, including a connected headset when the system selects it.'
         : 'No named outputs are exposed yet. Automatic system audio routing remains active.';
-      logDiag('Audio output discovery: ' + outputs.length + ' output device(s) exposed by the browser.');
+      const outputNames = outputs.map(device => device.label || 'unnamed output');
+      logDiag('Audio output discovery: ' + outputs.length + ' output device(s) exposed: ' +
+        (outputNames.length ? outputNames.join(' | ') : 'none named') + '. Device IDs omitted.');
     } catch (error) {
       hint.textContent = 'Could not list audio outputs. Automatic system routing remains active.';
       logDiag('Audio output discovery failed: ' + (error?.name || error));
@@ -721,7 +895,7 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
       'Secure context: ' + window.isSecureContext,
       'Browser: ' + navigator.userAgent,
       getNetworkHint(),
-      'ICE configuration: Google STUN, Cloudflare/Metered STUN, Metered Open Relay public TURN (UDP/TCP ports 80/443); iceTransportPolicy=all.',
+      'ICE configuration: ' + activeIceServerSummary + '; iceTransportPolicy=all.',
       '',
       ...diagnosticLines
     ].join('\n');
@@ -743,7 +917,10 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
   if (networkInfo?.addEventListener) networkInfo.addEventListener('change', () => logDiag(getNetworkHint()));
 
   logDiag('Application loaded. Secure context=' + window.isSecureContext + '. PeerJS client version expected: 1.5.5.');
-  logDiag('ICE setup: Google STUN + Cloudflare/Metered STUN + Metered Open Relay TURN fallback (UDP/TCP ports 80/443). Old PeerJS TURN hosts removed after DNS/connection failures in both test devices.');
+  restoreRelaySettingsForm();
+  $('saveRelayConfig').addEventListener('click', verifyAndSaveRelaySettings);
+  $('clearRelayConfig').addEventListener('click', clearRelaySettings);
+  logDiag('ICE setup: Google STUN + Cloudflare STUN. Metered Open Relay credentials are loaded from this device’s saved free-account credential when configured. No obsolete shared-demo TURN host is used.');
 
   if (validRoom) {
     isOwner = false;
