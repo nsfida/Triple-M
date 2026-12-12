@@ -33,6 +33,11 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
 .control.active{background:#e5f7ef;color:#109b65}
 .control.hang{background:var(--red);color:#fff;width:76px;height:76px;box-shadow:0 8px 20px #ef535033}
 .control-label{font-size:11px;color:#8993a3;font-weight:600}
+.audio-output-panel{width:100%;margin:4px 0 8px;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fbfcfe;text-align:left}
+.audio-output-panel label{display:block;font-size:12px;font-weight:700;color:#475467;margin-bottom:8px}
+.audio-output-panel select{width:100%;min-height:42px;padding:8px 10px;border:1px solid #dce3ec;border-radius:10px;background:#fff;color:#263247;font-size:13px}
+.audio-output-panel button{margin-top:9px;width:100%;min-height:38px;border:1px solid var(--line);border-radius:10px;background:#f1f5f9;color:#344157;font-size:12px;font-weight:650}
+.audio-output-hint{font-size:11px;line-height:1.45;color:#7b8798;margin:9px 0 0}
 .hidden{display:none!important}
 .status{font-size:12px;color:#9aa4b4;text-align:center;min-height:18px;margin-top:12px}
 .error{font-size:12px;color:#d64b4b;text-align:center;margin-top:12px;line-height:1.45}
@@ -76,7 +81,15 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
     <div class="controls">
       <div class="control-wrap"><button class="control" id="mute" aria-label="Mute microphone"><svg id="muteIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg></button><span class="control-label" id="muteLabel">Mute</span></div>
       <div class="control-wrap"><button class="control hang" id="hangup" aria-label="Hang up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5c4.8-3.8 11.2-3.8 16 0l-2.2 3.1a1.5 1.5 0 0 1-1.8.5l-2.2-1a1.5 1.5 0 0 1-.9-1.4v-.8a11 11 0 0 0-1.8 0v.8a1.5 1.5 0 0 1-.9 1.4l-2.2 1a1.5 1.5 0 0 1-1.8-.5z"/></svg></button><span class="control-label">End</span></div>
-      <div class="control-wrap"><button class="control active" id="speaker" aria-label="Speaker"><svg id="speakerIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></svg></button><span class="control-label" id="speakerLabel">Speaker</span></div>
+      <div class="control-wrap"><button class="control active" id="speaker" aria-label="Speaker"><svg id="speakerIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></svg></button><span class="control-label" id="speakerLabel">Audio</span></div>
+    </div>
+    <div class="audio-output-panel hidden" id="audioOutputPanel">
+      <label for="audioOutputSelect">Audio output</label>
+      <select id="audioOutputSelect" aria-label="Choose audio output">
+        <option value="">Automatic (system default / connected headset)</option>
+      </select>
+      <button id="chooseAudioOutput" type="button" class="hidden">Choose an output device…</button>
+      <p class="audio-output-hint" id="audioOutputHint">Automatic routing is selected. If AirPods or a headset are connected, your device normally routes audio to them.</p>
     </div>
     <div class="status" id="activeStatus"></div>
     <button class="btn copy hidden" id="enableAudio" type="button">Enable incoming audio</button>
@@ -104,32 +117,36 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
   let localStream = null;
   let currentCall = null;
   let isMuted = false;
-  let speakerOn = true;
   let isOwner = !validRoom;
   let endingCall = false;
   let remoteStreamReceived = false;
   let peerOpenTimer = null;
   const diagnosticLines = [];
 
-  // Keep PeerJS 1.5.5's bundled public TURN service, add alternative STUN
-  // discovery points, and try TCP variants of PeerJS TURN for UDP-restricted
-  // networks. This is still best-effort: it cannot defeat every carrier NAT.
+  // PeerJS 1.5.5's bundled eu-0/us-0 TURN hosts returned DNS/connection
+  // errors in both of the user's test networks. Keep direct ICE first, and
+  // add Metered Open Relay's documented public demo TURN endpoints as a
+  // best-effort free fallback. Relay is used only when direct ICE cannot work.
+  // The public demo credentials are shared and have no uptime guarantee.
   const RTC_CONFIG = {
     iceServers: [
       { urls: [
         'stun:stun.l.google.com:19302',
         'stun:stun1.l.google.com:19302'
       ]},
-      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: [
+        'stun:stun.cloudflare.com:3478',
+        'stun:openrelay.metered.ca:80'
+      ]},
       {
         urls: [
-          'turn:eu-0.turn.peerjs.com:3478?transport=udp',
-          'turn:eu-0.turn.peerjs.com:3478?transport=tcp',
-          'turn:us-0.turn.peerjs.com:3478?transport=udp',
-          'turn:us-0.turn.peerjs.com:3478?transport=tcp'
+          'turn:openrelay.metered.ca:80',
+          'turn:openrelay.metered.ca:80?transport=tcp',
+          'turn:openrelay.metered.ca:443',
+          'turn:openrelay.metered.ca:443?transport=tcp'
         ],
-        username: 'peerjs',
-        credential: 'peerjsp'
+        username: 'openrelayproject',
+        credential: 'openrelayproject'
       }
     ],
     sdpSemantics: 'unified-plan',
@@ -340,6 +357,13 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
       logDiag('ICE candidate discovered: type=' + type + ', protocol=' + protocol + '.');
     });
 
+    pc.addEventListener('signalingstatechange', () => {
+      const remoteType = pc.remoteDescription?.type || 'none';
+      const localType = pc.localDescription?.type || 'none';
+      logDiag('SDP signalling state: ' + pc.signalingState +
+        ' (local=' + localType + ', remote=' + remoteType + ').');
+    });
+
     pc.addEventListener('icecandidateerror', event => {
       logDiag('ICE server error: code=' + (event.errorCode || 'unknown') +
         ', url=' + (event.url || 'not supplied') +
@@ -355,6 +379,8 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
       const state = pc.iceConnectionState;
       logDiag('ICE connection state: ' + state + '.');
       if (state === 'connected' || state === 'completed') {
+        $('callTitle').textContent = 'Connected';
+        setStatus('Secure audio connection established.');
         setTimeout(() => reportSelectedRoute(pc), 500);
       } else if (state === 'disconnected') {
         setStatus('Network changed or interrupted. WebRTC is trying to recover…');
@@ -362,6 +388,14 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
         setStatus('Network negotiation failed. Open Network diagnostics for details.');
         openDiagnostics('ICE reached failed state. This means none of the gathered candidate paths passed connectivity checks.');
         reportGatheredCandidates(pc);
+        // A failed host call must not keep currentCall occupied. Otherwise
+        // later family members' attempts are rejected as a second active call.
+        setTimeout(() => {
+          if (currentCall === call) {
+            logDiag('Closing failed media call and releasing the host for a fresh retry.');
+            endCall();
+          }
+        }, 1200);
       }
     });
 
@@ -375,8 +409,25 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
       if (currentCall === call && !remoteStreamReceived &&
           pc.iceConnectionState !== 'connected' && pc.iceConnectionState !== 'completed') {
         setStatus('Still unable to connect. Open Network diagnostics and copy the report.');
-        openDiagnostics('No remote audio stream after 30 seconds. Current ICE state=' + pc.iceConnectionState + '.');
+        openDiagnostics('No remote audio stream after 30 seconds. ICE=' + pc.iceConnectionState +
+          ', signalling=' + pc.signalingState +
+          ', local SDP=' + (pc.localDescription?.type || 'none') +
+          ', remote SDP=' + (pc.remoteDescription?.type || 'none') + '.');
+        if (!pc.remoteDescription) {
+          logDiag('DIAGNOSIS: no remote SDP answer/description has reached this device yet. Investigate PeerJS signalling/call answer exchange before blaming NAT.');
+        } else if (pc.iceConnectionState === 'new') {
+          logDiag('DIAGNOSIS: remote SDP exists but ICE checks have not started. Inspect ICE candidate exchange and browser WebRTC state.');
+        }
         reportGatheredCandidates(pc);
+        // Release a call that never received the remote SDP answer (or never
+        // began ICE checks), so the host does not remain permanently busy.
+        setTimeout(() => {
+          if (currentCall === call && !remoteStreamReceived &&
+              pc.iceConnectionState !== 'connected' && pc.iceConnectionState !== 'completed') {
+            logDiag('Call timed out without a usable media path; closing it so the next attempt can start cleanly.');
+            endCall();
+          }
+        }, 5000);
       }
     }, 30000);
   }
@@ -402,8 +453,8 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
         logDiag('Remote stream arrived, but automatic audio playback was blocked: ' + (error?.name || error));
         setStatus('Call connected. Tap “Enable incoming audio” to hear the other person.');
       });
-      $('callTitle').textContent = 'Connected';
-      setStatus('Call connected. Checking route…');
+      $('callTitle').textContent = 'Establishing audio…';
+      setStatus('Remote audio track received; waiting for the media path.');
       setTimeout(() => reportSelectedRoute(call.peerConnection), 1000);
     });
 
@@ -416,6 +467,12 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
       logDiag('Media call error: ' + (error?.message || error));
       setStatus('Call error. Open Network diagnostics for details.');
       $('diagnostics').open = true;
+      setTimeout(() => {
+        if (currentCall === call) {
+          logDiag('Cleaning up the errored media call so another attempt can be made.');
+          endCall();
+        }
+      }, 1200);
     });
   }
 
@@ -440,6 +497,7 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
           logDiag('Incoming call offer received from the guest.');
           if (!localStream) localStream = await getMic();
           call.answer(localStream);
+          logDiag('Answer handed to PeerJS for SDP negotiation.');
           enterCall(call);
         } catch (error) {
           logDiag('Could not answer incoming call: ' + (error?.message || error));
@@ -469,6 +527,7 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
       logDiag('Calling the invited room.');
       const call = peer.call(roomId, localStream, { metadata: { type: 'voice' } });
       if (!call) throw new Error('Could not create the call. Ask the other person to refresh their call page.');
+      logDiag('Outgoing PeerJS media call created; waiting for the host SDP answer.');
       enterCall(call);
     } catch (error) {
       logDiag('Join attempt failed: ' + (error?.message || error));
@@ -505,6 +564,8 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
       audio.srcObject = null;
     }
     $('enableAudio').classList.add('hidden');
+    $('audioOutputPanel').classList.add('hidden');
+    $('speaker').setAttribute('aria-expanded', 'false');
     isMuted = false;
     $('mute').classList.remove('active');
     $('muteLabel').textContent = 'Mute';
@@ -552,33 +613,93 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
     logDiag('Microphone ' + (isMuted ? 'muted.' : 'unmuted.'));
   });
 
-  // Preserve the original speaker/output switching behaviour where supported.
-  $('speaker').addEventListener('click', async () => {
+  async function refreshAudioOutputs() {
     const audio = $('remoteAudio');
-    if (typeof audio.setSinkId !== 'function') {
-      setStatus('Audio routing is controlled by your phone.');
+    const select = $('audioOutputSelect');
+    const hint = $('audioOutputHint');
+    const choose = $('chooseAudioOutput');
+    const canSetSink = typeof audio.setSinkId === 'function';
+    const canPrompt = !!navigator.mediaDevices?.selectAudioOutput;
+
+    select.innerHTML = '<option value="">Automatic (system default / connected headset)</option>';
+    select.disabled = !canSetSink;
+    choose.classList.toggle('hidden', !(canSetSink && canPrompt));
+
+    if (!navigator.mediaDevices?.enumerateDevices || !canSetSink) {
+      hint.textContent = 'This browser does not expose manual speaker selection. Audio follows the phone/computer system route. Connect AirPods or a hands-free device and the operating system should route audio automatically. On iPhone, use iOS audio output controls; a web page cannot force the receiver/loudspeaker if iOS does not expose those routes.';
+      logDiag('Audio output selection: browser does not expose HTMLMediaElement.setSinkId; using operating-system audio routing.');
       return;
     }
+
     try {
       const outputs = (await navigator.mediaDevices.enumerateDevices())
         .filter(device => device.kind === 'audiooutput');
       const current = audio.sinkId || '';
-      const alternatives = outputs.filter(device => device.deviceId !== current);
-      if (!alternatives.length) {
-        setStatus('Your phone controls the available audio output.');
-        return;
+      for (const device of outputs) {
+        const option = document.createElement('option');
+        option.value = device.deviceId;
+        option.textContent = device.label || ('Audio output ' + (select.options.length));
+        select.appendChild(option);
       }
-      await audio.setSinkId(alternatives[0].deviceId);
-      speakerOn = !speakerOn;
-      $('speaker').classList.toggle('active', speakerOn);
-      $('speakerLabel').textContent = speakerOn ? 'Speaker' : 'Other audio';
-      setStatus('Audio output changed.');
-      logDiag('Audio output route changed.');
+      select.value = outputs.some(device => device.deviceId === current) ? current : '';
+      hint.textContent = outputs.length
+        ? 'Choose an available output. Automatic uses the operating system default, including a connected headset when the system selects it.'
+        : 'No named outputs are exposed yet. Automatic system audio routing remains active.';
+      logDiag('Audio output discovery: ' + outputs.length + ' output device(s) exposed by the browser.');
     } catch (error) {
-      setStatus('Your browser does not allow changing the audio output.');
-      logDiag('Audio output change failed: ' + (error?.name || error));
+      hint.textContent = 'Could not list audio outputs. Automatic system routing remains active.';
+      logDiag('Audio output discovery failed: ' + (error?.name || error));
+    }
+  }
+
+  async function applyAudioOutput(deviceId, label) {
+    const audio = $('remoteAudio');
+    if (typeof audio.setSinkId !== 'function') {
+      $('audioOutputHint').textContent = 'Manual output selection is not supported by this browser. Use your device audio controls.';
+      return;
+    }
+    try {
+      await audio.setSinkId(deviceId || '');
+      $('audioOutputSelect').value = deviceId || '';
+      $('speakerLabel').textContent = deviceId ? 'Audio' : 'Auto';
+      setStatus('Audio output: ' + (label || 'system default') + '.');
+      logDiag('Audio output changed to ' + (label || 'system default') + '.');
+    } catch (error) {
+      setStatus('Could not switch audio output.');
+      logDiag('Audio output switch failed: ' + (error?.name || error));
+    }
+  }
+
+  $('speaker').addEventListener('click', async () => {
+    const panel = $('audioOutputPanel');
+    panel.classList.toggle('hidden');
+    $('speaker').setAttribute('aria-expanded', String(!panel.classList.contains('hidden')));
+    if (!panel.classList.contains('hidden')) await refreshAudioOutputs();
+  });
+
+  $('audioOutputSelect').addEventListener('change', async event => {
+    const select = event.currentTarget;
+    const label = select.selectedOptions?.[0]?.textContent || 'system default';
+    await applyAudioOutput(select.value, label);
+  });
+
+  $('chooseAudioOutput').addEventListener('click', async () => {
+    try {
+      if (!navigator.mediaDevices?.selectAudioOutput) return;
+      const device = await navigator.mediaDevices.selectAudioOutput();
+      await applyAudioOutput(device.deviceId, device.label || 'selected device');
+      await refreshAudioOutputs();
+    } catch (error) {
+      logDiag('Audio output chooser cancelled or failed: ' + (error?.name || error));
     }
   });
+
+  if (navigator.mediaDevices?.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', () => {
+      if (!$('audioOutputPanel').classList.contains('hidden')) refreshAudioOutputs();
+      logDiag('Audio devices changed; output list refreshed when visible.');
+    });
+  }
 
   $('enableAudio').addEventListener('click', async () => {
     try {
@@ -600,7 +721,7 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
       'Secure context: ' + window.isSecureContext,
       'Browser: ' + navigator.userAgent,
       getNetworkHint(),
-      'ICE configuration: Google STUN, Cloudflare STUN, PeerJS public TURN (UDP and TCP URLs); iceTransportPolicy=all.',
+      'ICE configuration: Google STUN, Cloudflare/Metered STUN, Metered Open Relay public TURN (UDP/TCP ports 80/443); iceTransportPolicy=all.',
       '',
       ...diagnosticLines
     ].join('\n');
@@ -622,7 +743,7 @@ h1{font-size:27px;letter-spacing:-.7px;margin:0 0 9px;font-weight:750}
   if (networkInfo?.addEventListener) networkInfo.addEventListener('change', () => logDiag(getNetworkHint()));
 
   logDiag('Application loaded. Secure context=' + window.isSecureContext + '. PeerJS client version expected: 1.5.5.');
-  logDiag('ICE setup: Google STUN + Cloudflare STUN + existing PeerJS shared TURN, with UDP/TCP TURN attempts.');
+  logDiag('ICE setup: Google STUN + Cloudflare/Metered STUN + Metered Open Relay TURN fallback (UDP/TCP ports 80/443). Old PeerJS TURN hosts removed after DNS/connection failures in both test devices.');
 
   if (validRoom) {
     isOwner = false;
