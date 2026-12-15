@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kangaroo ECDLP · Range Splitter & Auto-Stepper</title>
+<style>
+:root{--bg:#0d1016;--pan:#151a23;--pan2:#10141c;--bd:#232c3a;--fg:#d7e0ee;--mut:#7f8ca3;--ac:#36d399;--ac2:#3b82f6;--warn:#f59e0b;--err:#ef4444;--fnt:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 var(--fnt);-webkit-font-smoothing:antialiased}
+.wrap{max-width:960px;margin:0 auto;padding:14px}
+h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.3px}
+h2{font-size:12px;margin:0 0 8px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.4px}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.badge{font-size:11px;padding:2px 7px;border-radius:5px;border:1px solid var(--bd);color:var(--mut)}
+.badge.ok{color:var(--ac);border-color:#1f3a2e}.badge.bad{color:var(--err);border-color:#3a1f1f}
+.sub{color:var(--mut);font-size:11px;margin:0 0 12px}
+.card{background:var(--pan2);border:1px solid var(--bd);border-radius:7px;padding:10px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.f{display:flex;flex-direction:column;gap:3px}.f.wide{grid-column:1/3}
+label{font-size:11px;color:var(--mut)}
+input,select{background:var(--pan);border:1px solid var(--bd);color:var(--fg);border-radius:6px;padding:7px 8px;font:12px var(--fnt);outline:none;width:100%}
+input:focus,select:focus{border-color:var(--ac2)}input.err{border-color:var(--err)}
+.row4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin-top:8px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}
+.btns{display:flex;gap:7px;margin:12px 0;flex-wrap:wrap}
+button{flex:1;min-width:90px;background:var(--pan);border:1px solid var(--bd);color:var(--fg);border-radius:6px;padding:9px;font:600 12px var(--fnt);cursor:pointer;transition:.12s}
+button:hover:not(:disabled){border-color:var(--ac2)}button:disabled{opacity:.4;cursor:default}
+#start{border-color:#1f3a2e;color:var(--ac)}#stop{color:var(--err)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.st{background:var(--pan);border:1px solid var(--bd);border-radius:6px;padding:8px}
+.st .k{font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px}
+.st .v{font-size:14px;margin-top:2px;font-variant-numeric:tabular-nums;word-break:break-all}
+#result{display:none;background:#0f1a14;border:1px solid #1f3a2e;border-radius:6px;padding:10px;margin-bottom:10px}
+#result.show{display:block}
+#result .lbl{color:var(--ac);font-size:11px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px}
+#result .key{word-break:break-all;font-size:13px;color:#eafff5;background:#0a140f;padding:7px;border-radius:5px;border:1px solid #163026}
+#result .meta{color:var(--mut);font-size:11px;margin-top:6px;word-break:break-all}
+.split-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:11px;color:var(--ac)}
+.pager{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.pager button{flex:0 0 auto;padding:6px 12px;font-size:11px}
+.range-list{max-height:220px;overflow-y:auto;border:1px solid var(--bd);border-radius:6px;background:var(--pan)}
+.range-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid #1c2330;font-size:11px;cursor:pointer}
+.range-item:last-child{border-bottom:none}
+.range-item:hover{background:#1b2230}
+.range-item.selected{background:#13253a;border-left:3px solid var(--ac2);color:#fff}
+.range-item .idx{color:var(--mut);margin-right:6px}
+.range-item .tag{font-size:10px;padding:1px 6px;border-radius:4px;border:1px solid var(--bd);color:var(--mut)}
+.range-item.selected .tag{color:var(--ac2);border-color:var(--ac2)}
+.clusters{display:flex;flex-direction:column;gap:5px;max-height:260px;overflow-y:auto;margin-bottom:10px}
+.crow{border:1px solid var(--bd);border-radius:5px;background:var(--pan);padding:6px 8px;display:flex;justify-content:space-between;gap:8px;font-size:11px}
+.crow .rng{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow .dp{color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
+#status{color:var(--mut);font-size:12px;min-height:16px;margin:0 0 6px}
+#status.ok{color:var(--ac)}#status.err{color:var(--err)}#status.warn{color:var(--warn)}
+.note{color:var(--warn);font-size:11px;border:1px solid #3a2f14;background:#1a160c;border-radius:6px;padding:8px;margin-top:10px;line-height:1.5}
+.hint{color:var(--mut);font-size:10.5px;margin-top:3px}
+@media(max-width:640px){.grid,.stats,.row4,.row3{grid-template-columns:1fr}.f.wide{grid-column:1/2}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>KANGAROO · ECDLP SOLVER</h1>
+    <span id="core" class="badge">core…</span>
+    <span id="thr" class="badge"></span>
+    <span id="activeRangeBadge" class="badge">no range selected</span>
+  </div>
+  <p class="sub">Pollard's Kangaroo over secp256k1. Finds a private key inside a known range from its <b>public key</b>. CPU / Web Workers, batched inversion, independent clusters, selectable seeding mode, range splitter &amp; auto-stepper.</p>
+
+  <div class="card">
+    <h2>1. Range, Public Key, Step Size &amp; Timer</h2>
+    <div class="grid">
+      <div class="f wide"><label>Start of range — 64 hex</label><input id="lo" spellcheck="false" placeholder="e.g. 0000…0001"></div>
+      <div class="f wide"><label>End of range — 64 hex</label><input id="hi" spellcheck="false" placeholder="e.g. 0000…ffff"></div>
+      <div class="f wide"><label>Public key — 66 hex (compressed 02/03…) or 130 hex (uncompressed 04…)</label><input id="pub" spellcheck="false" placeholder="02/03 + X  or  04 + X + Y"><div class="hint" id="pubhint"></div></div>
+    </div>
+    <div class="row3">
+      <div class="f"><label>Addresses per range (step)</label><input id="stepSize" type="text" spellcheck="false" value="65536" placeholder="e.g. 65536 or 0x10000"></div>
+      <div class="f"><label>Timer per range (seconds, 0 = off)</label><input id="rangeTimer" type="number" min="0" max="86400" step="0.5" value="10"></div>
+      <div class="f"><label>Mode</label>
+        <select id="mode">
+          <option value="random" selected>Random</option>
+          <option value="sequence">Sequence</option>
+          <option value="reverse">Reverse</option>
+        </select>
+      </div>
+    </div>
+    <div class="row4">
+      <div class="f"><label>CPU cores (threads)</label><input id="cores" type="number" min="1" max="64" value="4"></div>
+      <div class="f"><label>Clusters (independent)</label><input id="clu" type="number" min="1" max="1024" value="4"></div>
+      <div class="f"><label>DP bits (0 = auto)</label><input id="dp" type="number" min="0" max="40" value="0"></div>
+      <div class="f"><label>Range left</label><input id="remTime" type="text" readonly value="—"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Split Ranges &amp; Select Starting Range</h2>
+    <div class="btns" style="margin:0 0 8px">
+      <button id="generateBtn" type="button">GENERATE RANGES</button>
+    </div>
+    <div id="splitHeader" class="split-bar"></div>
+    <div id="pager" class="pager" style="display:none">
+      <button id="prevPageBtn" type="button">Previous</button>
+      <button id="randPageBtn" type="button">Random</button>
+      <button id="nextPageBtn" type="button">Next</button>
+    </div>
+    <div id="rangeOutput" class="range-list">
+      <div class="range-item" style="cursor:default;color:var(--mut)">Click "GENERATE RANGES" to split the range and pick any starting range.</div>
+    </div>
+  </div>
+
+  <div class="btns">
+    <button id="start" type="button">START</button>
+    <button id="pause" type="button" disabled>PAUSE</button>
+    <button id="stop" type="button" disabled>STOP</button>
+    <button id="clear" type="button">CLEAR</button>
+  </div>
+
+  <div class="stats">
+    <div class="st"><div class="k">Speed</div><div class="v" id="sp">0 /s</div></div>
+    <div class="st"><div class="k">Total jumps</div><div class="v" id="jt">0</div></div>
+    <div class="st"><div class="k">Distinguished pts</div><div class="v" id="dpc">0</div></div>
+    <div class="st"><div class="k">Elapsed</div><div class="v" id="el">0s</div></div>
+    <div class="st"><div class="k">√W (per cluster)</div><div class="v" id="sq">—</div></div>
+    <div class="st"><div class="k">Status</div><div class="v" id="stt" style="font-size:12px">idle</div></div>
+  </div>
+
+  <div id="result">
+    <div class="lbl">◆ PRIVATE KEY FOUND</div>
+    <div class="key" id="rkey"></div>
+    <div class="meta" id="rmeta"></div>
+  </div>
+
+  <div class="clusters" id="clusters"></div>
+  <p id="status">Enter a range and the target public key.</p>
+
+  <div class="note" id="note"></div>
+</div>
+
+<!-- ===================== WORKER ENGINE ===================== -->
+<script type="text/js-worker" id="engine">
+"use strict";
+const P  = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+const Gx = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n;
+const Gy = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n;
+
+function mod(a){a%=P;return a<0n?a+P:a;}
+function inv(a){let lm=1n,hm=0n,low=mod(a),high=P;while(low>1n){const r=high/low,nm=hm-lm*r,nw=high-low*r;hm=lm;lm=nm;high=low;low=nw;}return mod(lm);}
+function add(p,q){if(!p)return q;if(!q)return p;if(p[0]===q[0]){if(mod(p[1]+q[1])===0n)return null;return dbl(p);}const s=mod((q[1]-p[1])*inv(q[0]-p[0]));const x=mod(s*s-p[0]-q[0]);return[x,mod(s*(p[0]-x)-p[1])];}
+function dbl(p){if(!p)return null;const s=mod(3n*p[0]*p[0]*inv(2n*p[1]));const x=mod(s*s-2n*p[0]);return[x,mod(s*(p[0]-x)-p[1])];}
+function mul(k){let r=null,a=[Gx,Gy];k=((k%P)+P)%P;while(k>0n){if(k&1n)r=add(r,a);a=dbl(a);k>>=1n;}return r;}
+function neg(p){return p?[p[0],mod(P-p[1])]:null;}
+
+function randBelow(W){
+  if(W<=1n)return 0n;
+  const bits=W.toString(2).length, by=(bits+7)>>3, mask=(1n<<BigInt(bits))-1n;
+  const buf=new Uint8Array(by);
+  for(;;){
+    crypto.getRandomValues(buf);
+    let v=0n;for(let i=0;i<by;i++)v=(v<<8n)|BigInt(buf[i]);
+    v&=mask;
+    if(v<W)return v;
+  }
+}
+
+let active=false, paused=false, runToken=0;
+let clusters=[];
+let ci=0;
+let scratchN=0;
+let DX=[],JXs=[],JYs=[],JD=[],PRE=[];
+function ensureScratch(n){ if(n>scratchN){DX=new Array(n);JXs=new Array(n);JYs=new Array(n);JD=new Array(n);PRE=new Array(n);scratchN=n;} }
+
+function seedCluster(c){
+  c.jpx=[];c.jpy=[];c.jdist=[];
+  let jp=[Gx,Gy],jd=1n;
+  for(let i=0;i<c.L;i++){c.jdist.push(jd);c.jpx.push(jp[0]);c.jpy.push(jp[1]);jp=dbl(jp);jd<<=1n;}
+  c.dpMask=(1n<<BigInt(c.dpBits))-1n;
+
+  const Q=[c.Qx,c.Qy];
+  const B=c.B, half=B>>1, wildN=B-half, W=c.W;
+  const mode=c.mode||'random';
+  c.KX=new Array(B);c.KY=new Array(B);c.KD=new Array(B);c.KT=new Array(B);
+
+  function seedRandom(start,n,t,O){
+    for(let i=0;i<n;i++){
+      const d=randBelow(W), k=start+i;
+      c.KT[k]=t;c.KD[k]=d;
+      const p=O?add(O,mul(d)):mul(d);
+      c.KX[k]=p[0];c.KY[k]=p[1];
+    }
+  }
+  function seedHerd(start,n,t,O){
+    if(n<=0)return;
+    if(mode==='random'){seedRandom(start,n,t,O);return;}
+    let step=W/BigInt(n);
+    if(step<1n){seedRandom(start,n,t,O);return;}
+    const stepG=mul(step);
+    if(mode==='reverse'){
+      const inc=neg(stepG);
+      let d=W-1n, cur=O?add(O,mul(d)):mul(d);
+      for(let i=0;i<n;i++){
+        const k=start+i;c.KT[k]=t;c.KD[k]=d;
+        c.KX[k]=cur[0];c.KY[k]=cur[1];
+        d-=step;if(d<1n)d=1n;cur=add(cur,inc);
+      }
+    }else{
+      let d=1n, cur=O?add(O,mul(d)):mul(d);
+      for(let i=0;i<n;i++){
+        const k=start+i;c.KT[k]=t;c.KD[k]=d;
+        c.KX[k]=cur[0];c.KY[k]=cur[1];
+        d+=step;cur=add(cur,stepG);
+      }
+    }
+  }
+
+  seedHerd(0,half,0,null);
+  seedHerd(half,wildN,1,Q);
+  c.jumps=0;
+}
+
+let outDps=[], jumpsSincePost=0, lastPost=0;
+
+function stepCluster(c){
+  const B=c.B,jpx=c.jpx,jpy=c.jpy,jdist=c.jdist,L=c.L,dpMask=c.dpMask;
+  const KX=c.KX,KY=c.KY,KD=c.KD,KT=c.KT;
+  ensureScratch(B);
+  for(let i=0;i<B;i++){
+    let idx=Number(KX[i]&0xffffffffn)%L;
+    let d=mod(jpx[idx]-KX[i]);
+    if(d===0n){idx=(idx+1)%L;d=mod(jpx[idx]-KX[i]);if(d===0n){idx=(idx+2)%L;d=mod(jpx[idx]-KX[i]);}}
+    JXs[i]=jpx[idx];JYs[i]=jpy[idx];JD[i]=jdist[idx];DX[i]=d;
+  }
+  PRE[0]=DX[0];
+  for(let i=1;i<B;i++)PRE[i]=mod(PRE[i-1]*DX[i]);
+  let acc=inv(PRE[B-1]);
+  for(let i=B-1;i>=0;i--){
+    const di=(i>0)?mod(acc*PRE[i-1]):acc;
+    acc=mod(acc*DX[i]);
+    const s=mod((JYs[i]-KY[i])*di);
+    const nx=mod(s*s-KX[i]-JXs[i]);
+    const ny=mod(s*(KX[i]-nx)-KY[i]);
+    KX[i]=nx;KY[i]=ny;KD[i]+=JD[i];
+    if((nx&dpMask)===0n){
+      outDps.push({c:c.idx,x:'0x'+nx.toString(16),d:'0x'+KD[i].toString(16),t:KT[i]});
+    }
+  }
+  c.jumps+=B;
+}
+
+function runSlice(){
+  if(!active||paused||clusters.length===0)return;
+  const deadline=performance.now()+55;
+  while(performance.now()<deadline){
+    stepCluster(clusters[ci]);
+    jumpsSincePost+=clusters[ci].B;
+    ci=(ci+1)%clusters.length;
+  }
+  const now=performance.now();
+  if(outDps.length>=2048 || now-lastPost>120){
+    self.postMessage({type:'dps',token:runToken,list:outDps,jumps:jumpsSincePost});
+    outDps=[];jumpsSincePost=0;lastPost=now;
+  }
+  if(active&&!paused)setTimeout(runSlice,0);
+}
+
+self.onmessage=function(ev){
+  const d=ev.data||{};
+  if(d.type==='stop'){
+    active=false;paused=false;clusters=[];outDps=[];jumpsSincePost=0;
+    return;
+  }
+  if(d.type==='pause'){paused=true;return;}
+  if(d.type==='resume'){if(paused){paused=false;if(active)setTimeout(runSlice,0);}return;}
+  if(d.type!=='start')return;
+  try{
+    active=false;
+    runToken=d.token||0;
+    clusters=d.clusters.map(c=>({
+      idx:c.idx, W:BigInt(c.W), rb:c.rb, L:c.L, dpBits:c.dpBits, B:c.B,
+      Qx:BigInt(c.Qx), Qy:BigInt(c.Qy), mode:c.mode||'random'
+    }));
+    for(const c of clusters)seedCluster(c);
+    ci=0;active=true;paused=false;outDps=[];jumpsSincePost=0;lastPost=performance.now();
+    setTimeout(runSlice,0);
+  }catch(e){self.postMessage({type:'error',message:e.message||String(e)});}
+};
+self.postMessage({type:'ready'});
+</script>
+
+<script>
+'use strict';
+var $=function(id){return document.getElementById(id);};
+/* ---- secp256k1 (main thread: parse pubkey, build Q, verify solution) ---- */
+var P=0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+var Gx=0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n;
+var Gy=0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n;
+var Nn=0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+function mod(a){a%=P;return a<0n?a+P:a;}
+function inv(a){let lm=1n,hm=0n,low=mod(a),high=P;while(low>1n){const r=high/low,nm=hm-lm*r,nw=high-low*r;hm=lm;lm=nm;high=low;low=nw;}return mod(lm);}
+function add(p,q){if(!p)return q;if(!q)return p;if(p[0]===q[0]){if(mod(p[1]+q[1])===0n)return null;return dbl(p);}const s=mod((q[1]-p[1])*inv(q[0]-p[0]));const x=mod(s*s-p[0]-q[0]);return[x,mod(s*(p[0]-x)-p[1])];}
+function dbl(p){if(!p)return null;const s=mod(3n*p[0]*p[0]*inv(2n*p[1]));const x=mod(s*s-2n*p[0]);return[x,mod(s*(p[0]-x)-p[1])];}
+function mul(k){let r=null,a=[Gx,Gy];k=((k%P)+P)%P;while(k>0n){if(k&1n)r=add(r,a);a=dbl(a);k>>=1n;}return r;}
+function powmod(b,e,m){let r=1n;b%=m;while(e>0n){if(e&1n)r=r*b%m;b=b*b%m;e>>=1n;}return r;}
+function neg(p){return[p[0],mod(P-p[1])];}
+function onCurve(p){return mod(p[1]*p[1])===mod(mod(mod(p[0]*p[0])*p[0])+7n);}
+function parsePub(h){
+  h=h.trim().toLowerCase().replace(/^0x/,'').replace(/\s+/g,'');
+  if(h.length===130&&h.slice(0,2)==='04'){const p=[BigInt('0x'+h.slice(2,66)),BigInt('0x'+h.slice(66))];if(!onCurve(p))throw new Error('point not on curve');return p;}
+  if(h.length===66&&(h.slice(0,2)==='02'||h.slice(0,2)==='03')){
+    const x=BigInt('0x'+h.slice(2));const rhs=mod(mod(mod(x*x)*x)+7n);let y=powmod(rhs,(P+1n)/4n,P);
+    if(mod(y*y)!==rhs)throw new Error('X has no valid Y (bad pubkey)');
+    const odd=(y&1n)===1n,want=h.slice(0,2)==='03';if(odd!==want)y=mod(P-y);
+    return[x,y];
+  }
+  throw new Error('pubkey must be 66 hex (02/03…) or 130 hex (04…)');
+}
+function pad64(x){let s=x.toString(16);while(s.length<64)s='0'+s;return s;}
+function bitlen(x){return x.toString(2).length;}
+function isHex(s,n){return new RegExp('^[0-9a-fA-F]{'+n+'}$').test(s);}
+function fmt(n){return n.toLocaleString('en-US');}
+
+var engineURL=URL.createObjectURL(new Blob([$('engine').textContent],{type:'text/javascript'}));
+
+/* ---- self test ---- */
+(function selfTest(){
+  try{
+    var k=12345n, lo=12000n, hi=13000n;
+    var Ppt=mul(k), W=hi-lo+1n, rb=bitlen(W);
+    var Q=add(Ppt,neg(mul(lo)));
+    var spec={idx:0,W:'0x'+W.toString(16),rb:rb,L:Math.ceil(rb/2)+5,dpBits:2,B:128,mode:'random',
+              Qx:'0x'+Q[0].toString(16),Qy:'0x'+Q[1].toString(16)};
+    var w=new Worker(engineURL), map=new Map(), done=false;
+    var to=setTimeout(function(){if(!done){$('core').textContent='core ?';w.terminate();}},4000);
+    w.onmessage=function(e){
+      var d=e.data; if(d.type==='ready'){w.postMessage({type:'start',token:1,clusters:[spec]});return;}
+      if(d.type!=='dps')return;
+      for(var i=0;i<d.list.length;i++){var dp=d.list[i],prev=map.get(dp.x);
+        if(prev===undefined){map.set(dp.x,{d:BigInt(dp.d),t:dp.t});continue;}
+        if(prev.t===dp.t)continue;
+        var tD=prev.t===0?prev.d:BigInt(dp.d),wD=prev.t===0?BigInt(dp.d):prev.d;
+        var cand=((lo+(tD-wD))%Nn+Nn)%Nn;
+        if(cand>=lo&&cand<=hi){var c=mul(cand);if(c[0]===Ppt[0]&&c[1]===Ppt[1]&&cand===k){done=true;clearTimeout(to);w.terminate();$('core').textContent='core ✓';$('core').className='badge ok';return;}}
+      }
+    };
+    w.onerror=function(){$('core').textContent='core ✗';$('core').className='badge bad';};
+  }catch(e){$('core').textContent='no worker';$('core').className='badge bad';}
+})();
+
+/* ---- range splitter state ---- */
+var PER_PAGE=150n;
+var splitStart=0n, splitEnd=0n, splitStep=1n, totalRanges=0n, totalPages=0n, currentPage=0n, padLen=1;
+var selectedRangeIdx=null, rangesGenerated=false;
+
+function parseStepBigInt(raw){
+  var s=raw.trim();
+  if(!s)throw new Error('empty');
+  if(/^0x/i.test(s)){
+    var h=s.slice(2);
+    if(!/^[0-9a-fA-F]+$/.test(h))throw new Error('invalid hex');
+    return BigInt('0x'+h);
+  }
+  if(/^[0-9]+$/.test(s))return BigInt(s);
+  if(/^[0-9a-fA-F]+$/.test(s))return BigInt('0x'+s);
+  throw new Error('invalid number');
+}
+
+function fmtHexSplit(val){
+  return '0x'+val.toString(16).toUpperCase().padStart(padLen,'0');
+}
+
+function getRangeBounds(idx){
+  var rStart=splitStart+(idx*splitStep);
+  var rEnd=rStart+splitStep-1n;
+  if(rEnd>splitEnd)rEnd=splitEnd;
+  return {a:rStart, b:rEnd};
+}
+
+function updateRangeBadge(){
+  if(!rangesGenerated || selectedRangeIdx===null){
+    $('activeRangeBadge').textContent='no range selected';
+    $('activeRangeBadge').className='badge';
+    return;
+  }
+  $('activeRangeBadge').textContent='Range #'+(selectedRangeIdx+1n).toString()+' / '+totalRanges.toString();
+  $('activeRangeBadge').className='badge ok';
+}
+
+function selectRange(idx, keepPage){
+  if(!rangesGenerated || idx<0n || idx>=totalRanges)return;
+  selectedRangeIdx=idx;
+  if(!keepPage){
+    var targetPage=idx/PER_PAGE;
+    if(targetPage!==currentPage){goPage(targetPage);return;}
+  }
+  renderPageItems();
+  updateRangeBadge();
+}
+
+function generateRanges(){
+  var loRaw=$('lo').value.trim().replace(/^0x/i,'');
+  var hiRaw=$('hi').value.trim().replace(/^0x/i,'');
+  var stepRaw=$('stepSize').value.trim();
+  var ok=true;
+  if(!isHex(loRaw,loRaw.length)||loRaw.length===0||loRaw.length>64){$('lo').classList.add('err');ok=false;}else $('lo').classList.remove('err');
+  if(!isHex(hiRaw,hiRaw.length)||hiRaw.length===0||hiRaw.length>64){$('hi').classList.add('err');ok=false;}else $('hi').classList.remove('err');
+  if(!ok){status('Start/End must be hex (≤64 digits).','err');return false;}
+  var L=BigInt('0x'+loRaw), H=BigInt('0x'+hiRaw);
+  if(L<1n||H>=Nn){status('Range must be within the curve order.','err');return false;}
+  if(L>=H){$('lo').classList.add('err');$('hi').classList.add('err');status('Start must be < End.','err');return false;}
+
+  var step;
+  try{
+    step=parseStepBigInt(stepRaw);
+    if(step<=0n)throw new Error('step <= 0');
+    $('stepSize').classList.remove('err');
+  }catch(e){
+    $('stepSize').classList.add('err');
+    status('Addresses per range must be a positive number (decimal or 0x hex).','err');
+    return false;
+  }
+
+  splitStart=L; splitEnd=H; splitStep=step;
+  padLen=Math.max(loRaw.length, hiRaw.length, 1);
+  var totalAddrs=(splitEnd-splitStart)+1n;
+  totalRanges=(totalAddrs+splitStep-1n)/splitStep;
+  totalPages=(totalRanges+PER_PAGE-1n)/PER_PAGE;
+  rangesGenerated=true;
+  if(selectedRangeIdx===null || selectedRangeIdx>=totalRanges)selectedRangeIdx=0n;
+
+  $('pager').style.display='flex';
+  goPage(selectedRangeIdx/PER_PAGE);
+  updateRangeBadge();
+  status('Split into '+fmt(totalRanges)+' ranges across '+fmt(totalPages)+' pages. Click a range to select it, then click START.','ok');
+  return true;
+}
+
+function renderPageItems(){
+  if(!rangesGenerated)return;
+  var startIdx=currentPage*PER_PAGE;
+  var endIdx=startIdx+PER_PAGE;
+  if(endIdx>totalRanges)endIdx=totalRanges;
+
+  var html='';
+  for(var i=startIdx;i<endIdx;i++){
+    var b=getRangeBounds(i);
+    var isSel=(selectedRangeIdx!==null && i===selectedRangeIdx);
+    html+='<div class="range-item'+(isSel?' selected':'')+'" data-idx="'+i.toString()+'">'+
+      '<span><span class="idx">['+(i+1n).toString()+']</span>'+fmtHexSplit(b.a)+' - '+fmtHexSplit(b.b)+'</span>'+
+      '<span class="tag">'+(isSel?'SELECTED':'SELECT')+'</span>'+
+      '</div>';
+  }
+  $('rangeOutput').innerHTML=html;
+
+  var nodes=$('rangeOutput').querySelectorAll('.range-item[data-idx]');
+  for(var j=0;j<nodes.length;j++){
+    nodes[j].addEventListener('click',function(){
+      selectRange(BigInt(this.getAttribute('data-idx')),true);
+    });
+  }
+}
+
+function goPage(page){
+  if(!rangesGenerated || page<0n || page>=totalPages)return;
+  currentPage=page;
+  var startIdx=currentPage*PER_PAGE;
+  var endIdx=startIdx+PER_PAGE;
+  if(endIdx>totalRanges)endIdx=totalRanges;
+
+  var pageStartAddr=splitStart+(startIdx*splitStep);
+  var pageEndAddr=splitStart+(endIdx*splitStep)-1n;
+  if(pageEndAddr>splitEnd)pageEndAddr=splitEnd;
+
+  var totalSpan=Number(splitEnd-splitStart+1n);
+  var startPct=totalSpan>0?((Number(pageStartAddr-splitStart)/totalSpan)*100).toFixed(4):'0.0000';
+  var endPct=totalSpan>0?((Number(pageEndAddr-splitStart+1n)/totalSpan)*100).toFixed(4):'0.0000';
+
+  $('splitHeader').textContent=
+    'Page '+(currentPage+1n).toString()+' / '+totalPages.toString()+
+    ' | Ranges '+(startIdx+1n).toString()+'–'+endIdx.toString()+' of '+totalRanges.toString()+
+    ' | Range Coverage: '+startPct+'% - '+endPct+'%';
+
+  renderPageItems();
+  $('prevPageBtn').disabled=(currentPage===0n);
+  $('nextPageBtn').disabled=(currentPage>=totalPages-1n);
+}
+
+function goRandomPage(){
+  if(!rangesGenerated || totalPages<=1n)return;
+  var bits=totalPages.toString(2).length;
+  var bytes=Math.ceil(bits/8);
+  var buf=new Uint8Array(bytes);
+  var randPage;
+  do{
+    crypto.getRandomValues(buf);
+    var hex=Array.from(buf).map(function(b){return b.toString(16).padStart(2,'0');}).join('');
+    randPage=BigInt('0x'+hex)%totalPages;
+  }while(randPage===currentPage && totalPages>1n);
+  goPage(randPage);
+}
+
+/* ---- persistent worker pool & solver state ---- */
+var workerPool=[],workerReady=[],clusters=[],maps=[];
+var running=false,paused=false,found=false,manualStop=true,transitioning=false,currentToken=0;
+var t0=0,pausedAt=0,rangeStartT=0,rangePausedAccum=0,rangePauseStart=0;
+var timer=null,rangeTimeoutId=null,transitionTimeoutId=null;
+var lastJumps=0,lastT=0,totalJumps=0,Ppt=null,globalA=0n,globalB=0n,timerSec=10;
+
+function ensureWorkerPool(cores){
+  while(workerPool.length > cores){
+    var oldW = workerPool.pop();
+    workerReady.pop();
+    try{oldW.postMessage({type:'stop'});oldW.terminate();}catch(e){}
+  }
+  while(workerPool.length < cores){
+    (function(idx){
+      var w = new Worker(engineURL);
+      workerReady[idx] = false;
+      w.onmessage = function(e){
+        var d = e.data;
+        if(d.type === 'ready'){
+          workerReady[idx] = true;
+          if(w._pendingStart){
+            w.postMessage(w._pendingStart);
+            w._pendingStart = null;
+          }
+        }else if(d.type === 'dps'){
+          onDps(d);
+        }else if(d.type === 'error'){
+          status('Worker error: '+d.message,'err');
+        }
+      };
+      workerPool.push(w);
+    })(workerPool.length);
+  }
+}
+
+function setBtns(s){$('start').disabled=(s!=='idle');$('pause').disabled=(s==='idle');$('stop').disabled=(s==='idle');$('pause').textContent=(s==='pause')?'RESUME':'PAUSE';}
+function status(m,k){$('status').textContent=m;$('status').className=k||'';}
+
+function validate(){
+  var lo=$('lo').value.trim().replace(/^0x/,''),hi=$('hi').value.trim().replace(/^0x/,'');
+  var ok=true;
+  if(!isHex(lo,lo.length)||lo.length===0||lo.length>64){$('lo').classList.add('err');ok=false;}else $('lo').classList.remove('err');
+  if(!isHex(hi,hi.length)||hi.length===0||hi.length>64){$('hi').classList.add('err');ok=false;}else $('hi').classList.remove('err');
+  if(!ok){status('Start/End must be hex (≤64 digits).','err');return null;}
+  var L=BigInt('0x'+lo),H=BigInt('0x'+hi);
+  if(L<1n||H>=Nn){status('Range must be within the curve order.','err');return null;}
+  if(L>=H){$('lo').classList.add('err');$('hi').classList.add('err');status('Start must be < End.','err');return null;}
+  var pt;try{pt=parsePub($('pub').value);}catch(e){$('pub').classList.add('err');status('Public key: '+e.message,'err');return null;}
+  $('pub').classList.remove('err');
+  return {a:L,b:H,P:pt};
+}
+
+$('pub').addEventListener('input',function(){
+  var v=$('pub').value.trim();if(!v){$('pubhint').textContent='';return;}
+  try{var p=parsePub(v);$('pubhint').textContent='✓ on curve · X='+pad64(p[0]).slice(0,16)+'…';$('pubhint').style.color='var(--ac)';}
+  catch(e){$('pubhint').textContent='✗ '+e.message;$('pubhint').style.color='var(--err)';}
+});
+
+function buildClusters(a,b,Ppt,count,dpOverride,mode){
+  clusters=[];maps=[];
+  var span=b-a+1n,cc=BigInt(count),csz=span/cc,rem=span%cc,cur=a;
+  for(var i=0;i<count;i++){
+    var e=cur+csz-1n;if(BigInt(i)<rem)e+=1n;
+    var W=e-cur+1n,rb=bitlen(W);
+    // Keep auto dpBits >= 8 so small sub-ranges don't flood postMessage & main thread with DPs
+    var autoDp = Math.max(8, Math.floor(rb/2)-7);
+    if(autoDp >= rb) autoDp = Math.max(2, rb - 2);
+    var dpBits=dpOverride>0?dpOverride:autoDp;
+    var L=Math.min(rb+2,Math.ceil(rb/2)+5);
+    var Q=add(Ppt,neg(mul(cur)));
+    clusters.push({idx:i,lo:cur,hi:e,W:W,rb:rb,L:L,dpBits:dpBits,B:512,mode:mode,
+      Qx:'0x'+Q[0].toString(16),Qy:'0x'+Q[1].toString(16),jumps:0});
+    maps.push(new Map());
+    cur=e+1n;
+  }
+}
+
+function renderClusters(){
+  var h='';
+  for(var i=0;i<clusters.length;i++){var c=clusters[i];
+    h+='<div class="crow"><span class="rng">#'+i+'  '+pad64(c.lo).replace(/^0+/,'')+' … '+pad64(c.hi).replace(/^0+/,'')+'  ('+c.rb+'b)</span><span class="dp" id="cdp_'+i+'">DP 0</span></div>';
+  }
+  $('clusters').innerHTML=h;
+}
+
+function clearAllTimers(){
+  if(timer){clearInterval(timer);timer=null;}
+  if(rangeTimeoutId){clearTimeout(rangeTimeoutId);rangeTimeoutId=null;}
+  if(transitionTimeoutId){clearTimeout(transitionTimeoutId);transitionTimeoutId=null;}
+}
+
+function pauseWorkersOnly(){
+  for(var i=0;i<workerPool.length;i++){
+    try{workerPool[i]._pendingStart=null;workerPool[i].postMessage({type:'stop'});}catch(e){}
+  }
+}
+
+function launchRange(rangeIdx, isFirstStart){
+  if(manualStop || found)return;
+  if(!rangesGenerated || rangeIdx<0n || rangeIdx>=totalRanges){
+    manualStop=true;running=false;transitioning=false;
+    clearAllTimers();pauseWorkersOnly();setBtns('idle');
+    $('stt').textContent='completed';$('remTime').value='—';
+    status('Reached end of split ranges.','ok');
+    return;
+  }
+
+  selectRange(rangeIdx, false);
+  var bounds=getRangeBounds(rangeIdx);
+  globalA=bounds.a;
+  globalB=bounds.b;
+
+  var cores=Math.max(1,Math.min(64,parseInt($('cores').value)||1));
+  var cnt=Math.max(1,Math.min(1024,parseInt($('clu').value)||1));
+  var dpOv=Math.max(0,Math.min(40,parseInt($('dp').value)||0));
+  var mode=$('mode').value;if(['random','sequence','reverse'].indexOf(mode)<0)mode='random';
+  var spanCount=globalB-globalA+1n;
+  if(spanCount<BigInt(cnt))cnt=Number(spanCount);
+  if(cnt<1)cnt=1;
+
+  ensureWorkerPool(cores);
+  buildClusters(globalA,globalB,Ppt,cnt,dpOv,mode);
+  renderClusters();
+
+  var assign=[];for(var w=0;w<cores;w++)assign.push([]);
+  if(cnt>=cores){for(var c=0;c<cnt;c++)assign[c%cores].push(c);}
+  else{for(var w2=0;w2<cores;w2++)assign[w2].push(w2%cnt);}
+  var activeWorkers=assign.filter(function(a){return a.length>0;}).length;
+  $('thr').textContent=activeWorkers+(activeWorkers>1?' threads':' thread');
+
+  currentToken++;
+  var token=currentToken;
+  var now=performance.now();
+  if(isFirstStart){t0=now;}
+  lastT=now;
+  lastJumps=totalJumps;
+  rangeStartT=now;
+  rangePausedAccum=0;
+  running=true;paused=false;transitioning=false;
+  setBtns('run');
+
+  var rb0=clusters[0].rb;$('sq').textContent='2^'+(rb0/2).toFixed(1);
+  $('remTime').value=timerSec>0?timerSec.toFixed(1)+'s':'∞';
+  status('Running Range #'+(rangeIdx+1n).toString()+' ['+mode+'] — '+cnt+' cluster'+(cnt>1?'s':'')+' · expected ≈ 2^'+(rb0/2+1).toFixed(1)+' jumps for the solving cluster.'+(timerSec>0?' · timer '+timerSec+'s':''));
+
+  for(var wi=0;wi<cores;wi++){
+    var worker=workerPool[wi];
+    if(assign[wi].length===0){
+      worker._pendingStart=null;
+      worker.postMessage({type:'stop'});
+      continue;
+    }
+    var specs=assign[wi].map(function(ci){var c=clusters[ci];return {idx:c.idx,W:'0x'+c.W.toString(16),rb:c.rb,L:c.L,dpBits:c.dpBits,B:c.B,mode:c.mode,Qx:c.Qx,Qy:c.Qy};});
+    var msg={type:'start',token:token,clusters:specs};
+    if(workerReady[wi]){
+      worker.postMessage(msg);
+    }else{
+      worker._pendingStart=msg;
+    }
+  }
+
+  if(timer){clearInterval(timer);timer=null;}
+  timer=setInterval(tick,250);
+
+  if(rangeTimeoutId){clearTimeout(rangeTimeoutId);rangeTimeoutId=null;}
+  if(timerSec>0){
+    scheduleRangeTimer(timerSec*1000);
+  }
+}
+
+function scheduleRangeTimer(delayMs){
+  if(rangeTimeoutId){clearTimeout(rangeTimeoutId);rangeTimeoutId=null;}
+  if(manualStop || found || !running || paused || timerSec<=0)return;
+  rangeTimeoutId=setTimeout(function(){
+    if(manualStop || found || !running || paused)return;
+    running=false;
+    transitioning=true;
+    currentToken++;
+    if(timer){clearInterval(timer);timer=null;}
+    tick(true);
+    pauseWorkersOnly();
+    $('stt').textContent='stopping (1s)';
+    $('remTime').value='1.0s';
+    status('Timer finished on Range #'+(selectedRangeIdx+1n).toString()+'. Stopped — waiting 1s before next range…','warn');
+
+    transitionTimeoutId=setTimeout(function(){
+      if(manualStop || found)return;
+      launchRange(selectedRangeIdx+1n, false);
+    },1000);
+  },Math.max(0,delayMs));
+}
+
+function start(){
+  if(running || transitioning)return;
+  if(!rangesGenerated || selectedRangeIdx===null){
+    if(!generateRanges())return;
+  }
+  var v=validate();if(!v)return;
+
+  var tVal=parseFloat($('rangeTimer').value);
+  if(isNaN(tVal) || tVal<0){
+    $('rangeTimer').classList.add('err');
+    status('Timer must be 0 or a positive number of seconds.','err');
+    return;
+  }
+  $('rangeTimer').classList.remove('err');
+  timerSec=tVal;
+
+  pauseWorkersOnly();clearAllTimers();
+  manualStop=false;found=false;paused=false;transitioning=false;
+  totalJumps=0;lastJumps=0;
+  Ppt=v.P;
+  $('result').classList.remove('show');
+  $('sp').textContent='0 /s';$('jt').textContent='0';$('dpc').textContent='0';$('el').textContent='0s';
+
+  launchRange(selectedRangeIdx, true);
+}
+
+function onDps(d){
+  if(found || manualStop || !running)return;
+  if(d.token !== currentToken)return;
+  totalJumps+=d.jumps;
+  var list=d.list;
+  for(var i=0;i<list.length;i++){
+    var dp=list[i],map=maps[dp.c];if(!map)continue;
+    var prev=map.get(dp.x);
+    if(prev===undefined){map.set(dp.x,{d:dp.d,t:dp.t});continue;}
+    if(prev.t===dp.t)continue;
+    var tD=prev.t===0?BigInt(prev.d):BigInt(dp.d);
+    var wD=prev.t===0?BigInt(dp.d):BigInt(prev.d);
+    var cand=((clusters[dp.c].lo+(tD-wD))%Nn+Nn)%Nn;
+    var chk=mul(cand);
+    if(chk&&chk[0]===Ppt[0]&&chk[1]===Ppt[1]){ onFound(cand,dp.c); return; }
+  }
+}
+
+function onFound(k,cluster){
+  if(found)return;found=true;manualStop=true;running=false;paused=false;transitioning=false;
+  currentToken++;
+  clearAllTimers();
+  stopAll();
+  $('rkey').textContent=pad64(k);
+  $('rmeta').textContent='decimal '+k.toString()+'  ·  found in cluster #'+cluster+'  ·  mode '+$('mode').value+'  ·  verified k·G = target pubkey';
+  $('result').classList.add('show');
+  setBtns('idle');$('stt').textContent='FOUND';$('remTime').value='—';tick(true);
+  status('Private key found and verified.','ok');
+}
+
+function tick(final){
+  var now=performance.now();
+  var dps=0;for(var i=0;i<maps.length;i++){dps+=maps[i].size;var el=$('cdp_'+i);if(el)el.textContent='DP '+fmt(maps[i].size);}
+  $('dpc').textContent=fmt(dps);$('jt').textContent=fmt(totalJumps);
+  if(!paused && running){var dt=(now-lastT)/1000;if(dt>0){$('sp').textContent=fmt(Math.round((totalJumps-lastJumps)/dt))+' /s';lastJumps=totalJumps;lastT=now;}}
+  if(t0>0){var e=(now-t0)/1000;$('el').textContent=(e<60?e.toFixed(0)+'s':Math.floor(e/60)+'m'+Math.floor(e%60)+'s');}
+  if(timerSec>0 && running && !paused){
+    var left=Math.max(0,timerSec-((now-rangeStartT-rangePausedAccum)/1000));
+    $('remTime').value=left.toFixed(1)+'s';
+  }else if(timerSec===0 && running){
+    $('remTime').value='∞';
+  }
+  if(!final&&running&&!paused)$('stt').textContent='running';
+}
+
+function stopAll(){
+  workerPool.forEach(function(w){try{w._pendingStart=null;w.postMessage({type:'stop'});w.terminate();}catch(e){}});
+  workerPool=[];workerReady=[];
+}
+function pauseToggle(){
+  if(found || manualStop || transitioning)return;
+  if(!running && !paused)return;
+  paused=!paused;
+  var now=performance.now();
+  if(paused){
+    if(rangeTimeoutId){clearTimeout(rangeTimeoutId);rangeTimeoutId=null;}
+    rangePauseStart=now;
+    pausedAt=now;
+  }else{
+    rangePausedAccum+=(now-rangePauseStart);
+    t0+=(now-pausedAt);
+    lastT=now;
+  }
+  workerPool.forEach(function(w){w.postMessage({type:paused?'pause':'resume'});});
+  setBtns(paused?'pause':'run');$('stt').textContent=paused?'paused':'running';
+  if(paused){clearInterval(timer);timer=null;}
+  else{
+    timer=setInterval(tick,250);
+    if(timerSec>0){
+      var remMs=Math.max(0,(timerSec-((now-rangeStartT-rangePausedAccum)/1000))*1000);
+      scheduleRangeTimer(remMs);
+    }
+  }
+}
+function stop(){
+  manualStop=true;running=false;paused=false;transitioning=false;currentToken++;
+  clearAllTimers();
+  if(!running&&!workerPool.length && $('stt').textContent==='stopped')return;
+  stopAll();setBtns('idle');$('stt').textContent='stopped';$('remTime').value='—';status('Stopped.');
+}
+function clearAll(){
+  stop();$('lo').value='';$('hi').value='';$('pub').value='';$('pubhint').textContent='';
+  $('stepSize').value='65536';$('rangeTimer').value='10';
+  $('result').classList.remove('show');$('clusters').innerHTML='';
+  $('rangeOutput').innerHTML='<div class="range-item" style="cursor:default;color:var(--mut)">Click "GENERATE RANGES" to split the range and pick any starting range.</div>';
+  $('splitHeader').textContent='';$('pager').style.display='none';
+  rangesGenerated=false;selectedRangeIdx=null;updateRangeBadge();
+  maps=[];clusters=[];totalJumps=0;t0=0;
+  $('sp').textContent='0 /s';$('jt').textContent='0';$('dpc').textContent='0';$('remTime').value='—';$('el').textContent='0s';$('sq').textContent='—';$('stt').textContent='idle';
+  status('Cleared.');['lo','hi','pub','stepSize','rangeTimer'].forEach(function(id){$(id).classList.remove('err');});
+}
+
+$('generateBtn').onclick=generateRanges;
+$('prevPageBtn').onclick=function(){goPage(currentPage-1n);};
+$('nextPageBtn').onclick=function(){goPage(currentPage+1n);};
+$('randPageBtn').onclick=goRandomPage;
+$('start').onclick=start;$('pause').onclick=pauseToggle;$('stop').onclick=stop;$('clear').onclick=clearAll;
+$('cores').value=Math.min(8,navigator.hardwareConcurrency||4);
+$('clu').value=$('cores').value;
+$('note').innerHTML='<b>Modes.</b> <b>Random</b> seeds every kangaroo at a fresh, unbiased uniform start inside each cluster\'s own range — independent per cluster. '+
+  '<b>Sequence</b> spreads the herd evenly from the bottom of the range upward; <b>Reverse</b> spreads it from the top downward. '+
+  'All three are correctness-equivalent (the collision math does not depend on where kangaroos start); they change which part of the space is covered first. '+
+  'Sequence/Reverse seed the whole herd with one scalar-mult plus incremental point additions, so startup is cheap.<br><br>'+
+  '<b>Reality check.</b> Kangaroo needs ≈ 2·√W elliptic-curve operations. This CPU build does ~'+
+  '0.3–0.6M jumps/sec per core, so a few million/sec total. That is excellent for ranges up to ~2<sup>50</sup>–2<sup>60</sup> bits, '+
+  'but puzzle #135 (√W≈2<sup>67</sup>) and #140 (√W≈2<sup>69.5</sup>) need ~10<sup>20</sup>–10<sup>21</sup> operations — out of reach for any CPU/browser '+
+  '(those were solved on large GPU farms). Use this to learn the method, verify small keys, and solve modest ranges. Clusters are fully independent (separate DP tables, no mixing); for one fastest search set Clusters = 1 so every core feeds one table.';
+</script>
+</body>
+</html>
