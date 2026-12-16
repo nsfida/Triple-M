@@ -375,6 +375,9 @@ export function createReports(app) {
       const t = byDate.get(date);
       // v30.1: a day with a saved link report uses the provider's own figures (what is really paid out —
       // the same as the Summary's "Received in bank → Link"); other days are estimated from Received.
+      // v93: the EXPECTED link payment is the gross of the bank / link report — the same figure as the Summary's
+      // "As per bank / link reports → Link" (days without a link report yet: the link payments in Received, as the
+      // Summary's "Link due"). The provider's charges and net are shown for information.
       const actual = Boolean(t && t.linkReport != null);
       const gross = actual ? t.linkReport : received;
       const net = actual ? (t.linkNet != null ? t.linkNet : t.linkReport - (t.linkFees || 0)) : received - (rate != null ? Math.round(received * rate) : 0);
@@ -383,7 +386,7 @@ export function createReports(app) {
     const gross = days.reduce((sum, d) => sum + d.gross, 0);
     const fees = days.reduce((sum, d) => sum + d.fees, 0);
     const net = days.reduce((sum, d) => sum + d.net, 0);
-    return { weekStart, weekEnd: addDays(weekStart, 6), payout: payoutDate(weekStart), days, gross, fees, net, count: days.reduce((sum, d) => sum + d.count, 0), estimated: days.some(d => d.gross && !d.actual), rate };
+    return { weekStart, weekEnd: addDays(weekStart, 6), payout: payoutDate(weekStart), days, gross, expected: gross, fees, net, count: days.reduce((sum, d) => sum + d.count, 0), estimated: days.some(d => d.gross && !d.actual), rate };
   }
 
   function linkPayoutHtml() {
@@ -408,10 +411,10 @@ export function createReports(app) {
     const history = Array.from({ length: 8 }, (_, i) => linkWeekData(addDays(current, -7 * (i + 1))));
     const status = w => {
       const record = payouts[w.weekStart];
-      if (record) return `<span class="rp-pill ok" title="${escapeHtml(record.note || '')}">Received ${record.amount != null ? money(record.amount) : ''}${record.amount != null && record.amount !== w.net ? ` (${record.amount - w.net > 0 ? '+' : '−'}${money(Math.abs(record.amount - w.net))})` : ''}</span>${app.canMarkPayouts() ? ` <button type="button" class="rp-link-btn" data-payout-undo="${w.weekStart}">undo</button>` : ''}`;
+      if (record) return `<span class="rp-pill ok" title="${escapeHtml(record.note || '')}">Received ${record.amount != null ? money(record.amount) : ''}${record.amount != null && record.amount !== w.expected ? ` (${record.amount - w.expected > 0 ? '+' : '−'}${money(Math.abs(record.amount - w.expected))})` : ''}</span>${app.canMarkPayouts() ? ` <button type="button" class="rp-link-btn" data-payout-undo="${w.weekStart}">undo</button>` : ''}`;
       if (w.payout > today) return '<span class="rp-pill grey">Upcoming</span>';
       if (!w.gross) return '<span class="rp-pill grey">Nothing due</span>';
-      return `<span class="rp-pill ${w.payout === today ? 'warn' : 'bad'}">${w.payout === today ? 'Due today' : 'Not marked'}</span>${app.canMarkPayouts() ? ` <button type="button" class="rp-link-btn" data-payout-mark="${w.weekStart}" data-payout-net="${w.net}">Mark received</button>` : ''}`;
+      return `<span class="rp-pill ${w.payout === today ? 'warn' : 'bad'}">${w.payout === today ? 'Due today' : 'Not marked'}</span>${app.canMarkPayouts() ? ` <button type="button" class="rp-link-btn" data-payout-mark="${w.weekStart}" data-payout-net="${w.expected}">Mark received</button>` : ''}`;
     };
     return `
       <section class="rp-card rp-link-card">
@@ -428,24 +431,24 @@ export function createReports(app) {
         <div class="rp-link-tiles">
           <div class="rp-link-tile ${week === current ? 'next' : 'due'} rp-main-tile ${shown.payout === today ? 'today' : ''}">
             <span>${weekTitle(shown)} · ${shown.payout > today ? 'expected' : shown.payout === today ? 'due today' : 'was due'} ${dayName(shown.payout)} ${dmy(shown.payout)}</span>
-            <strong>${money(shown.net)}</strong>
-            <small>Week ${dmy(shown.weekStart)} – ${dmy(shown.weekEnd)} · ${shown.count} link payment${shown.count === 1 ? '' : 's'} · gross ${money(shown.gross)} − charges ${money(shown.fees)}${shown.estimated ? ' (est.)' : ''}${week === current && today < shown.weekEnd ? ` · so far, ${daysLeft} day${daysLeft === 1 ? '' : 's'} to go` : ''}</small>
+            <strong>${money(shown.expected)}</strong>
+            <small>Week ${dmy(shown.weekStart)} – ${dmy(shown.weekEnd)} · ${shown.count} link payment${shown.count === 1 ? '' : 's'} · as per bank / link reports (same as the Summary)${shown.estimated ? ' · some days from Received (no link report yet)' : ''} · charges ${money(shown.fees)}${shown.estimated ? ' (est.)' : ''}, net ${money(shown.net)}${week === current && today < shown.weekEnd ? ` · so far, ${daysLeft} day${daysLeft === 1 ? '' : 's'} to go` : ''}</small>
             <div>${status(shown)}</div>
           </div>
           ${side ? `<div class="rp-link-tile ${side.payout <= today && !payouts[side.weekStart] && side.gross ? 'due' : 'side'}">
             <span>${weekTitle(side)} · ${side.payout > today ? 'expected' : side.payout === today ? 'due today' : 'was due'} ${dayName(side.payout)} ${dmy(side.payout)}</span>
-            <strong>${money(side.net)}</strong>
-            <small>Week ${dmy(side.weekStart)} – ${dmy(side.weekEnd)} · ${side.count} payment${side.count === 1 ? '' : 's'} · gross ${money(side.gross)}${side.estimated ? ' · charges estimated' : ''}</small>
+            <strong>${money(side.expected)}</strong>
+            <small>Week ${dmy(side.weekStart)} – ${dmy(side.weekEnd)} · ${side.count} payment${side.count === 1 ? '' : 's'} · as per bank / link reports${side.estimated ? ' · some days from Received' : ''}</small>
             <div>${status(side)} <button type="button" class="rp-link-btn" data-week-go="${side.weekStart}">Show this week</button></div>
           </div>` : ''}
         </div>
         <table class="rp-table">
-          <thead><tr><th>Day</th><th class="num">Payments</th><th class="num">Gross</th><th class="num">Charges</th><th class="num">Net</th><th>Source</th></tr></thead>
+          <thead><tr><th>Day</th><th class="num">Payments</th><th class="num">Expected (link report)</th><th class="num">Charges</th><th class="num">Net</th><th>Source</th></tr></thead>
           <tbody>${shown.days.map(day => `<tr class="${day.future ? 'rp-future' : ''}"><td>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][shown.days.indexOf(day)]} ${dmy(day.date)}</td><td class="num">${day.count || ''}</td><td class="num">${day.gross ? money(day.gross) : ''}</td><td class="num">${day.fees ? `−${money(day.fees)}` : ''}</td><td class="num">${day.gross ? money(day.net) : ''}</td><td>${day.gross ? (day.actual ? '<span class="rp-pill ok">from link report</span>' : '<span class="rp-pill warn">charges estimated</span>') : ''}${day.actual && day.received !== day.gross ? ` <small title="Link payments entered in Received for this day">Received ${money(day.received)}</small>` : ''}</td></tr>`).join('')}</tbody>
-          <tfoot><tr><td>Expected payout ${dmy(shown.payout)}</td><td class="num">${shown.count}</td><td class="num">${money(shown.gross)}</td><td class="num">−${money(shown.fees)}</td><td class="num">${money(shown.net)}</td><td>${status(shown)}</td></tr></tfoot>
+          <tfoot><tr><td>Expected payout ${dmy(shown.payout)} (as per link reports)</td><td class="num">${shown.count}</td><td class="num"><b>${money(shown.expected)}</b></td><td class="num">−${money(shown.fees)}</td><td class="num">${money(shown.net)}</td><td>${status(shown)}</td></tr></tfoot>
         </table>
         <details class="rp-history"><summary>Last 8 weeks</summary>
-          <table class="rp-table"><thead><tr><th>Week</th><th>Payout</th><th class="num">Payments</th><th class="num">Gross</th><th class="num">Charges</th><th class="num">Expected net</th><th>Status</th></tr></thead>
+          <table class="rp-table"><thead><tr><th>Week</th><th>Payout</th><th class="num">Payments</th><th class="num">Expected (link reports)</th><th class="num">Charges</th><th class="num">Net after charges</th><th>Status</th></tr></thead>
           <tbody>${history.map(w => `<tr><td>${dmy(w.weekStart)} – ${dmy(w.weekEnd)}</td><td>${dmy(w.payout)}</td><td class="num">${w.count || ''}</td><td class="num">${w.gross ? money(w.gross) : ''}</td><td class="num">${w.fees ? `−${money(w.fees)}` : ''}</td><td class="num">${w.gross ? money(w.net) : ''}</td><td>${status(w)}</td></tr>`).join('')}</tbody></table>
         </details>
       </section>`;
@@ -716,7 +719,7 @@ export function createReports(app) {
     if (d.cashBook.openDiffs) checks.push({ tone: 'warn', text: `${d.cashBook.openDiffs} day${d.cashBook.openDiffs === 1 ? '' : 's'} where the counted cash differs from the expected cash and is not resolved yet (${d.cashBook.newDiffDays} day${d.cashBook.newDiffDays === 1 ? '' : 's'} where a new difference started) — see Cash book, click a day to investigate.` });
     if (showReceived) {
       const due = linkWeekData(addDays(mondayOf(app.today()), -7));
-      if (due.gross && due.payout <= app.today() && !app.getLinkPayouts()[due.weekStart]) checks.push({ tone: 'warn', text: `Payment-link payout of about ${money(due.net)} for ${dmy(due.weekStart)} – ${dmy(due.weekEnd)} ${due.payout === app.today() ? 'is due today' : `was due on ${dmy(due.payout)}`}: mark it when it arrives.` });
+      if (due.gross && due.payout <= app.today() && !app.getLinkPayouts()[due.weekStart]) checks.push({ tone: 'warn', text: `Payment-link payout of ${money(due.expected)} (as per link reports) for ${dmy(due.weekStart)} – ${dmy(due.weekEnd)} ${due.payout === app.today() ? 'is due today' : `was due on ${dmy(due.payout)}`}: mark it when it arrives.` });
     }
     if (showReceived && d.nonRevenue.cents) checks.push({ tone: 'info', text: `${money(d.nonRevenue.cents)} received as ${NON_REVENUE.map(([label, field]) => `${label} (${money(d.nonRevenue.byField[field] || 0)})`).join(' and ')} is shown on its own: it is not revenue, so it is left out of the collection totals. Cash Vault still counts it.` });
     if (!checks.length) checks.push({ tone: 'ok', text: 'All good: every day with card or link collections is reconciled without differences, and every refund was communicated.' });
@@ -950,7 +953,7 @@ export function createReports(app) {
         const weeks = Array.from({ length: 9 }, (_, i) => linkWeekData(addDays(current, -7 * i)));
         const payouts = app.getLinkPayouts();
         section(`Payment-link payouts (paid ${app.getCompany().link_payout_day || 'Monday'} for the previous Monday–Sunday)`);
-        table(['Week', 'Payout date', 'Payments', 'Gross', 'Charges', 'Expected net', 'Status'], weeks.map(w => [`${dmy(w.weekStart)} – ${dmy(w.weekEnd)}`, dmy(w.payout), String(w.count || ''), w.gross ? m(w.gross) : '', w.fees ? `-${m(w.fees)}${w.estimated ? ' (est.)' : ''}` : '', w.gross ? m(w.net) : '', payouts[w.weekStart] ? `Received ${m(payouts[w.weekStart].amount)}` : w.payout > app.today() ? 'Upcoming' : w.gross ? (w.payout === app.today() ? 'Due today' : 'Not marked') : '']), { columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } } });
+        table(['Week', 'Payout date', 'Payments', 'Expected (link reports)', 'Charges', 'Net after charges', 'Status'], weeks.map(w => [`${dmy(w.weekStart)} – ${dmy(w.weekEnd)}`, dmy(w.payout), String(w.count || ''), w.gross ? m(w.gross) : '', w.fees ? `-${m(w.fees)}${w.estimated ? ' (est.)' : ''}` : '', w.gross ? m(w.net) : '', payouts[w.weekStart] ? `Received ${m(payouts[w.weekStart].amount)}` : w.payout > app.today() ? 'Upcoming' : w.gross ? (w.payout === app.today() ? 'Due today' : 'Not marked') : '']), { columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } } });
       }
       if (d.cashBook.rows.length) {
         const book = d.cashBook;
@@ -1020,7 +1023,7 @@ export function createReports(app) {
       if (d.cashBook.rows.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Opening', 'Cash in', 'Cash out', 'Staff', 'Expected close', 'Counted', 'Difference'], ...d.cashBook.rows.map(row => [dmy(row.date), a(row.open) ?? 0, a(row.in), a(-row.out), a(-row.staff), a(row.close) ?? 0, row.counted == null ? null : a(row.counted) ?? 0, row.diff == null ? null : a(row.diff) ?? 0])]), 'Cash book');
       if (app.canViewReceived()) {
         const current = mondayOf(app.today());
-        XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Week from', 'Week to', 'Payout date', 'Payments', 'Gross', 'Charges', 'Expected net', 'Charges estimated', 'Received'], ...Array.from({ length: 12 }, (_, i) => linkWeekData(addDays(current, -7 * i))).map(w => [dmy(w.weekStart), dmy(w.weekEnd), dmy(w.payout), w.count, a(w.gross), a(-w.fees), a(w.net), w.estimated ? 'Yes' : null, app.getLinkPayouts()[w.weekStart] ? a(app.getLinkPayouts()[w.weekStart].amount) : null])]), 'Link payouts');
+        XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Week from', 'Week to', 'Payout date', 'Payments', 'Expected (link reports)', 'Charges', 'Net after charges', 'Charges estimated', 'Received'], ...Array.from({ length: 12 }, (_, i) => linkWeekData(addDays(current, -7 * i))).map(w => [dmy(w.weekStart), dmy(w.weekEnd), dmy(w.payout), w.count, a(w.gross), a(-w.fees), a(w.net), w.estimated ? 'Yes' : null, app.getLinkPayouts()[w.weekStart] ? a(app.getLinkPayouts()[w.weekStart].amount) : null])]), 'Link payouts');
       }
       if (d.topSuppliers.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Supplier', 'Entries', 'AED'], ...d.topSuppliers.map(item => [item.label, item.count, a(item.cents)])]), 'Suppliers');
       if (d.refunds.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Refund date', 'Customer', 'Contract', 'Card', 'Original date', 'Amount', 'Fee returned', 'Net', 'ARN', 'Auth', 'Email', 'Phone', 'Emailed', 'WhatsApp'], ...d.refunds.map(item => [dmy(item.refund_date), item.customer_name || null, item.contract_no || null, `${item.card_brand} ****${item.card_last4}`, dmy(item.original_date), Number(item.amount), Number(item.fee_returned), Number(item.net_amount), item.arn, item.auth_code, item.customer_email || null, item.customer_phone || null, item.emailed_at ? new Date(item.emailed_at).toLocaleString('en-GB') : null, item.whatsapp_at ? new Date(item.whatsapp_at).toLocaleString('en-GB') : null])]), 'Refunds');
@@ -1736,7 +1739,27 @@ export function createReports(app) {
   }
   function smClear() { Sel.a = Sel.h = null; smPaint(); }
   // formula bar: the selected cell, or sum / average / count of a block
+  // footer chip under the table, like Received / Expenses: "Sum 1,234.00 · 6 values" of the selected cells (the date
+  // column and the % column are not added). Hidden for a single cell or nothing selected.
+  function smFootSum() {
+    const node = document.getElementById('summarySelectionSum'); if (!node) return;
+    const r = smRect();
+    const hide = () => { node.textContent = ''; node.classList.add('hidden'); };
+    if (!r || (r.r1 === r.r2 && r.c1 === r.c2)) return hide();
+    const rows = smGridRows();
+    let cents = 0, count = 0;
+    for (let i = r.r1; i <= r.r2; i += 1) for (let c = Math.max(r.c1, 1); c <= r.c2; c += 1) {
+      if (SM_COLS[c]?.k === 'pct') continue;
+      const text = cellText(rows[i]?.cells[c]); if (text === '') continue;
+      const v = Number(text.replace(/[,%]/g, '').replace(/−/g, '-'));
+      if (Number.isFinite(v)) { cents += Math.round(v * 100); count += 1; }
+    }
+    if (!count) return hide();
+    node.textContent = `Sum ${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · ${count} value${count === 1 ? '' : 's'}`;
+    node.classList.remove('hidden');
+  }
   function smFx() {
+    smFootSum();
     const bar = document.getElementById('formulaBar'), ref = document.getElementById('formulaRef'), input = document.getElementById('formulaInput');
     if (!bar || !ref || !input || mode !== 'summary') return;
     const r = smRect();
@@ -1896,6 +1919,7 @@ export function createReports(app) {
           <tfoot>${foot}</tfoot>
         </table>
       </div>
+      <div class="sm-foot"><span id="summarySelectionSum" class="selection-sum hidden" aria-live="polite"></span></div>
       <p class="sm-note"><b>Click</b> a cell for where the figure comes from · <b>drag</b> (or Shift+click) to select cells, <b>Ctrl+C</b> to copy · <b>▾</b> in a heading filters like Excel. <span class="sm-filtnote" id="smFiltNote"></span> Charges = (Card + Link) − received in bank; % = charges ÷ (Card + Link); Diff. = reports − (Card + Link). Green rows are Sundays.${s.rows.some(row => row.missing) ? ' “no report”: import that day’s three reports in Received → Import.' : ''}</p>`;
     smFilterApi = attachTableFilters(pane.querySelector('.sm-table'), smFilters, {
       text: td => td.textContent.replace(/\s+/g, ' ').trim(),

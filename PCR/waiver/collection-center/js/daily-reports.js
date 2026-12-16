@@ -194,6 +194,15 @@ export function parsePayment(description) {
   return { method: 'other', raw: text };
 }
 
+// What identifies one payment inside a customer's postings: the method, payment link or card machine, the card digits
+// (card) or the transfer reference (bank). Digits / reference missing on a line → the voucher's only one (if any).
+export function paymentIdentity(payment, soleLast4 = '', soleRef = '') {
+  if (!payment) return 'unknown';
+  if (payment.method === 'card') return `card${payment.viaLink ? ':link' : ''}:${payment.last4 || soleLast4 || ''}`;
+  if (payment.method === 'bank') return `bank:${String(payment.ref || soleRef || '').toUpperCase()}`;
+  return payment.method;
+}
+
 export function parseCaryaati(rows, fileName = '') {
   const header = findHeader(rows, ['Voucher No.', 'Contract#', 'Description', 'Net Amount']);
   if (!header) throw new Error('This is not a Caryaati receipts report (Voucher No. / Contract# / Description / Net Amount columns not found).');
@@ -246,23 +255,29 @@ export function parseCaryaati(rows, fileName = '') {
     voucher.columns[line.field] = (voucher.columns[line.field] || 0) + line.cents;
     if (line.payment) voucher.payments.push(line.payment);
   });
-  // A voucher that mixes payment methods (e.g. rent in cash + deposit by card) is split per method: cash stays out
-  // of the matching (entered by hand in Received), the card part is matched with the bank on its own amount.
+  // A voucher that mixes payment methods or cards (e.g. rent in cash + deposit by card, or rent on one card and the
+  // deposit on another) is split per payment: method + payment link + card digits (+ transfer reference). Cash stays
+  // out of the matching (entered by hand in Received); each card part is matched with the bank on its own amount.
+  // A card line without digits belongs to the voucher's card when the voucher has only one card.
   [...vouchers.values()].forEach(voucher => {
-    const methods = [...new Set(voucher.payments.map(item => item.method))];
-    if (methods.length < 2) return;
+    const digits = [...new Set(voucher.payments.filter(item => item.method === 'card' && item.last4).map(item => item.last4))];
+    const refs = [...new Set(voucher.payments.filter(item => item.method === 'bank' && item.ref).map(item => item.ref))];
+    const idOf = payment => paymentIdentity(payment, digits.length === 1 ? digits[0] : '', refs.length === 1 ? refs[0] : '');
+    const ids = [...new Set(voucher.payments.map(idOf))];
+    if (ids.length < 2) return;
     vouchers.delete(voucher.voucher);
     let current = voucher.lines.find(line => line.payment)?.payment || null;
     const parts = new Map();
     voucher.lines.forEach(line => {
       if (line.payment) current = line.payment;
-      const key = current ? current.method + (current.viaLink ? ':link' : '') : 'unknown';
+      const key = current ? idOf(current) : 'unknown';
       let part = parts.get(key);
       if (!part) { part = Object.assign({}, voucher, { lines: [], cents: 0, columns: {}, payments: [], splitFrom: voucher.voucher }); parts.set(key, part); }
       part.lines.push(line); part.cents += line.cents; part.columns[line.field] = (part.columns[line.field] || 0) + line.cents;
       if (line.payment) part.payments.push(line.payment);
     });
-    [...parts.entries()].forEach(([key, part], index) => vouchers.set(index ? `${voucher.voucher}#${key}` : voucher.voucher, part));
+    const list = [...parts.entries()];
+    list.forEach(([key, part], index) => { part.part = `${index + 1}/${list.length}`; vouchers.set(index ? `${voucher.voucher}#${key}` : voucher.voucher, part); });
   });
   vouchers.forEach(voucher => {
     const payment = voucher.payments.find(item => item.last4) || voucher.payments[0] || null;
@@ -550,6 +565,8 @@ function makeEntry(channel, vouchers, extra = {}) {
     contract: first.contract,
     vehicle: first.vehicle,
     vouchers: vouchers.map(voucher => voucher.voucher),
+    // a voucher split over two payments (two cards / methods): which part this row holds, e.g. {"RCV-1": "2/2"}
+    parts: Object.fromEntries(vouchers.filter(voucher => voucher.part).map(voucher => [voucher.voucher, voucher.part])),
     last4,
     brand,
     ref,
@@ -564,32 +581,67 @@ function makeEntry(channel, vouchers, extra = {}) {
 const STATUS_RANK = { unmatched: 3, unknown: 3, unverified: 2, matched: 1 };
 const customerKey = name => String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+// The card / transfer a row stands for: the card digits of the matched bank / link transaction (the real card), else
+// Caryaati's digits; for a transfer its reference. '' = not known (joins the customer's only known card / reference).
+export function entryIdentity(entry) {
+  if (entry.channel === 'bank') return String(entry.ref || '').toUpperCase();
+  const matched = (entry.matches?.length ? entry.matches : entry.match ? [entry.match] : []).map(match => String(match?.last4 || '')).find(Boolean);
+  return matched || entry.last4 || '';
+}
+
+// One Received row per customer, day, payment channel AND card (or transfer reference). Rent, VAT, deposit… paid
+// with the same card through the same channel are combined in the matching columns of one row; a second card, a
+// payment link next to a card-machine payment, or a second transfer get their own row. Never merged by name alone.
 export function mergeByCustomer(entries) {
-  const groups = new Map();
+  const buckets = new Map();
   const out = [];
+  const order = [];
   entries.forEach(entry => {
-    if (entry.channel === 'unknown') { out.push(entry); return; }
+    if (entry.channel === 'unknown') { order.push(entry); return; }
     const key = `${entry.date}|${entry.channel}|${customerKey(entry.name) || entry.contract}`;
-    if (!groups.has(key)) { groups.set(key, entry); entry.matches = entry.matches?.length ? entry.matches.slice() : entry.match ? [entry.match] : []; out.push(entry); return; }
-    const into = groups.get(key);
-    into.vouchers = [...into.vouchers, ...entry.vouchers];
-    Object.entries(entry.columns).forEach(([field, cents]) => { into.columns[field] = (into.columns[field] || 0) + cents; });
-    into.cents += entry.cents;
-    into.others = [...into.others, ...entry.others];
-    into.notes = [...into.notes, ...entry.notes];
-    into.matches.push(...(entry.matches?.length ? entry.matches : entry.match ? [entry.match] : []));
-    if (!into.match && entry.match) into.match = entry.match;
-    if ((STATUS_RANK[entry.status] || 0) > (STATUS_RANK[into.status] || 0)) into.status = entry.status;
-    into.split = into.split || entry.split;
-    if (entry.smallDiff) into.smallDiff = (into.smallDiff || 0) + entry.smallDiff;
-    into.contracts = [...new Set([...(into.contracts || [into.contract]), entry.contract].filter(Boolean))];
-    into.cards = [...new Set([...(into.cards || [into.last4]), entry.last4].filter(Boolean))];
-    into.refs = [...new Set([...(into.refs || [into.ref]), entry.ref].filter(Boolean))];
-    into.matchedBy = into.matchedBy || entry.matchedBy;
-    into.key = `${into.key}|${entry.key}`;
-    into.merged = (into.merged || 1) + 1;
+    if (!buckets.has(key)) { buckets.set(key, []); order.push(key); }
+    buckets.get(key).push(entry);
+  });
+  order.forEach(item => {
+    if (typeof item !== 'string') { out.push(item); return; }
+    const list = buckets.get(item);
+    const known = [...new Set(list.map(entryIdentity).filter(Boolean))];
+    const groups = new Map();
+    list.forEach(entry => {
+      // no digits / reference: part of the customer's only known card (or transfer); with several, kept on its own
+      const id = entryIdentity(entry) || (known.length === 1 ? known[0] : '');
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(entry);
+    });
+    groups.forEach(group => {
+      group.forEach(entry => { entry.matches = entry.matches?.length ? entry.matches.slice() : entry.match ? [entry.match] : []; });
+      out.push(group.reduce(mergeInto));
+    });
   });
   return out;
+}
+
+function mergeInto(into, entry) {
+  into.vouchers = [...into.vouchers, ...entry.vouchers.filter(voucher => !into.vouchers.includes(voucher))];
+  Object.entries(entry.parts || {}).forEach(([voucher, part]) => { into.parts = into.parts || {}; into.parts[voucher] = into.parts[voucher] ? `${into.parts[voucher]}+${part}` : part; });
+  Object.entries(entry.columns).forEach(([field, cents]) => { into.columns[field] = (into.columns[field] || 0) + cents; });
+  into.cents += entry.cents;
+  into.others = [...into.others, ...entry.others];
+  into.notes = [...into.notes, ...entry.notes];
+  into.matches.push(...(entry.matches?.length ? entry.matches : entry.match ? [entry.match] : []));
+  if (!into.match && entry.match) into.match = entry.match;
+  if ((STATUS_RANK[entry.status] || 0) > (STATUS_RANK[into.status] || 0)) into.status = entry.status;
+  into.split = into.split || entry.split;
+  if (entry.smallDiff) into.smallDiff = (into.smallDiff || 0) + entry.smallDiff;
+  into.contracts = [...new Set([...(into.contracts || [into.contract]), entry.contract].filter(Boolean))];
+  into.cards = [...new Set([...(into.cards || [into.last4]), entry.last4].filter(Boolean))];
+  into.refs = [...new Set([...(into.refs || [into.ref]), entry.ref].filter(Boolean))];
+  if (!into.last4 && entry.last4) into.last4 = entry.last4;
+  if (!into.ref && entry.ref) into.ref = entry.ref;
+  into.matchedBy = into.matchedBy || entry.matchedBy;
+  into.key = `${into.key}|${entry.key}`;
+  into.merged = (into.merged || 1) + 1;
+  return into;
 }
 
 /**
@@ -846,8 +898,8 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
     result.exceptions.push({ key: `unknown:${voucher.voucher}`, kind: 'unknown-method', severity: 'warn', entry, cents: entry.cents, title: `Payment method unknown for ${voucher.voucher}`, detail: `${voucher.customer} · AED ${(voucher.cents / 100).toFixed(2)}` });
   });
 
-  // One Received row per customer, per day and payment channel: deposit, rent, VAT… paid in
-  // several card / link payments are combined into the matching columns of one row.
+  // One Received row per customer, per day, payment channel and card / transfer: deposit, rent, VAT… paid with the
+  // same card through the same channel are combined into the matching columns of one row.
   result.entries = mergeByCustomer(result.entries);
 
   // Sort entries like the Caryaati report (by first voucher).

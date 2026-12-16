@@ -99,13 +99,17 @@ const colOf = ref => /^[A-Z]+/.exec(ref)[0];
  * rows: [{ date: 'yyyy-mm-dd', merchantId, card, auth, original (AED), claim (AED), type: 'Refund' }]
  * returns a Blob of the bank's workbook with those rows (max. 625).
  */
-export async function fillBankRefundWorkbook(templateBuffer, rows) {
+// One "Sales_Refund_Request" sheet filled in place: only the data cells of the rows used are written, with the
+// template's own cell styles; every other part of the workbook (other sheets, protection, validations, widths,
+// hyperlinks, fonts, colours) is copied byte for byte. spec.cols: [[column, 'n' | 's', item => value]];
+// spec.style(col, filled): the cell style; spec.clearEmpty: rewrite the unused form rows (the bank template).
+async function fillSalesRefundSheet(templateBuffer, rows, spec) {
   const entries = readZip(templateBuffer);
   const find = name => entries.find(e => e.name === name);
   const wbXml = await entryText(find('xl/workbook.xml'));
   const relsXml = await entryText(find('xl/_rels/workbook.xml.rels'));
   const sheet = /<sheet [^>]*name="Sales_Refund_Request"[^>]*r:id="([^"]+)"/.exec(wbXml);
-  if (!sheet) throw new Error('The bank template has no Sales_Refund_Request sheet.');
+  if (!sheet) throw new Error(`The ${spec.label} template has no Sales_Refund_Request sheet.`);
   const target = new RegExp(`<Relationship [^>]*Id="${sheet[1]}"[^>]*Target="([^"]+)"`).exec(relsXml) || new RegExp(`<Relationship [^>]*Target="([^"]+)"[^>]*Id="${sheet[1]}"`).exec(relsXml);
   const sheetName = 'xl/' + target[1].replace(/^\/?xl\//, '');
   const sheetEntry = find(sheetName), sstEntry = find('xl/sharedStrings.xml');
@@ -113,19 +117,20 @@ export async function fillBankRefundWorkbook(templateBuffer, rows) {
   let sst = await entryText(sstEntry);
   const strings = [...sst.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => m[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"'));
   const added = [];
+  let written = 0;
   const strIndex = text => {
     let i = strings.indexOf(text);
     if (i < 0) { i = strings.length; strings.push(text); added.push(text); }
+    written += 1;
     return i;
   };
   const maxRow = Number((/sqref="C2:C(\d+)"/.exec(xml) || [])[1] || 626);
-  if (rows.length > maxRow - 1) throw new Error(`The bank form takes ${maxRow - 1} refunds at most — make two files.`);
-  // style of each column in the empty form rows (A–H)
-  const styleOf = {};
-  const sample = /<row r="6"[^>]*>([\s\S]*?)<\/row>/.exec(xml);
-  (sample ? sample[1] : '').replace(/<c r="([A-Z]+)6" s="(\d+)"/g, (m, col, s) => { styleOf[col] = s; return m; });
-  const cell = (col, r, kind, value) => {
-    const s = styleOf[col] ? ` s="${styleOf[col]}"` : '';
+  if (rows.length > maxRow - 1) throw new Error(`The ${spec.label} form takes ${maxRow - 1} refunds at most — make two files.`);
+  const letters = spec.cols.map(([col]) => col).join('');
+  const styleOf = spec.styleFrom(xml);
+  const cell = (col, r, kind, value, filled) => {
+    const st = styleOf(col, filled, value);
+    const s = st ? ` s="${st}"` : '';
     if (value == null || value === '') return `<c r="${col}${r}"${s}/>`;
     if (kind === 'n') return `<c r="${col}${r}"${s}><v>${value}</v></c>`;
     return `<c r="${col}${r}"${s} t="s"><v>${strIndex(String(value))}</v></c>`;
@@ -136,19 +141,12 @@ export async function fillBankRefundWorkbook(templateBuffer, rows) {
     const r = Number(rText);
     if (r < 2 || r > maxRow) return whole;
     const item = rows[r - 2];
+    if (!item && !spec.clearEmpty) return whole;
     const cells = {};
     const others = [];
-    (inner || '').replace(/<c r="([A-Z]+)\d+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (c, col) => { if ('ABCDEFGH'.includes(col) && col.length === 1) cells[col] = c; else others.push(c); return c; });
-    const fresh = item ? [
-      cell('A', r, 'n', r - 1),
-      cell('B', r, 's', item.type || 'Refund'),
-      cell('C', r, 'n', item.date ? excelSerial(item.date) : ''),
-      cell('D', r, 's', item.merchantId || ''),
-      cell('E', r, 's', item.card || ''),
-      cell('F', r, 's', item.auth || ''),
-      cell('G', r, 'n', item.original != null && item.original !== '' ? Number(item.original).toFixed(2).replace(/\.?0+$/, '') : ''),
-      cell('H', r, 'n', item.claim != null && item.claim !== '' ? Number(item.claim).toFixed(2).replace(/\.?0+$/, '') : '')
-    ] : 'ABCDEFGH'.split('').map(col => (cells[col] ? cell(col, r, 's', '') : ''));
+    (inner || '').replace(/<c r="([A-Z]+)\d+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (c, col) => { if (letters.includes(col) && col.length === 1) cells[col] = c; else others.push(c); return c; });
+    const fresh = item ? spec.cols.map(([col, kind, get]) => cell(col, r, kind, get(item, r), true))
+      : spec.cols.map(([col]) => (cells[col] ? cell(col, r, 's', '', false) : ''));
     const all = [...fresh.filter(Boolean), ...others].sort((a, b) => {
       const ca = colOf(/r="([A-Z]+)/.exec(a)[1]), cb = colOf(/r="([A-Z]+)/.exec(b)[1]);
       return ca.length - cb.length || (ca < cb ? -1 : ca > cb ? 1 : 0);
@@ -156,12 +154,45 @@ export async function fillBankRefundWorkbook(templateBuffer, rows) {
     return `<row r="${r}"${attrs}>${all.join('')}</row>`;
   });
   xml = xml.slice(0, sd0) + data + xml.slice(sd1);
-  if (added.length) {
-    const total = (Number((/count="(\d+)"/.exec(sst) || [])[1]) || 0) + added.length + rows.length * 4;
-    sst = sst.replace(/<\/sst>\s*$/, `${added.map(t => `<si><t xml:space="preserve">${xmlEsc(t)}</t></si>`).join('')}</sst>`)
-      .replace(/count="\d+"/, `count="${total}"`).replace(/uniqueCount="\d+"/, `uniqueCount="${strings.length}"`);
+  if (added.length || spec.exactCount) {
+    const total = spec.exactCount ? (Number((/count="(\d+)"/.exec(sst) || [])[1]) || 0) + written : (Number((/count="(\d+)"/.exec(sst) || [])[1]) || 0) + added.length + rows.length * 4;
+    if (added.length) sst = sst.replace(/<\/sst>\s*$/, `${added.map(t => `<si><t xml:space="preserve">${xmlEsc(t)}</t></si>`).join('')}</sst>`);
+    sst = sst.replace(/count="\d+"/, `count="${total}"`).replace(/uniqueCount="\d+"/, `uniqueCount="${strings.length}"`);
   }
   await setEntryText(sheetEntry, xml);
   await setEntryText(sstEntry, sst);
   return writeZip(entries);
+}
+
+const amountText = value => (value != null && value !== '' ? Number(value).toFixed(2).replace(/\.?0+$/, '') : '');
+
+// Bank (card machine / POS) refund form: A–H, the styles of the template's row 6.
+export async function fillBankRefundWorkbook(templateBuffer, rows) {
+  return fillSalesRefundSheet(templateBuffer, rows, {
+    label: 'bank', clearEmpty: true,
+    styleFrom: xml => {
+      const styles = {};
+      const sample = /<row r="6"[^>]*>([\s\S]*?)<\/row>/.exec(xml);
+      (sample ? sample[1] : '').replace(/<c r="([A-Z]+)6" s="(\d+)"/g, (m, col, st) => { styles[col] = st; return m; });
+      return col => styles[col];
+    },
+    cols: [['A', 'n', (item, r) => r - 1], ['B', 's', item => item.type || 'Refund'], ['C', 'n', item => (item.date ? excelSerial(item.date) : '')],
+      ['D', 's', item => item.merchantId || ''], ['E', 's', item => item.card || ''], ['F', 's', item => item.auth || ''],
+      ['G', 'n', item => amountText(item.original)], ['H', 'n', item => amountText(item.claim)]]
+  });
+}
+
+// v93 — Payment-link refunds: the provider's own form (MAGNATI_LINK …xlsx, sample rows removed). A–I like the
+// provider's filled rows: S. No., "Refund", date (dd/mm/yyyy), Merchant ID as a number (9 digits), card
+// 6 + X + 4 digits, auth code as text (keeps a leading 0), original and claim amounts, Virtual MID (if any).
+export const LINK_REFUND_STYLES = { filled: { A: 13, B: 13, C: 12, D: 27, E: 14, F: 15, G: 16, H: 17, I: 11 }, empty: { A: 13, B: 13, C: 12, D: 11, E: 14, F: 15, G: 16, H: 17, I: 24 } };
+export async function fillLinkRefundWorkbook(templateBuffer, rows) {
+  return fillSalesRefundSheet(templateBuffer, rows, {
+    label: 'payment-link refund', clearEmpty: false, exactCount: true,
+    styleFrom: () => (col, filled, value) => String((filled && value !== '' && value != null ? LINK_REFUND_STYLES.filled : LINK_REFUND_STYLES.empty)[col]),
+    cols: [['A', 'n', (item, r) => r - 1], ['B', 's', () => 'Refund'], ['C', 'n', item => (item.date ? excelSerial(item.date) : '')],
+      ['D', 'n', item => (/^\d{9}$/.test(String(item.merchantId || '')) ? Number(item.merchantId) : '')], ['E', 's', item => item.card || ''],
+      ['F', 's', item => item.auth || ''], ['G', 'n', item => amountText(item.original)], ['H', 'n', item => amountText(item.claim)],
+      ['I', 's', item => item.vmid || '']]
+  });
 }

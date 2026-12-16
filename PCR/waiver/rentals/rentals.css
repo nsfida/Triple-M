@@ -451,3 +451,7 @@ details.ra-tr-paid[open] .ra-tr-caret { transform: rotate(45deg); }
 .ra-psetup input { width: 62px; height: 28px; }
 .ra-psetup small { flex-basis: 100%; }
 .ra-print .m-foot .btn.on { border-color: var(--brand); color: var(--brand); }
+/* v93 — where the reservation deposit comes from (Caryaati / previous rental) */
+.ra-depsrc-box { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px dashed var(--border, #d8dde6); border-radius: 10px; background: var(--surface-2, transparent); }
+.ra-depsrc-box > b { font-size: 12px; }
+.ra-depsrc-box .ra-grid3 { margin: 0 0 4px 22px; }

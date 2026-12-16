@@ -31,10 +31,12 @@ function invoicePdf(JsPDF, inv, assets) {
   const fines = inv.kind === 'fines';
   const pkLine = l => l.service === 'parking' || /^PK-/.test(String(l.ref || ''));
   const pk = !fines && (/^PK-/.test(String(inv.invoice_no || '')) || ((inv.lines || []).length > 0 && (inv.lines || []).every(pkLine)));
+  // v93: DARB (Abu Dhabi) toll trips — invoices DB-…
+  const db = !fines && !pk && (/^DB-/.test(String(inv.invoice_no || '')) || ((inv.lines || []).length > 0 && (inv.lines || []).every(l => l.service === 'darb' || /^DARB-/.test(String(l.ref || '')))));
   const doc = new JsPDF({ unit: 'pt', format: 'a4', compress: true });
   doc.addFileToVFS('Poppins-Regular.ttf', assets.poppinsRegular);
   doc.addFont('Poppins-Regular.ttf', 'Poppins', 'normal');
-  doc.setProperties({ title: `${fines ? 'Fines' : pk ? 'Parking' : 'Salik'} Tax Invoice ${inv.invoice_no}`, author: COMPANY.name });
+  doc.setProperties({ title: `${fines ? 'Fines' : pk ? 'Parking' : db ? 'DARB' : 'Salik'} Tax Invoice ${inv.invoice_no}`, author: COMPANY.name });
   const W = 595.28, H = 841.89, L = 34, R = W - 34;
   const T = (s, x, y, o = {}) => {
     doc.setFont('Poppins', 'normal'); doc.setFontSize(o.size || 9);
@@ -54,7 +56,7 @@ function invoicePdf(JsPDF, inv, assets) {
   T('TRN: ' + COMPANY.trn, L + 100, 59, { size: 9 });
   T(COMPANY.addr1, L + 100, 72, { size: 9 });
   T(`${COMPANY.addr2} · ${COMPANY.phone}`, L + 100, 85, { size: 9 });
-  T(fines ? 'Fines Tax Invoice' : pk ? 'Parking Tax Invoice' : 'Salik Tax Invoice', R, 44, { size: 17, align: 'right', bold: true, sw: 0.2 });
+  T(fines ? 'Fines Tax Invoice' : pk ? 'Parking Tax Invoice' : db ? 'DARB Tax Invoice' : 'Salik Tax Invoice', R, 44, { size: 17, align: 'right', bold: true, sw: 0.2 });
   T(inv.status === 'void' ? 'VOID' : '', R, 64, { size: 13, align: 'right', color: [215, 20, 26], bold: true });
   line(L, 108, R, 108, [210, 213, 220], 0.8);
 
@@ -101,7 +103,7 @@ function invoicePdf(JsPDF, inv, assets) {
   // totals (right) + notes (left)
   if (y > H - 200) { doc.addPage(); y = 40; }
   y += 14;
-  const tot = [[fines ? 'Fines + RTA fees' : pk ? 'Parking' : 'Salik trips', inv.subtotal], ['Admin fees', inv.admin_fee], ['VAT 5%', inv.vat]];
+  const tot = [[fines ? 'Fines + RTA fees' : pk ? 'Parking' : db ? 'DARB trips' : 'Salik trips', inv.subtotal], ['Admin fees', inv.admin_fee], ['VAT 5%', inv.vat]];
   let ty = y;
   tot.forEach(([k, v]) => { T(k, 380, ty + 10, { size: 9, color: SOFT }); T(money(v), R - 6, ty + 10, { size: 9.4, align: 'right' }); ty += 17; });
   fill(372, ty + 2, R - 372, 26, [31, 42, 68]);
@@ -111,6 +113,7 @@ function invoicePdf(JsPDF, inv, assets) {
     ? ['Fine amounts are as issued by the authority. The RTA fee (AED 20) applies to Dubai Police and RTA parking fines.',
        'Admin fee: 10% of (fine + RTA fee). VAT: 5% of the admin fee.', 'Fines must be paid to the rental office (rental agreement terms).']
     : pk ? ['Parking amounts are what Salik deducted for each parking.', 'Admin fee: AED 1.00 per parking. VAT: 5% of (parking + admin fee).']
+    : db ? ['DARB amounts are the Abu Dhabi toll charged by DARB for each trip.', 'Admin fee: AED 1.00 per trip. VAT: 5% of (trip + admin fee).']
     : ['Salik amounts are the toll charged by RTA for each trip.', 'Admin fee: AED 1.00 per trip. VAT: 5% of (trip + admin fee).'];
   let ny = y + 8;
   T('Notes', L, ny + 4, { size: 8.5, bold: true, sw: 0.12 }); ny += 16;
@@ -244,6 +247,7 @@ function tplText(d) {
 function subject(d) {
   if (d.tpl) return plain(fillTpl(d.tpl.subject, d.vars || {})).replace(/\s+/g, ' ').trim();
   const n = String(d.count || 1).padStart(2, '0');
+  if (d.kind === 'salik' && d.darb) return `${n} DARB Trip${d.count > 1 ? 's' : ''} (Abu Dhabi) ✦✦✦ CNo${clean(d.contract)} ${clean(d.name)} ✦ (AED ${m2(d.total)})`;
   if (d.kind === 'salik' && d.parking) return `${n} Parking Charge${d.count > 1 ? 's' : ''} (Salik) ✦✦✦ CNo${clean(d.contract)} ${clean(d.name)} ✦ (AED ${m2(d.total)})`;
   if (d.kind === 'salik') return `${n} Salik Trip${d.count > 1 ? 's' : ''} ✦✦✦ CNo${clean(d.contract)} ${clean(d.name)} ✦ (AED ${m2(d.total)})`;
   return `${n} New Traffic Ticket${d.count > 1 ? 's' : ''} ✦✦✦ CNo${clean(d.contract)} ${clean(d.name)} ✦ (AED ${m2(d.total)}) ✦ (${d.items.map(i => i.ref).join(', ')})`;
@@ -257,14 +261,16 @@ function emailHtml(d, mode, assets) {
   const BLUE = '#365F91';
   const body = `${CAL}font-size:11pt;line-height:115%;color:${BLUE};`;
   const amt = 'AED ' + m2(d.total), many = d.count > 1;
-  const headline = salik && d.parking ? `You have <u>${String(d.count).padStart(2, '0')} parking charge${many ? 's' : ''}</u> (paid through Salik) with a total of <u>${amt}</u>`
+  const headline = salik && d.darb ? `You have <u>${String(d.count).padStart(2, '0')} DARB toll trip${many ? 's' : ''}</u> (Abu Dhabi) with a total of <u>${amt}</u>`
+    : salik && d.parking ? `You have <u>${String(d.count).padStart(2, '0')} parking charge${many ? 's' : ''}</u> (paid through Salik) with a total of <u>${amt}</u>`
     : salik
     ? `You have <u>${String(d.count).padStart(2, '0')} Salik toll trip${many ? 's' : ''}</u> with a total of <u>${amt}</u>`
     : many ? `You have <u>${String(d.count).padStart(2, '0')} new Traffic Fines</u> with a total of <u>${amt}</u>` : `You have a new <u>Traffic Fine</u> of <u>${amt}</u>`;
   const rows = d.items.slice(0, 40).map(i => salik
     ? `${esc(i.when)} &ndash; ${esc(i.label)} &ndash; AED ${m2(i.amount)}`
     : `Fine No. <b>${esc(i.ref)}</b> &ndash; ${esc(i.when)} &ndash; AED ${m2(i.amount)}`).join('<br>') + (d.items.length > 40 ? `<br>… and ${d.items.length - 40} more (see the attached invoice)` : '');
-  const regret = salik && d.parking ? `Please find attached the parking invoice for your rental agreement no. ${esc(clean(d.contract))}. It lists every parking paid through the vehicle's Salik tag during your rental.`
+  const regret = salik && d.darb ? `Please find attached the DARB toll invoice for your rental agreement no. ${esc(clean(d.contract))}. It lists every Abu Dhabi toll gate crossing (DARB) made with the vehicle during your rental.`
+    : salik && d.parking ? `Please find attached the parking invoice for your rental agreement no. ${esc(clean(d.contract))}. It lists every parking paid through the vehicle's Salik tag during your rental.`
     : salik
     ? `Please find attached the Salik toll invoice for your rental agreement no. ${esc(clean(d.contract))}. It lists every toll gate crossing made with the vehicle during your rental.`
     : many ? 'We regret to inform you that new traffic fines have been issued in your rental account. Attached, you\'ll find the relevant Fine Tickets and Payment Invoice for your reference.'
@@ -323,7 +329,7 @@ function emailText(d) {
   if (d.tpl) return tplText(d);
   const salik = d.kind === 'salik';
   return [`Dear ${greetName(d.name)},`, '', 'We hope this email finds you well.', '',
-    salik && d.parking ? `You have ${d.count} parking charge(s) (paid through Salik) with a total of AED ${m2(d.total)}.` : salik ? `You have ${d.count} Salik toll trip(s) with a total of AED ${m2(d.total)}.` : `You have ${d.count} new traffic fine(s) with a total of AED ${m2(d.total)}.`,
+    salik && d.darb ? `You have ${d.count} DARB toll trip(s) (Abu Dhabi) with a total of AED ${m2(d.total)}.` : salik && d.parking ? `You have ${d.count} parking charge(s) (paid through Salik) with a total of AED ${m2(d.total)}.` : salik ? `You have ${d.count} Salik toll trip(s) with a total of AED ${m2(d.total)}.` : `You have ${d.count} new traffic fine(s) with a total of AED ${m2(d.total)}.`,
     ...d.items.slice(0, 40).map(i => salik ? `${i.when} - ${i.label} - AED ${m2(i.amount)}` : `Fine No. ${i.ref} - ${i.when} - AED ${m2(i.amount)}`), '',
     'Please download the attached PDF documents for the details.', '',
     ...(salik ? SALIK_TERMS : FINE_TERMS).map(t => '• ' + t), '', 'Sincerely,', d.sign.name, d.sign.title, '', `${d.web} | ${d.phone}`, d.address].join('\r\n');

@@ -8,7 +8,7 @@
  * and can be downloaded as Excel.
  */
 
-import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-12';
+import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-13';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -111,7 +111,9 @@ export function createCollectionsImport(app, { section, footer }) {
       entry.uiStatus = entry.status;
       if (entry.status === 'unmatched' && result.exceptions.some(item => item.entry === entry && acks[item.key])) entry.uiStatus = 'resolved';
       if (entry.status === 'matched' && entry.smallDiff) entry.uiStatus = 'small';
-      if (entry.vouchers.some(voucher => existing.has(voucher))) entry.uiStatus = 'imported';
+      // a voucher split over two cards / methods: only the part already in Received counts (rows saved before the
+      // split existed hold the whole voucher, so they count for every part — nothing is added twice)
+      if (entry.vouchers.some(voucher => entry.parts?.[voucher] && app.receivedHasPart ? app.receivedHasPart(voucher, entry.parts[voucher]) : existing.has(voucher))) entry.uiStatus = 'imported';
       if (resetTicks || !include.has(entry.key)) {
         include.set(entry.key, !['imported', 'old', 'unknown'].includes(entry.uiStatus));
       }
@@ -124,6 +126,7 @@ export function createCollectionsImport(app, { section, footer }) {
   const matchesOf = entry => entry.matches?.length ? entry.matches : entry.match ? [entry.match] : [];
   const authItems = () => (result ? result.entries : []).filter(entry => entry.uiStatus === 'imported').map(entry => ({
     vouchers: entry.vouchers,
+    parts: entry.parts || {},
     date: entry.date,
     cents: entry.cents,
     auths: [...new Set(matchesOf(entry).map(match => String(match?.auth || '').trim()).filter(Boolean))],
@@ -185,7 +188,8 @@ export function createCollectionsImport(app, { section, footer }) {
     const matched = entry.matches?.length ? entry.matches : entry.match ? [entry.match] : [];
     const arns = [...new Set(matched.map(match => String(match?.arn || '').trim()).filter(Boolean))];
     const rrns = [...new Set(matched.filter(match => match && !match.arn).map(match => String(match?.rrn || '').trim()).filter(Boolean))];
-    return `CN ${contracts} · ${how} · ${entry.vouchers.join(', ')}${auth}${arns.length ? ` · ARN-${arns.join(', ARN-')}` : ''}${rrns.length ? ` · RRN-${rrns.join(', RRN-')}` : ''}`;
+    const vouchers = entry.vouchers.map(voucher => entry.parts?.[voucher] ? `${voucher} (part ${entry.parts[voucher]})` : voucher).join(', ');
+    return `CN ${contracts} · ${how} · ${vouchers}${auth}${arns.length ? ` · ARN-${arns.join(', ARN-')}` : ''}${rrns.length ? ` · RRN-${rrns.join(', RRN-')}` : ''}`;
   }
 
   // ---- Snapshot (what the reconciliation report shows / saves / exports) ---------
@@ -219,6 +223,8 @@ export function createCollectionsImport(app, { section, footer }) {
         date: entry.date, name: entry.name, contract: entry.contract, vouchers: entry.vouchers, channel: entry.channel,
         status: entry.uiStatus || entry.status, cents: entry.cents, last4: entry.last4, ref: entry.ref, columns: entry.columns,
         matchRef: entry.match ? (entry.match.source === 'link' ? `Link ${entry.match.rrn}` : `POS auth ${entry.match.auth}`) : '',
+        // v93: the auth code of a payment-link (or POS) payment, when the row has exactly one
+        auth: (auths => (auths.length === 1 ? auths[0] : ''))([...new Set(matchesOf(entry).map(match => String(match?.auth || '').trim()).filter(Boolean))]),
         notes: entry.notes, added: Boolean(entry.added), split: Boolean(entry.split)
       })),
       bank: reports.bank ? reports.bank.txns.map(txn => ({
@@ -228,7 +234,7 @@ export function createCollectionsImport(app, { section, footer }) {
       })) : [],
       refunds: (result.refunds || []).map(txn => ({ originalDate: txn.date, card: txn.cardNo, type: txn.type, arn: txn.arn, auth: txn.auth, cents: -txn.cents, feeCents: -txn.feeCents, netCents: txn.netCents })),
       link: reports.link ? reports.link.txns.map(txn => ({
-        date: txn.date, order: txn.order, card: txn.cardNo, rrn: txn.rrn, cents: txn.cents, netCents: txn.netCents,
+        date: txn.date, order: txn.order, card: txn.cardNo, rrn: txn.rrn, auth: txn.auth || '', arn: txn.arn || '', cents: txn.cents, netCents: txn.netCents,
         status: entryOf.has(txn) ? 'matched' : 'unmatched', name: entryOf.get(txn)?.name || '', contract: entryOf.get(txn)?.contract || txn.contract
       })) : []
     };

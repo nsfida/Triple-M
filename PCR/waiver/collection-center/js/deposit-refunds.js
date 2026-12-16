@@ -17,7 +17,7 @@
  *     opened in Outlook by the Outlook helper, or downloaded as .eml) and / or WhatsApp → "Notified".
  *  Data: cc.refunds + cc.refund_events (migrations/SQL_014.sql).
  */
-import { fillBankRefundWorkbook } from './xlsx-template.js?v=33';
+import { fillBankRefundWorkbook, fillLinkRefundWorkbook } from './xlsx-template.js?v=34';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const neg = value => (Number(value) > 0 ? '−' : '') + money(value);
@@ -52,6 +52,8 @@ const formCard = (card, last4 = '') => {
 };
 const cardOk = card => /^\d{6}X{6}\d{4}$/.test(String(card || ''));
 const last4Of = card => (/(\d{4})$/.exec(String(card || '')) || [])[1] || '';
+// a card number as the bank / provider forms want it: first 6 + XXXXXX + last 4 ("4111 11** **** 1111" → 411111XXXXXX1111)
+const cardForm = card => { const t = String(card || '').toUpperCase().replace(/[\s-]/g, ''); const m = /^(\d{6})[\dX*]{2,9}(\d{4})$/.exec(t); return m ? `${m[1]}XXXXXX${m[2]}` : t; };
 const waNumber = raw => {
   let d = onlyDigits(raw);
   if (d.startsWith('00')) d = d.slice(2);
@@ -86,7 +88,7 @@ export function createDepositRefunds(app) {
   let rows = [], can = { add: false, edit: null, delete: false }   /* edit: null = not known yet */, lastImport = null;
   let loaded = false, loading = null, missing = false, loadError = '';
   let stage = 'due', table = null, currentId = null, panelMode = 'refund', helperOnline = null, lastInfo = null, lastReconcile = 0;
-  const settings = () => ({ refund_after_days: 30, merchant_id: '713585314000', from_name: 'Premium Car Rentals DMCC', from_email: 'contact@pcr.ae',
+  const settings = () => ({ refund_after_days: 30, merchant_id: '713585314000', link_merchant_id: '905954000', link_vmid: '', from_name: 'Premium Car Rentals DMCC', from_email: 'contact@pcr.ae',
     cc: 'Premium Car Rentals (Accounts) <accounts@pcr.ae>; Premium Car Rentals (Billing Dept) <billing@pcr.ae>', signature: 'Accounts Department',
     big_deduction: 1000, owe_remind_days: 7, owe_follow_days: 7, ...(app.getRefundSettings() || {}) });
   const bigLimit = () => Math.max(0, Number(settings().big_deduction) || 1000);
@@ -246,6 +248,7 @@ export function createDepositRefunds(app) {
         <div class="dpr-actions">
           ${can.add ? `<label class="sp-btn sp-btn-primary dpr-import">⬆ Import Caryaati report<input type="file" id="rfFile" accept=".xlsx,.xls,.csv" hidden></label>` : ''}
           ${can.edit ? `<button type="button" class="sp-btn" data-rf="bankfile">⬇ Bank refund file <i class="dpr-badge">${rows.filter(r => r.stage === 'approved' && refundHow(r) === 'card').length}</i></button>
+          <button type="button" class="sp-btn" data-rf="linkfile" title="The payment-link provider's refund form (Magnati), filled in">⬇ Link refund file <i class="dpr-badge">${rows.filter(r => r.stage === 'approved' && refundHow(r) === 'link').length}</i></button>
           <button type="button" class="sp-btn" data-rf="match">⇄ Match bank refunds</button>` : ''}
           <button type="button" class="sp-btn" data-rf="helper" title="Outlook helper and settings">⚙ Email &amp; settings</button>
         </div>
@@ -326,7 +329,7 @@ export function createDepositRefunds(app) {
       }
       if (kind === 'hold') { await bulk(sel.map(r => r.id), { status: 'on_hold' }, 'status', 'Put on hold'); app.showToast('Put on hold.'); }
       if (kind === 'notified') { await bulk(sel.map(r => r.id), { status: 'notified' }, 'status', 'Customer told'); app.showToast('Marked as told.'); }
-      if (kind === 'bankfile') { openBankFile(sel.map(r => r.id)); return; }
+      if (kind === 'bankfile') { openBankFile(sel.map(r => r.id), sel.length && sel.every(r => refundHow(r) === 'link') ? 'link' : 'card'); return; }
       render();
     } catch (e) { app.showToast(e.message, true); }
   }
@@ -495,7 +498,7 @@ export function createDepositRefunds(app) {
     pays.forEach(p => { Object.defineProperty(p, '_pays', { value: pays, enumerable: false }); Object.defineProperty(p, 'usedBy', { value: payUsedBy(p, r), enumerable: false, writable: true }); });
     const bank = r.refunded_at ? [] : (info.bank || []);
     // card known but no auth code: the auth of the same payment (same last 4 digits) when exactly one fits
-    const sameCard = r.card_no && !r.auth_code ? pays.filter(p => p.how === 'card' && p.auth && (p.last4 || last4Of(p.card)) === last4Of(r.card_no)) : [];
+    const sameCard = r.card_no && !r.auth_code ? pays.filter(p => (p.how === 'card' || p.how === 'link') && p.how === (r.pay_channel || 'card') && p.auth && (p.last4 || last4Of(p.card)) === last4Of(r.card_no)) : [];
     const authHint = sameCard.length === 1 ? sameCard[0] : null;
     const k = r.contract || {}, cu = r.customer;
     const editable = can.edit && !['done', 'cancelled'].includes(r.stage);
@@ -535,7 +538,7 @@ export function createDepositRefunds(app) {
         <div class="dpr-grid">
           <label class="sp-field"><span>Paid by</span><select id="rfChannel" ${editable ? '' : 'disabled'}>${[['card', 'Card (POS)'], ['link', 'Payment link'], ['cash', 'Cash'], ['bank', 'Bank transfer']].map(([v, l]) => `<option value="${v}" ${(r.pay_channel || 'card') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label class="sp-field"><span>Date of transaction</span><input id="rfTxnDate" type="date" value="${esc(r.txn_date ? String(r.txn_date).slice(0, 10) : '')}" ${editable ? '' : 'disabled'}></label>
-          <div class="dpr-wide dpr-ch" data-ch="card" ${(r.pay_channel || 'card') === 'card' ? '' : 'hidden'}><div class="dpr-grid">
+          <div class="dpr-wide dpr-ch" data-ch="card" data-ch2="link" ${['card', 'link'].includes(r.pay_channel || 'card') ? '' : 'hidden'}><div class="dpr-grid">
           <label class="sp-field dpr-wide"><span>Card number <small>first 6 + last 4 digits</small></span><input id="rfCard" class="dpr-mono" maxlength="20" placeholder="441363XXXXXX1691" value="${esc(r.card_no)}" ${editable ? '' : 'disabled'}><small id="rfCardMsg" class="dpr-fieldmsg"></small></label>
           <label class="sp-field"><span>Auth code</span><input id="rfAuth" class="dpr-mono" maxlength="12" value="${esc(r.auth_code || authHint?.auth || '')}" ${editable ? '' : 'disabled'}>${!r.auth_code && authHint ? `<small class="dpr-fieldmsg bad">Found in ${esc(authHint.from)}${authHint.also ? ` + ${esc(authHint.also)}` : ''} — press Save to keep it</small>` : ''}</label>
           <label class="sp-field"><span>ARN <small>from the bank report of this payment</small></span><input id="rfArn" class="dpr-mono" readonly tabindex="-1" placeholder="—" value="${esc(arnOf(r, info, pays))}"></label>
@@ -599,6 +602,7 @@ export function createDepositRefunds(app) {
       ${editable ? '<button type="button" class="sp-btn" data-rf="save">Save</button>' : ''}
       ${editable && ['due', 'owes', 'waiting', 'held', 'gone'].includes(r.stage) ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="approve">✓ Save &amp; approve</button>' : ''}
       ${editable && r.stage === 'approved' ? (refundHow(r) === 'card' ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="bankfile1">⬇ Bank file</button>'
+        : refundHow(r) === 'link' ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="bankfile1">⬇ Link refund file</button><button type="button" class="sp-btn" data-rf="markref">✓ Mark refunded</button>'
         : `<button type="button" class="sp-btn sp-btn-primary" data-rf="markref">✓ Mark refunded · ${esc(HOW[refundHow(r)] || refundHow(r))}</button>`) : ''}`;
   }
   function paintDeductions(r, editable) {
@@ -675,7 +679,7 @@ export function createDepositRefunds(app) {
     };
     cardMsg();
     const showChannel = ch => {
-      panelBody.querySelectorAll('.dpr-ch').forEach(x => { x.hidden = x.dataset.ch !== ch; });
+      panelBody.querySelectorAll('.dpr-ch').forEach(x => { x.hidden = x.dataset.ch !== ch && x.dataset.ch2 !== ch; });   // a link payment also has its card + auth code
       const ol = panelBody.querySelector('#rfOrigLbl'); if (ol) ol.textContent = ch === 'card' ? 'Original transaction amount' : 'Amount paid';
     };
     panelBody.querySelector('#rfChannel')?.addEventListener('change', e => showChannel(e.target.value));
@@ -705,8 +709,8 @@ export function createDepositRefunds(app) {
         if (p.how === 'cash') pdSet('receipt_no', p.ref || '');
         if (p.how === 'bank') pdSet('transfer_ref', p.ref || '');
         panelBody.querySelector('#rfTxnDate').value = p.date || '';
-        panelBody.querySelector('#rfCard').value = p.how === 'card' ? (p.card || '') : '';
-        panelBody.querySelector('#rfAuth').value = p.how === 'card' ? (p.auth || '') : '';
+        panelBody.querySelector('#rfCard').value = p.how === 'card' || p.how === 'link' ? cardForm(p.card) : '';
+        panelBody.querySelector('#rfAuth').value = p.how === 'card' || p.how === 'link' ? (p.auth || '') : '';
         panelBody.querySelector('#rfOrig').value = p.amount;
         panelBody.querySelector('#rfArn').value = p.arn || '';
         const om = panelBody.querySelector('#rfOrigMsg');
@@ -794,7 +798,7 @@ export function createDepositRefunds(app) {
     }
     if (action === 'email') emailCustomer(r);
     if (action === 'whatsapp') whatsappCustomer(r);
-    if (action === 'bankfile1') openBankFile([r.id]);
+    if (action === 'bankfile1') openBankFile([r.id], refundHow(r) === 'link' ? 'link' : 'card');
     if (action === 'markref') markRefundedManual(r);
   }
   async function setStatus(status) {
@@ -809,38 +813,52 @@ export function createDepositRefunds(app) {
     } catch (e) { app.showToast(e.message, true); }
   }
 
-  // ---- bank refund file (the bank's own Excel) ---------------------------------------------
-  function openBankFile(ids = null) {
-    panelMode = 'bank'; currentId = null;
-    const list = (ids ? rows.filter(r => ids.includes(r.id)) : rows.filter(r => r.stage === 'approved')).filter(r => (r.pay_channel || 'card') === 'card');
-    const other = (ids ? rows.filter(r => ids.includes(r.id)) : rows.filter(r => r.stage === 'approved')).filter(r => (r.pay_channel || 'card') !== 'card');
+  // ---- refund files: the bank's own Excel (card / POS) and the payment-link provider's form (v93) ---------------
+  // via 'card': PREFORMATTED EXCEL – Refund (bank, Merchant ID 12 digits) · via 'link': MAGNATI_LINK (provider, Merchant
+  // ID 9 digits + optional Virtual MID). Same checks, same "sent" step; each file holds only its own kind of refund.
+  const FILES = {
+    card: { title: 'Bank refund file', sub: 'PREFORMATTED EXCEL – Refund · the bank’s own workbook, filled in', midLen: 12, midKey: 'merchant_id', template: '../assets/bank-refund-template.xlsx',
+      name: (d, m, y) => `PREFORMATTED EXCEL- Refund ${d}-${m}-${y}.xlsx`, batch: (d, m, y) => `${d}-${m}-${y}`, to: 'the bank', button: '⬇ Download bank file', none: 'No approved card refund. Approve refunds first (stage “Due now”).' },
+    link: { title: 'Payment-link refund file', sub: 'MAGNATI_LINK · the payment-link provider’s own form, filled in', midLen: 9, midKey: 'link_merchant_id', template: '../assets/link-refund-template.xlsx',
+      name: (d, m, y) => `MAGNATI_LINK_${d}-${m}-${y}.xlsx`, batch: (d, m, y) => `LINK ${d}-${m}-${y}`, to: 'the payment-link provider', button: '⬇ Download link refund file', none: 'No approved payment-link refund. Approve refunds first (stage “Due now”).' }
+  };
+  let fileVia = 'card';
+  function openBankFile(ids = null, via = 'card') {
+    panelMode = 'bank'; currentId = null; fileVia = via;
+    const F = FILES[via];
+    const pool = ids ? rows.filter(r => ids.includes(r.id)) : rows.filter(r => r.stage === 'approved');
+    const list = pool.filter(r => refundHow(r) === via);
+    const other = pool.filter(r => refundHow(r) !== via);
     const s = settings();
     const check = r => {
       const problems = [];
       if (!cardOk(r.card_no)) problems.push('card number (first 6 + last 4)');
       if (!r.auth_code) problems.push('auth code');
       if (!r.txn_date) problems.push('transaction date');
-      else if (diffDays(today(), String(r.txn_date).slice(0, 10)) > 365) problems.push('transaction is more than a year old (the bank form allows one year)');
+      else if (diffDays(today(), String(r.txn_date).slice(0, 10)) > 365) problems.push(`transaction is more than a year old (the ${via === 'link' ? 'provider' : 'bank'} form allows one year)`);
       if (!r.original_amount) problems.push('original amount');
       else if (Number(r.refund_amount) > Number(r.original_amount) + 0.001) problems.push('refund is more than the original transaction');
       if (!(Number(r.refund_amount) > 0)) problems.push('refund amount is 0');
       const twin = rows.find(o => o.id !== r.id && o.card_no && o.card_no === r.card_no && o.auth_code === r.auth_code && String(o.txn_date) === String(r.txn_date) && ['approved', 'requested', 'refunded', 'notified'].includes(o.status));
-      if (twin) problems.push(`same card payment as CN ${twin.contract_no} — refunded twice?`);
+      if (twin) problems.push(`same ${via === 'link' ? 'link' : 'card'} payment as CN ${twin.contract_no} — refunded twice?`);
       return problems;
     };
-    panelTitle.textContent = 'Bank refund file';
-    panelSub.textContent = 'PREFORMATTED EXCEL – Refund · the bank’s own workbook, filled in';
+    panelTitle.textContent = F.title;
+    panelSub.textContent = F.sub;
     const fileDate = today();
+    const otherVia = via === 'card' ? 'link' : 'card';
+    const otherN = other.filter(r => refundHow(r) === otherVia).length;
     panelBody.innerHTML = `
       <div class="dpr-bankhead">
-        <label class="sp-field"><span>Merchant ID (12 digits)</span><input id="rfMid" class="dpr-mono" maxlength="12" value="${esc(s.merchant_id)}"></label>
+        <label class="sp-field"><span>Merchant ID (${F.midLen} digits)</span><input id="rfMid" class="dpr-mono" maxlength="${F.midLen}" value="${esc(s[F.midKey] || '')}"></label>
+        ${via === 'link' ? `<label class="sp-field"><span>Virtual MID <small>if required · 9 digits</small></span><input id="rfVmid" class="dpr-mono" maxlength="9" value="${esc(s.link_vmid || '')}"></label>` : ''}
         <label class="sp-field"><span>File date</span><input id="rfFileDate" type="date" value="${fileDate}"></label>
       </div>
-      <p class="dpr-help">Every refund below becomes one row of the <b>Sales_Refund_Request</b> sheet: Request Type <i>Refund</i>, Date of Transaction, Merchant ID, Card Number (first 6 + last 4), Auth Code, Original Transaction Amount and Claim Amount (the refund). All other sheets, the protection, the prompts and the formatting of the bank file stay exactly as the bank made them.</p>
+      <p class="dpr-help">Every refund below becomes one row of the <b>Sales_Refund_Request</b> sheet: Request Type <i>Refund</i>, Date of Transaction, Merchant ID, Card Number (first 6 + last 4), Auth Code, Original Transaction Amount and Claim Amount (the refund)${via === 'link' ? ', and the Virtual MID when entered' : ''}. All other sheets, the protection, the formats and the drop-down lists of the ${via === 'link' ? 'provider' : 'bank'} form stay exactly as they are.</p>
       <div class="dpr-banklist">${list.map(r => { const p = check(r); return `<label class="dpr-bankrow ${p.length ? 'bad' : ''}"><input type="checkbox" data-bf="${r.id}" ${p.length ? '' : 'checked'}>
           <span><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b><small>${dmy(r.txn_date)} · ${esc(r.card_no || '—')} · auth ${esc(r.auth_code || '—')} · original ${r.original_amount ? money(r.original_amount) : '—'}</small>${p.length ? `<em>Missing: ${esc(p.join(', '))}</em>` : ''}</span>
-          <strong>${money(r.refund_amount)}</strong><button type="button" class="sp-btn" data-open="${r.id}">Edit</button></label>`; }).join('') || '<p class="dpr-help">No approved card refund. Approve refunds first (stage “Due now”).</p>'}</div>
-      ${other.length ? `<div class="dpr-warn">${other.length} approved refund${other.length === 1 ? ' was' : 's were'} not paid by card (${other.map(r => `CN ${r.contract_no} – ${r.pay_channel}`).join(', ')}): refund ${other.length === 1 ? 'it' : 'them'} through the payment-link portal / in cash / by transfer, then mark ${other.length === 1 ? 'it' : 'them'} refunded.</div>` : ''}
+          <strong>${money(r.refund_amount)}</strong><button type="button" class="sp-btn" data-open="${r.id}">Edit</button></label>`; }).join('') || `<p class="dpr-help">${F.none}</p>`}</div>
+      ${other.length ? `<div class="dpr-warn">${other.length} ${ids ? 'chosen' : 'approved'} refund${other.length === 1 ? ' is' : 's are'} not ${via === 'link' ? 'payment-link' : 'card'} refunds (${other.map(r => `CN ${r.contract_no} – ${HOW[refundHow(r)] || refundHow(r)}`).join(', ')}): they are not in this file.${otherN ? ` <button type="button" class="sp-btn" data-rf="${otherVia}file">Open the ${otherVia === 'link' ? 'payment-link' : 'bank'} refund file (${otherN})</button>` : ''}</div>` : ''}
       <div class="dpr-banktotal"><span id="rfBankCount"></span><b id="rfBankSum"></b></div>`;
     const paint = () => {
       const sel = [...panelBody.querySelectorAll('[data-bf]:checked')].map(i => byId(i.dataset.bf));
@@ -848,33 +866,40 @@ export function createDepositRefunds(app) {
       panelBody.querySelector('#rfBankSum').textContent = `AED ${money(sel.reduce((s, r) => s + Number(r.refund_amount), 0))}`;
       panelFoot.querySelector('[data-rf="downloadbank"]').disabled = !sel.length;
     };
-    panelFoot.innerHTML = `<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button><button type="button" class="sp-btn sp-btn-primary" data-rf="downloadbank">⬇ Download bank file</button>`;
-    panelBody.onclick = event => { const o = event.target.closest('[data-open]'); if (o) { event.preventDefault(); open(o.dataset.open); } };
+    panelFoot.innerHTML = `<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button><button type="button" class="sp-btn sp-btn-primary" data-rf="downloadbank">${F.button}</button>`;
+    panelBody.onclick = event => {
+      const o = event.target.closest('[data-open]'); if (o) { event.preventDefault(); open(o.dataset.open); return; }
+      const sw = event.target.closest('[data-rf="linkfile"], [data-rf="cardfile"]'); if (sw) { event.preventDefault(); openBankFile(ids, sw.dataset.rf === 'linkfile' ? 'link' : 'card'); }
+    };
     panelBody.onchange = paint;
     paint();
     if (!panel.open) panel.showModal();
   }
   async function downloadBankFile() {
+    const via = fileVia, F = FILES[via];
     const sel = [...panelBody.querySelectorAll('[data-bf]:checked')].map(i => byId(i.dataset.bf));
     const mid = onlyDigits(panelBody.querySelector('#rfMid').value);
+    const vmid = via === 'link' ? onlyDigits(panelBody.querySelector('#rfVmid')?.value || '') : '';
     const fileDate = panelBody.querySelector('#rfFileDate').value || today();
-    if (mid.length !== 12) { app.showToast('The Merchant ID must be 12 digits.', true); return; }
+    if (mid.length !== F.midLen) { app.showToast(`The Merchant ID must be ${F.midLen} digits.`, true); return; }
+    if (vmid && vmid.length !== 9) { app.showToast('The Virtual MID must be 9 digits (or leave it empty).', true); return; }
     const bad = sel.filter(r => !cardOk(r.card_no) || !r.auth_code || !r.txn_date);
-    if (bad.length && !(await confirmBox(`${bad.length} row${bad.length === 1 ? ' is' : 's are'} incomplete`, 'The bank may reject rows without card number, auth code or date. Make the file anyway?', 'Make the file'))) return;
+    if (bad.length && !(await confirmBox(`${bad.length} row${bad.length === 1 ? ' is' : 's are'} incomplete`, `${via === 'link' ? 'The provider' : 'The bank'} may reject rows without card number, auth code or date. Make the file anyway?`, 'Make the file'))) return;
     try {
-      const template = await fetch(new URL('../assets/bank-refund-template.xlsx', import.meta.url)).then(res => { if (!res.ok) throw new Error('The bank template file is missing (collection-center/assets).'); return res.arrayBuffer(); });
-      const blob = await fillBankRefundWorkbook(template, sel.map(r => ({ type: 'Refund', date: String(r.txn_date).slice(0, 10), merchantId: mid, card: r.card_no, auth: r.auth_code, original: Number(r.original_amount), claim: Number(r.refund_amount) })));
+      const template = await fetch(new URL(F.template, import.meta.url)).then(res => { if (!res.ok) throw new Error(`The ${via === 'link' ? 'payment-link' : 'bank'} template file is missing (collection-center/assets).`); return res.arrayBuffer(); });
+      const items = sel.map(r => ({ type: 'Refund', date: String(r.txn_date).slice(0, 10), merchantId: mid, card: r.card_no, auth: r.auth_code, original: Number(r.original_amount), claim: Number(r.refund_amount), vmid }));
+      const blob = via === 'link' ? await fillLinkRefundWorkbook(template, items) : await fillBankRefundWorkbook(template, items);
       const [y, m, d] = fileDate.split('-');
-      const name = `PREFORMATTED EXCEL- Refund ${d}-${m}-${y}.xlsx`;
+      const name = F.name(d, m, y);
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      if (mid !== settings().merchant_id) app.saveRefundSettings?.({ ...settings(), merchant_id: mid });
-      if (await confirmBox(`Mark ${sel.length} refund${sel.length === 1 ? '' : 's'} as sent to the bank?`, `“${name}” was downloaded. Mark them as sent once you have emailed the file to the bank.`, 'Mark as sent')) {
-        await bulk(sel.map(r => r.id), { status: 'requested', batch_no: `${d}-${m}-${y}`, requested_at: new Date().toISOString(), requested_by: app.userName() }, 'requested', `Sent to the bank in ${name}`);
-        app.showToast(`${sel.length} refund${sel.length === 1 ? '' : 's'} marked as sent to the bank.`);
+      if (mid !== settings()[F.midKey] || (via === 'link' && vmid !== (settings().link_vmid || ''))) app.saveRefundSettings?.({ ...settings(), [F.midKey]: mid, ...(via === 'link' ? { link_vmid: vmid } : {}) });
+      if (await confirmBox(`Mark ${sel.length} refund${sel.length === 1 ? '' : 's'} as sent to ${F.to}?`, `“${name}” was downloaded. Mark them as sent once you have emailed the file to ${F.to}.`, 'Mark as sent')) {
+        await bulk(sel.map(r => r.id), { status: 'requested', batch_no: F.batch(d, m, y), requested_at: new Date().toISOString(), requested_by: app.userName() }, 'requested', `Sent to ${F.to} in ${name}`);
+        app.showToast(`${sel.length} refund${sel.length === 1 ? '' : 's'} marked as sent to ${F.to}.`);
         panel.close(); stage = 'sent'; render();
       }
-    } catch (e) { app.showToast(`The bank file could not be made: ${e.message}`, true); }
+    } catch (e) { app.showToast(`The ${via === 'link' ? 'payment-link refund' : 'bank'} file could not be made: ${e.message}`, true); }
   }
 
   // ---- match the bank's refund lines ---------------------------------------------------------
@@ -1194,6 +1219,8 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
       <section class="dpr-sec"><h4>Settings</h4><div class="dpr-grid">
         <label class="sp-field"><span>Refund due after (days after closing)</span><input id="rfsDays" type="number" min="0" max="365" value="${esc(s.refund_after_days)}"></label>
         <label class="sp-field"><span>Merchant ID (bank form)</span><input id="rfsMid" class="dpr-mono" maxlength="12" value="${esc(s.merchant_id)}"></label>
+        <label class="sp-field"><span>Merchant ID (payment-link form, 9 digits)</span><input id="rfsLinkMid" class="dpr-mono" maxlength="9" value="${esc(s.link_merchant_id || '')}"></label>
+        <label class="sp-field"><span>Virtual MID (payment-link form, if required)</span><input id="rfsLinkVmid" class="dpr-mono" maxlength="9" value="${esc(s.link_vmid || '')}"></label>
         <label class="sp-field"><span>Company name in the email</span><input id="rfsFromName" value="${esc(s.from_name)}"></label>
         <label class="sp-field"><span>Contact address shown in the email text (the email itself is sent from your own Outlook account)</span><input id="rfsFrom" type="email" value="${esc(s.from_email)}"></label>
         <label class="sp-field dpr-wide"><span>Cc (separate with ;)</span><input id="rfsCc" value="${esc(s.cc)}"></label>
@@ -1228,11 +1255,13 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   }
   async function saveSettings() {
     const v = id => panelBody.querySelector(id).value.trim();
-    const next = { ...settings(), refund_after_days: Math.max(0, Number(v('#rfsDays')) || 30), merchant_id: onlyDigits(v('#rfsMid')), from_name: v('#rfsFromName'), from_email: v('#rfsFrom'), cc: v('#rfsCc'), signature: v('#rfsSig'),
+    const next = { ...settings(), refund_after_days: Math.max(0, Number(v('#rfsDays')) || 30), merchant_id: onlyDigits(v('#rfsMid')), link_merchant_id: onlyDigits(v('#rfsLinkMid')), link_vmid: onlyDigits(v('#rfsLinkVmid')), from_name: v('#rfsFromName'), from_email: v('#rfsFrom'), cc: v('#rfsCc'), signature: v('#rfsSig'),
       note_card: v('#rfsNoteCard'), note_link: v('#rfsNoteLink'), note_cash: v('#rfsNoteCash'), note_bank: v('#rfsNoteBank'),
       big_deduction: Math.max(0, Number(v('#rfsBig')) || 1000), owe_remind_days: Math.min(90, Math.max(1, Number(v('#rfsRemind')) || 7)), owe_follow_days: Math.min(90, Math.max(1, Number(v('#rfsFollow')) || 7)),
       owe_notice_text: v('#rfsOweNotice'), owe_reminder_text: v('#rfsOweReminder'), owe_followup_text: v('#rfsOweFollow'), owe_pay_text: v('#rfsOwePay') };
     if (next.merchant_id && next.merchant_id.length !== 12) { app.showToast('The Merchant ID must be 12 digits.', true); return; }
+    if (next.link_merchant_id && next.link_merchant_id.length !== 9) { app.showToast('The payment-link Merchant ID must be 9 digits.', true); return; }
+    if (next.link_vmid && next.link_vmid.length !== 9) { app.showToast('The Virtual MID must be 9 digits (or empty).', true); return; }
     try { await app.saveRefundSettings(next); rows = rows.map(enrich); app.showToast('Refund settings saved.'); panel.close(); render(); }
     catch (e) { app.showToast(e.message, true); }
   }
@@ -1243,6 +1272,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     if (st) { stage = st.dataset.stage; render(); return; }
     const a = event.target.closest('[data-rf]')?.dataset.rf;
     if (a === 'bankfile') openBankFile();
+    if (a === 'linkfile') openBankFile(null, 'link');
     if (a === 'match') matchBank();
     if (a === 'helper') openHelper();
     if (a === 'retry') { pane.innerHTML = loadingSkel(); load(true); }

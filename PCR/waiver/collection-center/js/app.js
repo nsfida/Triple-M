@@ -1,9 +1,9 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=92';
+import { createDepositRefunds } from './deposit-refunds.js?v=93';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=92';
+import { setupReceiptImport } from './receipt-import.js?v=93';
 import { createRefundMessenger } from './refunds.js?v=37';
-import { createReports } from './reports.js?v=32';
+import { createReports } from './reports.js?v=33';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
 import { createAccountPanel } from './account-panel.js?v=20';
 import { createRestore } from './restore.js?v=cc-3';
@@ -1383,15 +1383,26 @@ function receivedCashOn(date) {
 const MERCHANT_TOKENS = { auths: 'Auth', arns: 'ARN', rrns: 'RRN' };
 const merchantTokens = (text, label) => [...String(text || '').matchAll(new RegExp(`\\b${label}-([A-Za-z0-9]+)`, 'g'))].map(match => match[1]);
 const receivedCents = row => RECEIVING_AMOUNT_FIELDS.reduce((sum, field) => sum + Math.round(Number(row[field] || 0) * 100), 0);
-function findReceivedByVouchers(vouchers) {
+const voucherRe = voucher => new RegExp(`(^|[\\s,·])${voucher.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s,·])`);
+// a Caryaati voucher split over two cards / methods (v93): "RCV-1 (part 2/2)" in MERCHANT. A row with the voucher but
+// no "(part" was saved before the split existed and holds the whole voucher → every part counts as already there.
+function receivedHasPart(voucher, part) {
+  const rows = receivedRows.filter(row => voucherRe(voucher).test(String(row.merchant || '')));
+  if (!rows.length) return false;
+  if (rows.some(row => !String(row.merchant || '').includes(`${voucher} (part `))) return true;
+  return rows.some(row => String(row.merchant || '').includes(`${voucher} (part ${part})`));
+}
+function findReceivedByVouchers(vouchers, parts = {}) {
   const list = (vouchers || []).filter(Boolean);
   if (!list.length) return null;
+  const exact = list.filter(voucher => parts[voucher]).map(voucher => receivedRows.find(row => String(row.merchant || '').includes(`${voucher} (part ${parts[voucher]})`))).find(Boolean);
+  if (exact) return exact;
   return receivedRows.find(row => list.some(voucher => new RegExp(`(^|[\\s,·])${voucher.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s,·])`).test(String(row.merchant || '')))) || null;
 }
 function enrichReceived(items, dryRun = false) {
   const out = { enriched: [], unchanged: 0, conflicts: [], unmatched: [] };
   (items || []).forEach(item => {
-    const row = item.row || findReceivedByVouchers(item.vouchers);
+    const row = item.row || findReceivedByVouchers(item.vouchers, item.parts);
     const label = (item.vouchers || [])[0] || item.label || '';
     if (!row) { out.unmatched.push({ ref: label, date: item.date || '', cents: item.cents ?? null }); return; }
     let merchant = String(row.merchant || '').trim();
@@ -1418,7 +1429,9 @@ function enrichReceived(items, dryRun = false) {
       added.push(`card ${l4.map(v => '****' + v).join(' ')}`);
     }
     if (item.cardConflict) out.conflicts.push({ ref: label, date: row.entry_date, name: row.name, field: 'Card digits', saved: item.cardConflict.saved, report: item.cardConflict.report });
-    if (item.cents != null && Math.abs(receivedCents(row) - item.cents) > 1 && !item.partOfRow) {
+    // one part of a voucher split over two cards, found in a row saved before the split (it holds the whole voucher)
+    const wholeVoucherRow = Object.entries(item.parts || {}).length > 0 && !Object.entries(item.parts).some(([voucher, part]) => String(row.merchant || '').includes(`${voucher} (part ${part})`));
+    if (item.cents != null && Math.abs(receivedCents(row) - item.cents) > 1 && !item.partOfRow && !wholeVoucherRow) {
       out.conflicts.push({ ref: label, date: row.entry_date, name: row.name, field: 'Amount', saved: (receivedCents(row) / 100).toFixed(2), report: (item.cents / 100).toFixed(2) });
     }
     if (!added.length) { out.unchanged += 1; return; }
@@ -4525,6 +4538,7 @@ setupReceiptImport({
     canAdd: () => canEdit('received') && permissions.import,
     ensureReceivedLoaded,
     existingReceivedVouchers,
+    receivedHasPart,
     addAuthToReceived,
     enrichReceived,
     enrichReceivedFromBank,
