@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
 'use strict';
-const { API, $, $$, icon, U, Toast, Modal, Apps, Theme, ROOT, Brand, Perms } = window.PCR;
+const { API, $, $$, icon, U, Toast, Modal, Apps, Theme, ROOT, Brand, Perms, Prefs } = window.PCR;
 
 // Old deep links (index.html#/dashboard) belong to the Deposit Waiver module now
 const legacy = location.hash.replace(/^#\/?/, '');
@@ -50,7 +50,7 @@ function bindLogin() {
     try {
       const r = await API.rpc('dw_login', { p_username: u, p_password: p, p_user_agent: navigator.userAgent });
       if (!r || r.error) throw new Error((r && r.error) || 'Login failed');
-      API.token = r.token; user = r.user;
+      API.token = r.token; user = r.user; forgetPrefs();
       API.saveSession({ token: r.token, user: r.user, userAt: Date.now() }, $('#loginRemember').checked);
       pass.value = '';
       if (goNext()) return;
@@ -70,7 +70,7 @@ function goNext() {
 }
 async function logout() {
   try { if (API.token) await API.rpc('dw_logout', { p_token: API.token }); } catch (e) { /* ignore */ }
-  API.clearSession(); API.token = null; user = null; company = undefined;
+  API.clearSession(); API.token = null; user = null; company = undefined; forgetPrefs();
   showLogin();
 }
 
@@ -237,31 +237,194 @@ function showHome() {
         <div class="hm-search-w"><label class="hm-search">${icon('search')}<input id="hmSearch" type="search" placeholder="${Apps.canOpen('cu', u) ? 'Search apps or customers… (name, mobile, Emirates ID)' : 'Search apps… (cash, claims, vehicles)'}" autocomplete="off"><kbd>Ctrl K</kbd></label>
           <div class="hm-cu-res" id="hmCuRes" hidden></div></div>
       </div>
-      <div class="hm-grid" id="hmGrid">
-        ${apps.filter(a => !a.system).map(a => `<a class="hm-app" href="${Apps.href(a)}" data-app="${a.id}" data-keys="${U.esc(a.keys)}">
+      <div class="hm-grid" id="hmGrid" data-sort="home.order">
+        ${ordered(apps.filter(a => !a.system), 'home.order', a => a.id).map(a => `<a class="hm-app" href="${Apps.href(a)}" data-app="${a.id}" data-id="${a.id}" data-keys="${U.esc(a.keys)}">
             <span class="hm-icon hm-${a.art}">${art(a.art, a.icon)}</span>
             <b>${U.esc(a.full)}</b><small>${U.esc(a.desc)}</small>
             <span class="hm-open">Open ${icon('arrow-right')}</span>
           </a>`).join('') || `<div class="hm-empty">${icon('lock')}<b>No modules yet</b><small>Ask an administrator to give your user access.</small></div>`}
       </div>
+      ${toolsHtml()}
     </main>
-    <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · <span class="hm-prs"><img class="hm-foot-prs" src="${Brand.prsMark}" alt="PRS"> Premium Rental Solution ${PCR.VERSION}</span> · <kbd>Ctrl</kbd>+click a module to open it in a new tab</footer>`;
+    <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · <span class="hm-prs"><img class="hm-foot-prs" src="${Brand.prsMark}" alt="PRS"> Premium Rental Solution ${PCR.VERSION}</span> · <kbd>Ctrl</kbd>+click a module to open it in a new tab</footer>
+    <div class="hm-arrange" id="hmArrange" hidden role="status">${icon('grid')}<span><b>Arranging your home page</b><small>Drag the icons to their new places — only you see this order</small></span>
+        <button type="button" class="btn btn-sm" id="hmReset">${icon('refresh')}Default order</button><button type="button" class="btn btn-sm btn-primary" id="hmDone">${icon('check')}Done</button></div>`;
   const themeBtn = () => { Theme.toggle(); $('#hmTheme').innerHTML = icon(Theme.get() === 'dark' ? 'sun' : 'moon'); const t = $('#hmUm [data-um="theme"]'); if (t) t.innerHTML = `${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}<span>${Theme.get() === 'dark' ? 'Light mode' : 'Dark mode'}<small>Switch the colour theme</small></span>`; };
   $('#hmTheme').addEventListener('click', themeBtn);
   bindUserMenu(themeBtn);
   const s = $('#hmSearch');
   s.addEventListener('input', () => {
     const q = s.value.trim().toLowerCase();
-    $$('#hmGrid .hm-app').forEach(a => { a.hidden = !!q && !a.dataset.keys.includes(q) && !a.textContent.toLowerCase().includes(q); });
+    $$('#hmGrid .hm-app, #hmTools .hm-app').forEach(a => { a.hidden = !!q && !a.dataset.keys.includes(q) && !a.textContent.toLowerCase().includes(q); });
+    const tb = $('#hmToolsBox'); if (tb) tb.hidden = !$$('#hmTools .hm-app').some(a => !a.hidden);
   });
   s.addEventListener('keydown', e => {
     if (e.key === 'Escape') { $('#hmCuRes').hidden = true; return; }
-    if (e.key === 'Enter') { const a = $$('#hmGrid .hm-app').find(x => !x.hidden) || $('#hmCuRes .hm-cu-i'); if (a) a.click(); }
+    if (e.key === 'Enter') { const a = $$('#hmGrid .hm-app, #hmTools .hm-app').find(x => !x.hidden) || $('#hmCuRes .hm-cu-i'); if (a) a.click(); }
   });
   if (Apps.canOpen('cu', u)) bindCustomerSearch(s);
+  bindTools();
+  bindArrange();
+  if (!Prefs.map && API.token) {   // the saved order arrives → put the icons in place (hidden meanwhile: no jumping icons)
+    const grids = $$('#home [data-sort]'); grids.forEach(g => g.classList.add('hm-wait'));
+    const show = () => grids.forEach(g => g.classList.remove('hm-wait')), safety = setTimeout(show, 800);
+    Prefs.load().then(() => { if (!$('#home').hidden) applyOrder(); }).finally(() => { clearTimeout(safety); show(); });
+  }
   document.title = 'Home · PRS · Premium Rental Solution';
   prefetch(apps);
   loadCompany();
+}
+/* ------------------- v95: Tools Box + arranging the icons ------------------- */
+// Settings of the signed-in user only (dw.user_prefs): a new sign-in never sees the previous user's
+function forgetPrefs() { Object.values(Prefs.timers || {}).forEach(clearTimeout); Prefs.timers = {}; Prefs.map = null; Prefs.pending = null; }
+/** list in this user's saved order; anything new (a module or tool added later) keeps its place after them */
+function ordered(list, key, idOf) {
+  const saved = Prefs.get(key);
+  if (!Array.isArray(saved) || !saved.length) return list;
+  const pos = new Map(saved.map((id, i) => [String(id), i]));
+  return list.map((x, i) => ({ x, i, p: pos.has(String(idOf(x))) ? pos.get(String(idOf(x))) : saved.length + i })).sort((a, b) => a.p - b.p || a.i - b.i).map(o => o.x);
+}
+/** re-order the tiles already on screen (the saved order loaded after the page was drawn) */
+function applyOrder() {
+  $$('#home [data-sort]').forEach(grid => {
+    const tiles = $$(':scope > .hm-app', grid);
+    ordered(tiles, grid.dataset.sort, t => t.dataset.id).forEach(t => grid.appendChild(t));
+  });
+}
+function toolsHtml() {
+  const T = window.PCRTools;
+  if (!T || !T.list.length) return '';
+  return `<section class="hm-tools" id="hmToolsBox" aria-labelledby="hmToolsH">
+      <div class="hm-tools-h"><span class="hm-tools-ic">${icon('wrench')}</span><div><h2 id="hmToolsH">Tools Box</h2><small>Quick utilities — more will be added here</small></div></div>
+      <div class="hm-grid hm-tools-grid" id="hmTools" data-sort="home.tools">
+        ${ordered(T.list, 'home.tools', t => t.id).map(t => `<a class="hm-app hm-tool" href="#tool-${t.id}" role="button" data-tool="${t.id}" data-id="${t.id}" data-keys="${U.esc(t.keys)}">
+            <span class="hm-icon">${T.art(t.id)}</span><b>${U.esc(t.title)}</b><small>${U.esc(t.desc)}</small><span class="hm-open">Open ${icon('arrow-right')}</span></a>`).join('')}
+      </div></section>`;
+}
+function bindTools() {
+  const g = $('#hmTools'); if (!g) return;
+  g.addEventListener('click', e => {
+    const t = e.target.closest('[data-tool]'); if (!t) return;
+    e.preventDefault();
+    if (g.closest('.hm-main').classList.contains('arranging')) return;
+    window.PCRTools.open(t.dataset.tool, user);
+  });
+}
+// Long press (≈0.45 s) on any icon → arranging: the icons wiggle and can be dragged to a new place (mouse or touch).
+// The order is saved per user in the database right away; "Default order" forgets it. Esc / Done / a click outside ends it.
+function bindArrange() {
+  const main = $('#home .hm-main'); if (!main || main._arr) return; main._arr = true;
+  const bar = $('#hmArrange');
+  const HOLD = 450, SLOP = 8;
+  let press = null, drag = null, swallowClick = false;
+  const arranging = () => main.classList.contains('arranging');
+  const start = () => { if (arranging()) return; main.classList.add('arranging'); bar.hidden = false; if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) { /* not supported */ } };
+  const stop = () => { if (!arranging()) return; main.classList.remove('arranging'); bar.hidden = true; };
+  const save = grid => {
+    const key = grid.dataset.sort, ids = $$(':scope > .hm-app', grid).map(t => t.dataset.id);
+    if (!Prefs.map) Prefs.map = {};
+    Prefs.map[key] = ids;
+    clearTimeout((Prefs.timers || {})[key]);
+    API.call('dw_pref_set', { p_key: key, p_value: ids }).catch(e => Toast.err('Your icon order was not saved', e.message));
+  };
+  const flip = (grid, fn) => {   // smooth move of the other icons
+    const tiles = $$(':scope > .hm-app', grid), before = new Map(tiles.map(t => [t, t.getBoundingClientRect()]));
+    fn();
+    tiles.forEach(t => {
+      if (drag && t === drag.tile) return;
+      const a = before.get(t), b = t.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+      if (!dx && !dy) return;
+      t.style.transition = 'none'; t.style.transform = `translate(${dx}px, ${dy}px)`;
+      requestAnimationFrame(() => { t.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1)'; t.style.transform = ''; });
+    });
+  };
+  const begin = (tile, x, y) => {
+    start();
+    const r = tile.getBoundingClientRect();
+    const ghost = tile.cloneNode(true); ghost.classList.add('hm-ghost'); ghost.removeAttribute('id');
+    Object.assign(ghost.style, { width: r.width + 'px', height: r.height + 'px', left: r.left + 'px', top: r.top + 'px' });
+    document.body.appendChild(ghost);
+    tile.classList.add('hm-ph');
+    drag = { tile, ghost, grid: tile.parentElement, dx: x - r.left, dy: y - r.top, x, y, moved: false, sc: scroller() };
+    drag.raf = requestAnimationFrame(autoScroll);
+  };
+  // near the top / bottom edge the page scrolls by itself, so an icon can be taken to a place off the screen (phones)
+  const scroller = () => { for (let e = main; e && e !== document.body; e = e.parentElement) { const cs = getComputedStyle(e); if (/(auto|scroll)/.test(cs.overflowY) && e.scrollHeight > e.clientHeight) return e; } return document.scrollingElement; };
+  const autoScroll = () => {
+    if (!drag) return;
+    const edge = 70, h = window.innerHeight, y = drag.y, sc = drag.sc;
+    const v = y < edge ? -Math.ceil((edge - y) / 5) : y > h - edge ? Math.ceil((y - (h - edge)) / 5) : 0;
+    if (v) { const before = sc.scrollTop; sc.scrollTop += v; if (sc.scrollTop !== before) move(drag.x, drag.y); }
+    drag.raf = requestAnimationFrame(autoScroll);
+  };
+  const move = (x, y) => {
+    if (!drag) return;
+    drag.x = x; drag.y = y;
+    drag.ghost.style.left = (x - drag.dx) + 'px'; drag.ghost.style.top = (y - drag.dy) + 'px';
+    // every layer under the finger (a toast or the arranging bar may lie on top of the icons)
+    const over = (document.elementsFromPoint(x, y) || []).map(e => e.closest && e.closest('.hm-app')).find(e => e && e.parentElement === drag.grid && !e.classList.contains('hm-ghost'));
+    if (!over || over === drag.tile) return;
+    const list = $$(':scope > .hm-app', drag.grid), from = list.indexOf(drag.tile), to = list.indexOf(over);
+    flip(drag.grid, () => drag.grid.insertBefore(drag.tile, from < to ? over.nextSibling : over));
+    drag.moved = true;
+  };
+  const end = () => {
+    if (!drag) return;
+    const d = drag; drag = null; cancelAnimationFrame(d.raf);
+    const r = d.tile.getBoundingClientRect();
+    d.ghost.style.transition = 'left .18s ease, top .18s ease, transform .18s ease'; d.ghost.style.left = r.left + 'px'; d.ghost.style.top = r.top + 'px'; d.ghost.style.transform = 'none';
+    setTimeout(() => { d.ghost.remove(); d.tile.classList.remove('hm-ph'); }, 190);
+    if (d.moved) save(d.grid);
+  };
+  const cancelPress = () => { if (press) { clearTimeout(press.t); press = null; } };
+  main.addEventListener('pointerdown', e => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const tile = e.target.closest('[data-sort] > .hm-app'); if (!tile) return;
+    if (arranging()) { e.preventDefault(); swallowClick = true; begin(tile, e.clientX, e.clientY); try { tile.setPointerCapture(e.pointerId); } catch (x) { /* ok */ } return; }
+    cancelPress();
+    press = { tile, x: e.clientX, y: e.clientY, id: e.pointerId,
+      t: setTimeout(() => { if (!press) return; const p = press; press = null; swallowClick = true; begin(p.tile, p.x, p.y); try { p.tile.setPointerCapture(p.id); } catch (x) { /* ok */ } }, HOLD) };
+  });
+  document.addEventListener('pointermove', e => {
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) cancelPress();
+    if (drag) { e.preventDefault(); move(e.clientX, e.clientY); }
+  }, { passive: false });
+  // touch: once dragging, the page must not scroll under the finger
+  document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+  const up = () => { cancelPress(); end(); };
+  document.addEventListener('pointerup', up);
+  document.addEventListener('pointercancel', () => { cancelPress(); end(); });
+  // the click that ends a long press / drag must not open the module
+  main.addEventListener('click', e => {
+    const tile = e.target.closest('[data-sort] > .hm-app');
+    if (swallowClick || (tile && arranging())) { e.preventDefault(); e.stopImmediatePropagation(); swallowClick = false; }
+  }, true);
+  main.addEventListener('contextmenu', e => { if (e.target.closest('[data-sort] > .hm-app') && (press || drag || arranging())) e.preventDefault(); });
+  main.addEventListener('dragstart', e => { if (press || drag || arranging()) e.preventDefault(); });
+  // keyboard: in arranging mode, Alt/Ctrl + arrows move the focused icon
+  main.addEventListener('keydown', e => {
+    if (!arranging()) return;
+    const tile = e.target.closest('[data-sort] > .hm-app'); if (!tile) return;
+    const k = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+    if (k && (e.altKey || e.ctrlKey || e.metaKey)) {
+      e.preventDefault(); const g = tile.parentElement, list = $$(':scope > .hm-app', g), i = list.indexOf(tile), j = i + k;
+      if (j < 0 || j >= list.length) return;
+      flip(g, () => g.insertBefore(tile, k > 0 ? list[j].nextSibling : list[j])); tile.focus(); save(g);
+    }
+  });
+  $('#hmDone').addEventListener('click', stop);
+  $('#hmReset').addEventListener('click', () => {
+    $$('#home [data-sort]').forEach(g => {
+      const key = g.dataset.sort;
+      if (Prefs.map) delete Prefs.map[key];
+      API.call('dw_pref_set', { p_key: key, p_value: null }).catch(e => Toast.err('Could not reset the order', e.message));
+    });
+    const defIds = { 'home.order': Apps.forUser(user || {}).filter(a => !a.system).map(a => a.id), 'home.tools': (window.PCRTools ? window.PCRTools.list : []).map(t => t.id) };
+    $$('#home [data-sort]').forEach(g => flip(g, () => (defIds[g.dataset.sort] || []).forEach(id => { const t = g.querySelector(`:scope > [data-id="${id}"]`); if (t) g.appendChild(t); })));
+    Toast.ok('Default order restored');
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && arranging() && !drag && $('#modalWrap').hidden !== false) stop(); });
+  document.addEventListener('pointerdown', e => { if (arranging() && !e.target.closest('.hm-app') && !e.target.closest('#hmArrange')) stop(); });
 }
 // Customers Base on the home page: search customers / companies from the home search box
 function bindCustomerSearch(s) {

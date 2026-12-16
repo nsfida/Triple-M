@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '94';   // set by the build (cache-busting)
+const ASSET_V = '95';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -456,6 +456,29 @@ const Prefs = {
     clearTimeout(this.timers[k]);
     this.timers[k] = setTimeout(() => { API.call('dw_pref_set', { p_key: k, p_value: v }).catch(() => null); }, 500);
   }
+};
+
+/* =====================================================================
+   LinkBatch (v95) — the payment-link provider's batch file (eInvoice batch upload): the same columns, expiry format,
+   mobile format, CSV and file name wherever a batch file is made (Deposit Waiver, Tools Box → Create Link).
+   ===================================================================== */
+const LinkBatch = {
+  COLUMNS: ['OrderID', 'OrderName', 'OrderInfo', 'Amount', 'Currency', 'EffectiveStartDate', 'ExpiryDate', 'CardHolderName', 'CardHolderEmail', 'CardHolderMobile', 'Language', 'InvoiceType', 'Message'],
+  /** "MM-DD-YYYY HH:MM:SS", days from today (or from base) */
+  expiry(days, time, base) {
+    const p = n => String(n).padStart(2, '0'), t = String(time || '15:00:00').trim();
+    const d = base ? new Date(base) : new Date(); d.setDate(d.getDate() + (Number(days) || 5));
+    const tt = /^\d{1,2}:\d{2}(:\d{2})?$/.test(t) ? (t.length <= 5 ? t + ':00' : t).padStart(8, '0') : '15:00:00';
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())}-${d.getFullYear()} ${tt}`;
+  },
+  /** UAE mobile without 971 (501695692, as in the provider sample); other numbers as they are */
+  mobile(m) { const d = String(m || '').replace(/\D/g, ''); return d.length === 12 && d.startsWith('971') ? d.slice(3) : d; },
+  csv(rows, cols) {
+    cols = cols || LinkBatch.COLUMNS;
+    const esc = v => { const s = v == null ? '' : String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    return [cols.join(','), ...rows.map(r => cols.map(c => esc(r[c])).join(','))].join('\r\n') + '\r\n';
+  },
+  fileName(d) { d = d || new Date(); const p = n => String(n).padStart(2, '0'); return `eInvoice_Batch_Upload-${p(d.getMonth() + 1)}-${p(d.getDate())}-${d.getFullYear()}.csv`; }
 };
 
 /* =====================================================================
@@ -1179,5 +1202,5 @@ const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen
   } catch (e) { /* the logo stays */ }
 })();
 
-global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, LinkBatch, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

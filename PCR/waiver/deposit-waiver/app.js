@@ -1318,7 +1318,7 @@ Engine.profit = function (model, opt) {
 };
 
 /* ---------- Payment-link batch CSV (provider eInvoice batch upload format) ---------- */
-Engine.LINK_COLUMNS = ['OrderID', 'OrderName', 'OrderInfo', 'Amount', 'Currency', 'EffectiveStartDate', 'ExpiryDate', 'CardHolderName', 'CardHolderEmail', 'CardHolderMobile', 'Language', 'InvoiceType', 'Message'];
+Engine.LINK_COLUMNS = global.PCR.LinkBatch.COLUMNS;   // v95: one definition for every batch file (core.js LinkBatch)
 Engine.orderInfo = function (r) {
   const c = r.contract;
   if (!c) return 'Outstanding balance';
@@ -1362,10 +1362,7 @@ Engine.linkRow = function (r, g, o) {
     Message: o.message != null ? o.message : (g.link_message || 'Please pay the amount.')
   };
 };
-Engine.csv = function (rows, cols) {
-  const esc = v => { const s = v == null ? '' : String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  return [cols.join(','), ...rows.map(r => cols.map(c => esc(r[c])).join(','))].join('\r\n') + '\r\n';
-};
+Engine.csv = (rows, cols) => global.PCR.LinkBatch.csv(rows, cols);
 
 /* ---------- Today's tasks ---------- */
 Engine.TASKS = [

@@ -196,3 +196,13 @@ export async function fillLinkRefundWorkbook(templateBuffer, rows) {
       ['I', 's', item => item.vmid || '']]
   });
 }
+
+// v95: a plain ZIP of files (stored, not compressed — e.g. JPG pages of a PDF, Tools Box → PDF Tools).
+// files: [{ name, bytes: Uint8Array }] → Blob (application/zip)
+export function zipStore(files) {
+  const now = new Date();
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+  const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const blob = writeZip(files.map(f => ({ name: f.name, method: 0, time, date, crc: crc32(f.bytes), csize: f.bytes.length, usize: f.bytes.length, raw: f.bytes })));
+  return new Blob([blob], { type: 'application/zip' });
+}
