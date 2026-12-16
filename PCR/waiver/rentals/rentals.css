@@ -455,3 +455,7 @@ details.ra-tr-paid[open] .ra-tr-caret { transform: rotate(45deg); }
 .ra-depsrc-box { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px dashed var(--border, #d8dde6); border-radius: 10px; background: var(--surface-2, transparent); }
 .ra-depsrc-box > b { font-size: 12px; }
 .ra-depsrc-box .ra-grid3 { margin: 0 0 4px 22px; }
+/* v94 — Tolls, parking & fines: top bar with "Download all (one PDF)" */
+.ra-trtop { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 12px; flex-wrap: wrap; }
+.ra-trtop > .btn, .ra-trtop > .dd { flex: none; }
+.ra-trtop .dd-menu { right: 0; left: auto; }

@@ -1175,7 +1175,7 @@ const Views = {
         <span class="cu-av lg t-violet">${icon('building')}</span>
         <div class="grow"><h2>${esc(co.name)}${co.archived ? ' <span class="chip t-slate">Archived</span>' : ''}</h2>
           <div class="cu-head-meta">${co.trn ? `<span>TRN <b class="mono">${esc(co.trn)}</b></span>` : ''}${co.trade_licence ? `<span>Trade licence <b class="mono">${esc(co.trade_licence)}</b></span>` : ''}
-          ${mob ? `<a href="tel:+${esc(mob)}">${icon('phone')}${esc(phoneText(mob))}</a>` : ''}${co.email ? `<a href="mailto:${esc(co.email)}">${icon('mail')}${esc(co.email)}</a>` : ''}${co.address ? `<span>${icon('home')}${esc(co.address)}</span>` : ''}</div>
+          ${mob ? `<a href="tel:+${esc(mob)}">${icon('phone')}${esc(phoneText(mob))}</a>` : ''}${co.email ? `<a href="mailto:${esc(U.emailTo(co.email))}">${icon('mail')}${esc(co.email)}</a>` : ''}${co.address ? `<span>${icon('home')}${esc(co.address)}</span>` : ''}</div>
           ${co.notes ? `<p class="muted small mt-sm">${esc(co.notes)}</p>` : ''}</div>
         <div class="btn-group">
           ${canCo('edit') && !co.archived ? `<button class="btn btn-primary" data-assign>${icon('user-plus')}Assign customers</button><button class="btn" data-edit>${icon('edit')}Edit</button>` : ''}
@@ -1308,7 +1308,7 @@ const Views = {
           <div class="cu-head-meta">
             ${mob ? `<a href="tel:+${esc(mob)}" title="Call">${icon('phone')}${esc(phoneText(mob))}</a>` : '<span class="cu-missing">' + icon('alert') + 'No mobile</span>'}
             ${wa ? `<a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener" title="Open WhatsApp">${icon('whatsapp')}WhatsApp</a>` : ''}
-            ${c.email ? `<a href="mailto:${esc(c.email)}">${icon('mail')}${esc(c.email)}</a>` : ''}
+            ${c.email ? `<a href="mailto:${esc(U.emailTo(c.email))}">${icon('mail')}${esc(c.email)}</a>` : ''}
             ${c.nationality ? `<span>${countryCell(c.nationality)}</span>` : ''}
             ${c.caryaati_id ? `<span>Caryaati <b class="mono">#${esc(c.caryaati_id)}</b></span>` : ''}
           </div>
@@ -1338,7 +1338,7 @@ const Views = {
             <div class="card-body cu-kvs">
               ${item('Mobile', mob ? `<a href="tel:+${esc(mob)}" class="mono">${esc(phoneText(mob))}</a>` : (c.mobile_raw ? `<span class="chip sm t-amber" title="As imported — could not be read">${esc(c.mobile_raw)}</span>` : ''), { req: true, miss: has('mobile') })}
               ${item('WhatsApp', wa ? `<a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener" class="mono">${esc(phoneText(wa))}</a>${c.whatsapp_same !== false ? ' <small class="muted">(same as mobile)</small>' : ''}` : '')}
-              ${item('Email', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` + (has('email_invalid') ? ' <span class="chip sm t-rose">not valid</span>' : '') : '')}
+              ${item('Email', c.email ? `<a href="mailto:${esc(U.emailTo(c.email))}">${esc(c.email)}</a>` + (has('email_invalid') ? ' <span class="chip sm t-rose">not valid</span>' : '') : '')}
             </div></div>
           <div class="card"><div class="card-head"><h3>${icon('idcard')}Identification documents</h3><span class="spacer"></span>${editable ? `<button class="btn btn-xs btn-ghost" data-edit-tab="documents">${icon('edit')}Edit</button>` : ''}</div>
             <div class="card-body cu-docs-v">${idDocs || `<p class="muted small">No identification document yet.${editable ? ' <a href="#" data-edit-tab="documents">Add one</a>' : ''}</p>`}</div></div>

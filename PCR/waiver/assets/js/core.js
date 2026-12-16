@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '93';   // set by the build (cache-busting)
+const ASSET_V = '94';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -36,6 +36,13 @@ const MONTHS = { jan:1, feb:2, mar:3, apr:4, may:5, jun:6, jul:7, aug:8, sep:9, 
 const MON_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 const U = {
+  // v94: the address an e-mail goes TO. A customer profile may hold an e-mail with digits typed after it because the
+  // same address is already on another profile (e.g. "name@gmail.com1"): the digits after the domain are dropped when
+  // sending. Profiles are not changed. Several addresses (";" or ",") and "Name <address>" are handled.
+  emailTo(v) {
+    return String(v == null ? '' : v).split(/[;,]/).map(part => part.trim()).filter(Boolean)
+      .map(part => part.replace(/([^\s<>@]+@[^\s<>@]+\.[A-Za-z]{2,})\d+(?=>|$)/, '$1')).join(', ');
+  },
   /** HTML-escape anything */
   esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));

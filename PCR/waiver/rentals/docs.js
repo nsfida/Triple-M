@@ -160,8 +160,12 @@ function agreementLayout(J, a, o, S, TS = 1) {
   // additional drivers: only when there are some
   if (drivers.length) {
     y = bar('Additional Driver', 'سائق إضافي', L, y, CW);
-    y = grid(L, y, CW, 6, drivers.slice(0, 3).map(d => [['Name', 'الاسم', d.name, 2], ['D/L No.', 'رقم الرخصة', d.dl_no || d.idl_no], ['Exp. Date', 'تاريخ الانتهاء', d8(d.dl_expiry || d.idl_expiry)],
-      ['Emirates ID / Passport', 'الهوية / الجواز', d.eid_no || d.passport_no], ['DOB', 'تاريخ الولادة', d8(d.dob)]]));
+    // v94: two lines per driver — the second one with nationality, mobile, ID / passport expiry, licence issue and e-mail
+    y = grid(L, y, CW, 6, drivers.slice(0, 3).flatMap(d => [
+      [['Name', 'الاسم', d.name, 2], ['D/L No.', 'رقم الرخصة', d.dl_no || d.idl_no], ['Exp. Date', 'تاريخ الانتهاء', d8(d.dl_expiry || d.idl_expiry)],
+        ['Emirates ID / Passport', 'الهوية / الجواز', d.eid_no || d.passport_no], ['DOB', 'تاريخ الولادة', d8(d.dob)]],
+      [['Nationality', 'الجنسية', d.nationality], ['Mobile No.', 'رقم الهاتف', phone(d.mobile || d.whatsapp)], ['ID / Passport Expiry', 'انتهاء الهوية / الجواز', d8(d.eid_no ? d.eid_expiry : d.passport_expiry)],
+        ['D/L Issue · Place', 'إصدار الرخصة', [d8(d.dl_no ? d.dl_issue : d.idl_issue), d.dl_no ? 'UAE' : (d.idl_country || d.dl_country || '')].filter(Boolean).join(' · ')], ['E-Mail', 'البريد الإلكتروني', d.email, 2]]]));
     y += fs(5);
   }
   // vehicle + charges
@@ -542,25 +546,43 @@ function partyBoxes(doc, K, a, y, L, R) {
   });
   return y + h;
 }
-function trafficPdf(J, a, o = {}) {
-  const doc = new J({ unit: 'pt', format: 'a4', compress: true });
-  const K = kit(doc, o), { T, AR, SOFT, BRAND } = K, W = 595.28, H = 841.89, L = 32, R = W - 32;
-  const salik = o.kind !== 'fines', park = o.kind === 'parking', darb = o.kind === 'darb', f = o.filter || 'all', A = o.account || {};
+// the Salik trips / parking / DARB trips / fines of a rental account for a statement (filter all | paid | unpaid)
+const trPaidAmt = r => r.status === 'paid' ? Number(r.total) : Math.min(Number(r.paid || 0), Number(r.total));
+const trIsPaid = r => r.status === 'paid' || trPaidAmt(r) >= Number(r.total) - 0.005;
+function trafficRows(A, kind, f) {
+  const salik = kind !== 'fines', park = kind === 'parking', darb = kind === 'darb';
   const isPk = r => r.service === 'parking' || /^PK-/.test(String(r.txn_id || ''));
   const isDb = r => r.service === 'darb' || /^DARB-/.test(String(r.txn_id || ''));   // v93: DARB (Abu Dhabi) toll trips
-  const paidAmt = r => r.status === 'paid' ? Number(r.total) : Math.min(Number(r.paid || 0), Number(r.total));
-  const isPaid = r => r.status === 'paid' || paidAmt(r) >= Number(r.total) - 0.005;
-  const all = (salik ? (A.salik || []).filter(r => park ? isPk(r) : darb ? isDb(r) : !isPk(r) && !isDb(r)) : A.fines) || [], at = r => (salik ? r.trip_at : r.fine_at) || '';
-  const rows = all.filter(r => !['waived', 'cancelled'].includes(r.status)).filter(r => f === 'all' || (f === 'paid' ? isPaid(r) : !isPaid(r))).sort((x, y2) => String(at(x)).localeCompare(String(at(y2))));
+  const all = (salik ? ((A || {}).salik || []).filter(r => park ? isPk(r) : darb ? isDb(r) : !isPk(r) && !isDb(r)) : (A || {}).fines) || [], at = r => (salik ? r.trip_at : r.fine_at) || '';
+  return all.filter(r => !['waived', 'cancelled'].includes(r.status)).filter(r => f === 'all' || (f === 'paid' ? trIsPaid(r) : !trIsPaid(r))).sort((x, y2) => String(at(x)).localeCompare(String(at(y2))));
+}
+const TR_SECTION = { salik: ['Salik toll trips', 'رحلات سالك'], parking: ['Parking (paid through Salik)', 'رسوم المواقف'], darb: ['DARB toll trips (Abu Dhabi)', 'رحلات درب'], fines: ['Traffic fines', 'المخالفات المرورية'] };
+// o.combined: one section of the "Tolls, parking & fines" statement (trafficPdfAll): o.doc = the document so far
+function trafficPdf(J, a, o = {}) {
+  const doc = o.doc || new J({ unit: 'pt', format: 'a4', compress: true });
+  const K = kit(doc, o), { T, AR, SOFT, BRAND } = K, W = 595.28, H = 841.89, L = 32, R = W - 32;
+  const salik = o.kind !== 'fines', park = o.kind === 'parking', darb = o.kind === 'darb', f = o.filter || 'all', A = o.account || {};
+  const paidAmt = trPaidAmt, isPaid = trIsPaid;
+  const rows = trafficRows(A, o.kind, f);
   const what = park ? 'parkings' : salik ? 'trips' : 'fines', fname = { all: `All ${what} (paid and unpaid)`, paid: `Paid ${what}`, unpaid: `Unpaid ${what}` }[f];
-  // header
-  drawLogo(doc, o.logo, L, 24, 104, 40);
-  const ttl = park ? ['PARKING STATEMENT', 'كشف رسوم المواقف'] : darb ? ['DARB TRIPS STATEMENT (ABU DHABI)', 'كشف رحلات درب'] : salik ? ['SALIK TRIPS STATEMENT', 'كشف رحلات سالك'] : ['TRAFFIC FINES STATEMENT', 'كشف المخالفات المرورية'];
-  T(ttl[0], R, 38, { bold: true, size: 13.5, align: 'right', color: BRAND }); AR(ttl[1], R, 53, { size: 8.6, color: BRAND });
-  T(fname, R, 68, { bold: true, size: 8.6, align: 'right' });
-  const now = new Date(), p2 = n => String(n).padStart(2, '0');
-  T(`Printed ${dt(`${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}T${p2(now.getHours())}:${p2(now.getMinutes())}`)}`, R, 79, { size: 7, align: 'right', color: SOFT });
-  let y = partyBoxes(doc, K, a, 92, L, R) + 16;
+  const ttl = o.combined ? ['TOLLS, PARKING & FINES STATEMENT', 'كشف رحلات سالك والمواقف والمخالفات'] : park ? ['PARKING STATEMENT', 'كشف رسوم المواقف'] : darb ? ['DARB TRIPS STATEMENT (ABU DHABI)', 'كشف رحلات درب'] : salik ? ['SALIK TRIPS STATEMENT', 'كشف رحلات سالك'] : ['TRAFFIC FINES STATEMENT', 'كشف المخالفات المرورية'];
+  let y;
+  if (o.doc) { doc.addPage(); y = 40; }
+  else {
+    // header
+    drawLogo(doc, o.logo, L, 24, 104, 40);
+    T(ttl[0], R, 38, { bold: true, size: 13.5, align: 'right', color: BRAND }); AR(ttl[1], R, 53, { size: 8.6, color: BRAND });
+    T(o.combined ? { all: 'All items (paid and unpaid)', paid: 'Paid items', unpaid: 'Unpaid items' }[f] : fname, R, 68, { bold: true, size: 8.6, align: 'right' });
+    const now = new Date(), p2 = n => String(n).padStart(2, '0');
+    T(`Printed ${dt(`${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}T${p2(now.getHours())}:${p2(now.getMinutes())}`)}`, R, 79, { size: 7, align: 'right', color: SOFT });
+    y = partyBoxes(doc, K, a, 92, L, R) + 16;
+  }
+  if (o.combined) {   // section heading
+    const sec = TR_SECTION[o.kind] || [what, ''];
+    doc.setFillColor(238, 241, 247); doc.rect(L, y, R - L, 20, 'F');
+    T(`${sec[0]} · ${rows.length} · ${{ all: 'paid and unpaid', paid: 'paid', unpaid: 'unpaid' }[f]}`, L + 6, y + 13.5, { bold: true, size: 9, color: BRAND }); AR(sec[1], R - 6, y + 13.5, { size: 8, color: BRAND });
+    y += 26;
+  }
   // table
   const cols = salik
     ? [['#', 18, 'l'], [park ? 'Time in' : 'Date & time', 70, 'l'], ['Plate', 52, 'l'], [park ? 'Location · zone · time' : 'Gate · direction', 122, 'l'], [park ? 'Transaction' : 'Trip ID', 62, 'l'], ['Status', 40, 'l'], ['Amount', 38, 'r'], ['Admin', 34, 'r'], ['VAT 5%', 38, 'r'], ['Total', 57.28, 'r']]
@@ -605,6 +627,10 @@ function trafficPdf(J, a, o = {}) {
   doc.setFillColor(31, 42, 68); doc.rect(bx - 6, y, R - bx + 6, 20, 'F');
   T('BALANCE DUE (AED)', bx, y + 13.5, { bold: true, size: 8.2, color: [255, 255, 255] }); T(money(due), R - 5, y + 13.5, { bold: true, size: 9.6, align: 'right', color: [255, 255, 255] });
   y += 32;
+  const note = park ? 'Each parking: the amount Salik deducted + AED 1 admin fee + 5% VAT on both. Parking of AED 0 carries no fee.'
+    : salik ? `Each ${darb ? 'DARB' : 'Salik'} trip: toll amount + AED 1 admin fee + 5% VAT on both. Trips with no toll charged (AED 0) carry no fee.`
+      : 'Each fine: fine + RTA fee + admin fee (10% of fine + RTA fee) + 5% VAT on the admin fee.';
+  if (o.combined) { T(note, L, Math.min(y, BOTTOM - 4), { size: 6.8, color: SOFT, max: R - L }); return { doc, count: rows.length, tot, paid: pd, due, label: (TR_SECTION[o.kind] || [what])[0] }; }
   T(park ? 'Each parking: the amount Salik deducted + AED 1 admin fee + 5% VAT on both. Parking of AED 0 carries no fee.'
     : salik ? 'Each Salik trip: toll amount + AED 1 admin fee + 5% VAT on both. Trips with no toll charged (AED 0) carry no fee.'
           : 'Each fine: fine + RTA fee + admin fee (10% of fine + RTA fee) + 5% VAT on the admin fee.', L, Math.min(y, BOTTOM - 4), { size: 6.8, color: SOFT, max: R - L });
@@ -614,6 +640,39 @@ function trafficPdf(J, a, o = {}) {
     T(`${CO.name} · TRN ${CO.trn} · Tel ${CO.phone} · ${CO.email} · ${CO.web}`, L, H - 18, { size: 6.4, color: SOFT });
     T(`${a.agreement_no || ''} · page ${i} / ${n}`, R, H - 18, { size: 6.4, align: 'right', color: SOFT }); }
   doc.setProperties({ title: `${ttl[0]} ${a.agreement_no || ''}`, author: CO.name });
+  return doc;
+}
+
+// v94: one statement of everything on the rental account: Salik trips, parking, DARB trips and traffic fines (each its
+// own section with its totals) and a summary — all, paid only or unpaid only
+function trafficPdfAll(J, a, o = {}) {
+  const f = o.filter || 'all', A = o.account || {};
+  const kinds = ['salik', 'parking', 'darb', 'fines'].filter(k => trafficRows(A, k, f).length);
+  const use = kinds.length ? kinds : ['salik', 'fines'];
+  let doc = null; const parts = [];
+  use.forEach(kind => { const r = trafficPdf(J, a, Object.assign({}, o, { kind, combined: true, doc })); doc = r.doc; parts.push(r); });
+  const K = kit(doc, o), { T, SOFT, BRAND } = K, W = 595.28, H = 841.89, L = 32, R = W - 32;
+  // summary of all sections
+  doc.addPage(); let y = 40;
+  T('SUMMARY', L, y + 4, { bold: true, size: 11, color: BRAND }); y += 16;
+  const cx = [L, L + 250, L + 330, L + 420, R];
+  doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, 16, 'F');
+  [['Section', 0, 'left'], ['Items', 1, 'right'], ['Total (incl. VAT)', 2, 'right'], ['Paid', 3, 'right'], ['Due (AED)', 4, 'right']].forEach(([t, i, al]) => T(t, al === 'right' ? cx[i] - 5 : cx[i] + 5, y + 11, { bold: true, size: 7.4, align: al, color: [255, 255, 255] }));
+  y += 16;
+  const line = (cells, bold) => { cells.forEach((t, i) => T(t, i === 0 ? cx[0] + 5 : cx[i] - 5, y + 11, { size: 8, bold, align: i === 0 ? 'left' : 'right' })); y += 16; };
+  parts.forEach((p, k) => { if (k % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, 16, 'F'); } line([p.label, String(p.count), money(p.tot), money(p.paid), money(p.due)]); });
+  const sum = key => parts.reduce((t, p) => t + Number(p[key] || 0), 0);
+  doc.setDrawColor(120, 125, 135); doc.setLineWidth(0.8); doc.line(L, y, R, y);
+  line(['Total', String(sum('count')), money(sum('tot')), money(sum('paid')), money(sum('due'))], true);
+  y += 8; const bx = R - 210;
+  doc.setFillColor(31, 42, 68); doc.rect(bx - 6, y, R - bx + 6, 20, 'F');
+  T('BALANCE DUE (AED)', bx, y + 13.5, { bold: true, size: 8.2, color: [255, 255, 255] }); T(money(sum('due')), R - 5, y + 13.5, { bold: true, size: 9.6, align: 'right', color: [255, 255, 255] });
+  // footer on every page
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.setLineWidth(0.5); doc.line(L, H - 30, R, H - 30);
+    T(`${CO.name} · TRN ${CO.trn} · Tel ${CO.phone} · ${CO.email} · ${CO.web}`, L, H - 18, { size: 6.4, color: SOFT });
+    T(`${a.agreement_no || ''} · page ${i} / ${n}`, R, H - 18, { size: 6.4, align: 'right', color: SOFT }); }
+  doc.setProperties({ title: `Tolls, parking & fines ${a.agreement_no || ''}`, author: CO.name });
   return doc;
 }
 
@@ -790,7 +849,7 @@ function eml(mail, inline, files) {
   const k = Date.now().toString(36) + Math.random().toString(36).slice(2, 7), bm = 'pcr_m_' + k, br = 'pcr_r_' + k;
   const out = ['X-Unsent: 1', 'MIME-Version: 1.0'];
   // no From header: Outlook uses the default account of the person who opens the e-mail (each team member sends as themselves)
-  if (mail.to) out.push('To: ' + mail.to);
+  if (mail.to) out.push('To: ' + ((typeof window !== 'undefined' && window.PCR && window.PCR.U.emailTo) || (x => x))(mail.to));   // v94: digits typed after the address dropped
   if (mail.cc && mail.cc.length) out.push('Cc: ' + mail.cc.join(', '));
   out.push('Subject: ' + word(mail.subject));
   const related = [`--${br}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', fold(b64bytes(utf8(mail.html))), ''];
@@ -805,5 +864,5 @@ function eml(mail, inline, files) {
   return out.join('\r\n');
 }
 
-root.RaDocs = { hasCdw, trafficPdf, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+root.RaDocs = { hasCdw, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

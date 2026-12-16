@@ -383,7 +383,7 @@ async function importDarb(file) {
   if (Prog.on) return Toast.warn('An import is already running.');
   try {
     Prog.show('Reading the DARB report'); Prog.step('read', `Reading ${file.name}`); await tick();
-    const [lib, mod] = await Promise.all([pdfjsLib(), import(new URL('./darb.js?v=93', document.baseURI).href)]);
+    const [lib, mod] = await Promise.all([pdfjsLib(), import(new URL('./darb.js?v=94', document.baseURI).href)]);
     const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
     const rep = await mod.parseDarbPdf(pdf);
     Prog.hide();

@@ -375,9 +375,9 @@ export function createReports(app) {
       const t = byDate.get(date);
       // v30.1: a day with a saved link report uses the provider's own figures (what is really paid out —
       // the same as the Summary's "Received in bank → Link"); other days are estimated from Received.
-      // v93: the EXPECTED link payment is the gross of the bank / link report — the same figure as the Summary's
-      // "As per bank / link reports → Link" (days without a link report yet: the link payments in Received, as the
-      // Summary's "Link due"). The provider's charges and net are shown for information.
+      // v94: the EXPECTED link payment is what the provider pays into the bank: the NET of the link report — the same
+      // figure as the Summary's "Received in bank (net) → Link". Days without a link report yet: the link payments in
+      // Received less the usual charge rate (estimated).
       const actual = Boolean(t && t.linkReport != null);
       const gross = actual ? t.linkReport : received;
       const net = actual ? (t.linkNet != null ? t.linkNet : t.linkReport - (t.linkFees || 0)) : received - (rate != null ? Math.round(received * rate) : 0);
@@ -386,7 +386,7 @@ export function createReports(app) {
     const gross = days.reduce((sum, d) => sum + d.gross, 0);
     const fees = days.reduce((sum, d) => sum + d.fees, 0);
     const net = days.reduce((sum, d) => sum + d.net, 0);
-    return { weekStart, weekEnd: addDays(weekStart, 6), payout: payoutDate(weekStart), days, gross, expected: gross, fees, net, count: days.reduce((sum, d) => sum + d.count, 0), estimated: days.some(d => d.gross && !d.actual), rate };
+    return { weekStart, weekEnd: addDays(weekStart, 6), payout: payoutDate(weekStart), days, gross, expected: net, fees, net, count: days.reduce((sum, d) => sum + d.count, 0), estimated: days.some(d => d.gross && !d.actual), rate };
   }
 
   function linkPayoutHtml() {
@@ -432,23 +432,23 @@ export function createReports(app) {
           <div class="rp-link-tile ${week === current ? 'next' : 'due'} rp-main-tile ${shown.payout === today ? 'today' : ''}">
             <span>${weekTitle(shown)} · ${shown.payout > today ? 'expected' : shown.payout === today ? 'due today' : 'was due'} ${dayName(shown.payout)} ${dmy(shown.payout)}</span>
             <strong>${money(shown.expected)}</strong>
-            <small>Week ${dmy(shown.weekStart)} – ${dmy(shown.weekEnd)} · ${shown.count} link payment${shown.count === 1 ? '' : 's'} · as per bank / link reports (same as the Summary)${shown.estimated ? ' · some days from Received (no link report yet)' : ''} · charges ${money(shown.fees)}${shown.estimated ? ' (est.)' : ''}, net ${money(shown.net)}${week === current && today < shown.weekEnd ? ` · so far, ${daysLeft} day${daysLeft === 1 ? '' : 's'} to go` : ''}</small>
+            <small>Week ${dmy(shown.weekStart)} – ${dmy(shown.weekEnd)} · ${shown.count} link payment${shown.count === 1 ? '' : 's'} · received in bank (net), as in the Summary · gross ${money(shown.gross)} − charges ${money(shown.fees)}${shown.estimated ? ' (some days estimated: no link report yet)' : ''}${week === current && today < shown.weekEnd ? ` · so far, ${daysLeft} day${daysLeft === 1 ? '' : 's'} to go` : ''}</small>
             <div>${status(shown)}</div>
           </div>
           ${side ? `<div class="rp-link-tile ${side.payout <= today && !payouts[side.weekStart] && side.gross ? 'due' : 'side'}">
             <span>${weekTitle(side)} · ${side.payout > today ? 'expected' : side.payout === today ? 'due today' : 'was due'} ${dayName(side.payout)} ${dmy(side.payout)}</span>
             <strong>${money(side.expected)}</strong>
-            <small>Week ${dmy(side.weekStart)} – ${dmy(side.weekEnd)} · ${side.count} payment${side.count === 1 ? '' : 's'} · as per bank / link reports${side.estimated ? ' · some days from Received' : ''}</small>
+            <small>Week ${dmy(side.weekStart)} – ${dmy(side.weekEnd)} · ${side.count} payment${side.count === 1 ? '' : 's'} · received in bank (net) · gross ${money(side.gross)}${side.estimated ? ' · charges estimated' : ''}</small>
             <div>${status(side)} <button type="button" class="rp-link-btn" data-week-go="${side.weekStart}">Show this week</button></div>
           </div>` : ''}
         </div>
         <table class="rp-table">
-          <thead><tr><th>Day</th><th class="num">Payments</th><th class="num">Expected (link report)</th><th class="num">Charges</th><th class="num">Net</th><th>Source</th></tr></thead>
+          <thead><tr><th>Day</th><th class="num">Payments</th><th class="num">Gross</th><th class="num">Charges</th><th class="num">Net</th><th>Source</th></tr></thead>
           <tbody>${shown.days.map(day => `<tr class="${day.future ? 'rp-future' : ''}"><td>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][shown.days.indexOf(day)]} ${dmy(day.date)}</td><td class="num">${day.count || ''}</td><td class="num">${day.gross ? money(day.gross) : ''}</td><td class="num">${day.fees ? `−${money(day.fees)}` : ''}</td><td class="num">${day.gross ? money(day.net) : ''}</td><td>${day.gross ? (day.actual ? '<span class="rp-pill ok">from link report</span>' : '<span class="rp-pill warn">charges estimated</span>') : ''}${day.actual && day.received !== day.gross ? ` <small title="Link payments entered in Received for this day">Received ${money(day.received)}</small>` : ''}</td></tr>`).join('')}</tbody>
-          <tfoot><tr><td>Expected payout ${dmy(shown.payout)} (as per link reports)</td><td class="num">${shown.count}</td><td class="num"><b>${money(shown.expected)}</b></td><td class="num">−${money(shown.fees)}</td><td class="num">${money(shown.net)}</td><td>${status(shown)}</td></tr></tfoot>
+          <tfoot><tr><td>Expected payout ${dmy(shown.payout)} (received in bank, net)</td><td class="num">${shown.count}</td><td class="num">${money(shown.gross)}</td><td class="num">−${money(shown.fees)}</td><td class="num"><b>${money(shown.net)}</b></td><td>${status(shown)}</td></tr></tfoot>
         </table>
         <details class="rp-history"><summary>Last 8 weeks</summary>
-          <table class="rp-table"><thead><tr><th>Week</th><th>Payout</th><th class="num">Payments</th><th class="num">Expected (link reports)</th><th class="num">Charges</th><th class="num">Net after charges</th><th>Status</th></tr></thead>
+          <table class="rp-table"><thead><tr><th>Week</th><th>Payout</th><th class="num">Payments</th><th class="num">Gross</th><th class="num">Charges</th><th class="num">Expected (net)</th><th>Status</th></tr></thead>
           <tbody>${history.map(w => `<tr><td>${dmy(w.weekStart)} – ${dmy(w.weekEnd)}</td><td>${dmy(w.payout)}</td><td class="num">${w.count || ''}</td><td class="num">${w.gross ? money(w.gross) : ''}</td><td class="num">${w.fees ? `−${money(w.fees)}` : ''}</td><td class="num">${w.gross ? money(w.net) : ''}</td><td>${status(w)}</td></tr>`).join('')}</tbody></table>
         </details>
       </section>`;
@@ -719,7 +719,7 @@ export function createReports(app) {
     if (d.cashBook.openDiffs) checks.push({ tone: 'warn', text: `${d.cashBook.openDiffs} day${d.cashBook.openDiffs === 1 ? '' : 's'} where the counted cash differs from the expected cash and is not resolved yet (${d.cashBook.newDiffDays} day${d.cashBook.newDiffDays === 1 ? '' : 's'} where a new difference started) — see Cash book, click a day to investigate.` });
     if (showReceived) {
       const due = linkWeekData(addDays(mondayOf(app.today()), -7));
-      if (due.gross && due.payout <= app.today() && !app.getLinkPayouts()[due.weekStart]) checks.push({ tone: 'warn', text: `Payment-link payout of ${money(due.expected)} (as per link reports) for ${dmy(due.weekStart)} – ${dmy(due.weekEnd)} ${due.payout === app.today() ? 'is due today' : `was due on ${dmy(due.payout)}`}: mark it when it arrives.` });
+      if (due.gross && due.payout <= app.today() && !app.getLinkPayouts()[due.weekStart]) checks.push({ tone: 'warn', text: `Payment-link payout of ${money(due.expected)} (net) for ${dmy(due.weekStart)} – ${dmy(due.weekEnd)} ${due.payout === app.today() ? 'is due today' : `was due on ${dmy(due.payout)}`}: mark it when it arrives.` });
     }
     if (showReceived && d.nonRevenue.cents) checks.push({ tone: 'info', text: `${money(d.nonRevenue.cents)} received as ${NON_REVENUE.map(([label, field]) => `${label} (${money(d.nonRevenue.byField[field] || 0)})`).join(' and ')} is shown on its own: it is not revenue, so it is left out of the collection totals. Cash Vault still counts it.` });
     if (!checks.length) checks.push({ tone: 'ok', text: 'All good: every day with card or link collections is reconciled without differences, and every refund was communicated.' });
@@ -953,7 +953,7 @@ export function createReports(app) {
         const weeks = Array.from({ length: 9 }, (_, i) => linkWeekData(addDays(current, -7 * i)));
         const payouts = app.getLinkPayouts();
         section(`Payment-link payouts (paid ${app.getCompany().link_payout_day || 'Monday'} for the previous Monday–Sunday)`);
-        table(['Week', 'Payout date', 'Payments', 'Expected (link reports)', 'Charges', 'Net after charges', 'Status'], weeks.map(w => [`${dmy(w.weekStart)} – ${dmy(w.weekEnd)}`, dmy(w.payout), String(w.count || ''), w.gross ? m(w.gross) : '', w.fees ? `-${m(w.fees)}${w.estimated ? ' (est.)' : ''}` : '', w.gross ? m(w.net) : '', payouts[w.weekStart] ? `Received ${m(payouts[w.weekStart].amount)}` : w.payout > app.today() ? 'Upcoming' : w.gross ? (w.payout === app.today() ? 'Due today' : 'Not marked') : '']), { columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } } });
+        table(['Week', 'Payout date', 'Payments', 'Gross', 'Charges', 'Expected (net)', 'Status'], weeks.map(w => [`${dmy(w.weekStart)} – ${dmy(w.weekEnd)}`, dmy(w.payout), String(w.count || ''), w.gross ? m(w.gross) : '', w.fees ? `-${m(w.fees)}${w.estimated ? ' (est.)' : ''}` : '', w.gross ? m(w.net) : '', payouts[w.weekStart] ? `Received ${m(payouts[w.weekStart].amount)}` : w.payout > app.today() ? 'Upcoming' : w.gross ? (w.payout === app.today() ? 'Due today' : 'Not marked') : '']), { columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } } });
       }
       if (d.cashBook.rows.length) {
         const book = d.cashBook;
@@ -1023,7 +1023,7 @@ export function createReports(app) {
       if (d.cashBook.rows.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Opening', 'Cash in', 'Cash out', 'Staff', 'Expected close', 'Counted', 'Difference'], ...d.cashBook.rows.map(row => [dmy(row.date), a(row.open) ?? 0, a(row.in), a(-row.out), a(-row.staff), a(row.close) ?? 0, row.counted == null ? null : a(row.counted) ?? 0, row.diff == null ? null : a(row.diff) ?? 0])]), 'Cash book');
       if (app.canViewReceived()) {
         const current = mondayOf(app.today());
-        XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Week from', 'Week to', 'Payout date', 'Payments', 'Expected (link reports)', 'Charges', 'Net after charges', 'Charges estimated', 'Received'], ...Array.from({ length: 12 }, (_, i) => linkWeekData(addDays(current, -7 * i))).map(w => [dmy(w.weekStart), dmy(w.weekEnd), dmy(w.payout), w.count, a(w.gross), a(-w.fees), a(w.net), w.estimated ? 'Yes' : null, app.getLinkPayouts()[w.weekStart] ? a(app.getLinkPayouts()[w.weekStart].amount) : null])]), 'Link payouts');
+        XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Week from', 'Week to', 'Payout date', 'Payments', 'Gross', 'Charges', 'Expected net', 'Charges estimated', 'Received'], ...Array.from({ length: 12 }, (_, i) => linkWeekData(addDays(current, -7 * i))).map(w => [dmy(w.weekStart), dmy(w.weekEnd), dmy(w.payout), w.count, a(w.gross), a(-w.fees), a(w.net), w.estimated ? 'Yes' : null, app.getLinkPayouts()[w.weekStart] ? a(app.getLinkPayouts()[w.weekStart].amount) : null])]), 'Link payouts');
       }
       if (d.topSuppliers.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Supplier', 'Entries', 'AED'], ...d.topSuppliers.map(item => [item.label, item.count, a(item.cents)])]), 'Suppliers');
       if (d.refunds.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Refund date', 'Customer', 'Contract', 'Card', 'Original date', 'Amount', 'Fee returned', 'Net', 'ARN', 'Auth', 'Email', 'Phone', 'Emailed', 'WhatsApp'], ...d.refunds.map(item => [dmy(item.refund_date), item.customer_name || null, item.contract_no || null, `${item.card_brand} ****${item.card_last4}`, dmy(item.original_date), Number(item.amount), Number(item.fee_returned), Number(item.net_amount), item.arn, item.auth_code, item.customer_email || null, item.customer_phone || null, item.emailed_at ? new Date(item.emailed_at).toLocaleString('en-GB') : null, item.whatsapp_at ? new Date(item.whatsapp_at).toLocaleString('en-GB') : null])]), 'Refunds');
@@ -1191,8 +1191,7 @@ export function createReports(app) {
           </dl>${(g.recon.files || []).length ? `<p class="dp-files">${g.recon.files.map(f => `<span>${escapeHtml(f)}</span>`).join('')}</p>` : ''}` : `<p class="rp-empty">${g.ch.card.count || g.ch.link.count ? 'Card or link payments on this day are not reconciled yet: import the day’s Caryaati, payment-link and bank reports in Received → Import.' : 'Nothing to reconcile on this day.'}</p>`}
         </section>` : ''}
 
-        ${g.refunds.length ? `<section class="dp-sec"><h4>Card refunds <span>${g.refunds.length} · ${money(g.refundCents)}</span></h4>
-          <table class="rp-table dp-table"><tbody>${g.refunds.map(item => `<tr><td><b>${escapeHtml(item.customer_name || '—')}</b><br><small>${escapeHtml(item.card_brand)} ****${escapeHtml(item.card_last4)} · ARN ${escapeHtml(item.arn)}</small></td><td class="num strong">−${money(toCents(item.amount))}</td></tr>`).join('')}</tbody></table></section>` : ''}`;
+        <section class="dp-sec dp-refunds" id="dpRefunds"><h4>Refunds <span>…</span></h4><p class="rp-empty">Loading the refunds of this day…</p></section>`;
       const canOpen = tab => (tab === 'received' ? app.canViewReceived() : tab === 'expenses' ? app.canViewExpenses() : app.canViewCash());
       dayFoot.innerHTML = `
         ${canOpen('received') ? `<button type="button" class="sp-btn" data-dp-open="received">Open in Received</button>` : ''}
@@ -1200,8 +1199,72 @@ export function createReports(app) {
         ${canOpen('cash-vault') ? `<button type="button" class="sp-btn" data-dp-open="cash-vault">Cash Vault</button>` : ''}
         <span class="dp-spacer"></span>
         ${app.perm('cc.reports', 'export') ? '<button type="button" class="sp-btn sp-btn-primary" data-dp-pdf>⬇ Day PDF</button>' : ''}`;
+      this.loadRefunds(g);
       const ex = dayBody.querySelector('#dpWhy [data-ex]');
       if (ex) smDetails(g.date).then(list => { if (this.date === g.date && dayBody.contains(ex)) ex.innerHTML = exceptionsHtml(list, sRow); });
+    },
+    // v94: the refunds of the day — deposit refunds marked refunded that day (any method) and the refund lines of the
+    // day's bank report (refund, fee given back, net taken by the bank). Each shows whether it is in Expenses; one not
+    // there yet is added with one click: type Network for a card refund (amount = net taken by the bank), else the
+    // refund method's type (Bank / Cash / Link) with the amount refunded.
+    async loadRefunds(g) {
+      const box = dayBody.querySelector('#dpRefunds'); if (!box) return;
+      let data = { deposit: [], bank: [] };
+      try { data = (app.call && await app.call('cc_day_refunds', { p_date: g.date })) || data; } catch (_) { data = { deposit: [], bank: [], failed: true }; }
+      if (this.date !== g.date || !dayBody.contains(box)) return;
+      const exp = app.canViewExpenses() ? app.expenseRows() : [];
+      const inv = new Set(exp.map(row => String(row.invoice_number || '').trim().toUpperCase()));
+      const deps = (data.deposit || []).slice(), list = [];
+      const HOW = { card: 'Card (POS)', link: 'Payment link', bank: 'Bank transfer', cash: 'Cash' };
+      (data.bank || []).forEach(line => {
+        const auth = String(line.auth || '').trim(), arn = String(line.arn || '').trim();
+        const di = deps.findIndex(r => (auth && r.refund_auth === auth) || (arn && r.refund_arn === arn));
+        const dep = di >= 0 ? deps.splice(di, 1)[0] : null;
+        const posted = g.refunds.find(item => item.auth_code === auth && (!arn || item.arn === arn));
+        const cents = Math.abs(Number(line.cents) || 0), net = Math.abs(Number(line.netCents) || 0) || cents;
+        list.push({ kind: 'card', name: dep?.customer_name || posted?.customer_name || '', contract: dep?.contract_no || posted?.contract_no || '', card: line.card || dep?.refund_card || '',
+          auth, arn, cents, fee: Math.abs(Number(line.feeCents) || 0), net, ref: auth ? `RF ${auth}` : '', inExp: Boolean(auth && inv.has(`RF ${auth}`.toUpperCase())) });
+      });
+      g.refunds.filter(item => !list.some(x => x.auth && x.auth === item.auth_code)).forEach(item => {   // posted before, no bank line of this day
+        list.push({ kind: 'card', name: item.customer_name || '', contract: item.contract_no || '', card: `${item.card_brand || ''} ****${item.card_last4 || ''}`, auth: item.auth_code, arn: item.arn,
+          cents: toCents(item.amount), fee: toCents(item.fee_returned || 0), net: Math.abs(toCents(item.net_amount || 0)) || toCents(item.amount), ref: `RF ${item.auth_code}`, inExp: inv.has(`RF ${item.auth_code}`.toUpperCase()) });
+      });
+      deps.forEach(r => {
+        const cents = toCents(r.amount || 0), how = r.method || 'card';
+        const ref = how === 'card' && r.refund_auth ? `RF ${r.refund_auth}` : `RF CN ${r.contract_no}`;
+        const same = exp.some(row => row.entry_date === g.date && Math.abs(rowCents(row, (app.expenseColumns() || []).map(([, f]) => f))) === cents
+          && String(`${row.supplier || ''} ${row.spent_by || ''}`).toUpperCase().includes(String(r.customer_name || '').toUpperCase().split(' ')[0] || '§'));
+        list.push({ kind: how, name: r.customer_name || '', contract: r.contract_no || '', card: r.refund_card || r.card_no || '', auth: r.refund_auth || '', arn: r.refund_arn || '', ref: ref,
+          cents, fee: 0, net: cents, waiting: how === 'card', inExp: inv.has(ref.toUpperCase()) || same, txt: r.ref || '' });
+      });
+      this.refundList = list;
+      const canAdd = app.canAdd && app.canAdd('expenses');
+      const todo = list.filter(x => !x.inExp);
+      const tot = list.reduce((t, x) => t + x.cents, 0), bankTot = list.filter(x => x.kind === 'card').reduce((t, x) => t + x.net, 0);
+      if (!list.length) { box.innerHTML = `<h4>Refunds <span>0</span></h4><p class="rp-empty">${data.denied ? 'Refunds are not part of your access.' : data.failed ? 'The refunds could not be loaded.' : 'No refund on this day.'}</p>`; return; }
+      box.innerHTML = `<h4>Refunds <span>${list.length} · ${money(tot)}</span>${canAdd && todo.length ? `<button type="button" class="sp-btn sp-btn-small dp-addall" data-dp-addexp="all">Add ${todo.length} to Expenses</button>` : ''}</h4>
+        <table class="rp-table dp-table dp-rf-table"><thead><tr><th>Customer</th><th class="num">Refunded</th><th class="num">Bank took</th><th>Expenses</th></tr></thead><tbody>${list.map((x, i) => `<tr>
+          <td><b>${escapeHtml(x.name || 'Customer not known')}</b>${x.contract ? ` <small>CN ${escapeHtml(x.contract)}</small>` : ''}<br><small><span class="dp-rf-how ${x.kind}">${escapeHtml(HOW[x.kind] || x.kind)}</span>${x.card ? ` ${escapeHtml(x.card)}` : ''}${x.arn ? ` · ARN ${escapeHtml(x.arn)}` : ''}${x.txt ? ` · ${escapeHtml(x.txt)}` : ''}${x.waiting ? ' · bank report line not imported for this day' : ''}</small></td>
+          <td class="num">−${money(x.cents)}</td>
+          <td class="num">${x.kind === 'card' ? `<b>−${money(x.net)}</b>${x.fee ? `<br><small>fee back ${money(x.fee)}</small>` : ''}` : '<small>—</small>'}</td>
+          <td>${x.inExp ? '<span class="rp-pill ok">✓ in Expenses</span>' : canAdd ? `<button type="button" class="sp-btn sp-btn-small" data-dp-addexp="${i}">Add to Expenses</button>` : '<span class="rp-pill warn">not in Expenses</span>'}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td>Total</td><td class="num">−${money(tot)}</td><td class="num">${bankTot ? `−${money(bankTot)}` : ''}</td><td></td></tr></tfoot></table>
+        <p class="dp-note">Card refunds go to Expenses as <b>Network</b> with the amount the bank really took (the refund less the charges the bank gave back), dated the bank report — added automatically when the bank report is imported in Received → Import.</p>`;
+    },
+    addRefundsToExpenses(which) {
+      const list = (this.refundList || []).filter((x, i) => !x.inExp && (which === 'all' || String(i) === String(which)));
+      if (!list.length) return;
+      const types = app.expenseTypeNames ? app.expenseTypeNames() : [];
+      const typeOf = k => { const want = { card: 'Network', bank: 'Bank', cash: 'Cash', link: 'Link' }[k] || 'Network'; return types.includes(want) || !types.length ? want : (types.find(t => /network/i.test(t)) || want); };
+      let column = 'rental_fine_rf';
+      try { for (let i = 0; i < localStorage.length; i += 1) { const k = localStorage.key(i); if (/refund-import$/.test(k)) { const v = JSON.parse(localStorage.getItem(k) || '{}'); if (v.column) column = v.column; } } } catch (_) { /* default column */ }
+      const entries = list.map(x => ({ entry_date: this.date,
+        supplier: x.kind === 'card' ? `Card refund ${x.card ? '****' + String(x.card).slice(-4) : ''}${x.contract ? ` · CN ${x.contract}` : ''}`.replace('  ', ' ') : `Deposit refund · ${({ bank: 'bank transfer', cash: 'cash', link: 'payment link' })[x.kind] || x.kind}${x.contract ? ` · CN ${x.contract}` : ''}`,
+        spent_by: x.name || '', invoice_number: x.ref, transaction_type: typeOf(x.kind), amounts: { [column]: x.kind === 'card' ? x.net : x.cents } }));
+      const added = app.addExpenseEntries(entries);
+      list.forEach(x => { x.inExp = true; });
+      app.showToast(`${added} refund${added === 1 ? '' : 's'} added to Expenses (${dmy(this.date)}). Saving automatically.`);
+      const g = this.gather(this.date); this.loadRefunds(g);
     },
     reviewHtml(g, canReview) {
       const c = g.cash, r = g.review || {};
@@ -1323,6 +1386,8 @@ export function createReports(app) {
         return;
       }
       if (event.target.closest('[data-dp-adjust]')) Day.adjust();
+      const addExp = event.target.closest('[data-dp-addexp]');
+      if (addExp) { Day.addRefundsToExpenses(addExp.dataset.dpAddexp); return; }
     });
     dayBody.addEventListener('submit', event => {
       event.preventDefault();

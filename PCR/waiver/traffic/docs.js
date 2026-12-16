@@ -348,7 +348,7 @@ function makeEml(d, attachments, assets) {
   const bm = boundary('mixed'), br = boundary('rel'), ba = boundary('alt');
   const out = ['X-Unsent: 1', 'MIME-Version: 1.0'];
   // no From header: Outlook uses the default account of the person who opens the e-mail
-  if (d.to) out.push('To: ' + d.to);
+  if (d.to) out.push('To: ' + ((typeof window !== 'undefined' && window.PCR && window.PCR.U.emailTo) || (x => x))(d.to));   // v94: digits typed after the address dropped
   if (d.cc && d.cc.length) out.push('Cc: ' + d.cc.join(', '));
   out.push('Subject: ' + encWord(subject(d)), `Content-Type: multipart/mixed; boundary="${bm}"`, '');
   out.push(`--${bm}`, `Content-Type: multipart/related; boundary="${br}"`, '');

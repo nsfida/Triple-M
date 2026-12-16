@@ -3019,7 +3019,7 @@ const Drawer = {
           <button class="btn btn-sm" id="drCopy">${icon('copy')}Copy message</button>
           <button class="btn btn-sm" id="drRemark" ${App.canWork() ? '' : 'hidden'}>${icon('note')}Remark</button>
           ${r.phone ? `<a class="btn btn-sm" href="tel:+${r.phone}" id="drCall">${icon('phone')}Call</a>` : ''}
-          ${r.email ? `<a class="btn btn-sm" href="mailto:${U.esc(r.email)}?subject=${encodeURIComponent(`Outstanding balance - rental agreement #${r.contract_no}`)}&body=${encodeURIComponent(Engine.fillTemplate((App.model.settings.templates[0] || {}).body || '', r, App.model.settings).replace(/\*/g, ''))}">${icon('mail')}Email</a>` : ''}
+          ${r.email ? `<a class="btn btn-sm" href="mailto:${U.esc(U.emailTo(r.email))}?subject=${encodeURIComponent(`Outstanding balance - rental agreement #${r.contract_no}`)}&body=${encodeURIComponent(Engine.fillTemplate((App.model.settings.templates[0] || {}).body || '', r, App.model.settings).replace(/\*/g, ''))}">${icon('mail')}Email</a>` : ''}
           <div class="dd" data-dd><button class="btn btn-sm">${icon('pdf')}PDF</button><div class="dd-menu">
             <button id="drStmt">${icon('receipt')}Customer statement</button><button id="drPack">${icon('file-check')}Cardoo claim pack</button></div></div>
         </div>
@@ -3054,7 +3054,7 @@ const Drawer = {
         <dl class="kv">
           <dt>Customer</dt><dd>${U.esc(r.name)}${r.name_waiver && Engine.nameKey(r.name_waiver) !== Engine.nameKey(r.name) ? `<br><small class="muted">Waiver report: ${U.esc(r.name_waiver)}</small>` : ''}</dd>
           ${r.no_waiver ? '' : `<dt>Original (waiver)</dt><dd class="mono small">${U.esc(r.waiver.raw_customer || '')} · ${U.esc(r.waiver.raw_contract || '')}</dd>`}
-          <dt>Email</dt><dd>${r.email ? `<span class="copy-line"><a href="mailto:${U.esc(r.email)}">${U.esc(r.email)}</a><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(r.email)}" data-copy-what="Email" title="Copy email">${icon('copy')}</button></span>` : '—'}</dd>
+          <dt>Email</dt><dd>${r.email ? `<span class="copy-line"><a href="mailto:${U.esc(U.emailTo(r.email))}">${U.esc(r.email)}</a><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(r.email)}" data-copy-what="Email" title="Copy email">${icon('copy')}</button></span>` : '—'}</dd>
           <dt>Mobile</dt><dd>${r.phone ? `<span class="copy-line"><span class="mono">${U.esc(r.phone_display)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="+${U.esc(r.phone)}" data-copy-what="Mobile" title="Copy mobile">${icon('copy')}</button>${r.phone_country ? `<small class="muted">${U.esc(r.phone_country)}</small>` : ''}</span>` : (r.phone_raw ? `<span class="copy-line"><span class="mono">${U.esc(r.phone_raw)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(r.phone_raw)}" data-copy-what="Mobile" title="Copy mobile">${icon('copy')}</button><small style="color:var(--amber)">no country code</small></span>` : '—')}</dd>
           <dt>Vehicle / plate</dt><dd>${U.esc(r.vehicle)} ${r.plate ? `<span class="tag">${U.esc(r.plate)}</span>` : ''}</dd>
           <dt>Pick-up</dt><dd>${U.fmtDT(r.pickup_at) || U.fmtDate(r.open_date)}</dd>

@@ -1,9 +1,9 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=93';
+import { createDepositRefunds } from './deposit-refunds.js?v=94';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=93';
-import { createRefundMessenger } from './refunds.js?v=37';
-import { createReports } from './reports.js?v=33';
+import { setupReceiptImport } from './receipt-import.js?v=94';
+import { createRefundMessenger } from './refunds.js?v=38';
+import { createReports } from './reports.js?v=34';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
 import { createAccountPanel } from './account-panel.js?v=20';
 import { createRestore } from './restore.js?v=cc-3';
@@ -1261,9 +1261,15 @@ function postCashAdjustment({ date, cents, note }) {
   return { ledger: 'received', column: 'others', amount: amount / 100, ref, note: note || '' };
 }
 // Opens a sheet on a given working date (Day report → "Open in Received / Expenses / Cash Vault").
+// v94: Received / Expenses open filtered on that day (their own date filter, shown in the "date" button), so only that
+// day's entries are on screen; "All" in the date filter shows everything again.
 function openSheetOn(tab, date) {
   if (date) { el('cashAsOfDate').value = date; el('cashAsOfDate').dispatchEvent(new Event('change')); }
   setActiveTab(tab);
+  if (date && (tab === 'received' || tab === 'expenses')) {
+    setDateFilter(tab, { mode: 'custom', from: date, to: date });
+    paintDateFilter(tab);
+  }
 }
 
 let refundTableMissingWarned = false;
@@ -2699,6 +2705,19 @@ function renderReceivedTable() {
   updateReceivedToolbar();
 }
 
+// v94: Received is shown date by date (oldest first) and, inside each date, by name A–Z (rows without a name at the
+// end of their date). Applied every time the sheet loads — imported or typed rows fall into place after a refresh.
+// Display order only: nothing is written to the database.
+const nameKey = row => String(row.name || '').trim();
+function sortReceivedByDateName(list) {
+  return list.map((row, i) => [row, i]).sort(([a, ia], [b, ib]) => {
+    const da = String(a.entry_date || '9999-99-99').slice(0, 10), db = String(b.entry_date || '9999-99-99').slice(0, 10);
+    if (da !== db) return da < db ? -1 : 1;
+    const na = nameKey(a), nb = nameKey(b);
+    if (!na !== !nb) return na ? -1 : 1;
+    return na.localeCompare(nb, 'en', { sensitivity: 'base', numeric: true }) || ia - ib;
+  }).map(([row]) => row);
+}
 async function loadReceived() {
   if (!currentUser || receivedLoading) return;
   receivedLoading = true;
@@ -2717,7 +2736,7 @@ async function loadReceived() {
   }
   persistPendingLocally();
   const localUnsaved = receivedRows.filter(row => row._isNew && row._dirty && !isBlankReceivedRow(row));
-  receivedRows = (data || []).map(record => rowFromDatabase(record, RECEIVING_AMOUNT_FIELDS));
+  receivedRows = sortReceivedByDateName((data || []).map(record => rowFromDatabase(record, RECEIVING_AMOUNT_FIELDS)));
   mergePendingFromStorage('received', receivedRows);
   localUnsaved.forEach(row => { if (!receivedRows.some(item => item.clientId === row.clientId)) receivedRows.push(row); });
   if (!receivedRows.some(row => row.clientId === selectedReceivedClientId)) selectedReceivedClientId = null;
@@ -4593,6 +4612,9 @@ reports = createReports({
   loadRefunds,
   getCompany: () => ({ ...companySettings }),
   messenger: refundMessenger,
+  call: callApi,                         // v94: refunds of a day
+  addExpenseEntries,
+  expenseTypeNames: () => typesForLedger('expenses').map(type => type.name),
   showToast
 });
 

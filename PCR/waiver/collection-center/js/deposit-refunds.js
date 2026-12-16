@@ -259,11 +259,37 @@ export function createDepositRefunds(app) {
       <div id="rfTable"></div>`;
     buildTable();
   }
+  // v94: date range of the refund date (Refunded · tell customer / Done) — kept for the next visit
+  let rfRange = (() => { try { return JSON.parse(localStorage.getItem('pcr_rf_done_range') || 'null') || { mode: 'all' }; } catch (_) { return { mode: 'all' }; } })();
+  const isoD = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  function rangeOf(rg) {
+    const t = new Date(`${today()}T00:00:00`), add = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+    if (rg.mode === 'today') return { from: isoD(t), to: isoD(t) };
+    if (rg.mode === 'yesterday') return { from: isoD(add(t, -1)), to: isoD(add(t, -1)) };
+    if (rg.mode === 'week') { const m = add(t, -((t.getDay() + 6) % 7)); return { from: isoD(m), to: isoD(add(m, 6)) }; }
+    if (rg.mode === 'month') return { from: isoD(new Date(t.getFullYear(), t.getMonth(), 1)), to: isoD(new Date(t.getFullYear(), t.getMonth() + 1, 0)) };
+    if (rg.mode === 'last-month') return { from: isoD(new Date(t.getFullYear(), t.getMonth() - 1, 1)), to: isoD(new Date(t.getFullYear(), t.getMonth(), 0)) };
+    if (rg.mode === '30') return { from: isoD(add(t, -29)), to: isoD(t) };
+    if (rg.mode === 'custom' && (rg.from || rg.to)) return { from: rg.from || rg.to, to: rg.to || rg.from };
+    return null;
+  }
+  const rangeStages = ['done', 'refunded'];
+  function rangeToolbar(total, shown) {
+    if (!rangeStages.includes(stage)) return '';
+    const r = rangeOf(rfRange);
+    const opt = (v, l) => `<option value="${v}" ${rfRange.mode === v ? 'selected' : ''}>${l}</option>`;
+    return `<div class="dpr-range ${r ? 'on' : ''}" title="Refund date"><span>Refunded</span>
+      <select data-rng="mode">${opt('all', 'All dates')}${opt('today', 'Today')}${opt('yesterday', 'Yesterday')}${opt('week', 'This week')}${opt('month', 'This month')}${opt('last-month', 'Last month')}${opt('30', 'Last 30 days')}${opt('custom', 'Custom range…')}</select>
+      <input type="date" data-rng="from" value="${esc(r ? r.from : '')}" aria-label="From"><i>–</i><input type="date" data-rng="to" value="${esc(r ? r.to : '')}" aria-label="To">
+      ${r ? `<small>${shown} of ${total}</small><button type="button" class="dpr-range-x" data-rng="clear" title="All dates" aria-label="All dates">×</button>` : ''}</div>`;
+  }
   function buildTable() {
     const host = pane.querySelector('#rfTable');
     if (!host || !window.PCR) return;
     const { DataTable } = window.PCR;
-    const list = rows.filter(r => inStage(r, stage));
+    const inStageList = rows.filter(r => inStage(r, stage));
+    const rr = rangeStages.includes(stage) ? rangeOf(rfRange) : null;
+    const list = rr ? inStageList.filter(r => { const d = String(r.refunded_at || '').slice(0, 10); return d && d >= rr.from && d <= rr.to; }) : inStageList;
     const dueCell = r => {
       if (!r.due_date) return '<span class="dpr-muted">—</span>';
       const d = r.days_to_due;
@@ -305,12 +331,20 @@ export function createDepositRefunds(app) {
       ${stage === 'refunded' ? '<button class="btn btn-xs btn-primary" data-bulk="notified">✓ Mark customers told</button>' : ''}
       <button class="btn btn-xs" data-bulk="hold">On hold</button>` : '';
     table = new DataTable(host, {
-      title: 'Deposit refunds', exportName: `deposit_refunds_${stage}`, rowKey: r => r.id, selectable: can.edit, bulk: bulkHtml, pageSize: 50, psKey: 'rf_ps',
+      title: 'Deposit refunds', exportName: `deposit_refunds_${stage}${rr ? `_${rr.from}_${rr.to}` : ''}`, rowKey: r => r.id, selectable: can.edit, bulk: bulkHtml, pageSize: 50, psKey: 'rf_ps',
+      toolbar: rangeToolbar(inStageList.length, list.length),
       sort: stage === 'owes' ? { key: 'owe_next', dir: 'asc' } : stage === 'due' ? { key: 'due_date', dir: 'asc' } : stage === 'waiting' ? { key: 'due_date', dir: 'asc' } : { key: 'close_date', dir: 'desc' },
       columns: cols, onRowClick: r => open(r.id),
-      emptyText: stage === 'due' ? 'No deposit is due for refund right now.' : 'Nothing here.'
+      emptyText: stage === 'due' ? 'No deposit is due for refund right now.' : rr ? 'No refund in this period.' : 'Nothing here.'
     });
     table.setRows(list);
+    const setRange = next => { rfRange = next; try { localStorage.setItem('pcr_rf_done_range', JSON.stringify(rfRange)); } catch (_) { /* not kept */ } render(); };
+    host.addEventListener('change', event => {
+      const el = event.target.closest('[data-rng]'); if (!el) return;
+      if (el.dataset.rng === 'mode') setRange(el.value === 'custom' ? { mode: 'custom', from: (rangeOf(rfRange) || {}).from || today(), to: (rangeOf(rfRange) || {}).to || today() } : { mode: el.value });
+      else { const cur = rangeOf(rfRange) || {}; const nx = { mode: 'custom', from: cur.from || '', to: cur.to || '' }; nx[el.dataset.rng] = el.value; if (nx.from && nx.to && nx.from > nx.to) [nx.from, nx.to] = [nx.to, nx.from]; setRange(nx); }
+    });
+    host.addEventListener('click', event => { if (event.target.closest('[data-rng="clear"]')) { event.stopPropagation(); setRange({ mode: 'all' }); } }, true);
     host.addEventListener('click', event => {
       const b = event.target.closest('[data-bulk]'); if (!b) return;
       event.stopPropagation();
@@ -1102,7 +1136,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     const img = await logo();
     const boundary = `pcr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     // no From header: Outlook opens the draft in the signed-in user's own account (each team member sends as themselves)
-    const head = ['X-Unsent: 1', `To: ${to}`, s.cc ? `Cc: ${s.cc}` : null, `Subject: ${mimeWord(subject)}`, 'MIME-Version: 1.0'].filter(Boolean);
+    const head = ['X-Unsent: 1', `To: ${window.PCR ? window.PCR.U.emailTo(to) : to}`, s.cc ? `Cc: ${s.cc}` : null, `Subject: ${mimeWord(subject)}`, 'MIME-Version: 1.0'].filter(Boolean);
     if (!img) return [...head, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', b64(html)].join('\r\n');
     return [...head, `Content-Type: multipart/related; boundary="${boundary}"; type="text/html"`, '',
       `--${boundary}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', b64(html),

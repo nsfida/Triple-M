@@ -306,7 +306,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=93', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=94', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -675,16 +675,17 @@ async function renderCal(el) {
 }
 
 /* =============================== v42: ledger · receipts · editing · messages =============================== */
-const HEADS = [['rent', 'Rent'], ['delivery', 'Delivery'], ['pickup', 'Pick-up / collection'], ['insurance', 'CDW & waivers'], ['extras', 'Extras'], ['fuel', 'Fuel'],
+// v94: CDW (full insurance) and the deposit waiver are two categories ("insurance" = lines saved before, placed by label)
+const HEADS = [['rent', 'Rent'], ['delivery', 'Delivery'], ['pickup', 'Pick-up / collection'], ['cdw', 'CDW (full insurance)'], ['waiver', 'Deposit waiver'], ['insurance', 'CDW & waivers'], ['extras', 'Extras'], ['fuel', 'Fuel'],
   ['mileage', 'Excess mileage'], ['damages', 'Damages'], ['cleaning', 'Cleaning'], ['other', 'Other charges'], ['salik', 'Salik & parking'], ['fines', 'Traffic fines']];
 // invoice categories added by users (SQL_033, shared by all): head key "ct<id>"
 const CT = { list: [], p: null };
 const ctLoad = (fresh) => { if (fresh || !CT.p) CT.p = API.call('ra_charge_types').then(l => { CT.list = l || []; return CT.list; }).catch(() => CT.list); return CT.p; };
 const headName = (k, fb) => /^ct\d+$/.test(k) ? ((CT.list.find(t => 'ct' + t.id === k) || {}).name || fb || 'Other category') : (HEADS.find(h => h[0] === k) || [k, k.replace(/^./, x => x.toUpperCase())])[1];
 const headOf = (label = '') => /salik/i.test(label) ? 'salik' : /fine/i.test(label) ? 'fines' : /deliver/i.test(label) ? 'delivery' : /pick.?up|collection/i.test(label) ? 'pickup'
-  : /cdw|insurance|waiver|collision/i.test(label) ? 'insurance' : /damage|scratch|dent|clean|smok|lost key|key|accident|repair/i.test(label) ? 'damages' : /fuel|petrol/i.test(label) ? 'fuel'
+  : /w(?:ai|ie|ia)ver/i.test(label) ? 'waiver' : /cdw|insurance|collision/i.test(label) ? 'cdw' : /damage|scratch|dent|clean|smok|lost key|key|accident|repair/i.test(label) ? 'damages' : /fuel|petrol/i.test(label) ? 'fuel'
   : /mileage|excess km|kilomet/i.test(label) ? 'mileage' : /child seat|additional driver|gps|baby|booster/i.test(label) ? 'extras' : /^rent|extra time|late|renewal|extension|early termination|discount/i.test(label) ? 'rent' : 'other';
-const lineHead = (l, inv) => l.head || (inv.kind === 'rental' || inv.kind === 'renewal' ? (/^rent$/i.test(l.label) || /discount/i.test(l.label) ? 'rent' : headOf(l.label)) : headOf(l.label));
+const lineHead = (l, inv) => (l.head === 'insurance' ? headOf(l.label) : l.head) || (inv.kind === 'rental' || inv.kind === 'renewal' ? (/^rent$/i.test(l.label) || /discount/i.test(l.label) ? 'rent' : headOf(l.label)) : headOf(l.label));
 const r2 = n => Math.round(Number(n || 0) * 100) / 100;
 const METHOD = { card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other', credit: 'Customer credit' };
 
@@ -998,6 +999,14 @@ async function receiveDialog(x, kind, after) {
       ${p.method === 'cash' ? `<label class="field"><span>Received by</span><input class="input" data-pf="${k}:received_by" value="${esc(p.received_by ?? me)}"></label>` : ''}
       ${['cash', 'bank', 'other'].includes(p.method) ? `<label class="field"><span>Reference / confirmation</span><input class="input" data-pf="${k}:reference" value="${esc(p.reference || '')}"></label>` : ''}
       ${parts.length > 1 ? `<button type="button" class="icon-btn sm ghost ra-part-x" data-prm="${k}" title="Remove this method">${icon('x')}</button>` : ''}</div>`;
+  const postKeys = { sig: '', keys: [] };
+  const transient = e => /timeout|canceling statement|reach the database|Failed to fetch|NetworkError|network|503|502|504/i.test(String(e && e.message || e));
+  const sendPayments = async list => {
+    for (let k = 0; ; k += 1) {
+      try { return list.length === 1 ? await API.call('ra_receipt_post', { p_kind: kind, p_id: x.id, p_data: list[0] }) : await API.call('ra_receipt_post_split', { p_kind: kind, p_id: x.id, p_parts: list }); }
+      catch (e) { if (k < 2 && transient(e)) { await new Promise(res => setTimeout(res, 900 * (k + 1))); continue; } throw e; }
+    }
+  };
   return new Promise(resolve => {
     let done = false;
     Modal.open({ title: `Receive payment · ${esc(x.agreement_no || x.res_no)}`, sub: `${esc(x.customer.name)} · tick what is paid, then how it was paid`, size: 'wide',
@@ -1071,20 +1080,24 @@ async function receiveDialog(x, kind, after) {
             if (p.method === 'cash') d.received_by = (p.received_by ?? me).trim();
             return d;
           }).filter(d => d.items.length);
-          done = true; Modal.close(); resolve(out);
+          if (!out.length) return Toast.err('Nothing to post: tick or enter an amount, and how it was paid.');
+          // v94: the dialog stays open until the database has the payment (it used to close first: a slow / timed-out
+          // call then looked "done" with nothing posted). The same payment keys are used for every try, so a retry or a
+          // second click never posts twice (the database answers "already posted").
+          const sig = JSON.stringify(out.map(({ idem_key, ...rest }) => rest));
+          if (postKeys.sig === sig) out.forEach((d, k) => { d.idem_key = postKeys.keys[k] || d.idem_key; }); else { postKeys.sig = sig; postKeys.keys = out.map(d => d.idem_key); }
+          const btn = $('#rcOk', m); btn.disabled = true; const label = btn.innerHTML; btn.textContent = 'Posting…';
+          sendPayments(out).then(r => { done = true; Modal.close(); resolve(r); })
+            .catch(err => { btn.disabled = false; btn.innerHTML = label; Toast.err('The payment was not posted', `${err.message} — press “Post & make receipt” again (it is never posted twice).`); });
         };
       } });
     const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(null); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
-  }).then(async list => {
-    if (!list || !list.length) return;
-    if (list.length === 1) {
-      const r = await API.call('ra_receipt_post', { p_kind: kind, p_id: x.id, p_data: list[0] });
-      Toast.ok(r.duplicate ? 'This receipt was already posted' : `Receipt ${r.receipt.receipt_no} · AED ${money(r.total)}`, r.activated ? 'The renewal is now active.' : `${r.count} payment(s) posted.`);
-      if (after) after(r); return;
-    }
-    const r = await API.call('ra_receipt_post_split', { p_kind: kind, p_id: x.id, p_parts: list });
-    Toast.ok(`${r.receipts.length} receipts · AED ${money(r.total)}`, `${r.receipts.map(z => `${z.receipt.receipt_no} ${METHOD[z.receipt.method] || z.receipt.method} AED ${money(z.total)}`).join(' · ')}${r.activated ? ' · the renewal is now active.' : ''}`);
-    if (after) after(r);
+  }).then(async r => {
+    if (!r) return;
+    if (r.receipts) Toast.ok(`${r.receipts.length} receipts · AED ${money(r.total)}`, `${r.receipts.map(z => `${z.receipt.receipt_no} ${METHOD[z.receipt.method] || z.receipt.method} AED ${money(z.total)}`).join(' · ')}${r.activated ? ' · the renewal is now active.' : ''}`);
+    else Toast.ok(r.duplicate ? 'This receipt was already posted' : `Receipt ${r.receipt.receipt_no} · AED ${money(r.total)}`, r.activated ? 'The renewal is now active.' : `${r.count} payment(s) posted.`);
+    // the panel is opened again with the new payment; if that read fails (slow connection) it is tried once more
+    if (after) { try { await after(r); } catch (e) { await new Promise(res => setTimeout(res, 1200)); try { await after(r); } catch (e2) { Toast.warn('The payment is posted', 'Refresh to see it in the ledger.'); } } }
   });
 }
 async function payEditDialog(p) {
@@ -1125,7 +1138,7 @@ async function invoiceEditDialog(inv) {
 // Create invoice (or credit note) on a rental: one or more lines, each with its category. Built-in categories +
 // categories added by users (kept for next time, for every customer).
 const INV_CATS = [['delivery', 'Delivery'], ['pickup', 'Pick-up / collection'], ['damages', 'Damage'], ['cleaning', 'Cleaning'], ['fuel', 'Fuel'], ['mileage', 'Excess mileage'],
-  ['extras', 'Extras (child seat, GPS, additional driver…)'], ['insurance', 'CDW / deposit waiver'], ['rent', 'Rent'], ['other', 'Other']];
+  ['extras', 'Extras (child seat, GPS, additional driver…)'], ['cdw', 'CDW (full insurance)'], ['waiver', 'Deposit waiver'], ['rent', 'Rent'], ['other', 'Other']];
 async function chargeDialog(x, kind) {
   if (kind !== 'agreement') { Toast.warn('Invoices are added on the rental.', 'On a reservation, edit the reservation charges.'); return false; }
   await ctLoad();
@@ -1354,7 +1367,7 @@ async function composeMessage(x, kind, tplKey, opts = {}) {
   Modal.open({ title: `Message ${esc(c.name)}`, sub: `${esc(x.agreement_no || x.res_no)} · prepared here, you check it and press Send`, size: 'wide',
     body: `<div class="ra-form"><div class="ra-grid3"><label class="field"><span>Message</span><select class="select" name="tpl">${keys.map(k => `<option value="${k}" ${k === key ? 'selected' : ''}>${esc(tplOf(k).label)}</option>`).join('')}</select></label>
         <div class="field"><span>Send by</span><div class="ra-seg"><button type="button" class="on" data-ch="email">${icon('mail')}E-mail</button><button type="button" data-ch="whatsapp">${icon('whatsapp')}WhatsApp</button></div></div>
-        <label class="field"><span data-rcl>To (e-mail)</span><input class="input" name="to" value="${esc(c.email || (x.company && x.company.email) || '')}"></label></div>
+        <label class="field"><span data-rcl>To (e-mail)</span><input class="input" name="to" value="${esc(U.emailTo(c.email || (x.company && x.company.email) || ''))}"></label></div>
       <label class="field" data-subj><span>Subject</span><input class="input" name="subject"></label>
       <label class="field"><span>Message</span><textarea class="input ra-msgbody" name="body" rows="14"></textarea></label>
       <div class="ra-atts" data-atts><span class="muted">Attach:</span>${isAgr ? '<label class="ra-chk"><input type="checkbox" data-att="statement">Statement (ledger)</label><label class="ra-chk"><input type="checkbox" data-att="invoices">Open invoices</label><label class="ra-chk"><input type="checkbox" data-att="agreement">Rental agreement</label><label class="ra-chk"><input type="checkbox" data-att="receipt">Last receipt</label>' : '<label class="ra-chk"><input type="checkbox" data-att="invoices">Invoice</label><label class="ra-chk"><input type="checkbox" data-att="agreement">Rental agreement</label>'}</div>
@@ -1366,7 +1379,7 @@ async function composeMessage(x, kind, tplKey, opts = {}) {
       const defAtt = { closing: ['statement'], balance: ['statement', 'invoices'], renewal: ['invoices'], receipt: ['receipt'], pickup: [] };
       const fill = () => { const t = tplOf(key); nm('subject').value = fillTpl(t.subject, vars); nm('body').value = fillTpl(t.body, vars); $$('[data-att]', m).forEach(b => { b.checked = (defAtt[key] || []).includes(b.dataset.att); }); };
       const chan = () => { $$('[data-ch]', m).forEach(b => b.classList.toggle('on', b.dataset.ch === ch)); $('[data-subj]', m).hidden = ch !== 'email'; $('[data-wanote]', m).hidden = ch !== 'whatsapp';
-        $('[data-rcl]', m).textContent = ch === 'email' ? 'To (e-mail)' : 'To (WhatsApp number)'; nm('to').value = ch === 'email' ? (c.email || (x.company && x.company.email) || '') : waNumber(c); $('#msgGo', m).textContent = ch === 'email' ? 'Open e-mail' : 'Open WhatsApp'; };
+        $('[data-rcl]', m).textContent = ch === 'email' ? 'To (e-mail)' : 'To (WhatsApp number)'; nm('to').value = ch === 'email' ? U.emailTo(c.email || (x.company && x.company.email) || '') : waNumber(c); $('#msgGo', m).textContent = ch === 'email' ? 'Open e-mail' : 'Open WhatsApp'; };
       fill(); chan();
       const sb = $('#msgSig', m); if (sb) sb.onclick = async () => { Modal.close(); await PCRMailSig.editor(); composeMessage(x, kind, key); };
       nm('tpl').onchange = () => { key = nm('tpl').value; fill(); };
@@ -2063,7 +2076,11 @@ async function finalizeRes(r) {
           if (F.method === 'card' || F.method === 'link') Object.assign(data, { card_network: F.card_network, card_last4: F.card_last4 });
           if (F.method === 'link') data.gateway_ref = data.reference;
           if (F.method === 'cash') data.received_by = String(F.received_by || '').trim();
-          rc = await API.call('ra_receipt_post', { p_kind: 'agreement', p_id: a.id, p_data: data });
+          // v94: a slow / timed-out call is tried again with the same key (never posted twice)
+          for (let k = 0; ; k += 1) {
+            try { rc = await API.call('ra_receipt_post', { p_kind: 'agreement', p_id: a.id, p_data: data }); break; }
+            catch (e) { if (k < 2 && /timeout|canceling statement|reach the database|Failed to fetch|NetworkError/i.test(e.message)) { step('Posting the payment… (again)'); await new Promise(res => setTimeout(res, 900 * (k + 1))); continue; } throw e; }
+          }
         } catch (err) { Toast.err('The rental is made, but the payment was not posted: ' + err.message, 'Post it with Receive payment on the rental.'); }
       }
       Toast.ok(`Agreement ${a.agreement_no} created`, [rc && `receipt ${(rc.payment || rc).receipt_no || ''} posted`, 'Salik / fines already in the portal for this car and period are on the customer account.', 'Print it for the customer to sign.'].filter(Boolean).join(' · '));
@@ -2466,7 +2483,10 @@ function agTab(a, k) {
     const tolls = (a.salik || []).filter(x => !isPk(x) && !isDb(x)), parks = (a.salik || []).filter(isPk), darbs = (a.salik || []).filter(isDb);
     const dl = kind => (kind === 'salik' ? tolls : kind === 'parking' ? parks : kind === 'darb' ? darbs : (a.fines || [])).length ? `<div class="dd" data-dd><button class="btn btn-xs" type="button" data-a="trdl">${icon('download')}Download PDF ▾</button><div class="dd-menu">
         <button type="button" data-trpdf="${kind}" data-f="all">All ${WORD[kind][3]} (paid and unpaid)</button><button type="button" data-trpdf="${kind}" data-f="paid">Paid only</button><button type="button" data-trpdf="${kind}" data-f="unpaid">Unpaid only</button></div></div>` : '';
-    return `${can2 ? `<div class="ra-trsync"><span class="muted">New rental or changed dates? Everything already in the portal for this car and period comes here by itself.</span><button class="btn btn-xs" data-a="trsync">${icon('refresh')}Match Salik / fines now</button></div>` : ''}<div class="panel"><h4>${icon('tag')}Salik toll trips<span class="spacer"></span>${dl('salik')}<a class="btn btn-xs" href="../traffic/#/salik" target="_blank" rel="noopener">Salik Trips ↗</a></h4>${list('salik', tolls, x => `<span class="mono">${dmyhm(x.at)}</span> · ${esc(x.gate || '')}`)}</div>
+    // v94: one PDF of everything (Salik, parking, DARB, fines) — all, paid or unpaid
+    const allDl = (a.salik || []).length || (a.fines || []).length ? `<div class="dd" data-dd><button class="btn btn-xs btn-primary" type="button" data-a="trdl">${icon('download')}Download all (one PDF) ▾</button><div class="dd-menu">
+        <button type="button" data-trpdf="all" data-f="all">All — paid and unpaid</button><button type="button" data-trpdf="all" data-f="paid">Paid only</button><button type="button" data-trpdf="all" data-f="unpaid">Unpaid only</button></div></div>` : '';
+    return `<div class="ra-trtop">${can2 ? `<span class="muted">New rental or changed dates? Everything already in the portal for this car and period comes here by itself.</span><button class="btn btn-xs" data-a="trsync">${icon('refresh')}Match Salik / fines now</button>` : '<span class="muted">Salik trips, parking, DARB trips and traffic fines of this rental.</span>'}<span class="spacer"></span>${allDl}</div><div class="panel"><h4>${icon('tag')}Salik toll trips<span class="spacer"></span>${dl('salik')}<a class="btn btn-xs" href="../traffic/#/salik" target="_blank" rel="noopener">Salik Trips ↗</a></h4>${list('salik', tolls, x => `<span class="mono">${dmyhm(x.at)}</span> · ${esc(x.gate || '')}`)}</div>
       <div class="panel"><h4>${icon('car')}Parking<span class="spacer"></span>${dl('parking')}</h4>${list('parking', parks, x => `<span class="mono">${dmyhm(x.at)}</span> · ${esc(x.gate || '')}<small class="muted" style="display:block">${esc(x.ref || '')}</small>`)}</div>
       ${darbs.length ? `<div class="panel"><h4>${icon('tag')}DARB toll trips (Abu Dhabi)<span class="spacer"></span>${dl('darb')}<a class="btn btn-xs" href="../traffic/#/salik" target="_blank" rel="noopener">Salik Trips ↗</a></h4>${list('darb', darbs, x => `<span class="mono">${dmyhm(x.at)}</span> · ${esc(x.gate || '')}<small class="muted" style="display:block">${esc(String(x.ref || '').replace(/^DARB-/, ''))}</small>`)}</div>` : ''}
       <div class="panel"><h4>${icon('alert')}Traffic fines<span class="spacer"></span>${dl('fines')}<a class="btn btn-xs" href="../traffic/#/fines" target="_blank" rel="noopener">Traffic Fines ↗</a></h4>${list('fines', a.fines || [], x => `<b class="mono">${esc(x.ref)}</b> · <span class="mono">${dmyhm(x.at)}</span><small class="muted" style="display:block">${esc(x.source || '')}${x.offense ? ' · ' + esc(x.offense) : ''}</small>`)}</div>
@@ -2976,8 +2996,8 @@ async function trafficPdfDialog(a, kind, filter) {
   $$('.dd.open').forEach(x => x.classList.remove('open'));
   let acc; try { acc = await API.call('ra_account', { p_id: a.id }); } catch (e) { return Toast.err(e.message); }
   const [J, lg, ar] = await Promise.all([pdfLib(), logo(), arabicFont()]);
-  const what = kind === 'parking' ? 'Parking' : kind === 'darb' ? 'DARB trips' : kind === 'salik' ? 'Salik trips' : 'Traffic fines', fl = { all: 'all', paid: 'paid', unpaid: 'unpaid' }[filter] || 'all';
-  pdfModal(`${what} · ${esc(a.agreement_no)}`, `${fl === 'all' ? 'Paid and unpaid' : fl === 'paid' ? 'Paid only' : 'Unpaid only'} · A4`, () => D().trafficPdf(J, a, { kind, filter: fl, account: acc, logo: lg, arabic: ar }),
+  const what = kind === 'all' ? 'Tolls, parking & fines' : kind === 'parking' ? 'Parking' : kind === 'darb' ? 'DARB trips' : kind === 'salik' ? 'Salik trips' : 'Traffic fines', fl = { all: 'all', paid: 'paid', unpaid: 'unpaid' }[filter] || 'all';
+  pdfModal(`${what} · ${esc(a.agreement_no)}`, `${fl === 'all' ? 'Paid and unpaid' : fl === 'paid' ? 'Paid only' : 'Unpaid only'} · A4`, () => (kind === 'all' ? D().trafficPdfAll(J, a, { filter: fl, account: acc, logo: lg, arabic: ar }) : D().trafficPdf(J, a, { kind, filter: fl, account: acc, logo: lg, arabic: ar })),
     `${a.agreement_no} ${what.toLowerCase()} (${fl}).pdf`);
 }
 async function printAgreement(a) {

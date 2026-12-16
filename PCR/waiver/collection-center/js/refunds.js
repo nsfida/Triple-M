@@ -209,7 +209,7 @@ export function createRefundMessenger(app) {
     const subject = body.querySelector('#rmSubject').value;
     const text = body.querySelector('#rmText').value;
     const company = app.getCompany();
-    const href = `mailto:${encodeURIComponent(refund.customer_email)}?subject=${encodeURIComponent(subject)}${company.email ? `&cc=${encodeURIComponent(company.email)}` : ''}&body=${encodeURIComponent(text)}`;
+    const href = `mailto:${encodeURIComponent(window.PCR ? window.PCR.U.emailTo(refund.customer_email) : refund.customer_email)}?subject=${encodeURIComponent(subject)}${company.email ? `&cc=${encodeURIComponent(company.email)}` : ''}&body=${encodeURIComponent(text)}`;
     window.open(href, '_blank') || (window.location.href = href);
     await persist({ emailed_at: new Date().toISOString() });
     render();
@@ -289,6 +289,9 @@ export function createRefundsImport(app, { section, footer }) {
   const remember = () => { try { localStorage.setItem(app.storageKey('refund-import'), JSON.stringify({ type, column: defaultColumn })); } catch (_) { /* ignore */ } };
 
   const lineKey = txn => `${txn.arn}|${txn.auth}|${Math.abs(txn.cents)}|${txn.last4}`;
+  // v94: what really left the bank for a refund = the report's NET of that line (the refund less the bank charges the
+  // bank gives back); without a net in the report, the refund amount
+  const bankNet = txn => Math.abs(Number(txn.netCents) || 0) || Math.abs(Number(txn.cents) || 0);
 
   function guessCustomer(txn) {
     const payments = app.cardPaymentsFor(txn.last4)
@@ -349,12 +352,16 @@ export function createRefundsImport(app, { section, footer }) {
       });
     } catch (_) { /* older database: the browser guess above is used */ }
     render();
+    // v94: card refunds go to Expenses by themselves (type Network, the net the bank took, dated the bank report)
+    if (app.canPost() && ticked().length) await post(true);
   }
 
   const ticked = () => items.filter(item => item.include && item.status === 'new');
 
   function typeOptions() {
     const types = app.expenseTypes();
+    const network = types.find(item => /^network$/i.test(item.name));
+    if (network && !typeOptions.chosen) type = network.name;   // v94: card refunds are "Network" unless changed here
     if (!type || !types.some(item => item.name === type)) {
       type = (types.find(item => /^card$/i.test(item.name)) || types.find(item => /card/i.test(item.name) && !app.isCashType(item.name)) || types.find(item => !app.isCashType(item.name)) || {}).name || '';
     }
@@ -411,7 +418,7 @@ export function createRefundsImport(app, { section, footer }) {
         <div class="cl-type-row"><span>Payment type</span><select data-role="type">${typeOptions()}</select></div>
         <div class="cl-type-row"><span>Default column</span><select data-role="default-column">${columnOptions(defaultColumn)}</select><button type="button" class="sp-btn sp-btn-small" data-role="apply-column">Apply to all</button></div>
       </div>
-      <p class="ri-hint">Each refund becomes one Expenses row dated ${escapeHtml(dmy(bank.date))}: Supplier “Card refund ****1234 · CN …”, Name = customer, Inv# = “RF &lt;auth code&gt;”.</p>
+      <p class="ri-hint">Each refund becomes one Expenses row dated ${escapeHtml(dmy(bank.date))} (the bank report): Supplier “Card refund ****1234 · CN …”, Name = customer, Inv# = “RF &lt;auth code&gt;”, amount = the <b>net taken by the bank</b> (the refund less the charges the bank gave back). New refunds are added automatically as “Network”.</p>
       <div class="sp-toolbar ap-tight"><span class="sp-section-label">REFUNDS · ${items.length}</span></div>
       <div class="rf-list">${items.map(itemHtml).join('') || '<p class="ri-empty">No refunds in this report.</p>'}</div>`;
     renderFooter();
@@ -452,13 +459,14 @@ export function createRefundsImport(app, { section, footer }) {
     actions.innerHTML = `<button class="sp-btn sp-btn-primary" type="button" data-action="post" ${busy || !chosen.length || !type || !app.canPost() ? 'disabled' : ''}>Post ${chosen.length} refund${chosen.length === 1 ? '' : 's'} to Expenses</button>`;
   }
 
-  async function post() {
+  async function post(auto = false) {
     if (busy) return;
+    if (auto) { typeOptions(); }   // the type (Network) is settled before posting
     const chosen = ticked();
-    if (!chosen.length) return;
-    if (app.isCashType(type) && !window.confirm(`“${type}” counts as cash, so these refunds will reduce Available Cash. Continue?`)) return;
+    if (!chosen.length || !type) return;
+    if (!auto && app.isCashType(type) && !window.confirm(`“${type}” counts as cash, so these refunds will reduce Available Cash. Continue?`)) return;
     const unnamed = chosen.filter(item => !item.customer_name).length;
-    if (unnamed && !window.confirm(`${unnamed} refund${unnamed === 1 ? ' has' : 's have'} no customer name. Post anyway?`)) return;
+    if (!auto && unnamed && !window.confirm(`${unnamed} refund${unnamed === 1 ? ' has' : 's have'} no customer name. Post anyway?`)) return;
     busy = true;
     renderFooter();
     try {
@@ -471,7 +479,7 @@ export function createRefundsImport(app, { section, footer }) {
         spent_by: item.customer_name,
         invoice_number: `RF ${item.txn.auth}`,
         transaction_type: type,
-        amounts: { [item.column]: -item.txn.cents }
+        amounts: { [item.column]: bankNet(item.txn) }
       }));
       const added = app.addExpenseEntries(entries);
       fresh.forEach(item => { item.added = true; });
@@ -486,7 +494,7 @@ export function createRefundsImport(app, { section, footer }) {
         auth_code: item.txn.auth,
         amount: (-item.txn.cents / 100).toFixed(2),
         fee_returned: (-item.txn.feeCents / 100).toFixed(2),
-        net_amount: (item.txn.netCents / 100).toFixed(2),
+        net_amount: (bankNet(item.txn) / 100).toFixed(2),
         customer_name: item.customer_name,
         contract_no: item.contract_no,
         customer_email: item.customer_email,
@@ -502,7 +510,7 @@ export function createRefundsImport(app, { section, footer }) {
         item.record = saved?.find(record => record.arn === item.txn.arn && record.auth_code === item.txn.auth) || { ...records[index], id: null };
       });
       phase = 'done';
-      app.showToast(`Posted ${added} refund${added === 1 ? '' : 's'} to Expenses (AED ${money(fresh.reduce((sum, item) => sum - item.txn.cents, 0))}). Saving automatically.`);
+      app.showToast(`${auto ? 'Card refunds of the bank report added to Expenses automatically' : `Posted ${added} refund${added === 1 ? '' : 's'} to Expenses`}: ${added} × ${type}, AED ${money(fresh.reduce((sum, item) => sum + bankNet(item.txn), 0))} (net taken by the bank). Saving automatically.`);
       app.onRefundsChanged?.();
     } catch (error) {
       app.showToast(error?.message || 'The refunds could not be posted.', true);
@@ -528,7 +536,7 @@ export function createRefundsImport(app, { section, footer }) {
     const card = event.target.closest('.rf-item');
     if (event.target.matches('[data-role="include"]') && card) { items[Number(card.dataset.index)].include = event.target.checked; card.classList.toggle('on', event.target.checked); renderFooter(); return; }
     if (event.target.matches('select[data-field="column"]') && card) { items[Number(card.dataset.index)].column = event.target.value; return; }
-    if (event.target.matches('[data-role="type"]')) { type = event.target.value; remember(); renderFooter(); return; }
+    if (event.target.matches('[data-role="type"]')) { type = event.target.value; typeOptions.chosen = true; remember(); renderFooter(); return; }
     if (event.target.matches('[data-role="default-column"]')) { defaultColumn = event.target.value; remember(); }
   });
   section.addEventListener('click', event => {

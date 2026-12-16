@@ -1968,3 +1968,21 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .cc-root .dpr-kpis { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 @media (max-width: 1400px) { .cc-root .dpr-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .cc-root .dpr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* v94 — refunds of the day (Day report) */
+.cc-root .dp-refunds h4 .dp-addall { margin-left: 8px; }
+.cc-root .dp-rf-how { display: inline-block; padding: 0 6px; border-radius: 999px; font: 600 10px var(--sans, inherit); background: var(--accent-soft, #eef2ff); color: var(--accent, #4f46e5); }
+.cc-root .dp-rf-how.bank, .cc-root .dp-rf-how.cash { background: var(--green-bg, #ecfdf5); color: var(--green, #047857); }
+.cc-root .dp-rf-how.link { background: #f5f3ff; color: #6d28d9; }
+.cc-root .dp-rf-table td:last-child { white-space: nowrap; }
+.cc-root .dp-note { margin: 8px 0 0; font-size: 11px; color: var(--muted); }
+[data-theme="dark"] .cc-root .dp-rf-how.link { background: rgba(124, 58, 237, .18); color: #c4b5fd; }
+/* v94 — refund date range (Deposit refunds → Refunded / Done) */
+.cc-root .dpr-range { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; margin-right: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 12px; }
+.cc-root .dpr-range > span { font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.cc-root .dpr-range select, .cc-root .dpr-range input { height: 28px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: inherit; font: inherit; padding: 0 6px; }
+.cc-root .dpr-range i { color: var(--muted); font-style: normal; }
+.cc-root .dpr-range small { color: var(--muted); font: 500 11px var(--mono); }
+.cc-root .dpr-range.on { border-color: var(--accent, #4f46e5); box-shadow: 0 0 0 2px var(--accent-soft, #eef2ff); }
+.cc-root .dpr-range-x { border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.cc-root .dpr-range-x:hover { color: var(--red, #dc2626); }
+@media (max-width: 900px) { .cc-root .dpr-range { flex-wrap: wrap; } }
