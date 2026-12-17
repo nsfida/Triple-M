@@ -294,7 +294,7 @@ function drawRes() {
   box.innerHTML = `<div class="card pk-res">
     <div class="pk-resh"><div class="pk-sh"><span class="pk-n">3</span><div><b>${S.msgs.length} message${S.msgs.length === 1 ? '' : 's'}</b><small>Check the customer, then send by e-mail or WhatsApp — every message sent is recorded</small></div></div>
       <div class="filter-chips">${F.map(([k, l]) => n(k) || k === 'all' ? `<button class="fchip ${S.filter === k ? 'active' : ''}" data-pf="${k}">${l}<i>${n(k)}</i></button>` : '').join('')}</div>
-      <span class="spacer"></span>${toMail.length > 1 ? `<button class="btn btn-sm btn-primary" data-pall>${icon('mail')}E-mail all to send (${toMail.length})</button>` : ''}</div>
+      <span class="spacer"></span>${toMail.length ? `<button class="btn btn-sm btn-primary" data-pall title="Opens every e-mail still to send together — one per customer">${icon('mail')}Send all e-mails at once (${toMail.length})</button>` : ''}</div>
     <div class="pk-list">${list.map(([m, i]) => row(m, i)).join('') || '<p class="muted pk-empty">Nothing in this list.</p>'}</div></div>`;
 }
 function row(m, i) {
@@ -324,10 +324,10 @@ function row(m, i) {
       <button class="icon-btn sm ghost" data-pa="more" title="Copy the message · note">${icon('more')}</button>
     </div></div>`;
 }
-async function send(m, ch) {
+async function send(m, ch, o = {}) {
   const c = m.choice; if (!c) return;
   const sent = S.sent.get(m.msg_key);
-  if (sent && (ch === 'email' ? sent.email_at : sent.wa_at) && !(await Modal.confirm('Send again?', `This message was already sent by ${ch === 'email' ? 'e-mail' : 'WhatsApp'} on ${esc(U.fmtTS(ch === 'email' ? sent.email_at : sent.wa_at))} by ${esc(ch === 'email' ? sent.email_by : sent.wa_by)}. Send it once more?`, 'Send again'))) return;
+  if (!o.noAsk && sent && (ch === 'email' ? sent.email_at : sent.wa_at) && !(await Modal.confirm('Send again?', `This message was already sent by ${ch === 'email' ? 'e-mail' : 'WhatsApp'} on ${esc(U.fmtTS(ch === 'email' ? sent.email_at : sent.wa_at))} by ${esc(ch === 'email' ? sent.email_by : sent.wa_by)}. Send it once more?`, 'Send again'))) return;
   if (m.dup) return Toast.warn('Repeated message', 'The same message is in the list twice — send the first one.');
   await libs();
   const sig = S.sig || await signature(); if (!sig) return;
@@ -337,20 +337,43 @@ async function send(m, ch) {
     if (!w) Toast.warn('Allow pop-ups for PRS', 'WhatsApp opens in a new tab.');
   } else {
     const opened = await openEml({ to: c.email, subject: t.subject, html: t.html, text: t.text });
-    Toast.ok(opened ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml) — open it to send', 'Check it and press Send.');
+    if (o.quiet) o.opened = opened; else Toast.ok(opened ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml) — open it to send', 'Check it and press Send.');
   }
   try {
     const r = await API.call('tb_parking_mark', { p_channel: ch === 'wa' ? 'whatsapp' : 'email', p_data: { msg_key: m.msg_key, plate: m.plate, plate_key: m.key, location: m.location, event_at: m.event_at || '', pay_by: m.pay_by || '',
       amount: m.amount == null ? '' : m.amount, duration: m.duration || '', link: m.link, raw: m.raw, contract_no: c.contract || '', customer_ref: c.cid || '', customer_id: c.cuId || '',
       customer_name: c.name || '', email: c.email || '', mobile: String(c.wa || c.mobile || '') } });
-    S.sent.set(m.msg_key, r); S.hist = null; drawRes();
+    S.sent.set(m.msg_key, r); S.hist = null; if (!o.noRedraw) drawRes();
+    return r;
   } catch (e) { Toast.err('Sent, but not recorded', e.message); }
 }
 async function emailAll() {
   const list = S.msgs.filter(m => stateOf(m) === 'new' && m.choice && /@/.test(m.choice.email || ''));
   if (!list.length) return;
-  if (!(await Modal.confirm(`Prepare ${list.length} e-mails?`, 'One e-mail per message opens in Outlook (or downloads as .eml). Check each one and press Send. Each is recorded as sent.', 'Prepare e-mails'))) return;
-  for (const m of list) { await send(m, 'email'); await new Promise(r => setTimeout(r, 600)); }
+  if (!(await Modal.confirm(`Open ${list.length} e-mail${list.length === 1 ? '' : 's'} at once?`, `All ${list.length} e-mails open together in Outlook (or download as .eml files) — one per customer, each with its own Parkin link. Check them and press Send. Each one is recorded as sent.`, `Open ${list.length} e-mail${list.length === 1 ? '' : 's'}`))) return;
+  await libs(); const sig = S.sig || await signature(); if (!sig) return;
+  const btn = $('[data-pall]', S.el); if (btn) { btn.disabled = true; btn.textContent = 'Opening…'; }
+  const o = { quiet: true, noAsk: true, noRedraw: true }; let ok = 0, inOutlook = 0;
+  // all at once: every e-mail is prepared and opened together (no wait between them)
+  const res = await Promise.all(list.map(async m => { const x = { ...o }; const r = await send(m, 'email', x).catch(() => null); return { r, opened: x.opened }; }));
+  res.forEach(x => { if (x.r) ok++; if (x.opened) inOutlook++; });
+  drawRes();
+  if (inOutlook) Toast.ok(`${inOutlook} e-mail${inOutlook === 1 ? ' is' : 's are'} open in Outlook`, `Check each one and press Send.${ok < list.length ? ` ${list.length - ok} could not be recorded.` : ''}`);
+  else Toast.ok(`${list.length} e-mails downloaded (.eml)`, 'Open them to send. If the browser asks, allow PRS to download several files.');
+}
+/* Sent history → send the same message again (e-mail or WhatsApp), from what was recorded */
+async function resend(id, ch) {
+  const r = (S.hist || []).find(x => String(x.id) === String(id)); if (!r) return;
+  const live = S.msgs.find(x => x.msg_key === r.msg_key);   // the same message in today's import (has the vehicle name)
+  const m = { msg_key: r.msg_key, plate: r.plate, key: r.plate_key, location: r.location, event_at: r.event_at || '', pay_by: r.pay_by || '', amount: r.amount == null ? null : Number(r.amount),
+    duration: r.duration || '', link: r.link, raw: r.raw || '',
+    choice: { name: r.customer_name, email: r.email, mobile: r.mobile, wa: r.mobile, contract: r.contract_no, cid: r.customer_ref, cuId: r.customer_id || '',
+      vehicle: live && live.choice && live.choice.contract === r.contract_no ? live.choice.vehicle : '' } };
+  const when = ch === 'email' ? r.email_at : r.wa_at;
+  if (!(await Modal.confirm(`${when ? 'Resend' : 'Send'} by ${ch === 'email' ? 'e-mail' : 'WhatsApp'}?`,
+    `${esc(titleName(r.customer_name))} · ${esc(r.plate)} · ${esc(r.location)}${when ? ` — last sent by ${ch === 'email' ? 'e-mail' : 'WhatsApp'} on ${esc(U.fmtTS(when))}${(ch === 'email' ? r.email_count : r.wa_count) > 1 ? ` (${ch === 'email' ? r.email_count : r.wa_count}×)` : ''}` : ''}.`, when ? 'Resend' : 'Send'))) return;
+  const saved = await send(m, ch === 'email' ? 'email' : 'wa', { noAsk: true, noRedraw: !S.msgs.length });
+  if (saved) { S.hist = null; loadHist(true); }
 }
 function pickDialog(m) {
   const L = m.m ? m.m.list : [];
@@ -384,20 +407,23 @@ async function moreMenu(m) {
       const sv = $('#pkNoteSave', md); if (sv) sv.onclick = async () => { try { const r = await API.call('tb_parking_note', { p_key: m.msg_key, p_note: $('#pkNote', md).value }); S.sent.set(m.msg_key, r); S.hist = null; Modal.close(); drawRes(); Toast.ok('Note saved'); } catch (err) { Toast.err(err.message); } };
     } });
 }
+const shortTS = v => { if (!v) return ''; const d = new Date(v); return `${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`; };
 async function loadHist(fresh) {
   const box = $('#pkHist', S.el); if (!box) return;
   if (!S.hist || fresh) { box.innerHTML = window.PCR.Skel ? `<div class="card">${window.PCR.Skel.table(8)}</div>` : ''; try { S.hist = await API.call('tb_parking_list', { p_limit: 500 }); } catch (e) { box.innerHTML = `<div class="card empty-state"><h3>History not available</h3><p>${esc(e.message)}</p></div>`; return; } }
   const t = new window.PCR.DataTable(box, { title: 'Parking messages sent', exportName: 'parking_messages', rowKey: r => r.id, pageSize: 50, search: true, canExport: true, sort: { key: 'last_at', dir: 'desc' },
     columns: [
-      { key: 'last_at', label: 'Last sent', type: 'date', dt: true, html: r => `<span class="nowrap">${esc(U.fmtTS(r.last_at))}</span>` },
+      { key: 'last_at', label: 'Last sent', type: 'date', dt: true, html: r => `<span class="nowrap" title="${esc(U.fmtTS(r.last_at))}">${esc(shortTS(r.last_at))}</span>` },
       { key: 'plate', label: 'Plate', html: r => `<span class="pk-plt">${esc(r.plate)}</span>` },
-      { key: 'location', label: 'Parking', html: r => `<b>${esc(r.location)}</b><span class="cell-sub">${esc(r.event_at ? nice(r.event_at) : r.pay_by ? 'pay before ' + nice(r.pay_by) : '')}</span>` },
+      { key: 'location', label: 'Parking', html: r => `<b>${esc(r.location)}</b><span class="cell-sub">${esc(r.event_at ? nice(r.event_at) : r.pay_by ? 'pay before ' + nice(r.pay_by) : '')}${r.link ? ` · <a href="${esc(r.link)}" target="_blank" rel="noopener">Parkin link</a>` : ''}</span>` },
       { key: 'amount', label: 'AED', align: 'right', numeric: true, html: r => r.amount == null ? '—' : esc(amt(r.amount)) },
-      { key: 'customer_name', label: 'Customer', html: r => `<b>${esc(titleName(r.customer_name))}</b><span class="cell-sub">${esc([r.contract_no ? 'Contract ' + r.contract_no : '', r.email, r.mobile ? '+' + r.mobile.replace(/\D/g, '') : ''].filter(Boolean).join(' · '))}</span>` },
-      { key: 'email_at', label: 'E-mail', html: r => r.email_at ? `${esc(U.fmtTS(r.email_at))}<span class="cell-sub">${esc(r.email_by || '')}${r.email_count > 1 ? ` · ${r.email_count}×` : ''}</span>` : '<span class="muted">—</span>' },
-      { key: 'wa_at', label: 'WhatsApp', html: r => r.wa_at ? `${esc(U.fmtTS(r.wa_at))}<span class="cell-sub">${esc(r.wa_by || '')}${r.wa_count > 1 ? ` · ${r.wa_count}×` : ''}</span>` : '<span class="muted">—</span>' },
-      { key: 'note', label: 'Note', html: r => esc(r.note || '') },
-      { key: 'link', label: '', html: r => r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">Parkin</a>` : '' }] });
+      { key: 'customer_name', label: 'Customer', html: r => `<b>${esc(titleName(r.customer_name))}</b><span class="cell-sub pk-hcust">${esc([r.contract_no ? 'Contract ' + r.contract_no : '', r.email, r.mobile ? '+' + r.mobile.replace(/\D/g, '') : ''].filter(Boolean).join(' · '))}</span>` },
+      { key: 'email_at', label: 'E-mail', html: r => r.email_at ? `<span class="nowrap" title="${esc(U.fmtTS(r.email_at))}">${esc(shortTS(r.email_at))}</span><span class="cell-sub">${esc(r.email_by || '')}${r.email_count > 1 ? ` · ${r.email_count}×` : ''}</span>` : '<span class="muted">—</span>' },
+      { key: 'wa_at', label: 'WhatsApp', html: r => r.wa_at ? `<span class="nowrap" title="${esc(U.fmtTS(r.wa_at))}">${esc(shortTS(r.wa_at))}</span><span class="cell-sub">${esc(r.wa_by || '')}${r.wa_count > 1 ? ` · ${r.wa_count}×` : ''}</span>` : '<span class="muted">—</span>' },
+      { key: 'note', label: 'Note', html: r => r.note ? `<span class="pk-hnote">${esc(r.note)}</span>` : '' },
+      { key: 'resend', label: 'Resend', sortable: false, export: false, html: r => `<span class="pk-resend">
+        <button type="button" class="icon-btn sm" data-ph="email" data-id="${esc(r.id)}" aria-label="Resend by e-mail" ${/@/.test(r.email || '') ? `title="${r.email_at ? 'Resend' : 'Send'} by e-mail to ${esc(r.email)}"` : 'disabled title="No e-mail address"'}>${icon('mail')}</button>
+        <button type="button" class="icon-btn sm pk-wa" data-ph="wa" data-id="${esc(r.id)}" aria-label="Resend by WhatsApp" ${waNo(r.mobile).length >= 9 ? `title="${r.wa_at ? 'Resend' : 'Send'} by WhatsApp to +${esc(waNo(r.mobile))}"` : 'disabled title="No mobile number"'}>${icon('whatsapp')}</button></span>` }] });
   t.setRows(S.hist || []);
 }
 async function onClick(e) {
@@ -407,6 +433,7 @@ async function onClick(e) {
   if (e.target.closest('#pkClear')) { $('#pkText', el).value = ''; S.msgs = []; $('#pkRes', el).innerHTML = ''; return; }
   const f = e.target.closest('[data-pf]'); if (f) { S.filter = f.dataset.pf; drawRes(); return; }
   if (e.target.closest('[data-pall]')) return emailAll();
+  const h = e.target.closest('[data-ph]'); if (h) { try { await resend(h.dataset.id, h.dataset.ph); } catch (err) { Toast.err(err.message); } return; }
   const a = e.target.closest('[data-pa]'); if (!a) return;
   const m = S.msgs[+a.closest('[data-i]').dataset.i]; if (!m) return;
   const k = a.dataset.pa;

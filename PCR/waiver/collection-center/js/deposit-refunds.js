@@ -1014,6 +1014,7 @@ export function createDepositRefunds(app) {
   ${o.intro ? `<div style="font-size:14px;line-height:21px;margin-top:12px;">${esc(o.intro)}</div>` : ''}
   <div style="font-size:22px;line-height:28px;font-weight:600;margin-top:18px;">${esc(o.title)}</div>
   ${o.amount != null ? `<div class="pcr-amt" style="font-size:34px;line-height:42px;font-weight:600;color:${o.amountTone === 'red' ? red : ink};margin-top:6px;">AED ${esc(o.amount)}</div>` : ''}
+  ${o.big ? `<div class="pcr-amt" style="font-size:34px;line-height:42px;font-weight:600;color:${ink};margin-top:6px;letter-spacing:.5px;">${esc(o.big)}</div>` : ''}
   ${o.sub ? `<div style="font-size:13px;color:${soft};margin-top:4px;">${o.sub}</div>` : ''}
   ${o.chip ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:12px;"><tr><td style="${F}border:1px solid ${line};border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;color:${ink};">${esc(o.chip)}</td></tr></table>` : ''}
 </td></tr>
@@ -1392,10 +1393,10 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   // ---- the e-mails / WhatsApp to the customer (same layout as the refund e-mail) ----
   function requestMail(r, kind, url, expires) {
     const name = String(r.customer_name || '').toUpperCase(), l4 = last4Of(r.card_no), until = expires ? new Date(expires).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
-    const dedTotal = num(r.deductions_total), deposit = num(r.deposit_amount);
     if (kind === 'bank') {
-      const html = mailHtml({ name: titleCase(r.customer_name), intro: 'Please note that your security deposit is due for a refund.',
-        title: 'Your deposit refund', amount: money(r.refund_amount), sub: `Security deposit of rental contract <b>${esc(r.contract_no)}</b>${dedTotal > 0 ? ` · after charges of AED ${esc(money(dedTotal))}` : ''}`, chip: r.vehicle || '',
+      // no deposit / charges / refund amounts at this point (the user's wording, 17 Dec)
+      const html = mailHtml({ name: titleCase(r.customer_name), intro: 'Please note that',
+        title: 'Your deposit is due for a refund and we need your bank account details.', sub: `Security deposit of rental contract <b>${esc(r.contract_no)}</b>`, chip: r.vehicle || '',
         boxTitle: 'Bank details we need — UAE bank account only', rows: [
           { k: 'Account holder name', v: '<span style="color:#5B6476;">as on your bank statement</span>' },
           { k: 'Bank name', v: '<span style="color:#5B6476;">e.g. Emirates NBD, ADCB, FAB…</span>' },
@@ -1406,19 +1407,17 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
         note: 'Refund amount will be transferred including the bank charges. It will be processed within 02–03 working days after the complete details are received.',
         ask: 'Please let us know if you need anything else or have any question.' });
       return { subject: `Deposit Refund · Bank Details Required******Cno${r.contract_no} ${name}`, html,
-        wa: [`Dear ${titleCase(String(r.customer_name || '').split(' ')[0]) || 'Customer'},`, '', 'Hope you are doing well.', '', `Please note that your security deposit for rental contract *${r.contract_no}* is due for a refund: *AED ${money(r.refund_amount)}*.`, '',
+        wa: [`Dear ${titleCase(String(r.customer_name || '').split(' ')[0]) || 'Customer'},`, '', 'Hope you are doing well.', '', `Please note that your security deposit for rental contract *${r.contract_no}* is due for a refund and we need your bank account details.`, '',
           'To send it by bank transfer, kindly share your *UAE bank account* details through this secure link:', url, '', 'Account holder name · Bank name · IBAN (UAE only) · Account number', '',
           'It will be processed within 02–03 working days after the complete details are received. The refund amount will be transferred including the bank charges.', '', `${settings().signature} – ${settings().from_name}`].join('\n') };
     }
     const rows = [{ k: 'Rental contract no.', v: esc(r.contract_no) }];
     if (r.vehicle) rows.push({ k: 'Vehicle', v: esc(r.vehicle) });
     if (r.open_date || r.close_date) rows.push({ k: 'Rental period', v: `${esc(dmy(r.open_date) || '—')} – ${esc(dmy(r.close_date) || '—')}` });
-    rows.push({ k: 'Security deposit', v: `AED ${esc(money(deposit))}` });
-    if (dedTotal > 0) rows.push({ k: 'Charges deducted', v: `AED ${esc(money(dedTotal))}` });
-    rows.push({ k: '<b>Refund amount</b>', v: `<b>AED ${esc(money(r.refund_amount))}</b>` });
     rows.push({ k: 'Refund to', v: l4 ? `Card ending ${esc(l4)}` : 'The card used for the deposit', last: true });
     const html = mailHtml({ name: titleCase(r.customer_name), intro: 'Please note that your security deposit is due for a refund.',
-      title: 'Your deposit refund', amount: money(r.refund_amount), sub: l4 ? `Can be refunded to your card ending <b>${esc(l4)}</b>` : 'Can be refunded to the card used for the deposit', chip: r.vehicle || '',
+      title: l4 ? 'Can be refunded to your card' : 'Can be refunded to the card used for the deposit', big: l4 ? `XXXX-${l4}` : '',
+      sub: `Security deposit of rental contract <b>${esc(r.contract_no)}</b>`, chip: r.vehicle || '',
       boxTitle: 'Premium Car Rentals · Security deposit', rows,
       paras: [`Kindly *confirm* so we can proceed with the refund to your card${l4 ? ` ending ${l4}` : ''}.`,
         'Alternatively, if you plan to rent with us again, you may *keep the deposit* on your account and we will use it for your next rental. You can also ask for the refund to a UAE bank account instead.'],
@@ -1426,7 +1425,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
       ask: 'You can also simply reply to this email with your choice. Please let us know if you need anything else or have any question.' });
     return { subject: `Deposit Refund · Your Confirmation Needed******Cno${r.contract_no} ${name}`, html,
       wa: [`Dear ${titleCase(String(r.customer_name || '').split(' ')[0]) || 'Customer'},`, '', 'Hope you are doing well.', '',
-        `Please note that your security deposit for rental contract *${r.contract_no}* is due for a refund: *AED ${money(r.refund_amount)}*. It can be refunded to your card${l4 ? ` ending *${l4}*` : ''}.`, '',
+        `Please note that your security deposit for rental contract *${r.contract_no}* is due for a refund. It can be refunded to your card${l4 ? ` ending *${l4}*` : ''}.`, '',
         'Kindly confirm so we can proceed — or, if you plan to rent with us again, you may keep the deposit for your next rental:', url, '',
         'You can also simply reply to this message with your choice.', '', `${settings().signature} – ${settings().from_name}`].join('\n') };
   }

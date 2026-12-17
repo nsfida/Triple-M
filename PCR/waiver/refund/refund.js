@@ -56,8 +56,6 @@ async function start() {
   const card = d.card_last4 ? `card ending ${d.card_last4}` : 'the card you paid with';
   const head = `<h1>Dear ${esc(d.first || 'Customer')},</h1>
     <p>Your security deposit for rental contract <b>${esc(d.contract_no)}</b>${d.vehicle ? ` (${esc(d.vehicle)})` : ''} is due for a refund.</p>
-    <div class="rf-sum"><small>Amount to be refunded</small><b>AED ${money(d.refund)}</b>
-      ${Number(d.deposit) !== Number(d.refund) ? `<table><tr><td>Security deposit</td><td>AED ${money(d.deposit)}</td></tr><tr><td>Charges deducted</td><td>AED ${money(Number(d.deposit) - Number(d.refund))}</td></tr></table>` : ''}</div>
     ${d.answered ? `<div class="pay-note green">We already received your answer${d.answer && d.answer.choice === 'bank' ? ` (account of ${esc(d.answer.holder)}, IBAN ending ${esc(d.answer.iban_last4)})` : d.answer && d.answer.choice === 'keep' ? ' (keep the deposit for the next rental)' : d.answer ? ` (refund to the ${esc(card)})` : ''}. You can change it below until we process it.</div>` : ''}
     <p class="up-muted">This secure page works until ${esc(fmtD(d.expires_at))}.</p>`;
   if (d.kind === 'bank') {
@@ -102,9 +100,9 @@ function bind(d, choice) {
     btn.disabled = true; const t = btn.textContent; btn.innerHTML = '<span class="up-spin"></span> Sending securely…';
     try {
       await call('pub_refund_answer', { p_key: key, p_data: data });
-      done('Thank you!', choice === 'keep' ? `We will keep your deposit of AED ${money(d.refund)} on your account for your next rental with us.`
-        : choice === 'card' ? `We will refund AED ${money(d.refund)} to your card${d.card_last4 ? ` ending ${d.card_last4}` : ''} and let you know once it is done.`
-        : `We have received your bank details. The refund of AED ${money(d.refund)} will be processed within 2–3 working days and we will let you know once it is sent.`);
+      done('Thank you!', choice === 'keep' ? 'We will keep your deposit on your account for your next rental with us.'
+        : choice === 'card' ? `We will refund your deposit to your card${d.card_last4 ? ` ending ${d.card_last4}` : ''} and let you know once it is done.`
+        : `We have received your bank details. Your refund will be processed within 2–3 working days and we will let you know once it is sent.`);
     } catch (e) { err(e.message); btn.disabled = false; btn.textContent = t; }
   };
 }
