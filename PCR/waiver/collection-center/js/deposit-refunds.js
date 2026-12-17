@@ -250,6 +250,7 @@ export function createDepositRefunds(app) {
           ${can.edit ? `<button type="button" class="sp-btn" data-rf="bankfile">⬇ Bank refund file <i class="dpr-badge">${rows.filter(r => r.stage === 'approved' && refundHow(r) === 'card').length}</i></button>
           <button type="button" class="sp-btn" data-rf="linkfile" title="The payment-link provider's refund form (Magnati), filled in">⬇ Link refund file <i class="dpr-badge">${rows.filter(r => r.stage === 'approved' && refundHow(r) === 'link').length}</i></button>
           <button type="button" class="sp-btn" data-rf="match">⇄ Match bank refunds</button>` : ''}
+          <button type="button" class="sp-btn dpr-bell ${inbox.new ? 'has' : ''}" data-rf="inbox" title="Customer answers: bank details and refund / keep confirmations">${BELL}${inbox.new ? `<i class="dpr-badge">${inbox.new}</i>` : ''}</button>
           <button type="button" class="sp-btn" data-rf="helper" title="Outlook helper and settings">⚙ Email &amp; settings</button>
         </div>
       </div>
@@ -598,6 +599,7 @@ export function createDepositRefunds(app) {
           ${cu ? '' : `<label class="sp-field"><span>Customers Base ID</span><input id="rfCuId" type="number" placeholder="optional" value="${esc(r.customer_id || '')}"></label>`}
         </div>
       </section>
+      ${refundToHtml(r)}
 
       ${r.stage === 'owes' || (r.owe && r.owe.mails.length) ? `<section class="dpr-sec dpr-owe"><h4>Balance messages <small>deductions more than AED ${money(bigLimit())}</small></h4>
         <div class="dpr-owe-sum"><span>Charges <b>AED ${money(r.ded_total)}</b></span><span>Deposit <b>AED ${money(r.deposit_amount)}</b></span><span>${r.owed > 0 ? `Customer owes <b class="dpr-neg">AED ${money(r.owed)}</b>` : `Refund <b>AED ${money(Math.max(num(r.deposit_amount) - r.ded_total, 0))}</b>`}</span></div>
@@ -621,6 +623,7 @@ export function createDepositRefunds(app) {
       <section class="dpr-sec"><h4>History</h4><div id="rfHistory" class="dpr-history">${(window.PCR && PCR.Skel) ? PCR.Skel.lines([14, 14, 14]) : '<span class="dpr-muted">Loading…</span>'}</div></section>`;
     paintDeductions(r, editable);
     bindRefund(r, editable, pays, bank);
+    bindRefundTo(r);
     const canNotify = ['refunded', 'done'].includes(r.stage) || r.refunded_at;
     panelFoot.innerHTML = `
       ${can.edit && !['cancelled', 'done'].includes(r.stage) ? `<div class="dpr-more dd dd-left" data-dd><button type="button" class="sp-btn" data-rf="moremenu">More ▾</button><div class="dd-menu">
@@ -802,7 +805,7 @@ export function createDepositRefunds(app) {
     const amount = how === 'card' || !amtIn ? Number(r.refund_amount) : Number(amtIn.value);
     if (!(amount >= 0)) { app.showToast('Enter the amount refunded.', true); focusSec('#rfRefAmt'); return; }
     try {
-      const saved = await save(r.id, { status: 'refunded', refunded_at: date, refund_auth: rd.refund_auth || '', refund_arn: rd.refund_arn || '', refund_card: how === 'card' ? r.card_no : '', refund_details: rd,
+      const saved = await save(r.id, { status: 'refunded', refunded_at: date, refund_auth: rd.refund_auth || '', refund_arn: rd.refund_arn || '', refund_card: how === 'card' ? r.card_no : '', refund_details: { ...keepAccount(r, how), ...rd },
         refund_amount_bank: Math.round(amount * 100) / 100, refund_source: 'manual' }, 'refunded', `Marked refunded on ${dmy(date)} · ${HOW[how] || how} · AED ${money(amount)}${rd.transfer_ref ? ' · ref ' + rd.transfer_ref : ''}${rd.link_ref ? ' · ref ' + rd.link_ref : ''}${rd.voucher_no ? ' · voucher ' + rd.voucher_no : ''}`);
       app.showToast('Marked as refunded — now tell the customer.'); renderRefund(saved); loadHistory(r.id); render();
     } catch (e) { app.showToast(e.message, true); }
@@ -1010,7 +1013,7 @@ export function createDepositRefunds(app) {
   <div style="font-size:14px;line-height:21px;">Dear ${esc(o.name || 'Customer')},<br>Hope you are doing well.</div>
   ${o.intro ? `<div style="font-size:14px;line-height:21px;margin-top:12px;">${esc(o.intro)}</div>` : ''}
   <div style="font-size:22px;line-height:28px;font-weight:600;margin-top:18px;">${esc(o.title)}</div>
-  <div class="pcr-amt" style="font-size:34px;line-height:42px;font-weight:600;color:${o.amountTone === 'red' ? red : ink};margin-top:6px;">AED ${esc(o.amount)}</div>
+  ${o.amount != null ? `<div class="pcr-amt" style="font-size:34px;line-height:42px;font-weight:600;color:${o.amountTone === 'red' ? red : ink};margin-top:6px;">AED ${esc(o.amount)}</div>` : ''}
   ${o.sub ? `<div style="font-size:13px;color:${soft};margin-top:4px;">${o.sub}</div>` : ''}
   ${o.chip ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:12px;"><tr><td style="${F}border:1px solid ${line};border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;color:${ink};">${esc(o.chip)}</td></tr></table>` : ''}
 </td></tr>
@@ -1020,6 +1023,12 @@ export function createDepositRefunds(app) {
     <tr><td style="padding:6px 16px 10px 16px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rowsHtml}</table></td></tr>
   </table>
 </td></tr>
+${o.button && o.button.url ? `<tr><td class="pcr-pad" align="center" style="padding:22px 34px 0 34px;">
+  <!-- one plain link styled as a button (Outlook desktop / web / mobile, Gmail, Apple Mail) -->
+  <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center"><tr><td align="center" bgcolor="#D7141A" style="background:#D7141A;border-radius:9px;mso-padding-alt:13px 34px;">
+    <a href="${esc(o.button.url)}" target="_blank" style="${F}display:inline-block;padding:13px 34px;font-size:15px;font-weight:700;line-height:20px;color:#ffffff;text-decoration:none;border-radius:9px;">${esc(o.button.label)}</a></td></tr></table>
+  ${o.button.note ? `<div style="${F}font-size:11px;color:${soft};margin-top:8px;">🔒 ${esc(o.button.note)}</div>` : ''}</td></tr>` : ''}
+${(o.paras || []).filter(Boolean).map(t => `<tr><td class="pcr-pad" style="${F}padding:16px 34px 0 34px;font-size:13.5px;line-height:20px;color:${ink};">${esc(t).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</td></tr>`).join('')}
 ${note ? `<tr><td class="pcr-pad" style="${F}padding:20px 34px 0 34px;font-size:13px;line-height:20px;color:${ink};"><b>Note:</b> ${noteHtml}</td></tr>` : ''}
 ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="${F}background:#F5F7FB;border-radius:10px;padding:12px 14px;font-size:13px;line-height:19px;color:${ink};">
@@ -1300,6 +1309,203 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     catch (e) { app.showToast(e.message, true); }
   }
 
+
+  // ==== v98: refund to card / UAE bank account, customer requests (secure page refund/#k=…), customer answers inbox ====
+  const BELL = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="vertical-align:-3px"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  let inbox = { new: 0, items: [] }, inboxTimer = null, reqCache = new Map();
+  const ibanOk = v => { const s = String(v || '').toUpperCase().replace(/\s/g, ''); if (!/^AE\d{21}$/.test(s)) return false; const t = s.slice(4) + '1014' + s.slice(2, 4); let x = 0; for (const ch of t) x = (x * 10 + Number(ch)) % 97; return x === 1; };
+  const ibanFmt = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/(.{4})(?=.)/g, '$1 ');
+  const keepAccount = (r, how) => { const rd = r.refund_details || {}; if (how !== 'bank') return {}; const o = {}; ['beneficiary', 'bank_name', 'iban', 'account_no', 'details_from', 'details_at'].forEach(k => { if (rd[k]) o[k] = rd[k]; }); return o; };
+  const REQ_KIND = { bank: 'Bank details request', confirm: 'Refund or keep — confirmation' };
+  const reqState = q => q.status === 'answered' ? ['green', 'Answered'] : q.status === 'applied' ? ['teal', 'Applied'] : q.status === 'dismissed' ? ['slate', 'Set aside'] : q.status === 'closed' ? ['slate', 'Replaced'] : q.status === 'expired' || !q.open ? ['rose', 'Expired'] : ['amber', q.sent_at ? 'Waiting for the customer' : 'Not sent yet'];
+  const answerText = (q, r) => { const a = q.answer || {}; if (a.choice === 'keep') return 'Keep the deposit for the next rental'; if (a.choice === 'card') return `Refund to the card${last4Of(r && r.card_no) ? ' ending ' + last4Of(r.card_no) : ''}`;
+    return a.iban ? `${a.holder} · ${a.bank} · IBAN ${ibanFmt(a.iban)}${a.account ? ' · Acc. ' + a.account : ''}` : ''; };
+  function refundToHtml(r) {
+    if (r.refunded_at || ['refunded', 'done', 'cancelled'].includes(r.stage) || r.status === 'no_refund') return '';
+    const rd = r.refund_details || {}, how = refundHow(r), l4 = last4Of(r.card_no), ed = can.edit;
+    const acct = rd.iban ? `<div class="dpr-acct"><span class="dpr-chip ${rd.details_from === 'customer' ? 'green' : 'blue'}">${rd.details_from === 'customer' ? 'From the customer' : 'Entered by the team'}${rd.details_at ? ' · ' + esc(dmy(String(rd.details_at).slice(0, 10))) : ''}</span>
+        <dl><dt>Account holder</dt><dd>${esc(rd.beneficiary || '—')}</dd><dt>Bank</dt><dd>${esc(rd.bank_name || '—')}</dd><dt>IBAN</dt><dd class="dpr-mono">${esc(ibanFmt(rd.iban))}${ibanOk(rd.iban) ? ' <span class="dpr-ok">✓ UAE IBAN</span>' : ' <span class="dpr-neg">check</span>'}</dd><dt>Account no.</dt><dd class="dpr-mono">${esc(rd.account_no || '—')}</dd></dl>
+        ${ed ? '<button type="button" class="dpr-preset" data-to="editacct">Change</button>' : ''}</div>` : '';
+    return `<section class="dpr-sec" id="rfTo"><h4>Refund to <small>how the customer gets the deposit back</small></h4>
+      <div class="dpr-grid"><label class="sp-field"><span>Refund by</span><select id="rfToHow" ${ed ? '' : 'disabled'}>${[['card', `Same card${l4 ? ' ····' + l4 : ''}`], ['bank', 'Bank transfer (UAE account)'], ['cash', 'Cash'], ['link', 'Payment-link refund']].map(([v, l]) => `<option value="${v}" ${how === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        ${rd.confirmed_by_customer ? `<div class="dpr-help dpr-wide">✓ The customer confirmed the refund to the card on ${esc(dmy(String(rd.confirmed_by_customer).slice(0, 10)))}.</div>` : ''}</div>
+      <div data-tob ${how === 'bank' ? '' : 'hidden'}>
+        ${acct || `<div class="dpr-q"><b>Do you have the customer’s UAE bank details?</b><div class="dpr-qb"><button type="button" class="sp-btn" data-to="have" ${ed ? '' : 'disabled'}>Yes — enter them</button><button type="button" class="sp-btn" data-to="ask" ${ed ? '' : 'disabled'}>No — ask the customer</button></div></div>`}
+        <div data-topane="have" hidden><div class="dpr-grid">
+          <label class="sp-field dpr-wide"><span>Account holder name</span><input data-ta="beneficiary" maxlength="120" value="${esc(rd.beneficiary || '')}"></label>
+          <label class="sp-field"><span>Bank name</span><input data-ta="bank_name" maxlength="80" value="${esc(rd.bank_name || '')}"></label>
+          <label class="sp-field"><span>Account number</span><input data-ta="account_no" class="dpr-mono" maxlength="24" value="${esc(rd.account_no || '')}"></label>
+          <label class="sp-field dpr-wide"><span>IBAN <small>UAE only · AE + 21 digits</small></span><input data-ta="iban" class="dpr-mono" maxlength="29" placeholder="AE00 0000 0000 0000 0000 000" value="${esc(ibanFmt(rd.iban || ''))}"><small class="dpr-fieldmsg" data-ibanmsg></small></label>
+          <div class="dpr-wide"><button type="button" class="sp-btn sp-btn-primary" data-to="saveacct">Save bank details</button> <button type="button" class="sp-btn" data-to="cancelacct">Cancel</button></div></div></div>
+        <div data-topane="ask" hidden><p class="dpr-help">The customer gets a professional e-mail (or WhatsApp) with a <b>secure link</b> to enter the UAE bank account — or simply replies to the e-mail. The answer arrives in the 🔔 of Deposit refunds.</p>
+          <div class="dpr-qb"><button type="button" class="sp-btn sp-btn-primary" data-req="bank|email">✉ E-mail: request bank details</button><button type="button" class="sp-btn" data-req="bank|whatsapp">WhatsApp</button></div></div>
+      </div>
+      <details class="dpr-askfirst" ${(reqCache.get(r.id) || []).some(q => q.kind === 'confirm') ? 'open' : ''}><summary>Regular customer? Ask first: refund${l4 ? ` to card ····${l4}` : ''} — or keep the deposit for the next rental</summary>
+        <p class="dpr-help">Sends “your deposit is due for a refund … please confirm” with a secure link: refund to the card, refund to a UAE bank account, or keep the deposit for the next rental.</p>
+        <div class="dpr-qb"><button type="button" class="sp-btn" data-req="confirm|email" ${ed ? '' : 'disabled'}>✉ E-mail: ask to confirm</button><button type="button" class="sp-btn" data-req="confirm|whatsapp" ${ed ? '' : 'disabled'}>WhatsApp</button></div></details>
+      <div id="rfReqs" class="dpr-reqs">${reqCache.has(r.id) ? reqsHtml(r, reqCache.get(r.id)) : ''}</div>
+    </section>`;
+  }
+  function reqsHtml(r, list) {
+    if (!list || !list.length) return '';
+    return `<ul class="dpr-reqlist">${list.slice(0, 6).map(q => { const [tone, label] = reqState(q); return `<li><span class="dpr-chip ${tone}">${label}</span><b>${esc(REQ_KIND[q.kind])}</b>
+        <small>${q.sent_at ? `sent ${esc(new Date(q.sent_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))} by ${esc((q.sent_via || []).map(v => v === 'email' ? 'e-mail' : 'WhatsApp').join(' + '))}` : `made ${esc(new Date(q.created_at).toLocaleDateString('en-GB'))}`}${q.open ? ` · valid until ${esc(new Date(q.expires_at).toLocaleDateString('en-GB'))}` : ''}${q.handled_by ? ` · ${esc(q.status)} by ${esc(q.handled_by)}` : ''}</small>
+        ${q.answer ? `<div class="dpr-ans">${esc(answerText(q, r))}${q.answer.note ? `<i>“${esc(q.answer.note)}”</i>` : ''}<small>answered ${esc(new Date(q.answered_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}</small></div>` : ''}
+        ${q.status === 'answered' && can.edit ? `<span class="dpr-qb"><button type="button" class="sp-btn sp-btn-primary" data-apply="${q.id}">${q.answer.choice === 'keep' ? 'Apply: keep (on hold)' : 'Apply to this refund'}</button><button type="button" class="sp-btn" data-dismiss="${q.id}">Set aside</button></span>` : ''}</li>`; }).join('')}</ul>`;
+  }
+  async function loadReqs(r) {
+    try { const list = await app.call('cc_refund_requests', { p_refund: r.id }); reqCache.set(r.id, list || []); const box = panelBody.querySelector('#rfReqs'); if (box && currentId === r.id) box.innerHTML = reqsHtml(r, list); }
+    catch (e) { const box = panelBody.querySelector('#rfReqs'); if (box) box.innerHTML = /cc_refund_requests|Could not find/i.test(e.message) ? '<div class="dpr-warn">Customer requests need migrations/SQL_069.sql.</div>' : ''; }
+  }
+  function bindRefundTo(r) {
+    const sec = panelBody.querySelector('#rfTo'); if (!sec) return;
+    loadReqs(r);
+    const pane = k => { sec.querySelectorAll('[data-topane]').forEach(p => { p.hidden = p.dataset.topane !== k; }); };
+    const sel = sec.querySelector('#rfToHow');
+    sel?.addEventListener('change', async () => {
+      sec.querySelector('[data-tob]').hidden = sel.value !== 'bank';
+      try { const saved = await save(r.id, { refund_details: { ...(r.refund_details || {}), method: sel.value } }, 'updated', `Refund by: ${HOW[sel.value] || sel.value}`); r = saved; app.showToast(`Refund by ${HOW[sel.value] || sel.value}`); }
+      catch (e) { app.showToast(e.message, true); }
+    });
+    const ib = sec.querySelector('[data-ta="iban"]'), msg = sec.querySelector('[data-ibanmsg]');
+    const chk = () => { if (!ib) return; const v = ib.value.replace(/\s/g, ''); msg.textContent = !v ? '' : ibanOk(v) ? '✓ Valid UAE IBAN' : v.length >= 23 ? 'Not a valid UAE IBAN' : 'AE + 21 digits'; msg.className = 'dpr-fieldmsg ' + (ibanOk(v) ? 'ok' : v.length >= 23 ? 'bad' : ''); };
+    ib?.addEventListener('input', () => { ib.value = ibanFmt(ib.value).slice(0, 29); chk(); });
+    sec.addEventListener('click', async e => {
+      const t = e.target.closest('[data-to]')?.dataset.to;
+      if (t === 'have' || t === 'editacct') { pane('have'); const q = sec.querySelector('.dpr-q'); if (q) q.hidden = true; sec.querySelector('[data-ta="beneficiary"]').focus(); chk(); return; }
+      if (t === 'ask') { pane('ask'); return; }
+      if (t === 'cancelacct') { pane(''); const q = sec.querySelector('.dpr-q'); if (q) q.hidden = false; return; }
+      if (t === 'saveacct') {
+        const v = k => sec.querySelector(`[data-ta="${k}"]`).value.trim(), iban = v('iban').replace(/\s/g, '').toUpperCase();
+        if (v('beneficiary').length < 3) return app.showToast('Enter the account holder name.', true);
+        if (v('bank_name').length < 2) return app.showToast('Enter the bank name.', true);
+        if (!ibanOk(iban)) return app.showToast('Enter a valid UAE IBAN (AE + 21 digits).', true);
+        try { const saved = await save(r.id, { refund_details: { ...(r.refund_details || {}), method: 'bank', beneficiary: v('beneficiary').toUpperCase(), bank_name: v('bank_name'), iban, account_no: v('account_no').replace(/\D/g, ''), details_from: 'staff', details_at: new Date().toISOString().slice(0, 16).replace('T', ' ') } }, 'updated', `Bank account for the refund: ${v('beneficiary')} · ${v('bank_name')} · IBAN ****${iban.slice(-4)}`);
+          app.showToast('Bank details saved'); renderRefund(saved); loadHistory(r.id); render(); } catch (err) { app.showToast(err.message, true); }
+        return;
+      }
+      const rq = e.target.closest('[data-req]'); if (rq) { const [kind, via] = rq.dataset.req.split('|'); return sendRequest(byId(r.id) || r, kind, via); }
+      const ap = e.target.closest('[data-apply]'); if (ap) return applyAnswer(+ap.dataset.apply, 'apply');
+      const di = e.target.closest('[data-dismiss]'); if (di) return applyAnswer(+di.dataset.dismiss, 'dismiss');
+    });
+  }
+  // ---- the e-mails / WhatsApp to the customer (same layout as the refund e-mail) ----
+  function requestMail(r, kind, url, expires) {
+    const name = String(r.customer_name || '').toUpperCase(), l4 = last4Of(r.card_no), until = expires ? new Date(expires).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+    const dedTotal = num(r.deductions_total), deposit = num(r.deposit_amount);
+    if (kind === 'bank') {
+      const html = mailHtml({ name: titleCase(r.customer_name), intro: 'Please note that your security deposit is due for a refund.',
+        title: 'Your deposit refund', amount: money(r.refund_amount), sub: `Security deposit of rental contract <b>${esc(r.contract_no)}</b>${dedTotal > 0 ? ` · after charges of AED ${esc(money(dedTotal))}` : ''}`, chip: r.vehicle || '',
+        boxTitle: 'Bank details we need — UAE bank account only', rows: [
+          { k: 'Account holder name', v: '<span style="color:#5B6476;">as on your bank statement</span>' },
+          { k: 'Bank name', v: '<span style="color:#5B6476;">e.g. Emirates NBD, ADCB, FAB…</span>' },
+          { k: 'IBAN (<b style="color:#D7141A;">UAE only</b>)', v: '<span style="color:#5B6476;font-family:Consolas,Menlo,monospace;">AE00 0000 0000 0000 0000 000</span>' },
+          { k: 'Account number', v: '<span style="color:#5B6476;">your account number</span>', last: true }],
+        button: { url, label: 'Share my bank details securely', note: `Secure Premium Car Rentals page${until ? ` · link valid until ${until}` : ''}` },
+        paras: ['To send your refund by bank transfer, we kindly request you to provide the details of your *UAE bank account* above — by the secure button, or simply by replying to this email.'],
+        note: 'Refund amount will be transferred including the bank charges. It will be processed within 02–03 working days after the complete details are received.',
+        ask: 'Please let us know if you need anything else or have any question.' });
+      return { subject: `Deposit Refund · Bank Details Required******Cno${r.contract_no} ${name}`, html,
+        wa: [`Dear ${titleCase(String(r.customer_name || '').split(' ')[0]) || 'Customer'},`, '', 'Hope you are doing well.', '', `Please note that your security deposit for rental contract *${r.contract_no}* is due for a refund: *AED ${money(r.refund_amount)}*.`, '',
+          'To send it by bank transfer, kindly share your *UAE bank account* details through this secure link:', url, '', 'Account holder name · Bank name · IBAN (UAE only) · Account number', '',
+          'It will be processed within 02–03 working days after the complete details are received. The refund amount will be transferred including the bank charges.', '', `${settings().signature} – ${settings().from_name}`].join('\n') };
+    }
+    const rows = [{ k: 'Rental contract no.', v: esc(r.contract_no) }];
+    if (r.vehicle) rows.push({ k: 'Vehicle', v: esc(r.vehicle) });
+    if (r.open_date || r.close_date) rows.push({ k: 'Rental period', v: `${esc(dmy(r.open_date) || '—')} – ${esc(dmy(r.close_date) || '—')}` });
+    rows.push({ k: 'Security deposit', v: `AED ${esc(money(deposit))}` });
+    if (dedTotal > 0) rows.push({ k: 'Charges deducted', v: `AED ${esc(money(dedTotal))}` });
+    rows.push({ k: '<b>Refund amount</b>', v: `<b>AED ${esc(money(r.refund_amount))}</b>` });
+    rows.push({ k: 'Refund to', v: l4 ? `Card ending ${esc(l4)}` : 'The card used for the deposit', last: true });
+    const html = mailHtml({ name: titleCase(r.customer_name), intro: 'Please note that your security deposit is due for a refund.',
+      title: 'Your deposit refund', amount: money(r.refund_amount), sub: l4 ? `Can be refunded to your card ending <b>${esc(l4)}</b>` : 'Can be refunded to the card used for the deposit', chip: r.vehicle || '',
+      boxTitle: 'Premium Car Rentals · Security deposit', rows,
+      paras: [`Kindly *confirm* so we can proceed with the refund to your card${l4 ? ` ending ${l4}` : ''}.`,
+        'Alternatively, if you plan to rent with us again, you may *keep the deposit* on your account and we will use it for your next rental. You can also ask for the refund to a UAE bank account instead.'],
+      button: { url, label: 'Confirm: refund or keep my deposit', note: `Secure Premium Car Rentals page${until ? ` · link valid until ${until}` : ''}` },
+      ask: 'You can also simply reply to this email with your choice. Please let us know if you need anything else or have any question.' });
+    return { subject: `Deposit Refund · Your Confirmation Needed******Cno${r.contract_no} ${name}`, html,
+      wa: [`Dear ${titleCase(String(r.customer_name || '').split(' ')[0]) || 'Customer'},`, '', 'Hope you are doing well.', '',
+        `Please note that your security deposit for rental contract *${r.contract_no}* is due for a refund: *AED ${money(r.refund_amount)}*. It can be refunded to your card${l4 ? ` ending *${l4}*` : ''}.`, '',
+        'Kindly confirm so we can proceed — or, if you plan to rent with us again, you may keep the deposit for your next rental:', url, '',
+        'You can also simply reply to this message with your choice.', '', `${settings().signature} – ${settings().from_name}`].join('\n') };
+  }
+  async function openMail(name, eml) {
+    let opened = false;
+    try { const res = await fetch(`http://127.0.0.1:8765/open?name=${encodeURIComponent(name)}`, { method: 'POST', body: new Blob([eml], { type: 'message/rfc822' }) }); opened = res.ok; } catch (e) { opened = false; }
+    if (!opened) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([eml], { type: 'message/rfc822' })); a.download = `${name}.eml`; document.body.appendChild(a); a.click(); a.remove(); }
+    return opened;
+  }
+  async function sendRequest(r, kind, via) {
+    const to = (panelBody.querySelector('#rfEmail')?.value || '').trim() || r.c_email || r.email;
+    const mob = (panelBody.querySelector('#rfMobile')?.value || '').trim() || r.c_mobile || r.mobile;
+    if (via === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to || '')) { app.showToast('Enter the customer’s email address first (3 · Customer).', true); panelBody.querySelector('#rfEmail')?.focus(); return; }
+    if (via === 'whatsapp' && waNumber(mob).length < 9) { app.showToast('Enter the customer’s WhatsApp / mobile number first (3 · Customer).', true); panelBody.querySelector('#rfMobile')?.focus(); return; }
+    const open = (reqCache.get(r.id) || []).find(q => q.kind === kind && q.open && q.status === 'open');
+    if (open && !(await confirmBox('Send a new link?', `A ${REQ_KIND[kind].toLowerCase()} was already made${open.sent_at ? ` and sent on ${new Date(open.sent_at).toLocaleDateString('en-GB')}` : ''}. A new link replaces it (the old link stops working).`, 'Send a new link'))) return;
+    let q; try { q = await app.call('cc_refund_request_make', { p_refund: r.id, p_kind: kind, p_days: 14 }); } catch (e) { app.showToast(e.message, true); return; }
+    const url = new URL((window.PCR ? window.PCR.ROOT : '/') + 'refund/', location.href).href + '#k=' + q.key;
+    const m = requestMail(r, kind, url, q.expires_at);
+    let opened = false;
+    if (via === 'email') {
+      if (to !== r.c_email && can.edit) { try { await save(r.id, { email: to }); } catch (e) { /* keep going */ } }
+      opened = await openMail(`${kind === 'bank' ? 'Deposit Refund Bank Details' : 'Deposit Refund Confirmation'} Cno${r.contract_no} ${r.customer_name}`.slice(0, 80), await buildEml(r, to, { subject: m.subject, html: m.html }));
+      app.showToast(opened ? 'The email is open in Outlook — check it and press Send.' : 'The email was downloaded (.eml) — open it to send from Outlook.');
+    } else {
+      const w = window.open(`https://wa.me/${waNumber(mob)}?text=${encodeURIComponent(m.wa)}`, '_blank', 'noopener');
+      if (!w) app.showToast('Allow pop-ups for PRS — WhatsApp opens in a new tab.', true);
+    }
+    try { await app.call('cc_refund_request_sent', { p_request: q.id, p_via: via }); } catch (e) { /* the link works anyway */ }
+    await loadReqs(r); loadHistory(r.id);
+  }
+  async function applyAnswer(id, action) {
+    const it = inbox.items.find(x => x.id === id) || [...reqCache.values()].flat().find(x => x.id === id);
+    const r = it && it.refund ? byId(it.refund.id) || it.refund : byId(currentId);
+    if (action === 'apply' && it && it.answer && it.answer.choice === 'keep' && !(await confirmBox('Keep the deposit?', `The customer chose to keep the deposit of contract ${r ? r.contract_no : ''} for the next rental. The refund is put on hold with a note.`, 'Put on hold'))) return;
+    try {
+      const res = await app.call('cc_refund_request_apply', { p_request: id, p_action: action });
+      if (res.refund) replaceRow(res.refund);
+      app.showToast(action === 'apply' ? 'Applied to the refund' : 'Set aside');
+      await loadInbox(); render();
+      if (currentId && res.refund_id === currentId) { const fresh = byId(currentId); if (fresh) { renderRefund(fresh); loadHistory(currentId); } }
+      if (document.getElementById('rfInbox')) paintInbox();
+    } catch (e) { app.showToast(e.message, true); }
+  }
+  // ---- the 🔔: answers from customers ----
+  async function loadInbox() {
+    try { inbox = await app.call('cc_refund_inbox'); } catch (e) { inbox = { new: 0, items: [] }; }
+    const b = pane?.querySelector('[data-rf="inbox"]'); if (b) { b.classList.toggle('has', !!inbox.new); b.innerHTML = BELL + (inbox.new ? `<i class="dpr-badge">${inbox.new}</i>` : ''); }
+    if (document.getElementById('rfInbox')) paintInbox();
+  }
+  function startInboxPoll() { if (inboxTimer) return; inboxTimer = setInterval(() => { if (document.visibilityState === 'visible' && pane && !pane.classList.contains('hidden')) loadInbox(); }, 90000); }
+  function paintInbox() {
+    const box = document.getElementById('rfInbox'); if (!box) return;
+    const fresh = inbox.items.filter(x => x.status === 'answered'), old = inbox.items.filter(x => x.status !== 'answered');
+    const card = x => { const r = x.refund, a = x.answer || {};
+      return `<div class="dpr-ib ${x.status}"><div class="dpr-ib-h"><span class="dpr-chip ${a.choice === 'keep' ? 'amber' : a.choice === 'card' ? 'indigo' : 'green'}">${a.choice === 'keep' ? 'Keep deposit' : a.choice === 'card' ? 'Refund to card' : 'Bank details'}</span>
+          <b>${esc(titleCase(r.customer_name))}</b><span class="dpr-ib-cn">CN ${esc(r.contract_no)}</span><small>${esc(new Date(x.answered_at || x.created_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}</small></div>
+        <div class="dpr-ib-r">${esc(r.vehicle || '')}${r.vehicle ? ' · ' : ''}Deposit AED ${esc(money(r.deposit_amount))} · refund <b>AED ${esc(money(r.refund_amount))}</b>${r.email ? ' · ' + esc(r.email) : ''}${r.mobile ? ' · +' + esc(onlyDigits(r.mobile)) : ''}</div>
+        ${a.choice === 'bank' ? `<dl class="dpr-ib-acct"><dt>Account holder</dt><dd>${esc(a.holder)}</dd><dt>Bank</dt><dd>${esc(a.bank)}</dd><dt>IBAN</dt><dd class="dpr-mono">${esc(ibanFmt(a.iban))} ${ibanOk(a.iban) ? '<span class="dpr-ok">✓</span>' : ''}</dd><dt>Account no.</dt><dd class="dpr-mono">${esc(a.account || '—')}</dd></dl>`
+          : `<div class="dpr-ib-r">${esc(answerText(x, r))}</div>`}
+        ${a.note ? `<div class="dpr-ib-note">“${esc(a.note)}”</div>` : ''}
+        ${x.status === 'answered' ? `<div class="dpr-qb"><button type="button" class="sp-btn sp-btn-primary" data-ib-apply="${x.id}" ${can.edit ? '' : 'disabled'}>${a.choice === 'keep' ? 'Apply: keep (on hold)' : 'Apply to the refund'}</button><button type="button" class="sp-btn" data-ib-open="${r.id}">Open refund</button><button type="button" class="sp-btn" data-ib-dismiss="${x.id}" ${can.edit ? '' : 'disabled'}>Set aside</button></div>`
+          : `<div class="dpr-ib-r"><span class="dpr-chip ${x.status === 'applied' ? 'teal' : 'slate'}">${x.status === 'applied' ? 'Applied' : 'Set aside'}</span> by ${esc(x.handled_by || '')} · <a href="#" data-ib-open="${r.id}">open refund</a></div>`}</div>`; };
+    box.querySelector('.dpr-ib-list').innerHTML = (fresh.length ? fresh.map(card).join('') : '<p class="dpr-help">No new answer from customers.</p>') + (old.length ? `<h5>Handled in the last 14 days</h5>${old.map(card).join('')}` : '');
+  }
+  function openInbox() {
+    let box = document.getElementById('rfInbox');
+    if (box) { box.remove(); return; }
+    box = document.createElement('div'); box.id = 'rfInbox'; box.className = 'dpr-inbox';
+    box.innerHTML = `<div class="dpr-ib-top"><b>${BELL} Customer answers</b><small>Bank details and refund / keep confirmations sent from the secure page</small><button type="button" class="sp-btn" data-ib-close>✕</button></div><div class="dpr-ib-list"></div>`;
+    (document.querySelector('.cc-root.cc-workspace') || document.body).appendChild(box); paintInbox(); loadInbox();   // inside .cc-root: the refund styles apply
+    box.addEventListener('click', e => {
+      if (e.target.closest('[data-ib-close]')) { box.remove(); return; }
+      const ap = e.target.closest('[data-ib-apply]'); if (ap) return applyAnswer(+ap.dataset.ibApply, 'apply');
+      const di = e.target.closest('[data-ib-dismiss]'); if (di) return applyAnswer(+di.dataset.ibDismiss, 'dismiss');
+      const op = e.target.closest('[data-ib-open]'); if (op) { e.preventDefault(); box.remove(); open(+op.dataset.ibOpen); }
+    });
+  }
+
   // ---- events ----------------------------------------------------------------------------------
   pane?.addEventListener('click', event => {
     const st = event.target.closest('[data-stage]');
@@ -1309,6 +1515,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     if (a === 'linkfile') openBankFile(null, 'link');
     if (a === 'match') matchBank();
     if (a === 'helper') openHelper();
+    if (a === 'inbox') openInbox();
     if (a === 'retry') { pane.innerHTML = loadingSkel(); load(true); }
   });
   pane?.addEventListener('change', event => { if (event.target.id === 'rfFile' && event.target.files[0]) { importFile(event.target.files[0]); event.target.value = ''; } });
@@ -1331,13 +1538,13 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   panel?.addEventListener('close', () => { currentId = null; panelBody.onclick = null; panelBody.onchange = null; });
 
   return {
-    show() { render(); (loaded ? load(true) : loading || Promise.resolve()).then(() => { if (rows.length) reconcile(); }); },
+    show() { render(); (loaded ? load(true) : loading || Promise.resolve()).then(() => { if (rows.length) reconcile(); }); loadInbox(); startInboxPoll(); },
     // a report was imported / saved somewhere else: look again next time (and now, if the page is open)
     invalidate() { lastReconcile = 0; if (loaded && pane && !pane.classList.contains('hidden')) reconcile(true); },
     hide() {},
     refresh: () => load(true),
     open,
     // used by tests / other modules
-    _rows: () => rows, emailParts, buildEml, whatsappText, reconcile
+    _rows: () => rows, emailParts, buildEml, whatsappText, reconcile, requestMail, loadInbox
   };
 }

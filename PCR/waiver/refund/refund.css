@@ -1,0 +1,12 @@
+/* PRS · deposit refund page (public) — on top of ../pay/pay.css */
+.rf-sum { margin: 14px 0 4px; padding: 14px 16px; border-radius: 12px; background: #F5F7FB; display: grid; gap: 4px; }
+.rf-sum small { color: #5B6476; font-size: 12.5px; }
+.rf-sum b { font-size: 28px; line-height: 1.2; }
+.rf-sum table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13.5px; }
+.rf-sum td { padding: 6px 0; border-top: 1px solid #E3E7EF; }
+.rf-sum td:last-child { text-align: right; font-weight: 600; }
+.up-fields select { border: 1px solid #CBD2DE; border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 15px; color: #1F2A44; background: #fff; }
+.up-fields input.bad { border-color: #D7141A; background: #FFF6F6; }
+.rf-hint { font-size: 12px; color: #5B6476; }
+.rf-ok { font-size: 12px; color: #0F8A4B; font-weight: 600; }
+.rf-h { font-size: 16px; margin: 16px 0 0; }

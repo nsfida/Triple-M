@@ -67,3 +67,9 @@
 .pk-prev textarea { font-size: 12px; line-height: 1.45; }
 @media (max-width: 760px) { .pk-prev { grid-template-columns: 1fr; } }
 [data-theme="dark"] .pk-plt { border-color: #cbd5e1; }
+.pk-top > .pk-step { min-width: 0; }
+.pk-step > * { min-width: 0; }
+.pk-sh > div { min-width: 0; } .pk-sh small { display: block; overflow-wrap: anywhere; }
+.pk-drop { min-width: 0; overflow: hidden; }
+.pk-drop b { white-space: normal; overflow-wrap: anywhere; }
+.pk-drop em { flex: none; }
