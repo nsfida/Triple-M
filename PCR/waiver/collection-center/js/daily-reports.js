@@ -322,6 +322,7 @@ export function parseLinkReport(rows, fileName = '') {
     auth: columnIndex(header, 'Auth Id', 'Auth Code'),
     currency: columnIndex(header, 'Txn Ccy', 'Currency'),
     amount: columnIndex(header, 'Txn Amount', 'Amount'),
+    bill: columnIndex(header, 'Bill Amount'),
     commission: columnIndex(header, 'Comm Amount', 'Commission'),
     vat: columnIndex(header, 'VAT Amount', 'VAT'),
     net: columnIndex(header, 'Net Amount', 'Net'),
@@ -330,6 +331,7 @@ export function parseLinkReport(rows, fileName = '') {
     arn: columnIndex(header, 'ARN')
   };
   const txns = [];
+  const refunds = [];
   const problems = [];
   rows.slice(header.index + 1).forEach((row, offset) => {
     const date = toIsoDate(cleanCell(row[col.date]));
@@ -340,6 +342,22 @@ export function parseLinkReport(rows, fileName = '') {
     const cardNo = String(cleanCell(row[col.cardNo]) || '');
     const order = String(cleanCell(row[col.order]) || '');
     const orderRef = col.orderRef >= 0 ? String(cleanCell(row[col.orderRef]) || '') : '';
+    // v102: a REFUND row — "Voucher Nbr / RRN" is 0 and the Bill / Net Amount is negative (Txn Amount stays positive).
+    // Its date is the date of the ORIGINAL payment (as in the bank POS report). Refunds are listed apart: they are not
+    // payments of the day, never matched to Caryaati receipts, and they move the deposit refund to "Refunded".
+    const rrnRaw = String(cleanCell(row[col.rrn]) || '').trim();
+    const billCents = col.bill >= 0 ? toCents(cleanCell(row[col.bill])) : NaN;
+    const netRaw = col.net >= 0 ? toCents(cleanCell(row[col.net])) : NaN;
+    if (rrnRaw === '0' || (Number.isFinite(billCents) && billCents < 0) || (Number.isFinite(netRaw) && netRaw < 0 && cents > 0)) {
+      refunds.push({
+        source: 'link', refund: true, refundKind: 'refund', type: 'Payment-link refund',
+        row: header.index + offset + 2, date, originalDate: date,
+        cardType: String(cleanCell(row[col.cardType]) || ''), cardNo, last4: /(\d{4})\s*$/.exec(cardNo)?.[1] || '',
+        auth: String(cleanCell(row[col.auth]) || ''), arn: String(cleanCell(row[col.arn]) || ''),
+        cents: -Math.abs(cents), netCents: Number.isFinite(netRaw) ? netRaw : -Math.abs(cents), order, orderRef
+      });
+      return;
+    }
     txns.push({
       source: 'link',
       row: header.index + offset + 2,
@@ -359,8 +377,9 @@ export function parseLinkReport(rows, fileName = '') {
       arn: String(cleanCell(row[col.arn]) || '')
     });
   });
-  if (!txns.length) throw new Error('The payment-link report has no payments.');
-  return { kind: 'link', fileName, date: mostCommon(txns.map(txn => txn.date)), dates: [...new Set(txns.map(txn => txn.date))].sort(), txns, problems };
+  if (!txns.length && !refunds.length) throw new Error('The payment-link report has no payments.');
+  const dates = txns.length ? txns.map(txn => txn.date) : refunds.map(txn => txn.date);
+  return { kind: 'link', fileName, date: mostCommon(dates), dates: [...new Set(dates)].sort(), txns, refunds, problems };
 }
 
 // ---------------------------------------------------------------------------

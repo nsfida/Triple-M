@@ -13,7 +13,7 @@ if (!LinkBatch) return;
 const V = '?v=' + String(window.PCR.VERSION || '').replace(/^v/, '');
 
 const TOOLS = [
-  { id: 'parking', icon: 'car', page: true, need: u => window.PCR.Perms.can(u, 'cu.customers') || window.PCR.Perms.can(u, 'ra.agreements'), title: 'Parking Messages', desc: 'Parkin pay-later SMS → find the renter → e-mail / WhatsApp with the pay link (recorded, never sent twice)', keys: 'parking messages parkin sms paylater pay later city walk mall emirates damac rigga customer whatsapp email' },
+  { id: 'parking', icon: 'car', page: true, need: u => window.PCR.Perms.can(u, 'cu.customers') || window.PCR.Perms.can(u, 'ra.agreements'), title: 'Parking Messages', desc: 'Parkin pay-later SMS and Dubai Police “move your vehicle” messages → find the renter → e-mail / WhatsApp (recorded, never sent twice)', keys: 'parking messages parkin sms paylater pay later city walk mall emirates damac rigga customer whatsapp email' },
   { id: 'link', icon: 'link', title: 'Create Link', desc: 'Payment-link batch file for the provider — one or many customers at once', keys: 'create link payment link batch csv einvoice provider customer' },
   { id: 'pdf', icon: 'pdf', title: 'PDF Tools', desc: 'JPG → PDF and PDF → JPG, right here in the browser', keys: 'pdf tools jpg jpeg png image convert merge pages' }
 ];

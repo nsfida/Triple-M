@@ -32,14 +32,49 @@ const nowIso = () => { const d = new Date(new Date().toLocaleString('en-US', { t
 const P = {
   // "17/12/2026" + "00:41" → ISO; "21-12-2026 16:36:27" → ISO
   iso(d, t) { const m = /(\d{1,2})[/-](\d{1,2})[/-](\d{4})/.exec(d || ''); if (!m) return ''; const tm = /(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t || '') || [0, '00', '00', '00']; return `${m[3]}-${pad(m[2])}-${pad(m[1])}T${pad(tm[1])}:${tm[2]}:${tm[3] || '00'}`; },
+  // v102: Dubai Police "please move your vehicle (81457 Y DXB) which blocks other vehicles" — English and / or Arabic
+  POLICE_EN: /(?:(?:Hi|Hello|Dear\s+\S+)\s*,?\s*)?please\s+move\s+your\s+vehicle\s*\(([^)]{3,40})\)[\s\S]*?(?:others['’]?\s*time\s*\.?|(?=\n\s*\n)|$)/gi,
+  POLICE_AR: /(?:مرحب[اًا]+\s*,?\s*)?[^\n(]*?بتحريك\s+مركبتك\s*\(([^)]{3,40})\)[\s\S]*?(?:ا[لآ]?لآخرين|الاخرين|الآخرين)\s*\.?/g,
+  police(text) {
+    const spans = [];
+    for (const re of [P.POLICE_AR, P.POLICE_EN]) { re.lastIndex = 0; let m; while ((m = re.exec(text))) { if (!m[0]) { re.lastIndex++; continue; } spans.push({ a: m.index, b: m.index + m[0].length, plate: pk(m[1]) }); } }
+    spans.sort((x, y) => x.a - y.a);
+    // the Arabic and the English text of ONE message (same plate, next to each other) are one message
+    const msgs = [];
+    spans.forEach(sp => { const last = msgs[msgs.length - 1];
+      if (last && last.plate === sp.plate && sp.a - last.b <= 40 && last.parts < 2) { last.b = Math.max(last.b, sp.b); last.parts++; } else msgs.push({ ...sp, parts: 1 }); });
+    return msgs;
+  },
   split(text) {
-    const t = String(text || '').normalize('NFKC').replace(/\r/g, '');
+    let t = String(text || '').normalize('NFKC').replace(/\r/g, '');
+    const pol = P.police(t).map(sp => t.slice(sp.a, sp.b));
+    P.police(t).reverse().forEach(sp => { t = t.slice(0, sp.a) + '\n' + t.slice(sp.b); });   // the rest: Parkin messages
     const out = []; const re = /https?:\/\/(?:www\.)?parkin\.ae\/[^\s]+/gi; let last = 0, m;
     while ((m = re.exec(t))) { out.push(t.slice(last, m.index + m[0].length)); last = m.index + m[0].length; }
     const rest = t.slice(last).trim(); if (rest && /vehicle|مركبة/i.test(rest)) out.push(rest);   // a message without a link
-    return out.map(s => s.replace(/^\s*\d{1,3}\s*[.)]\s*$/gm, '').replace(/[\u200e\u200f\u202a-\u202e]/g, '').trim()).filter(Boolean);
+    return [...pol, ...out].map(s => s.replace(/^\s*\d{1,3}\s*[.)]\s*$/gm, '').replace(/[\u200e\u200f\u202a-\u202e]/g, '').trim()).filter(Boolean);
+  },
+  // "81457 Y DXB" / "Y 81457 DXB" / "DXB Y 81457" → code Y, number 81457, emirate DXB
+  plateOf(t) {
+    const tok = String(t || '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+    const EM = ['DXB', 'DUBAI', 'AUH', 'AD', 'SHJ', 'AJM', 'RAK', 'FUJ', 'UAQ'];
+    const number = tok.find(x => /^\d{1,6}$/.test(x)) || '', emirate = tok.find(x => EM.includes(x)) || '', code = tok.find(x => /^[A-Z]{1,3}$/.test(x) && !EM.includes(x)) || '';
+    return { code, number, emirate: emirate === 'DUBAI' ? 'DXB' : emirate };
+  },
+  readPolice(raw) {
+    const s = raw, x = { raw: s.trim(), warn: [], kind: 'police', link: '', zone: '', amount: null, duration: '', pay_by: '' };
+    const m = /move\s+your\s+vehicle\s*\(([^)]+)\)/i.exec(s) || /بتحريك\s+مركبتك\s*\(([^)]+)\)/.exec(s);
+    const pl = P.plateOf(m ? m[1] : '');
+    x.code = pl.code; x.number = pl.number; x.emirate = pl.emirate;
+    x.plate = [x.code, x.number].filter(Boolean).join(' '); x.key = pk(x.plate);
+    x.plateFull = [x.number, x.code, x.emirate].filter(Boolean).join(' ');
+    x.location = 'Dubai Police — move the vehicle';
+    x.event_at = nowIso(); x.received = true;   // the SMS has no time: it is about the car right now
+    if (!x.key) x.warn.push('plate not found'); if (x.emirate && x.emirate !== 'DXB') x.warn.push(`${x.emirate} plate`);
+    return x;
   },
   read(raw) {
+    if (/move\s+your\s+vehicle\s*\(|بتحريك\s+مركبتك/i.test(raw) && !/parkin\.ae/i.test(raw)) return P.readPolice(raw);
     const s = raw, en = s.replace(/\s+/g, ' '), x = { raw: s.trim(), warn: [] };
     const link = /https?:\/\/(?:www\.)?parkin\.ae\/[^\s]+/i.exec(s); x.link = link ? link[0].replace(/[).,]+$/, '') : '';
     let q = {}; try { q = Object.fromEntries(new URL(x.link).searchParams); } catch (e) { /* no link */ }
@@ -70,7 +105,8 @@ const P = {
     return x;
   },
   async keyOf(x) {
-    const base = [x.key, x.event_at || '', x.pay_by || '', x.zone, x.amount == null ? '' : x.amount].join('|');
+    // a police message: the same car on the same day is one message (pasted again → "Already sent")
+    const base = x.kind === 'police' ? [x.key, 'police', String(x.event_at || '').slice(0, 10)].join('|') : [x.key, x.event_at || '', x.pay_by || '', x.zone, x.amount == null ? '' : x.amount].join('|');
     const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(base));
     return 'PK-' + Array.from(new Uint8Array(h)).slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
   }
@@ -154,6 +190,7 @@ function candidates(msg, rows, prs, cust) {
 
 /* ---------------------------------------------------------------- the messages to the customer */
 function texts(m, c, sig) {
+  if (m.kind === 'police') return policeTexts(m, c, sig);
   const first = firstNames(c && c.name), when = m.event_at ? nice(m.event_at) : '', veh = c && c.vehicle ? `${m.plate} (${c.vehicle})` : m.plate;
   const lines = [
     `📍 Location: ${m.location}`,
@@ -188,6 +225,35 @@ function texts(m, c, sig) {
       sign: (sig && sig.mail) || { name: 'Accounts Department', title: 'Premium Car Rentals' } });
   }
   const text = wa.replace(/\*/g, '').replace(/[📍🕒⏱💳📅]\s?/gu, '');
+  return { wa, subject, html, text };
+}
+
+// v102: Dubai Police — "please move your vehicle, it blocks other vehicles"
+function policeTexts(m, c, sig) {
+  const first = firstNames(c && c.name), plate = m.plateFull || m.plate, veh = c && c.vehicle ? `${plate} (${c.vehicle})` : plate;
+  const wa = [`Dear ${first},`, '', '🚨 *Urgent — message from Dubai Police*', '',
+    `Dubai Police has informed us that your rental vehicle *${veh}*${c && c.contract ? ` (contract ${c.contract})` : ''} is blocking other vehicles.`, '',
+    '*Kindly move the vehicle immediately.*', '',
+    'Please also avoid parking this way in future. Dubai Police may issue a fine for obstructing traffic, and any such fine will be charged to your rental account as per the rental agreement terms.',
+    'If you have already moved the vehicle, thank you — please disregard this message.', '',
+    sig && sig.text ? sig.text : 'Kind regards,\nPremium Car Rentals'].join('\n');
+  const subject = `Urgent: please move your vehicle ✦ ${plate} ✦ Dubai Police`;
+  let html = '';
+  if (window.RaDocs && window.RaDocs.mailCard) {
+    html = window.RaDocs.mailCard({
+      first, title: 'Please move your vehicle now', amountNote: '*Urgent* — request from Dubai Police',
+      chip: [plate, c && c.vehicle].filter(Boolean).join(' · '),
+      intro: [`Dubai Police has informed us that your rental vehicle *${veh}* is parked in a way that is *blocking other vehicles*.`],
+      cards: [{ title: 'Dubai Police · vehicle blocking others', rows: [
+        ...(c && c.contract ? [['Rental contract no.', esc(c.contract)]] : []),
+        ['Vehicle', esc(veh)], ['Plate', esc(plate)], ['Request', 'Move the vehicle immediately'],
+        ['Message received', esc(nice(m.event_at))]] }],
+      paras: ['*Kindly move the vehicle immediately.*',
+        'Please also avoid parking this way in future: Dubai Police may issue a fine for obstructing traffic, and any such fine will be charged to your rental account as per the rental agreement terms.'],
+      note: 'If you have already moved the vehicle, thank you — please disregard this e-mail. Questions? Simply reply to this e-mail or call us.',
+      sign: (sig && sig.mail) || { name: 'Accounts Department', title: 'Premium Car Rentals' } });
+  }
+  const text = wa.replace(/\*/g, '').replace(/🚨\s?/gu, '');
   return { wa, subject, html, text };
 }
 
@@ -226,8 +292,8 @@ function render(el, user) {
       <div class="pk-top">
         <div class="card pk-step" id="pkXl"></div>
         <div class="card pk-step">
-          <div class="pk-sh"><span class="pk-n">2</span><div><b>Parkin messages</b><small>Paste one or many SMS from Parkin — or open a .txt file</small></div></div>
-          <textarea class="input pk-ta" id="pkText" placeholder="Paste the Parkin messages here (one or many, as they come — each one ends with its parkin.ae link)…"></textarea>
+          <div class="pk-sh"><span class="pk-n">2</span><div><b>Parkin &amp; Dubai Police messages</b><small>Paste one or many SMS (Parkin pay-later, Dubai Police “move your vehicle”) — or open a .txt file</small></div></div>
+          <textarea class="input pk-ta" id="pkText" placeholder="Paste the messages here, one or many, as they come: Parkin (each ends with its parkin.ae link) and Dubai Police “please move your vehicle (81457 Y DXB)…”"></textarea>
           <div class="pk-acts"><label class="btn btn-sm">${icon('upload')}Open .txt<input type="file" accept=".txt,text/plain" id="pkTxt" hidden></label>
             <button class="btn btn-sm ghost" id="pkClear">${icon('x')}Clear</button><span class="spacer"></span>
             <button class="btn btn-primary" id="pkRead">${icon('search')}Find the customers</button></div>
@@ -261,7 +327,7 @@ async function importXl(f) {
 }
 async function readMsgs() {
   const txt = $('#pkText', S.el).value;
-  const parts = P.split(txt); if (!parts.length) return Toast.warn('No Parkin message found', 'Paste the SMS text — each message has its parkin.ae link.');
+  const parts = P.split(txt); if (!parts.length) return Toast.warn('No Parkin or Dubai Police message found', 'Paste the SMS text — Parkin messages have their parkin.ae link; Dubai Police messages say “please move your vehicle (plate)”.');
   const msgs = parts.map(P.read);
   for (const m of msgs) m.msg_key = await P.keyOf(m);
   const seen = new Set(); msgs.forEach(m => { m.dup = seen.has(m.msg_key); seen.add(m.msg_key); });
@@ -305,10 +371,10 @@ function row(m, i) {
   const conf = !c ? '' : m.m.several ? `<span class="chip sm t-amber" title="Several contracts have this car — the exchange date is not in the Excel">${icon('alert')}Check — ${m.m.list.filter(x => x.role === 'now').length} contracts</span>` : c.src === 'prs' ? '<span class="chip sm t-green plain">PRS rental</span>' : '';
   return `<div class="pk-row ${st}" data-i="${i}">
     <div class="pk-msg">
-      <div class="pk-plate"><span class="pk-plt">${esc(m.plate || '—')}</span>${m.amount != null ? `<b>AED ${esc(amt(m.amount))}</b>` : '<small class="muted">amount on the link</small>'}</div>
-      <div class="pk-where"><b>${esc(m.location)}</b><small>${m.event_at ? esc(nice(m.event_at)) : ''}${m.duration ? ` · ${esc(m.duration)}` : ''}${m.pay_by ? `${m.event_at ? ' · ' : ''}pay before ${esc(nice(m.pay_by))}` : ''}</small>
+      <div class="pk-plate"><span class="pk-plt">${esc(m.plate || '—')}</span>${m.kind === 'police' ? `<span class="chip sm t-rose pk-pol">${icon('alert')}Dubai Police</span>` : m.amount != null ? `<b>AED ${esc(amt(m.amount))}</b>` : '<small class="muted">amount on the link</small>'}</div>
+      <div class="pk-where"><b>${esc(m.kind === 'police' ? 'Move the vehicle — it blocks other vehicles' : m.location)}</b><small>${m.kind === 'police' ? `${esc(m.plateFull || '')} · pasted ${esc(nice(m.event_at))} — the renter at this moment` : m.event_at ? esc(nice(m.event_at)) : ''}${m.duration ? ` · ${esc(m.duration)}` : ''}${m.pay_by ? `${m.event_at ? ' · ' : ''}pay before ${esc(nice(m.pay_by))}` : ''}</small>
         ${m.warn.length ? `<small class="pk-wtxt">${icon('alert')}${esc(m.warn.join(' · '))}</small>` : ''}
-        <span class="pk-tools"><a href="${esc(m.link)}" target="_blank" rel="noopener" title="Open the Parkin page">${icon('external')}Parkin link</a><button type="button" data-pa="raw">${icon('doc')}SMS</button></span></div>
+        <span class="pk-tools">${m.link ? `<a href="${esc(m.link)}" target="_blank" rel="noopener" title="Open the Parkin page">${icon('external')}Parkin link</a>` : ''}<button type="button" data-pa="raw">${icon('doc')}SMS</button></span></div>
     </div>
     <div class="pk-cust">${c ? `<b>${esc(titleName(c.name))}</b>${conf}
         <small>${c.contract ? `Contract ${esc(c.contract)}` : ''}${c.vehicle ? ` · ${esc(c.vehicle)}` : ''}${c.company ? ` · ${esc(c.company)}` : ''}</small>
@@ -365,7 +431,7 @@ async function emailAll() {
 async function resend(id, ch) {
   const r = (S.hist || []).find(x => String(x.id) === String(id)); if (!r) return;
   const live = S.msgs.find(x => x.msg_key === r.msg_key);   // the same message in today's import (has the vehicle name)
-  const m = { msg_key: r.msg_key, plate: r.plate, key: r.plate_key, location: r.location, event_at: r.event_at || '', pay_by: r.pay_by || '', amount: r.amount == null ? null : Number(r.amount),
+  const m = { msg_key: r.msg_key, plate: r.plate, key: r.plate_key, location: r.location, kind: /^Dubai Police/.test(r.location || '') ? 'police' : '', event_at: r.event_at || '', pay_by: r.pay_by || '', amount: r.amount == null ? null : Number(r.amount),
     duration: r.duration || '', link: r.link, raw: r.raw || '',
     choice: { name: r.customer_name, email: r.email, mobile: r.mobile, wa: r.mobile, contract: r.contract_no, cid: r.customer_ref, cuId: r.customer_id || '',
       vehicle: live && live.choice && live.choice.contract === r.contract_no ? live.choice.vehicle : '' } };

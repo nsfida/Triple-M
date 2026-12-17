@@ -1,7 +1,7 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=101';
+import { createDepositRefunds } from './deposit-refunds.js?v=102';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=101';
+import { setupReceiptImport } from './receipt-import.js?v=102';
 import { createRefundMessenger } from './refunds.js?v=38';
 import { createReports } from './reports.js?v=34';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
@@ -4531,6 +4531,22 @@ setupReceiptImport({
       try { depositRefunds.invalidate(); if (moved.length) depositRefunds.refresh(); } catch (_) { /* not ready */ }
       return res;
     } catch (error) { if (!/cc_bank_report_ingest|Could not find/i.test(error?.message || '')) showToast(`The bank report could not be stored for refunds: ${error.message}`, true); return null; }
+  },
+  // v102: refunds of the payment-link report — stored like bank POS refunds (pos_refund lines, type "Payment-link refund"),
+  // then the same automatic match moves the deposit refund of that card / payment to "Refunded"
+  ingestLinkRefunds: async report => {
+    try {
+      const list = report.refunds || [];
+      const res = await callApi('cc_bank_report_ingest', { p_report: { date: report.date, file: report.fileName || '',
+        txns: list.map(t => ({ date: t.originalDate || t.date, card: t.cardNo, type: 'Payment-link refund', auth: t.auth, arn: t.arn, cents: t.cents, voided: false, refund: true })) } });
+      const moved = res.refunded || [];
+      logImport({ kind: 'link_refunds', files: [report.fileName || ''], period_from: report.date, period_to: report.date,
+        counts: { refunds: list.length, stored: res.lines || 0, refunds_moved: moved.length }, details: { refunds: moved.map(r => r.contract_no) } });
+      showToast(moved.length ? `Payment-link report: ${list.length} refund${list.length === 1 ? '' : 's'} — ${moved.length} deposit refund${moved.length === 1 ? '' : 's'} moved to “Refunded”: ${moved.map(r => 'CN ' + r.contract_no).join(', ')}. Tell the customers from Refunds.`
+        : `Payment-link report: ${list.length} refund${list.length === 1 ? '' : 's'} kept for Refunds (no deposit refund matched automatically — see “Match bank refunds”).`);
+      try { depositRefunds.invalidate(); if (moved.length) depositRefunds.refresh(); } catch (_) { /* not ready */ }
+      return res;
+    } catch (error) { showToast(`The payment-link refunds could not be stored: ${error.message}`, true); return null; }
   },
   refunds: {
     cardPaymentsFor,

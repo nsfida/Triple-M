@@ -17,9 +17,9 @@
  */
 
 import { parseRtaReceiptPdf } from './rta-receipt-parser.js?v=recon-8';
-import { createCollectionsImport } from './collections-import.js?v=101';
+import { createCollectionsImport } from './collections-import.js?v=102';
 import { createRefundsImport } from './refunds.js?v=38';
-import { parseDelimitedText, isCaryaatiRows, parseCaryaati, isLinkReportRows, parseLinkReport, isBankPosPdf, parseBankPosPdf } from './daily-reports.js?v=recon-13';
+import { parseDelimitedText, isCaryaatiRows, parseCaryaati, isLinkReportRows, parseLinkReport, isBankPosPdf, parseBankPosPdf } from './daily-reports.js?v=recon-14';
 
 const PDFJS_URL = new URL('./vendor/pdfjs/pdf.min.js', import.meta.url).href;
 const PDFJS_WORKER_URL = new URL('./vendor/pdfjs/pdf.worker.min.js', import.meta.url).href;
@@ -417,6 +417,9 @@ export function setupReceiptImport(app) {
     // A bank report that only carries refunds can be used by someone who may post Expenses.
     if (!collectionsAllowed() && !(refundCount && rtaAllowed())) throw new Error('Your access does not include importing into Received.');
     if (report.kind === 'bank' && app.ingestBankReport) app.ingestBankReport(report);
+    // v102: refunds in the payment-link report (RRN 0, negative bill amount) → stored like bank refunds; the deposit
+    // refund of that card / payment moves to "Refunded" by itself
+    if (report.kind === 'link' && report.refunds?.length && app.ingestLinkRefunds) app.ingestLinkRefunds(report);
     if (refundCount && rtaAllowed()) refunds.setBank(report).then(() => { if (dialog.open) render(); });
     entry.kind = report.kind;
     const replaced = collections.addReport(report.kind, report);
@@ -428,7 +431,7 @@ export function setupReceiptImport(app) {
     }
     const count = report.kind === 'caryaati' ? `${report.vouchers.length} vouchers`
       : report.kind === 'bank' ? `${report.txns.length - refundCount} payments${refundCount ? ` + ${refundCount} refund${refundCount === 1 ? '' : 's'}` : ''}`
-        : `${report.txns.length} payments`;
+        : `${report.txns.length} payments${report.refunds?.length ? ` + ${report.refunds.length} refund${report.refunds.length === 1 ? '' : 's'}` : ''}`;
     entry.detail = `${KIND_LABEL[report.kind]} · ${dmyIso(report.date)} · ${count}`;
     entry.title = report.problems?.join('\n') || '';
     if (report.problems?.length) entry.detail += ' · ⚠ check';
@@ -480,7 +483,7 @@ export function setupReceiptImport(app) {
       }
       if (isLinkReportRows(rows)) {
         const report = parseLinkReport(rows, entry.name);
-        if (!report.txns.length) throw new Error('No payments found in this payment-link report.');
+        if (!report.txns.length && !report.refunds?.length) throw new Error('No payments found in this payment-link report.');
         addCollectionsReport(entry, report);
         return;
       }
