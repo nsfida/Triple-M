@@ -8,3 +8,62 @@
 .tb-tool { cursor: pointer; }
 .tb-more { display: flex; align-items: center; gap: 6px; justify-content: center; }
 .tb-more svg { width: 14px; height: 14px; }
+
+/* ---------------- Parking Messages (v97) ---------------- */
+.pk-wrap { max-width: 1280px; margin: 0 auto; padding: 4px 2px 32px; }
+.pk-tabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-xs); }
+.pk-tabs button { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 16px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pk-tabs button svg { width: 15px; height: 15px; } .pk-tabs button.on { background: var(--brand-soft); color: var(--brand); }
+[data-pp][hidden] { display: none; }
+.pk-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 12px; }
+@media (max-width: 980px) { .pk-top { grid-template-columns: 1fr; } }
+.pk-step { padding: 14px 16px; display: grid; gap: 10px; align-content: start; }
+.pk-sh { display: flex; align-items: center; gap: 10px; }
+.pk-sh b { display: block; font-size: 14px; } .pk-sh small { color: var(--muted); font-size: 12px; }
+.pk-n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 700; font-size: 13px; background: var(--brand-soft); color: var(--brand); }
+.pk-n.ok { background: #10b981; color: #fff; } .pk-n svg { width: 15px; height: 15px; }
+.pk-drop { display: flex; align-items: center; gap: 12px; padding: 14px; border: 2px dashed var(--border-2); border-radius: 14px; background: var(--surface-2); cursor: pointer; transition: border-color .15s, background .15s; }
+.pk-drop:hover, .pk-drop.over { border-color: var(--brand); background: var(--brand-soft); }
+.pk-drop > svg { width: 26px; height: 26px; color: var(--brand); flex: none; }
+.pk-drop span { flex: 1; min-width: 0; } .pk-drop b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pk-drop small { color: var(--muted); font-size: 12px; }
+.pk-drop em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--brand); white-space: nowrap; }
+.pk-warn { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--amber); } .pk-warn svg { width: 14px; height: 14px; flex: none; }
+.pk-ta { min-height: 132px; resize: vertical; font-size: 12.5px; line-height: 1.45; }
+.pk-acts { display: flex; align-items: center; gap: 8px; }
+.pk-res { margin-top: 12px; }
+.pk-resh { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.pk-resh .filter-chips { margin: 0; }
+.pk-list { display: grid; }
+.pk-empty { padding: 18px 16px; }
+.pk-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.35fr) minmax(130px, .6fr) auto; gap: 14px; align-items: start; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.pk-row:last-child { border-bottom: 0; }
+.pk-row.sent { background: color-mix(in srgb, #10b981 5%, transparent); } .pk-row.dup { opacity: .55; } .pk-row.none { background: color-mix(in srgb, #f43f5e 4%, transparent); }
+@media (max-width: 1100px) { .pk-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .pk-act { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .pk-row { grid-template-columns: 1fr; } }
+.pk-msg { display: flex; gap: 12px; min-width: 0; }
+.pk-plate { display: grid; justify-items: center; gap: 4px; flex: none; min-width: 86px; }
+.pk-plate b { font-size: 14px; }
+.pk-plt { display: inline-block; padding: 3px 8px; border: 2px solid #0f172a; border-radius: 6px; background: #fff; color: #0f172a; font-family: var(--mono); font-weight: 700; font-size: 13px; letter-spacing: .04em; white-space: nowrap; }
+.pk-where { display: grid; gap: 2px; min-width: 0; } .pk-where b { font-size: 13.5px; } .pk-where small { color: var(--muted); font-size: 12px; }
+.pk-wtxt { display: flex; align-items: center; gap: 4px; color: var(--amber) !important; } .pk-wtxt svg { width: 13px; height: 13px; }
+.pk-tools { display: flex; gap: 10px; margin-top: 2px; }
+.pk-tools a, .pk-tools button { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; background: none; color: var(--brand); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+.pk-tools svg { width: 12px; height: 12px; }
+.pk-cust { display: grid; gap: 2px; min-width: 0; justify-items: start; }
+.pk-cust b { font-size: 13.5px; } .pk-cust small { font-size: 12px; color: var(--text-2); }
+.pk-cust .chip { margin-left: 4px; }
+.pk-contact { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .pk-contact svg { width: 12px; height: 12px; color: var(--muted); }
+.pk-miss { color: var(--rose); font-size: 12px; }
+.pk-st { display: grid; gap: 4px; justify-items: start; } .pk-st small { font-size: 11.5px; color: var(--muted); }
+.pk-st .chip svg { width: 11px; height: 11px; }
+.pk-note { display: flex; gap: 4px; align-items: center; color: var(--text-2) !important; } .pk-note svg { width: 12px; height: 12px; }
+.pk-act { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.pk-wa { color: #128c7e; } .pk-wa svg { color: #25d366; }
+.pk-picks { display: grid; gap: 6px; margin-top: 8px; }
+.pk-pick { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pk-pick:hover { border-color: var(--brand); } .pk-pick.on { border-color: var(--brand); background: var(--brand-soft); }
+.pk-pick b { font-size: 13px; } .pk-pick small { font-size: 12px; color: var(--text-2); }
+.pk-prev { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .pk-prev > div { display: grid; gap: 6px; align-content: start; }
+.pk-prev textarea { font-size: 12px; line-height: 1.45; }
+@media (max-width: 760px) { .pk-prev { grid-template-columns: 1fr; } }
+[data-theme="dark"] .pk-plt { border-color: #cbd5e1; }

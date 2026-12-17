@@ -5,11 +5,13 @@
      #/            all tools
      #/link        Create Link (payment-link batch file)
      #/pdf         PDF Tools (JPG → PDF, PDF → JPG)
+     #/parking     Parking Messages (a page — tools/parking.js)
    ===================================================================== */
 (function () {
 'use strict';
 const { API, U, $, $$, icon, Toast, Modal, Shell, Theme, ROOT, Exporter } = window.PCR;
 const T = window.PCRTools;
+let TL = T.list;   // the tools this user can use
 const S = { me: null };
 
 const App = {
@@ -25,17 +27,18 @@ const App = {
     $('#app').hidden = false;
     await Shell.mount('tb', S.me);
     try { if (localStorage.getItem('dw_side') === 'collapsed') $('#app').classList.add('collapsed'); } catch (e) { /* */ }
+    TL = T.forUser(S.me);
     this.render(); this.bind(); this.route();
     this.hideBoot();
   },
   hideBoot() { const b = $('#boot'); if (!b) return; b.classList.add('out'); setTimeout(() => b.remove(), 350); },
   render() {
-    $('#tbCount').textContent = T.list.length;
-    $('#tbNav').innerHTML = T.list.map(t => `<a href="#/${t.id}" data-view="${t.id}">${icon(t.icon || 'wrench')}<span>${U.esc(t.title)}</span></a>`).join('');
+    $('#tbCount').textContent = TL.length;
+    $('#tbNav').innerHTML = TL.map(t => `<a href="#/${t.id}" data-view="${t.id}">${icon(t.icon || 'wrench')}<span>${U.esc(t.title)}</span></a>`).join('');
     $('#view-all').innerHTML = `<div class="tb-wrap">
         <div class="tb-intro">${icon('wrench')}<div><b>Quick utilities for the team</b><small>Everything runs in your browser · files never leave this computer unless you download them</small></div></div>
         <div class="hm-grid tb-grid" id="tbGrid">
-          ${T.list.map(t => `<a class="hm-app tb-tool" href="#/${t.id}" data-tool="${t.id}" data-keys="${U.esc(t.keys)}">
+          ${TL.map(t => `<a class="hm-app tb-tool" href="#/${t.id}" data-tool="${t.id}" data-keys="${U.esc(t.keys)}">
               <span class="hm-icon">${T.art(t.id)}</span><b>${U.esc(t.title)}</b><small>${U.esc(t.desc)}</small><span class="hm-open">Open ${icon('arrow-right')}</span></a>`).join('')}
         </div>
         <p class="tb-more muted small">${icon('info')}More tools will be added here.</p>
@@ -50,11 +53,13 @@ const App = {
   },
   route() {
     const id = location.hash.replace(/^#\/?/, '').split('/')[0];
-    const tool = T.list.find(t => t.id === id);
+    const tool = TL.find(t => t.id === id);
     $$('#nav a[data-view]').forEach(a => a.classList.toggle('active', a.dataset.view === (tool ? tool.id : 'all')));
     $('#pageTitle').textContent = tool ? tool.title : 'Tools Box';
     $('#pageSub').textContent = tool ? tool.desc : 'Quick utilities — open a tool to start';
     Shell.title(tool ? tool.title : 'Tools Box');
+    $('#view-all').classList.toggle('active', !tool || !tool.page); $('#view-tool').classList.toggle('active', !!(tool && tool.page));
+    if (tool && tool.page) { if (!$('#modalWrap').hidden && this.open) Modal.close(); this.open = null; if (this.paged !== tool.id) { this.paged = tool.id; T.page(tool.id, $('#view-tool'), S.me); } return; }
     if (!tool) { if (!$('#modalWrap').hidden && this.open) Modal.close(); return; }
     if (this.open === tool.id && !$('#modalWrap').hidden) return;
     this.open = tool.id;

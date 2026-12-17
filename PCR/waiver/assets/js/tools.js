@@ -13,6 +13,7 @@ if (!LinkBatch) return;
 const V = '?v=' + String(window.PCR.VERSION || '').replace(/^v/, '');
 
 const TOOLS = [
+  { id: 'parking', icon: 'car', page: true, need: u => window.PCR.Perms.can(u, 'cu.customers') || window.PCR.Perms.can(u, 'ra.agreements'), title: 'Parking Messages', desc: 'Parkin pay-later SMS → find the renter → e-mail / WhatsApp with the pay link (recorded, never sent twice)', keys: 'parking messages parkin sms paylater pay later city walk mall emirates damac rigga customer whatsapp email' },
   { id: 'link', icon: 'link', title: 'Create Link', desc: 'Payment-link batch file for the provider — one or many customers at once', keys: 'create link payment link batch csv einvoice provider customer' },
   { id: 'pdf', icon: 'pdf', title: 'PDF Tools', desc: 'JPG → PDF and PDF → JPG, right here in the browser', keys: 'pdf tools jpg jpeg png image convert merge pages' }
 ];
@@ -20,6 +21,13 @@ const TOOLS = [
 const esc = U.esc;
 const money = v => U.money ? U.money(v) : Number(v || 0).toFixed(2);
 const ART = {
+  parking: `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true"><defs>
+      <linearGradient id="tlC1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0ea5e9"/><stop offset="1" stop-color="#2563eb"/></linearGradient>
+      <linearGradient id="tlC2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#059669"/></linearGradient></defs>
+    <rect x="10" y="10" width="54" height="54" rx="13" fill="url(#tlC1)"/>
+    <path d="M28 52V22h12a9 9 0 010 18H28" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M46 52h34a6 6 0 016 6v16a6 6 0 01-6 6H62l-9 8v-8h-7a6 6 0 01-6-6V58a6 6 0 016-6z" fill="url(#tlC2)" stroke="#fff" stroke-width="2.5"/>
+    <path d="M51 62h26M51 70h17" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>`,
   link: `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true"><defs>
       <linearGradient id="tlA1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#6366f1"/></linearGradient>
       <linearGradient id="tlA2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#ede9fe"/></linearGradient></defs>
@@ -353,7 +361,17 @@ function openPdf(tab = 'topdf') {
   });
 }
 
-window.PCRTools = { list: TOOLS, art: id => ART[id] || '', open(id, user, onClose) {
+window.PCRTools = { list: TOOLS, art: id => ART[id] || '',
+  forUser: u => TOOLS.filter(t => !t.need || t.need(u || {})),
+  // a tool with its own page (not a dialog): drawn into the Tools Box section
+  page(id, el, user) {
+    if (id !== 'parking') return;
+    const go = () => window.PCRParking.render(el, user);
+    if (window.PCRParking) return go();
+    el.innerHTML = window.PCR.Skel ? window.PCR.Skel.panel(4) : '';
+    return Libs.script(ROOT + 'tools/parking.js' + V).then(go).catch(e => { el.innerHTML = `<div class="card empty-state"><h3>Could not open the tool</h3><p>${esc(e.message)}</p></div>`; });
+  },
+  open(id, user, onClose) {
     if (id === 'link') openLink(user); else if (id === 'pdf') openPdf(); else return;
     if (onClose) { const prev = Modal._onClose; Modal._onClose = () => { if (prev) prev(); onClose(); }; }
   } };
