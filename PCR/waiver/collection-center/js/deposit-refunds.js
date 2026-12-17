@@ -87,6 +87,7 @@ export function createDepositRefunds(app) {
   const panelSub = document.getElementById('refundPanelSub');
   let rows = [], can = { add: false, edit: null, delete: false }   /* edit: null = not known yet */, lastImport = null;
   let loaded = false, loading = null, missing = false, loadError = '';
+  let panelTab = { id: null, key: '' };   // v100: the open tab of the refund panel (kept while the same refund is re-drawn)
   let stage = 'due', table = null, currentId = null, panelMode = 'refund', helperOnline = null, lastInfo = null, lastReconcile = 0;
   const settings = () => ({ refund_after_days: 30, merchant_id: '713585314000', link_merchant_id: '905954000', link_vmid: '', from_name: 'Premium Car Rentals DMCC', from_email: 'contact@pcr.ae',
     cc: 'Premium Car Rentals (Accounts) <accounts@pcr.ae>; Premium Car Rentals (Billing Dept) <billing@pcr.ae>', signature: 'Accounts Department',
@@ -420,6 +421,7 @@ export function createDepositRefunds(app) {
   // after an import: the deposit payment is filled in by itself when exactly one is found
   // ---- side panel: one refund --------------------------------------------------------------
   async function open(id) {
+    if (panelTab.id !== Number(id)) panelTab = { id: Number(id), key: '' };
     currentId = Number(id); panelMode = 'refund';
     const r = byId(id); if (!r) return;
     panelTitle.textContent = `${titleCase(r.customer_name)} · CN ${r.contract_no}`;
@@ -624,6 +626,7 @@ export function createDepositRefunds(app) {
     paintDeductions(r, editable);
     bindRefund(r, editable, pays, bank);
     bindRefundTo(r);
+    makeTabs(r);
     const canNotify = ['refunded', 'done'].includes(r.stage) || r.refunded_at;
     panelFoot.innerHTML = `
       ${can.edit && !['cancelled', 'done'].includes(r.stage) ? `<div class="dpr-more dd dd-left" data-dd><button type="button" class="sp-btn" data-rf="moremenu">More ▾</button><div class="dd-menu">
@@ -798,7 +801,7 @@ export function createDepositRefunds(app) {
     if (!date) { app.showToast('Enter the refund date.', true); dateIn.focus(); return; }
     const how = panelBody.querySelector('#rfRefHow') ? panelBody.querySelector('#rfRefHow').value : 'card';
     const rd = { method: how }; panelBody.querySelectorAll(`.dpr-rch[data-rch="${how}"] [data-rd]`).forEach(i => { const t = i.value.trim(); if (t) rd[i.dataset.rd] = t; });
-    const focusSec = sel => { const el = panelBody.querySelector(sel); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus(); } };
+    const focusSec = sel => { const el = panelBody.querySelector(sel); if (el) { showTabOf(el); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus(); } };
     if (how === 'link' && !rd.link_ref) { app.showToast('Enter the refund reference of the payment-link provider.', true); focusSec('.dpr-rch[data-rch="link"] [data-rd="link_ref"]'); return; }
     if (how === 'bank' && !rd.transfer_ref) { app.showToast('Enter the reference number of the bank transfer.', true); focusSec('.dpr-rch[data-rch="bank"] [data-rd="transfer_ref"]'); return; }
     const amtIn = panelBody.querySelector('#rfRefAmt');
@@ -825,7 +828,7 @@ export function createDepositRefunds(app) {
     if (action === 'save' || action === 'approve') {
       const patch = readForm(r);
       const err = validate(patch, r, action === 'approve' && (patch.pay_channel ?? r.pay_channel ?? 'card') === 'card');
-      if (err) { app.showToast(err, true); return; }
+      if (err) { app.showToast(err, true); showTabFor(err); return; }
       if (action === 'approve') Object.assign(patch, { status: 'approved', approved_at: new Date().toISOString(), approved_by: app.userName() });
       try {
         const saved = await save(r.id, patch, action === 'approve' ? 'approved' : 'updated', action === 'approve' ? `Approved · refund AED ${money(Math.max(num(r.deposit_amount) - (patch.deductions || r.deductions || []).reduce((s, d) => s + num(d.amount), 0), 0))}` : null);
@@ -1169,7 +1172,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   async function emailCustomer(r) {
     r = await readyToNotify(r); if (!r) return;
     const to = (panelBody.querySelector('#rfEmail')?.value || '').trim() || r.c_email;
-    if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { app.showToast('Enter the customer’s email address first.', true); panelBody.querySelector('#rfEmail')?.focus(); return; }
+    if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { app.showToast('Enter the customer’s email address first.', true); reveal('#rfEmail'); return; }
     if (to !== r.c_email && can.edit) { try { await save(r.id, { email: to }); } catch (e) { /* keep going */ } }
     const eml = await buildEml(byId(r.id) || r, to);
     const name = `Deposit Refund Cno${r.contract_no} ${r.customer_name}`.slice(0, 80);
@@ -1215,7 +1218,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     let to = '';
     if (via === 'email') {
       to = (panelBody.querySelector('#rfEmail')?.value || '').trim() || r.c_email;
-      if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { app.showToast('Enter the customer’s email address first (section 3).', true); panelBody.querySelector('#rfEmail')?.focus(); return; }
+      if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { app.showToast('Enter the customer’s email address first (section 3).', true); reveal('#rfEmail'); return; }
       if (to !== r.c_email && can.edit) { try { r = await save(r.id, { email: to }); } catch (e) { /* keep going */ } }
       const parts = oweMail(r, kind), eml = await buildEml(r, to, parts);
       const name = `${OWE_KIND[kind]} Cno${r.contract_no} ${r.customer_name}`.slice(0, 80);
@@ -1321,6 +1324,46 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   const reqState = q => q.status === 'answered' ? ['green', 'Answered'] : q.status === 'applied' ? ['teal', 'Applied'] : q.status === 'dismissed' ? ['slate', 'Set aside'] : q.status === 'closed' ? ['slate', 'Replaced'] : q.status === 'expired' || !q.open ? ['rose', 'Expired'] : ['amber', q.sent_at ? 'Waiting for the customer' : 'Not sent yet'];
   const answerText = (q, r) => { const a = q.answer || {}; if (a.choice === 'keep') return 'Keep the deposit for the next rental'; if (a.choice === 'card') return `Refund to the card${last4Of(r && r.card_no) ? ' ending ' + last4Of(r.card_no) : ''}`;
     return a.iban ? `${a.holder} · ${a.bank} · IBAN ${ibanFmt(a.iban)}${a.account ? ' · Acc. ' + a.account : ''}` : ''; };
+  /* ---- v100: the sections of the refund panel as tabs ------------------------------------------------
+     Every section stays in the panel (only hidden), so “Save” / “Save & approve” still read every field of every tab. */
+  const TAB_OF = h => /Deposit payment/i.test(h) ? 'pay' : /Deductions/i.test(h) ? 'ded' : /Customer/i.test(h) ? 'cust' : /^Refund to/i.test(h) ? 'to'
+    : /Balance messages/i.test(h) ? 'owe' : /^Notes|^History/i.test(h) ? 'notes' : 'bank';
+  function makeTabs(r) {
+    const secs = [...panelBody.querySelectorAll(':scope > section.dpr-sec')]; if (secs.length < 2) return;
+    const tabs = [];
+    secs.forEach(sec => {
+      const h = sec.querySelector('h4'); const title = h ? (h.firstChild?.textContent || h.textContent).trim() : '';
+      const key = TAB_OF(title); sec.dataset.tab = key;
+      if (!tabs.some(t => t.key === key)) tabs.push({ key, label: key === 'notes' ? 'Notes · History' : title });
+    });
+    const order = ['pay', 'ded', 'cust', 'to', 'owe', 'bank', 'notes']; tabs.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+    const nDed = draft.deductions.length;
+    const bar = document.createElement('div'); bar.className = 'dpr-tabs'; bar.setAttribute('role', 'tablist');
+    bar.innerHTML = tabs.map(t => `<button type="button" role="tab" data-ptab="${t.key}">${esc(t.label)}${t.key === 'ded' && nDed ? `<i>${nDed}</i>` : ''}<b class="dpr-dot" title="Changed — not saved yet"></b></button>`).join('');
+    const after = panelBody.querySelector('.dpr-stagebar') || panelBody.firstElementChild; after.after(bar);
+    // the order of the sections follows the tabs
+    tabs.forEach(t => secs.filter(x => x.dataset.tab === t.key).forEach(x => panelBody.appendChild(x)));
+    const want = panelTab.id === r.id && tabs.some(t => t.key === panelTab.key) ? panelTab.key : tabs[0].key;
+    showTab(want);
+    bar.onclick = e => { const b = e.target.closest('[data-ptab]'); if (b) showTab(b.dataset.ptab); };
+    // a change not saved yet: a dot on its tab and on Save (listeners attached once; the panel body is re-used)
+    if (!panelBody._dprTabs) {
+      panelBody._dprTabs = true;
+      const mark = e => { if (panelMode !== 'refund') return; const sec = e.target.closest('section.dpr-sec[data-tab]'); if (!sec || e.target.closest('#rfTo')) return;   // “Refund to” saves by itself
+        panelBody.querySelector(`.dpr-tabs [data-ptab="${sec.dataset.tab}"]`)?.classList.add('dirty'); panelFoot.querySelector('[data-rf="save"]')?.classList.add('dpr-unsaved'); };
+      panelBody.addEventListener('input', mark); panelBody.addEventListener('change', mark);
+      panelBody.addEventListener('click', e => { if (e.target.closest('[data-pay], [data-drm], [data-ded]')) mark(e); });
+    }
+  }
+  function showTab(key) {
+    if (panelTab.id === currentId) panelTab.key = key; else panelTab = { id: currentId, key };
+    panelBody.querySelectorAll('.dpr-tabs [data-ptab]').forEach(b => { const on = b.dataset.ptab === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    panelBody.querySelectorAll(':scope > section.dpr-sec[data-tab]').forEach(sec => { sec.hidden = sec.dataset.tab !== key; });
+  }
+  function showTabOf(el) { const sec = el && el.closest('section.dpr-sec[data-tab]'); if (sec && sec.hidden) showTab(sec.dataset.tab); }
+  function reveal(sel) { const el = panelBody.querySelector(sel); if (!el) return; showTabOf(el); el.focus(); }
+  function showTabFor(msg) { const k = /card|auth|payment|transaction/i.test(msg) ? 'pay' : /email|mobile|whatsapp/i.test(msg) ? 'cust' : /deduction/i.test(msg) ? 'ded' : ''; if (k && panelBody.querySelector(`[data-ptab="${k}"]`)) showTab(k); }
+
   function refundToHtml(r) {
     if (r.refunded_at || ['refunded', 'done', 'cancelled'].includes(r.stage) || r.status === 'no_refund') return '';
     const rd = r.refund_details || {}, how = refundHow(r), l4 = last4Of(r.card_no), ed = can.edit;
@@ -1438,8 +1481,19 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   async function sendRequest(r, kind, via) {
     const to = (panelBody.querySelector('#rfEmail')?.value || '').trim() || r.c_email || r.email;
     const mob = (panelBody.querySelector('#rfMobile')?.value || '').trim() || r.c_mobile || r.mobile;
-    if (via === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to || '')) { app.showToast('Enter the customer’s email address first (3 · Customer).', true); panelBody.querySelector('#rfEmail')?.focus(); return; }
-    if (via === 'whatsapp' && waNumber(mob).length < 9) { app.showToast('Enter the customer’s WhatsApp / mobile number first (3 · Customer).', true); panelBody.querySelector('#rfMobile')?.focus(); return; }
+    if (via === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to || '')) { app.showToast('Enter the customer’s email address first (3 · Customer).', true); reveal('#rfEmail'); return; }
+    if (via === 'whatsapp' && waNumber(mob).length < 9) { app.showToast('Enter the customer’s WhatsApp / mobile number first (3 · Customer).', true); reveal('#rfMobile'); return; }
+    // unsaved changes in the panel (e.g. the deposit payment just picked → card ****1919) are saved first,
+    // so the e-mail, the WhatsApp text and the customer's page show the right card
+    if (can.edit) {
+      const patch = readForm(r);
+      if (Object.keys(patch).length) {
+        const err = validate(patch, r, false); if (err) { app.showToast(err, true); showTabFor(err); return; }
+        try { const saved = await save(r.id, patch, 'updated', 'Saved before sending the request to the customer'); r = saved; renderRefund(saved); loadHistory(saved.id); render(); }
+        catch (e) { app.showToast(e.message, true); return; }
+      }
+    }
+    if (kind === 'confirm' && !last4Of(r.card_no) && !(await confirmBox('No card number yet', 'The card of the deposit payment is not filled in, so the e-mail will say “the card used for the deposit” instead of the card ending digits. Send anyway?', 'Send anyway'))) return;
     const open = (reqCache.get(r.id) || []).find(q => q.kind === kind && q.open && q.status === 'open');
     if (open && !(await confirmBox('Send a new link?', `A ${REQ_KIND[kind].toLowerCase()} was already made${open.sent_at ? ` and sent on ${new Date(open.sent_at).toLocaleDateString('en-GB')}` : ''}. A new link replaces it (the old link stops working).`, 'Send a new link'))) return;
     let q; try { q = await app.call('cc_refund_request_make', { p_refund: r.id, p_kind: kind, p_days: 14 }); } catch (e) { app.showToast(e.message, true); return; }
@@ -1501,7 +1555,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
       if (e.target.closest('[data-ib-close]')) { box.remove(); return; }
       const ap = e.target.closest('[data-ib-apply]'); if (ap) return applyAnswer(+ap.dataset.ibApply, 'apply');
       const di = e.target.closest('[data-ib-dismiss]'); if (di) return applyAnswer(+di.dataset.ibDismiss, 'dismiss');
-      const op = e.target.closest('[data-ib-open]'); if (op) { e.preventDefault(); box.remove(); open(+op.dataset.ibOpen); }
+      const op = e.target.closest('[data-ib-open]'); if (op) { e.preventDefault(); box.remove(); panelTab = { id: +op.dataset.ibOpen, key: 'to' }; open(+op.dataset.ibOpen); }
     });
   }
 

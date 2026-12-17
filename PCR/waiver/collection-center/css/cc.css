@@ -2024,3 +2024,14 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .dpr-ib-r { font-size: 12.5px; color: var(--text-2); }
 .dpr-ib-note { font-size: 12.5px; font-style: italic; color: var(--text-2); }
 /* Tools Box › Parking Messages: long text never pushes the cards over each other */
+/* v100 — refund panel: sections as tabs */
+.cc-root .dpr-tabs { position: sticky; top: -1px; z-index: 3; display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-3); }
+.cc-root .dpr-tabs button { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: 600 12px var(--font); cursor: pointer; white-space: nowrap; }
+.cc-root .dpr-tabs button:hover { color: var(--text); background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.cc-root .dpr-tabs button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+.cc-root .dpr-tabs button i { font-style: normal; font-size: 10.5px; padding: 0 6px; border-radius: 99px; background: var(--border); color: var(--text); }
+.cc-root .dpr-tabs .dpr-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; }
+.cc-root .dpr-tabs button.dirty .dpr-dot { display: inline-block; }
+.cc-root .dpr-sec[hidden] { display: none !important; }
+.cc-root .sp-btn.dpr-unsaved { border-color: #f59e0b; box-shadow: 0 0 0 3px color-mix(in srgb, #f59e0b 22%, transparent); }
+.cc-root .sp-btn.dpr-unsaved::after { content: ' •'; color: #f59e0b; }
