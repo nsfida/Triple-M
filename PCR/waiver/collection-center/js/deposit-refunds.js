@@ -439,11 +439,14 @@ export function createDepositRefunds(app) {
   let draft = null;
   // the original transaction as it stands on the refund (with where it was found)
   function originalCard(r, info, pays) {
-    const st = MATCH[r.source_kind === 'manual' ? 'manual' : info.status || r.match_status] || null;
+    let st = MATCH[r.source_kind === 'manual' ? 'manual' : info.status || r.match_status] || null;
+    if (st && info.status === 'review' && pays.length && pays.every(p => p.basis === 'amount') && !(r.txn_date || r.card_no || r.original_amount)) st = ['rose', 'No linked payment'];
     const rec = info.received, k = info.contract || r.contract || {};
     const has = r.txn_date || r.card_no || r.original_amount;
     return `<div class="dpr-orig">
-      ${st ? `<div class="dpr-orig-st"><span class="dpr-chip ${st[0]}">${st[1]}</span><span>${info.status === 'several' ? `${info.strong} payments of this contract have a Fine Deposit — choose the right one below.` : info.status === 'review' && !has ? (pays.length && pays.every(p => p.small) ? `Only payments smaller than the deposit were found for CN ${r.contract_no}. The deposit may have been paid on an earlier rental or in a bank report not imported yet.` : pays.some(p => p.basis === 'earlier') ? 'The deposit may have been paid on an earlier rental of this customer — check the payment below and click it to use it.' : 'Only payments with the same customer name were found (no contract number). Check and click one to use it.') : info.status === 'none' && !has ? 'Nothing in the imported reports or Received.' : r.source_note ? esc(r.source_note) : ''}</span></div>` : ''}
+      ${st ? `<div class="dpr-orig-st"><span class="dpr-chip ${st[0]}">${st[1]}</span><span>${info.status === 'several' ? `${info.strong} payments of this contract have a Fine Deposit — choose the right one below.` : info.status === 'review' && !has ? (pays.length && pays.every(p => p.small) ? `Only payments smaller than the deposit were found for CN ${r.contract_no}. The deposit may have been paid on an earlier rental or in a bank report not imported yet.` : pays.some(p => p.basis === 'earlier') ? 'The deposit may have been paid on an earlier rental of this customer — check the payment below and click it to use it.'
+          : pays.length && pays.every(p => p.basis === 'amount') ? `Nothing is linked to CN ${esc(r.contract_no)} or to this customer — only a bank payment of the same amount around the opening date. It can be another customer’s payment.`
+          : 'Only payments with a similar customer name were found (no contract number). Check and click one to use it.') : info.status === 'none' && !has ? 'Nothing in the imported reports or Received.' : r.source_note ? esc(r.source_note) : ''}</span></div>` : ''}
       <dl class="dpr-kv">
         <dt>Customer</dt><dd>${esc(titleCase(r.customer_name))}${r.customer ? ' <span class="dpr-chip teal">Customers Base</span>' : ''}</dd>
         <dt>Rental</dt><dd>CN ${r.contract_no}${r.vehicle ? ` · ${esc(r.vehicle)}` : ''}${k.pickup_at ? ` · ${dmy(String(k.pickup_at).slice(0, 10))} – ${k.dropoff_at ? dmy(String(k.dropoff_at).slice(0, 10)) : 'open'}` : ''}</dd>
@@ -497,6 +500,9 @@ export function createDepositRefunds(app) {
   };
   const depOf = r => Number(r.deposit_received) > 0 ? Number(r.deposit_received) : Number(r.deposit_amount || 0);
   // the payment now on the refund: same channel, date and amount — and the same card / auth when both are known
+  // v101: a payment found only by the same amount / a similar name — no contract number, no same card. It may be
+  // another customer's payment, so it is never used without the user confirming it.
+  const weakPay = p => !p.exact && ['amount', 'name'].includes(p.basis);
   function isCurPay(p, r) {
     if (p.how !== r.pay_channel || String(p.date).slice(0, 10) !== String(r.txn_date || '').slice(0, 10) || Math.abs(p.amount - Number(r.original_amount || 0)) >= 0.01) return false;
     if (r.card_no && p.card && last4Of(p.card) && last4Of(r.card_no) && last4Of(p.card) !== last4Of(r.card_no)) return false;
@@ -564,13 +570,13 @@ export function createDepositRefunds(app) {
       <section class="dpr-sec"><h4>1 · Deposit payment <small>what the bank form needs</small></h4>
         ${info.error ? `<div class="dpr-warn">The payment search is not available: ${esc(info.error)}${/cc_refund_payments|Could not find/i.test(info.error) ? ' — run migrations/SQL_018.sql in Supabase.' : ''}</div>` : ''}
         ${originalCard(r, info, pays)}
-        ${pays.length ? `<div class="dpr-found">${pays.map((p, i) => `<button type="button" class="dpr-pay ${isCurPay(p, r) ? 'on' : ''} ${p.usedBy ? 'used' : ''}" data-pay="${i}" ${editable ? '' : 'disabled'}>
+        ${pays.length ? `<div class="dpr-found">${pays.map((p, i) => `<button type="button" class="dpr-pay ${isCurPay(p, r) ? 'on' : ''} ${p.usedBy ? 'used' : ''} ${weakPay(p) ? 'weak' : ''}" data-pay="${i}" ${editable ? '' : 'disabled'}>
             <span class="dpr-chip ${p.how === 'card' ? 'indigo' : p.how === 'link' ? 'violet' : 'slate'}">${HOW[p.how] || p.how}</span>
-            <b>AED ${money(p.amount)}</b>${p.usedBy ? `<span class="dpr-chip rose" title="This payment was already used for the deposit refund of CN ${p.usedBy.contract_no}">${esc(usedLabel(p.usedBy))}</span>` : ''}${p.exact ? '<span class="dpr-chip green">Deposit</span>' : p.small ? '<span class="dpr-chip amber">Not the deposit</span>' : p.basis === 'earlier' ? '<span class="dpr-chip blue">Earlier rental</span>' : ''}${p.exact && p.basis === 'earlier' ? `<span class="dpr-chip blue">from CN ${esc(p.from_cn || '')}</span>` : ''}<span class="dpr-pay-when">${dmy(p.date)}</span>
+            <b>AED ${money(p.amount)}</b>${p.usedBy ? `<span class="dpr-chip rose" title="This payment was already used for the deposit refund of CN ${p.usedBy.contract_no}">${esc(usedLabel(p.usedBy))}</span>` : ''}${p.exact ? '<span class="dpr-chip green">Deposit</span>' : p.small ? '<span class="dpr-chip amber">Not the deposit</span>' : p.basis === 'earlier' ? '<span class="dpr-chip blue">Earlier rental</span>' : weakPay(p) ? '<span class="dpr-chip rose dpr-weakchip" title="No contract number, no customer name, not the same card — only the amount and the date are close">Not linked to this customer</span>' : ''}${p.exact && p.basis === 'earlier' ? `<span class="dpr-chip blue">from CN ${esc(p.from_cn || '')}</span>` : ''}<span class="dpr-pay-when">${dmy(p.date)}</span>
             <span class="dpr-pay-ids">${[p.card ? esc(p.card) : '', p.auth ? `auth ${esc(p.auth)}` : p.auths_all ? `auth ${esc(p.auths_all)}` : '', p.arn ? `ARN ${esc(p.arn)}` : ''].filter(Boolean).map(t => `<i>${t}</i>`).join('')}</span>
             <small>${esc((p.sources || [p.src]).join(' + '))}${p.deposit ? ` · Fine Deposit ${money(p.deposit)}` : ''}${p.split ? ` · paid in several card transactions: ${esc(p.split)}` : ''}${p.name ? ` · ${esc(p.name)}` : ''}${p.auth_from ? ' · auth from the bank POS report' : ''}</small>
             <small class="${p.exact || (p.score >= 8 && !p.small) || /^The Received row of that payment/.test(payWhy(p, r)) ? '' : 'dpr-warn-t'}">${payWhy(p, r)}${p.ref && p.basis !== 'earlier' && ![p.arn, p.rrn, p.auth].includes(p.ref) ? ` · ${esc(String(p.ref).replace(/^CN\s*[\d/ ,]+·\s*/, '').slice(0, 70))}` : ''}</small></button>`).join('')}</div>
-          <p class="dpr-help">${pays.length === 1 ? 'Click the payment to use it.' : `${pays.length} payments found${pays[0].exact ? ' — the deposit payment is first' : ''}. Click another one to use it instead: its card, auth code and ARN are filled in.`} Searched in every imported Caryaati, bank POS and payment-link report and in Received, whatever their date.</p>`
+          <p class="dpr-help">${pays.every(weakPay) ? `<b class="dpr-weak-t">Nothing in the reports is linked to contract ${esc(r.contract_no)} or to this customer.</b> ${pays.length === 1 ? 'This payment was' : 'These payments were'} found only by the same amount around the opening date — it can be another customer’s payment. Use it only after checking (card slip / card ending with the customer).` : pays.length === 1 ? 'Click the payment to use it.' : `${pays.length} payments found${pays[0].exact ? ' — the deposit payment is first' : ''}. Click another one to use it instead: its card, auth code and ARN are filled in.`} Searched in every imported Caryaati, bank POS and payment-link report and in Received, whatever their date.</p>`
           : r.card_no || (r.pay_channel && r.pay_channel !== 'card') ? `<p class="dpr-help">Entered by hand${r.source_note ? ` · ${esc(r.source_note)}` : ''}.</p>` : `<div class="dpr-warn">No payment of contract ${r.contract_no} was found in any imported report or in Received. Import the Caryaati and bank POS reports of the payment date (Received → Import) — they are matched automatically — or enter it below.</div>`}
         <div class="dpr-grid">
           <label class="sp-field"><span>Paid by</span><select id="rfChannel" ${editable ? '' : 'disabled'}>${[['card', 'Card (POS)'], ['link', 'Payment link'], ['cash', 'Cash'], ['bank', 'Bank transfer']].map(([v, l]) => `<option value="${v}" ${(r.pay_channel || 'card') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -742,6 +748,8 @@ export function createDepositRefunds(app) {
       if (pay && editable) {
         const p = pays[+pay.dataset.pay];
         if (p.usedBy && !confirm(`This payment was already used for the deposit refund of CN ${p.usedBy.contract_no} (${usedLabel(p.usedBy)}). Use it for this refund too?`)) return;
+        if (weakPay(p) && !(await confirmBox('Not linked to this customer — use it?',
+          `This ${p.src === 'Received' ? 'Received row' : 'bank payment'} (AED ${money(p.amount)} on ${dmy(p.date)}${p.card ? `, card ${p.card}` : ''}${p.auth ? `, auth ${p.auth}` : ''}) has no contract number${p.name ? ` and is in the name “${p.name}”` : ' and no customer name'}. It was found only because ${p.basis === 'name' ? 'the name is similar' : 'the amount and the date are close to this rental'}. It can be another customer’s payment — use it only if you checked it (card slip or card ending with ${titleCase(r.customer_name)}).`, 'Use this payment'))) return;
         panelBody.querySelector('#rfChannel').value = p.how === 'bank' ? 'bank' : p.how;
         showChannel(panelBody.querySelector('#rfChannel').value);
         const pdSet = (k, val) => { const i = panelBody.querySelector(`.dpr-ch[data-ch="${p.how}"] [data-pd="${k}"]`); if (i && val && !i.value) i.value = val; };
@@ -758,6 +766,7 @@ export function createDepositRefunds(app) {
         draft.pick = { received_id: p.received_id || null, pay_line_id: p.line_id || null, note: (p.sources || [p.src]).join(' + ') };
         panelBody.querySelectorAll('[data-pay]').forEach(b => b.classList.toggle('on', b === pay));
         cardMsg();
+        pay.dispatchEvent(new CustomEvent('dpr-dirty', { bubbles: true }));
         return;
       }
       if (event.target.closest('[data-rf="refill"]')) {
@@ -1352,7 +1361,8 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
       const mark = e => { if (panelMode !== 'refund') return; const sec = e.target.closest('section.dpr-sec[data-tab]'); if (!sec || e.target.closest('#rfTo')) return;   // “Refund to” saves by itself
         panelBody.querySelector(`.dpr-tabs [data-ptab="${sec.dataset.tab}"]`)?.classList.add('dirty'); panelFoot.querySelector('[data-rf="save"]')?.classList.add('dpr-unsaved'); };
       panelBody.addEventListener('input', mark); panelBody.addEventListener('change', mark);
-      panelBody.addEventListener('click', e => { if (e.target.closest('[data-pay], [data-drm], [data-ded]')) mark(e); });
+      panelBody.addEventListener('click', e => { if (e.target.closest('[data-drm], [data-ded]')) mark(e); });
+      panelBody.addEventListener('dpr-dirty', mark);   // a payment was used (after the user confirmed it)
     }
   }
   function showTab(key) {
