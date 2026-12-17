@@ -13,8 +13,8 @@ if (!LinkBatch) return;
 const V = '?v=' + String(window.PCR.VERSION || '').replace(/^v/, '');
 
 const TOOLS = [
-  { id: 'link', title: 'Create Link', desc: 'Payment-link batch file for the provider — one or many customers at once', keys: 'create link payment link batch csv einvoice provider customer' },
-  { id: 'pdf', title: 'PDF Tools', desc: 'JPG → PDF and PDF → JPG, right here in the browser', keys: 'pdf tools jpg jpeg png image convert merge pages' }
+  { id: 'link', icon: 'link', title: 'Create Link', desc: 'Payment-link batch file for the provider — one or many customers at once', keys: 'create link payment link batch csv einvoice provider customer' },
+  { id: 'pdf', icon: 'pdf', title: 'PDF Tools', desc: 'JPG → PDF and PDF → JPG, right here in the browser', keys: 'pdf tools jpg jpeg png image convert merge pages' }
 ];
 
 const esc = U.esc;
@@ -353,5 +353,8 @@ function openPdf(tab = 'topdf') {
   });
 }
 
-window.PCRTools = { list: TOOLS, art: id => ART[id] || '', open(id, user) { if (id === 'link') return openLink(user); if (id === 'pdf') return openPdf(); } };
+window.PCRTools = { list: TOOLS, art: id => ART[id] || '', open(id, user, onClose) {
+    if (id === 'link') openLink(user); else if (id === 'pdf') openPdf(); else return;
+    if (onClose) { const prev = Modal._onClose; Modal._onClose = () => { if (prev) prev(); onClose(); }; }
+  } };
 })();

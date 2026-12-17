@@ -18,7 +18,7 @@
    ===================================================================== */
 (function () {
 'use strict';
-const { API, U, $, $$, icon, Toast, Modal, DataTable, Theme, Shell, ROOT, Skel, Files } = window.PCR;
+const { API, U, $, $$, icon, Toast, Modal, DataTable, Theme, Shell, ROOT, Skel, Files, Libs } = window.PCR;
 const PCR = window.PCR;
 
 const S = { me: null, view: null, staff: [], settings: null, dash: null, devices: null, qr: null, bills: null, runs: null, built: {} };
@@ -137,7 +137,60 @@ const App = {
 
 /* =============================== dashboard =============================== */
 const Dash = {
+  day: null,          // the day shown in the "Today" card (null = today); ‹ › and the date jump to any earlier day
+  fromToday(d) {
+    return { date: d.today, today: d.today, workday: d.workday, holiday: d.holiday, rows: d.today_rows || [], others: (d.absent_names || []).map(n => ({ name: n, status: 'not_yet' })), present: d.present, checked_out: d.checked_out, fromDash: true };
+  },
+  dayCard(x) {
+    const isToday = x.date === x.today, dow = new Date(x.date + 'T00:00:00').getDay(), wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dow];
+    const off = !x.workday, lateOf = r => r.late_h != null ? r.late_h : Att.lateH(hhmm(String(r.in_at || '').replace(' ', 'T')));
+    const st = o => o.status === 'leave' ? chip((o.leave && o.leave.short) || 'Leave', 't-violet plain') : o.status === 'off' ? chip('Day off', 't-slate plain') : o.status === 'not_yet' ? '' : chip('Absent', 't-rose plain');
+    const away = (x.others || []).filter(o => o.status !== 'off');
+    return `<div class="card-head ap-dayhead">
+        <div class="ap-daynav">
+          <button type="button" class="icon-btn ghost" data-day-step="-1" title="Previous day (←)" aria-label="Previous day">${icon('chevron')}</button>
+          <h3>${icon('clock')}${isToday ? 'Today' : `${wd} ${dmy(x.date)}`}</h3>
+          <button type="button" class="icon-btn ghost" data-day-step="1" title="Next day (→)" aria-label="Next day" ${isToday ? 'disabled' : ''}>${icon('chevron')}</button>
+        </div>
+        <input type="date" class="input input-sm ap-daypick" id="dashDate" value="${x.date}" max="${x.today}" title="Jump to a date">
+        ${isToday ? '' : `<button type="button" class="btn btn-xs" data-day-today>Today</button>`}
+        <span class="spacer"></span><a class="btn btn-xs btn-ghost" href="#/attendance" data-month-sheet="${x.date.slice(0, 7)}">Month sheet</a></div>
+      <div class="card-body">
+        ${off ? `<p class="ap-dayoff">${icon('calendar')}${x.holiday ? `Day off: <b>${esc(x.holiday)}</b>` : `<b>${wd}</b> — weekly day off`}${x.rows.length ? ' · worked:' : ''}</p>` : ''}
+        ${x.rows.length ? `<table class="ap-mini"><thead><tr><th>Employee</th><th>Check in</th><th>Check out</th>${x.fromDash ? '' : '<th class="r">Hours</th>'}</tr></thead><tbody>${x.rows.map(r => {
+            const lh = off ? 0 : lateOf(r);
+            return `<tr><td>${esc(r.name)}</td><td class="mono">${hm(r.in_at)}${lh ? ` <span class="ap-b late" title="Late ${lh} h">${lh}h</span>` : ''}</td><td class="mono">${r.out_at ? hm(r.out_at) : '—'}</td>${x.fromDash ? '' : `<td class="r mono">${r.hours != null ? Number(r.hours).toFixed(1) : '—'}</td>`}</tr>`; }).join('')}</tbody></table>`
+          : `<p class="muted ap-dayempty">${off ? 'Nobody checked in.' : 'No check-ins on this day.'}</p>`}
+        ${away.length ? `<p class="small muted ap-mt">${isToday ? 'Not checked in' : 'Not present'}: ${away.map(o => `${esc(o.name)}${st(o) ? ' ' + st(o) : ''}`).join(', ')}</p>` : ''}
+      </div>`;
+  },
+  async goDay(date) {
+    const box = $('#dashDay'); if (!box || !date) return;
+    const today = (S.dash && S.dash.today) || todayISO();
+    if (date > today) date = today;
+    box.classList.add('ap-loading');
+    try {
+      const x = date === today && S.dash ? Dash.fromToday(S.dash) : await API.call('ap_day', { p_date: date });
+      Dash.day = date === today ? null : x;
+      if ($('#dashDay') === box) box.innerHTML = Dash.dayCard(x);
+    } catch (e) { Toast.err('Could not load that day', e.message); }
+    finally { box.classList.remove('ap-loading'); }
+  },
+  bindDay(el) {
+    el.addEventListener('click', e => {
+      const st = e.target.closest('[data-day-step]');
+      if (st) { const cur = (Dash.day && Dash.day.date) || S.dash.today, d = new Date(cur + 'T12:00:00'); d.setDate(d.getDate() + Number(st.dataset.dayStep)); return Dash.goDay(d.toISOString().slice(0, 10)); }
+      if (e.target.closest('[data-day-today]')) return Dash.goDay(S.dash.today);
+      const ms = e.target.closest('[data-month-sheet]'); if (ms) { e.preventDefault(); Att.month = ms.dataset.monthSheet; location.hash = '#/attendance'; }
+    });
+    el.addEventListener('change', e => { if (e.target.id === 'dashDate' && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) Dash.goDay(e.target.value); });
+    el.addEventListener('keydown', e => {
+      if (!e.target.closest('#dashDay') || e.target.id === 'dashDate') return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const b = $(`#dashDay [data-day-step="${e.key === 'ArrowLeft' ? -1 : 1}"]`); if (b && !b.disabled) { e.preventDefault(); b.click(); } }
+    });
+  },
   async render(el) {
+    if (!el._dayBound) { el._dayBound = true; Dash.bindDay(el); }
     if (!S.dash) el.innerHTML = Skel ? Skel.panel(4) : '';
     const d = S.dash = await API.call('ap_dashboard'); App.badges();
     const b = d.bill, m = d.month || {};
@@ -158,9 +211,7 @@ const Dash = {
       </div>
       ${m.out_pending ? `<a class="ap-alertbar" href="#/attendance">${icon('alert')}<b>${m.out_pending} check-out${m.out_pending === 1 ? '' : 's'} outside the office</b> this month ${m.out_pending === 1 ? 'is' : 'are'} waiting for your approval — open the attendance sheet</a>` : ''}
       <div class="ap-grid2">
-        <div class="card"><div class="card-head"><h3>${icon('clock')}Today</h3><span class="spacer"></span><a class="btn btn-xs btn-ghost" href="#/attendance">Month sheet</a></div>
-          <div class="card-body">${(d.today_rows || []).length ? `<table class="ap-mini"><thead><tr><th>Employee</th><th>Check in</th><th>Check out</th></tr></thead><tbody>${d.today_rows.map(r => `<tr><td>${esc(r.name)}</td><td class="mono">${hm(r.in_at)}</td><td class="mono">${r.out_at ? hm(r.out_at) : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nobody has checked in today yet.</p>'}
-          ${(d.absent_names || []).length ? `<p class="small muted ap-mt">Not checked in: ${d.absent_names.map(esc).join(', ')}</p>` : ''}</div></div>
+        <div class="card ap-daycard" id="dashDay">${Dash.dayCard(Dash.day && Dash.day.date !== d.today ? Dash.day : Dash.fromToday(d))}</div>
         <div class="card"><div class="card-head"><h3>${icon('calendar')}${monLabel(d.today.slice(0, 7))}</h3><span class="spacer"></span><small class="muted">${U.int(m.present || 0)} present · ${U.int(m.late || 0)} late${m.late_hours ? ' (' + m.late_hours + ' h)' : ''} · ${U.int(m.incomplete || 0)} incomplete · ${U.int(m.absent || 0)} absent</small></div>
           <div class="card-body">${(d.month_staff || []).length ? `<table class="ap-mini"><thead><tr><th>Employee</th><th class="r">Present</th><th class="r">Late (h)</th><th class="r">Incomplete</th><th class="r">Absent</th><th class="r">Hours</th></tr></thead><tbody>${d.month_staff.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.present}</td><td class="r">${r.late ? `${r.late} (${r.late_hours}h)` : ''}</td><td class="r">${r.incomplete || ''}</td><td class="r">${r.absent || ''}</td><td class="r mono">${Number(r.hours || 0).toFixed(1)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Add your employees in Staff Management.</p>'}</div></div>
       </div>`;
@@ -366,18 +417,267 @@ const offKind = k => k === 'weekly' ? 'Weekly off' : ((OFF_KINDS.find(x => x[0] 
 const WD = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const hhmm = s => s ? String(s).slice(11, 16) : '';
 const minOf = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+/* =============================== Monthly Attendance › Summary ===============================
+   The month in one compact sheet like the company's Excel: a day × employee grid (Off / Worked / leave / Absent /
+   late hours), then per employee the salary, day and hour rates, days paid, amount, late / early, fines, other
+   deductions, phone bills, advances and the total to pay.
+   Figures: the month's payroll when it is prepared (exactly what is paid); otherwise worked out with the same
+   payroll rules (ap.pay_deductions) and marked "estimate". Fines / phone bills / advances are deductions added on
+   the payroll line (named so); du bills of the month are shown for information.
+   Select cells with the mouse (drag, Shift+click, Ctrl+A) → Ctrl+C copies them (paste into Excel); Sum / Average / Count below. */
+const SUM_CAT = it => {
+  if (it.key === 'late') return 'late'; if (it.key === 'early') return 'early';
+  if (it.key === 'absent' || it.key === 'unpaid_leave') return 'absence';
+  const l = String(it.label || '').toLowerCase();
+  if (/fine|traffic|salik|parking|penalt/.test(l)) return 'fines';
+  if (/phone|mobile|\bdu\b|sim|bill/.test(l)) return 'phone';
+  if (/advance|loan/.test(l)) return 'advance';
+  return 'other';
+};
+const Sum = {
+  month: null, el: null, G: null, P: null, mode: 'marks', sel: null,
+  async render(el, parts) {
+    Sum.el = el;
+    if (parts && /^\d{4}-\d{2}$/.test(parts[1] || '')) Sum.month = parts[1];
+    Sum.month = Sum.month || Att.month || monthISO();
+    el.innerHTML = `${Att.tabs('summary')}
+      <div class="card ap-bar ap-attbar">
+        <label class="field"><span>Month</span><input class="input input-sm" type="month" id="smMonth" value="${Sum.month}"></label>
+        <div class="field"><span>Show in the days</span><div class="seg-sm" id="smMode"><button type="button" data-m="marks" class="${Sum.mode === 'marks' ? 'on' : ''}">Marks</button><button type="button" data-m="times" class="${Sum.mode === 'times' ? 'on' : ''}">Check-in times</button></div></div>
+        <span class="spacer"></span>
+        <div class="btn-group"><button class="btn btn-sm" data-s="copy" title="Copy the selected cells (Ctrl+C) — or the whole sheet when nothing is selected">${icon('copy')}Copy</button>
+          <button class="btn btn-sm" data-s="xlsx">${icon('xls')}Excel</button><button class="btn btn-sm" data-s="pdf">${icon('pdf')}PDF</button><button class="btn btn-sm" data-s="png">${icon('download')}Image</button></div>
+      </div>
+      <div id="smBody">${Skel ? Skel.panel(6) : ''}</div>`;
+    $('#smMonth', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { Sum.month = Att.month = e.target.value; history.replaceState(null, '', '#/attendance/summary/' + Sum.month); Sum.load(); } };
+    $('#smMode', el).onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; Sum.mode = b.dataset.m; $$('#smMode button', el).forEach(x => x.classList.toggle('on', x === b)); Sum.draw(); };
+    el.onclick = e => { const b = e.target.closest('[data-s]'); if (b) Sum.action(b.dataset.s, b); };
+    await Sum.load();
+  },
+  async load() {
+    const box = $('#smBody', Sum.el); if (!box) return;
+    box.innerHTML = Skel ? Skel.panel(6) : '';
+    try {
+      const [G, P] = await Promise.all([API.call('ap_att_grid', { p_month: `${Sum.month}-01`, p_staff: null }), API.call('ap_month_pay', { p_month: `${Sum.month}-01` })]);
+      Sum.G = G; Sum.P = P; Sum.build(); Sum.draw();
+    } catch (e) { box.innerHTML = `<div class="card empty-state"><h3>Could not load the summary</h3><p>${esc(e.message)}</p></div>`; }
+  },
+  // the sheet as data: rows of cells { t: text, v: number|null, cls } — used by screen, copy, Excel, PDF and image
+  build() {
+    const G = Sum.G, P = Sum.P;
+    const pay = Object.fromEntries((P.staff || []).map(x => [x.staff_id, x]));
+    const ids = [...new Set([...G.staff.map(x => x.id), ...(P.staff || []).map(x => x.staff_id)])];
+    const people = ids.map(id => { const g = G.staff.find(x => x.id === id) || {}, p = pay[id] || {}; return { id, name: g.name || p.name || '', joining: g.joining_date || p.joining_date, pay: p, sum: g.summary || {} }; })
+      .filter(x => x.name).sort((a, b) => a.name.localeCompare(b.name));
+    // short column names like the Excel (first name; more when two are the same)
+    const first = n => n.split(/\s+/)[0], cnt = {}; people.forEach(x => { cnt[first(x.name)] = (cnt[first(x.name)] || 0) + 1; });
+    people.forEach(x => { const w = x.name.split(/\s+/); x.short = cnt[w[0]] > 1 && w[1] ? `${w[0]} ${w[1][0]}.` : w[0]; });
+    const cell = {}; (G.rows || []).forEach(r => { (cell[r.staff_id] = cell[r.staff_id] || {})[r.date] = r; });
+    const today = P.today || todayISO();
+    const days = G.days.map(d => {
+      const off = !!d.off_kind, label = d.off_kind === 'weekly' ? WD[d.dow] === 'Sun' ? 'Sunday' : `${WD[d.dow]} — weekly off` : d.off_kind ? (d.off_reason || offKind(d.off_kind)) : '';
+      const cells = people.map(x => {
+        const r = (cell[x.id] || {})[d.date], future = d.date > today;
+        if (x.joining && d.date < x.joining) return { t: '', cls: 'pre', title: 'Before joining' };
+        const joined = x.joining && d.date === x.joining;
+        if (!r) return { t: joined ? 'Joined' : future ? '' : off ? 'Off' : '', cls: joined ? 'join' : off ? 'off' : '' };
+        const lh = Number(r.late_h) || 0, eh = Number(r.early_h) || 0, time = r.in_at ? hhmm(String(r.in_at).replace(' ', 'T')) : '';
+        let t = '', cls = '';
+        if (r.status === 'off') { t = 'Off'; cls = 'off'; }
+        else if (off && r.in_at) { t = Sum.mode === 'times' ? time : 'Worked'; cls = 'worked'; }
+        else if (r.status === 'leave') { t = (r.leave && r.leave.short) || 'Leave'; cls = r.leave && r.leave.paid === false ? 'unpaid' : 'leave'; }
+        else if (r.status === 'absent') { t = 'Absent'; cls = 'absent'; }
+        else if (r.status === 'missing_out') { t = Sum.mode === 'times' ? `${time} · no out` : 'No out'; cls = 'warn'; }
+        else if (r.status === 'missing_in') { t = 'No in'; cls = 'warn'; }
+        else if (r.in_at) { t = Sum.mode === 'times' ? time : lh || eh ? [lh ? `Late ${lh}h` : '', eh ? `Early ${eh}h` : ''].filter(Boolean).join(' · ') : ''; cls = lh || eh ? 'late' : 'ok'; }
+        if (joined && !t) t = 'Joined';
+        return { t, cls, title: `${x.name} · ${dmy(d.date)}${r.in_at ? ` · in ${time}` : ''}${r.out_at ? ` · out ${hhmm(String(r.out_at).replace(' ', 'T'))}` : ''}${lh ? ` · late ${lh} h` : ''}${eh ? ` · early ${eh} h` : ''}${r.leave ? ` · ${r.leave.label}${r.leave.paid === false ? ' (unpaid)' : ''}` : ''}` };
+      });
+      return { date: d.date, off, label, cells };
+    });
+    // money per employee from the payroll line (or the estimate with the same rules)
+    const amt = (x, cat) => (x.pay.items || []).filter(i => SUM_CAT(i) === cat && !i.waived).reduce((t, i) => t + Number(i.amount || 0), 0);
+    const qty = (x, key) => (x.pay.items || []).filter(i => i.key === key && !i.waived).reduce((t, i) => t + Number(i.qty || 0), 0);
+    const has = x => x.pay.source === 'payroll' || x.pay.source === 'estimate';
+    const bills = {}; (P.bills || []).forEach(b => { const o = bills[b.staff_id] = bills[b.staff_id] || { total: 0, paid: 0 }; o.total += Number(b.total || 0); o.paid += Number(b.paid || 0); });
+    const R = (label, f, o = {}) => ({ label, cells: people.map(x => { const v = has(x) || o.always ? f(x) : null; return v == null ? { t: o.blank || '—', v: null } : { t: o.fmt ? o.fmt(v) : String(v), v: typeof v === 'number' ? v : null, cls: o.cls ? o.cls(v, x) : '' }; }), sum: o.sum, cls: o.rowCls || '' });
+    const m2 = v => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const n0 = v => Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const money0 = v => v ? m2(v) : '0.00';
+    const attRows = [
+      R('Present', x => Number(x.sum.present || 0), { always: true, fmt: n0, sum: true }),
+      R('Absent (days)', x => Number(x.sum.absent || 0), { always: true, fmt: n0, sum: true, cls: v => v ? 'neg' : '' }),
+      R('Leave (paid / unpaid)', x => `${x.sum.paid_leave || 0} / ${x.sum.unpaid_leave || 0}`, { always: true }),
+      R('Late (hours)', x => Number(x.sum.late_hours || 0), { always: true, fmt: n0, sum: true, cls: v => v ? 'neg' : '' }),
+      R('Early out (hours)', x => Number(x.sum.early_hours || 0), { always: true, fmt: n0, sum: true, cls: v => v ? 'neg' : '' }),
+      R('Worked on a day off', x => days.reduce((t, d, i) => t + (d.cells[people.indexOf(x)].cls === 'worked' ? 1 : 0), 0), { always: true, fmt: n0, sum: true })
+    ];
+    const payRows = [
+      R('Salary', x => Number(x.pay.total || 0), { fmt: money0, sum: true, rowCls: 'strong', blank: 'no salary' }),
+      R('Rate / day', x => r2(x.pay.daily), { fmt: m2 }),
+      R('Rate / hour', x => r2(x.pay.hourly), { fmt: m2 }),
+      R('Days in month', x => Number(x.pay.days || 0), { fmt: n0 }),
+      R('Days paid', x => Number(x.pay.days || 0) - qty(x, 'absent') - qty(x, 'unpaid_leave'), { fmt: n0, rowCls: 'hl' }),
+      R('Amount', x => r2(Number(x.pay.total || 0) - amt(x, 'absence')), { fmt: money0, sum: true }),
+      R('Late', x => amt(x, 'late'), { fmt: money0, sum: true, cls: v => v ? 'neg' : '' }),
+      R('Early out', x => amt(x, 'early'), { fmt: money0, sum: true, cls: v => v ? 'neg' : '' }),
+      R('Fines', x => amt(x, 'fines'), { fmt: money0, sum: true, cls: v => v ? 'neg' : '' }),
+      R('Deductions', x => amt(x, 'other'), { fmt: money0, sum: true, cls: v => v ? 'neg' : '' }),
+      R('Phone bills', x => amt(x, 'phone'), { fmt: money0, sum: true, cls: v => v ? 'neg' : '' }),
+      R('Advances', x => amt(x, 'advance'), { fmt: money0, sum: true, cls: v => v ? 'neg' : '' }),
+      R('Total', x => Number(x.pay.net || 0), { fmt: money0, sum: true, rowCls: 'total' }),
+      R('du bill (info)', x => bills[x.id] ? bills[x.id].total : null, { always: true, fmt: money0, sum: true, rowCls: 'info', blank: '', cls: (v, x) => bills[x.id] && bills[x.id].total - bills[x.id].paid > 0.005 ? 'open' : 'paidb' })
+    ];
+    // the deductions above the salary cap (the payroll never deducts more than the salary)
+    Sum.S = { people, days, attRows, payRows, m2, bills, source: P.payroll ? `Payroll ${P.payroll.status}` : 'Estimate — payroll not prepared yet' };
+  },
+  draw() {
+    const box = $('#smBody', Sum.el); if (!box || !Sum.G) return;
+    Sum.build();
+    const { people, days, attRows, payRows, m2 } = Sum.S, P = Sum.P;
+    const est = people.filter(x => x.pay.source === 'estimate').length, nos = people.filter(x => x.pay.source === 'none');
+    const sumOf = row => row.sum ? row.cells.reduce((t, c) => t + (c.v || 0), 0) : null;
+    let r = 0;
+    const tr = (cells, o = {}) => { const ri = r++; return `<tr class="${o.cls || ''}">${cells.map((c, ci) => `<td data-r="${ri}" data-c="${ci}" class="${c.cls || ''}"${c.v != null ? ` data-v="${c.v}"` : ''}${c.title ? ` title="${esc(c.title)}"` : ''}>${esc(c.t)}</td>`).join('')}</tr>`; };
+    const head = [{ t: 'Date', cls: 'hd' }, ...people.map(x => ({ t: x.short, cls: 'hd', title: x.name })), { t: '', cls: 'hd' }];
+    box.innerHTML = `<div class="card ap-mt ap-sumcard">
+        <div class="card-head"><h3>${icon('grid')}Summary · ${monLabel(Sum.month)}</h3><span class="spacer"></span>
+          ${chip(Sum.S.source, P.payroll ? (P.payroll.status === 'finalized' ? 't-green' : 't-sky') : 't-amber')}
+          ${P.payroll ? `<a class="btn btn-xs btn-ghost" href="#/payroll">Open payroll</a>` : `<a class="btn btn-xs btn-ghost" href="#/payroll">Prepare payroll</a>`}</div>
+        <div class="ap-sumwrap" id="smWrap" tabindex="0"><table class="ap-sum" id="smTable">
+          <thead>${tr(head, { cls: 'hdr' })}</thead>
+          <tbody>
+          ${days.map(d => tr([{ t: `${d.date.slice(8)}-${MONTHS[+d.date.slice(5, 7) - 1].slice(0, 3)}`, cls: 'dt' }, ...d.cells, { t: d.label, cls: 'lab' }], { cls: d.off ? 'offrow' : '' })).join('')}
+          ${tr([{ t: 'Attendance', cls: 'sec' }, ...people.map(() => ({ t: '', cls: 'sec' })), { t: 'Month', cls: 'sec' }], { cls: 'secrow' })}
+          ${attRows.map(row => tr([{ t: row.label, cls: 'rl' }, ...row.cells, row.sum ? { t: String(sumOf(row)), v: sumOf(row), cls: 'tot' } : { t: '', cls: 'tot' }], { cls: row.cls })).join('')}
+          ${tr([{ t: 'Pay', cls: 'sec' }, ...people.map(() => ({ t: '', cls: 'sec' })), { t: 'Total', cls: 'sec' }], { cls: 'secrow' })}
+          ${payRows.map(row => tr([{ t: row.label, cls: 'rl' }, ...row.cells, row.sum ? { t: m2(sumOf(row)), v: r2(sumOf(row)), cls: 'tot' } : { t: '', cls: 'tot' }], { cls: row.cls })).join('')}
+          </tbody></table></div>
+        <div class="ap-sumfoot"><span id="smSel" class="ap-selsum" hidden></span><span class="spacer"></span>
+          <span class="small muted">${est ? `${est} employee${est === 1 ? '' : 's'}: <b>estimate</b> with the payroll rules (per day = salary ÷ ${P.days} days, per hour = per day ÷ 10) — counted to ${dmy(Sum.P.staff.find(x => x.counted_to) ? String(Sum.P.staff.find(x => x.counted_to).counted_to) : P.today)}. ` : ''}${nos.length ? `No salary: ${nos.map(x => esc(x.name)).join(', ')}. ` : ''}Fines, phone bills and advances come from the deductions added on the payroll line. Drag over cells to select · Ctrl+C copies.</span></div>
+      </div>`;
+    Sum.bindSel();
+  },
+  // ---------- cell selection (drag / Shift+click / Ctrl+A) and copy ----------
+  bindSel() {
+    const t = $('#smTable'), wrap = $('#smWrap'); if (!t) return;
+    let a = null, down = false;
+    const pos = td => td && td.dataset.r != null ? [+td.dataset.r, +td.dataset.c] : null;
+    const paint = () => {
+      const s = Sum.sel; $$('td.sel', t).forEach(x => x.classList.remove('sel'));
+      if (!s) { $('#smSel').hidden = true; return; }
+      const [r1, r2_, c1, c2] = [Math.min(s[0][0], s[1][0]), Math.max(s[0][0], s[1][0]), Math.min(s[0][1], s[1][1]), Math.max(s[0][1], s[1][1])];
+      let n = 0, sum = 0, cnt = 0;
+      $$('td[data-r]', t).forEach(td => { const r = +td.dataset.r, c = +td.dataset.c; if (r >= r1 && r <= r2_ && c >= c1 && c <= c2) { td.classList.add('sel'); n++; if (td.dataset.v != null) { sum += +td.dataset.v; cnt++; } } });
+      const el = $('#smSel'); el.hidden = n < 2 && !cnt;
+      el.innerHTML = `${n} cell${n === 1 ? '' : 's'}${cnt ? ` · <b>Sum ${Sum.S.m2(sum)}</b> · Average ${Sum.S.m2(sum / cnt)} · Count ${cnt}` : ''} · <kbd>Ctrl</kbd>+<kbd>C</kbd> copies`;
+    };
+    t.addEventListener('mousedown', e => { const p = pos(e.target.closest('td')); if (!p) return; e.preventDefault(); wrap.focus({ preventScroll: true }); down = true; if (e.shiftKey && a) Sum.sel = [a, p]; else { a = p; Sum.sel = [p, p]; } paint(); });
+    t.addEventListener('mouseover', e => { if (!down) return; const p = pos(e.target.closest('td')); if (p && a) { Sum.sel = [a, p]; paint(); } });
+    document.addEventListener('mouseup', () => { down = false; });
+    wrap.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); const last = $$('td[data-r]', t).pop(); Sum.sel = [[0, 0], [+last.dataset.r, +last.dataset.c]]; a = [0, 0]; paint(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); Sum.copy(); }
+      if (e.key === 'Escape') { Sum.sel = null; paint(); }
+    });
+    Sum.sel = null; paint();
+  },
+  matrix(selOnly) {
+    const t = $('#smTable'); const rows = {};
+    let box = null;
+    if (selOnly && Sum.sel) { const s = Sum.sel; box = [Math.min(s[0][0], s[1][0]), Math.max(s[0][0], s[1][0]), Math.min(s[0][1], s[1][1]), Math.max(s[0][1], s[1][1])]; }
+    $$('td[data-r]', t).forEach(td => { const r = +td.dataset.r, c = +td.dataset.c; if (box && (r < box[0] || r > box[1] || c < box[2] || c > box[3])) return; (rows[r] = rows[r] || [])[c - (box ? box[2] : 0)] = td.dataset.v != null && !/[a-z]/i.test(td.textContent) ? td.dataset.v : td.textContent; });
+    return Object.keys(rows).sort((x, y) => x - y).map(k => Array.from(rows[k], v => v == null ? '' : v));
+  },
+  async copy() {
+    const m = Sum.matrix(true), txt = m.map(r => r.join('\t')).join('\r\n');
+    try { await navigator.clipboard.writeText(txt); Toast.ok(Sum.sel ? 'Selection copied' : 'Sheet copied', `${m.length} row${m.length === 1 ? '' : 's'} — paste into Excel`); }
+    catch (e) { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); Toast.ok('Copied'); }
+  },
+  async action(k, btn) {
+    if (!Sum.S) return;
+    const name = `Attendance_Summary_${Sum.month}`;
+    if (k === 'copy') return Sum.copy();
+    if (k === 'xlsx') {
+      busy(btn, true, 'Excel…');
+      try {
+        const XLSX = window.XLSX || await import(new URL('../collection-center/js/vendor/sheetjs/xlsx.js', document.baseURI).href);   // the copy kept with PRS (no CDN)
+        const m = Sum.matrix(false).map(r => r.map(v => v !== '' && !isNaN(v) && /^-?\d+(\.\d+)?$/.test(String(v)) ? Number(v) : v));
+        const ws = XLSX.utils.aoa_to_sheet([[`Attendance & salary summary — ${monLabel(Sum.month)}`], [Sum.S.source], [], ...m]);
+        ws['!cols'] = [{ wch: 18 }, ...Sum.S.people.map(() => ({ wch: 12 })), { wch: 16 }];
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Summary'); XLSX.writeFile(wb, name + '.xlsx');
+      } catch (e) { Toast.err('Excel not made', e.message); } finally { busy(btn, false); }
+    }
+    if (k === 'pdf') { busy(btn, true, 'PDF…'); try { await Sum.pdf(name); } catch (e) { Toast.err('PDF not made', e.message); } finally { busy(btn, false); } }
+    if (k === 'png') { busy(btn, true, 'Image…'); try { await Sum.png(name); } catch (e) { Toast.err('Image not made', e.message); } finally { busy(btn, false); } }
+  },
+  // colours shared by PDF and image (light, print friendly)
+  fill(td, tr) {
+    if (tr.classList.contains('hdr') || td.classList.contains('hd')) return [15, 23, 42, 255, 255, 255];
+    if (tr.classList.contains('secrow')) return [226, 232, 240, 30, 41, 59];
+    if (tr.classList.contains('total')) return [219, 234, 254, 15, 23, 42];
+    if (tr.classList.contains('hl')) return [191, 219, 254, 15, 23, 42];
+    if (td.classList.contains('absent') || td.classList.contains('unpaid')) return tr.classList.contains('offrow') ? [146, 208, 80, 185, 28, 28] : [255, 255, 255, 185, 28, 28];
+    if (tr.classList.contains('offrow')) return [146, 208, 80, 15, 23, 42];
+    if (td.classList.contains('leave')) return [237, 233, 254, 91, 33, 182];
+    if (td.classList.contains('late') || td.classList.contains('warn')) return [254, 243, 199, 146, 64, 14];
+    if (td.classList.contains('neg')) return [255, 255, 255, 185, 28, 28];
+    if (tr.classList.contains('info')) return [248, 250, 252, 100, 116, 139];
+    return [255, 255, 255, 15, 23, 42];
+  },
+  async pdf(name) {
+    if (!(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API.autoTable)) {
+      await Libs.script(new URL('../collection-center/js/vendor/jspdf/jspdf.umd.min.js', document.baseURI).href);
+      await Libs.script(new URL('../collection-center/js/vendor/jspdf/jspdf.plugin.autotable.min.js', document.baseURI).href);
+    }
+    const n = Sum.S.people.length, doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'pt', format: n > 14 ? 'a3' : 'a4' });
+    const W = doc.internal.pageSize.getWidth();
+    doc.setFontSize(13); doc.setFont('helvetica', 'bold'); doc.text(`Attendance & salary summary — ${monLabel(Sum.month)}`, 24, 26);
+    doc.setFontSize(8); doc.setFont('helvetica', 'normal'); doc.setTextColor(100); doc.text(`Premium Car Rentals · ${Sum.S.source} · printed ${dmy(todayISO())}`, 24, 38); doc.setTextColor(0);
+    const trs = $$('#smTable tr'), body = trs.map(tr => $$('td', tr).map(td => { const f = Sum.fill(td, tr); return { content: td.textContent, styles: { fillColor: f.slice(0, 3), textColor: f.slice(3), fontStyle: tr.classList.contains('total') || tr.classList.contains('hdr') || tr.classList.contains('strong') || td.classList.contains('rl') && tr.classList.contains('hl') ? 'bold' : 'normal', halign: td.classList.contains('rl') || td.classList.contains('dt') || td.classList.contains('lab') || td.classList.contains('sec') ? 'left' : 'center' } }; }));
+    doc.autoTable({ body, startY: 46, theme: 'grid', margin: { left: 18, right: 18 },
+      styles: { fontSize: n > 14 ? 6.2 : n > 10 ? 6.6 : 7.2, cellPadding: 1.8, lineColor: [148, 163, 184], lineWidth: .4, overflow: 'linebreak', valign: 'middle' },
+      columnStyles: { 0: { cellWidth: 70 }, [n + 1]: { cellWidth: 64 } }, tableWidth: W - 36 });
+    doc.save(name + '.pdf');
+  },
+  async png(name) {
+    const trs = $$('#smTable tr'); const rows = trs.map(tr => $$('td', tr).map(td => ({ t: td.textContent, f: Sum.fill(td, tr), bold: tr.classList.contains('total') || tr.classList.contains('hdr') || tr.classList.contains('strong'), left: td.classList.contains('rl') || td.classList.contains('dt') || td.classList.contains('lab') || td.classList.contains('sec') })));
+    const k = 2, font = 12, rowH = 22, cols = rows[0].length;
+    const cv = document.createElement('canvas'), g = cv.getContext('2d');
+    g.font = `600 ${font}px "Plus Jakarta Sans", Arial, sans-serif`;
+    const w = Array.from({ length: cols }, (_, c) => Math.max(54, ...rows.map(r => r[c] ? g.measureText(r[c].t).width + 14 : 0)));
+    const titleH = 40, W = w.reduce((a, b) => a + b, 0) + 2, H = titleH + rows.length * rowH + 2;
+    cv.width = W * k; cv.height = H * k; g.scale(k, k);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#0f172a'; g.font = `700 15px "Plus Jakarta Sans", Arial, sans-serif`; g.fillText(`Attendance & salary summary — ${monLabel(Sum.month)}`, 6, 18);
+    g.fillStyle = '#64748b'; g.font = `500 11px "Plus Jakarta Sans", Arial, sans-serif`; g.fillText(Sum.S.source, 6, 33);
+    rows.forEach((r, ri) => { let x = 1; const y = titleH + ri * rowH; r.forEach((c, ci) => {
+      g.fillStyle = `rgb(${c.f[0]},${c.f[1]},${c.f[2]})`; g.fillRect(x, y, w[ci], rowH);
+      g.strokeStyle = '#94a3b8'; g.lineWidth = .6; g.strokeRect(x + .3, y + .3, w[ci], rowH);
+      g.fillStyle = `rgb(${c.f[3]},${c.f[4]},${c.f[5]})`; g.font = `${c.bold ? 700 : 500} ${font}px "Plus Jakarta Sans", Arial, sans-serif`;
+      g.textBaseline = 'middle'; g.textAlign = c.left ? 'left' : 'center'; g.fillText(c.t, c.left ? x + 6 : x + w[ci] / 2, y + rowH / 2 + .5);
+      x += w[ci]; }); });
+    const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
+    download(await blob.arrayBuffer(), name + '.png', 'image/png');
+  }
+};
+
 const Att = {
   month: null, staff: '', G: null, el: null,
   cfg() { const c = (Att.G && Att.G.settings) || S.settings || {}; return { la: c.late_after || '09:15', eb: c.early_before || '18:30', step: Number(c.late_step_min) || 60 }; },
   lateH(t) { const c = Att.cfg(), m = minOf(t), a = minOf(c.la); return m != null && m > a ? Math.ceil((m - a) / c.step) : 0; },
   earlyH(t) { const c = Att.cfg(), m = minOf(t), b = minOf(c.eb); return m != null && m < b ? Math.ceil((b - m) / c.step) : 0; },
+  tabs(cur) {
+    return `<div class="tabs ap-atttabs" role="tablist"><a class="tab ${cur === 'sheet' ? 'active' : ''}" href="#/attendance" role="tab">${icon('calendar')}Sheet</a><a class="tab ${cur === 'summary' ? 'active' : ''}" href="#/attendance/summary/${Att.month || monthISO()}" role="tab">${icon('grid')}Summary</a></div>`;
+  },
   async render(el, parts) {
+    if (parts && parts[0] === 'summary') return Sum.render(el, parts);
     Att.el = el;
     const person = parts && parts[0] === 'p' ? Number(parts[1]) : null;
     if (parts && parts[2] && /^\d{4}-\d{2}$/.test(parts[2])) Att.month = parts[2];
     Att.month = Att.month || monthISO(); Att.person = person;
     const c = Att.cfg();
-    el.innerHTML = `<div class="card ap-bar ap-attbar">
+    el.innerHTML = `${person ? '' : Att.tabs('sheet')}<div class="card ap-bar ap-attbar">
         ${person ? `<a class="btn btn-sm btn-ghost" href="#/attendance">← All employees</a>` : ''}
         <label class="field"><span>Month</span><input class="input input-sm" type="month" id="atMonth" value="${Att.month}"></label>
         ${person ? '' : `<label class="field"><span>Employees</span><select class="select input-sm" id="atStaff"><option value="">All employees</option>${S.staff.map(s => `<option value="${s.id}" ${String(Att.staff) === String(s.id) ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (inactive)'}</option>`).join('')}</select></label>`}

@@ -160,6 +160,15 @@ function art(kind, fallback) {
     <rect x="16" y="30" width="7" height="50" rx="2" fill="#c4b5fd"/><rect x="73" y="30" width="7" height="50" rx="2" fill="#c4b5fd"/>
     <path d="M30 80l8-36h20l8 36" fill="#e0e7ff"/><path d="M48 50v6M48 62v6M48 74v6" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
     <circle cx="48" cy="24" r="3" fill="#fff"/><circle cx="34" cy="24" r="3" fill="#fff" opacity=".7"/><circle cx="62" cy="24" r="3" fill="#fff" opacity=".7"/></svg>`;
+  if (kind === 'tb') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmTb1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#f43f5e"/></linearGradient>
+    <linearGradient id="hmTb2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#f5f3ff"/></linearGradient></defs>
+    <path d="M36 30v-7a5 5 0 015-5h14a5 5 0 015 5v7" fill="none" stroke="#a78bfa" stroke-width="5" stroke-linecap="round"/>
+    <rect x="12" y="30" width="72" height="50" rx="11" fill="url(#hmTb1)"/>
+    <rect x="12" y="30" width="72" height="20" rx="11" fill="#fff" opacity=".16"/>
+    <rect x="38" y="44" width="20" height="12" rx="4" fill="url(#hmTb2)"/><path d="M12 50h26M58 50h26" stroke="#fff" stroke-opacity=".55" stroke-width="2.5"/>
+    <path d="M70 12l6 6-16 16-7 1 1-7z" fill="#fde68a" stroke="#f59e0b" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="24" cy="66" r="3" fill="#fff" opacity=".8"/><circle cx="72" cy="66" r="3" fill="#fff" opacity=".8"/></svg>`;
   return `<span class="hm-generic">${icon(fallback || 'grid')}</span>`;
 }
 
@@ -204,6 +213,7 @@ function showHome() {
         <div><b>${U.esc(g.name || 'Premium Car Rentals')}</b>${contact ? `<small class="hm-contact">${U.esc(contact)}</small>` : ''}${g.address ? `<small>${U.esc(g.address)}</small>` : ''}</div>
       </div>
       <div class="hm-actions">
+        <button class="hm-round" id="hmStyleBtn" title="Home style — layout, icon size, spacing, text" data-hm-style>${icon('gear')}</button>
         <button class="hm-round" id="hmTheme" title="Toggle dark mode">${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}</button>
         <div class="hm-um" id="hmUm">
           <button type="button" class="hm-user" id="hmUserBtn" aria-haspopup="menu" aria-expanded="false" title="@${U.esc(u.username || '')} · account menu">
@@ -215,6 +225,7 @@ function showHome() {
             <div class="hm-um-head">${avatarHtml(u)}<div><b>${U.esc(u.full_name || u.username || '')}</b><small>@${U.esc(u.username || '')}${u.email ? ' · ' + U.esc(u.email) : ''}</small></div></div>
             <a role="menuitem" href="${ROOT}users/#/me">${icon('user')}<span>My account<small>Profile, photo and what I can do</small></span></a>
             <a role="menuitem" href="${ROOT}users/#/password">${icon('key')}<span>Password &amp; sign-ins<small>Change password, sign out other devices</small></span></a>
+            <button type="button" role="menuitem" data-hm-style>${icon('gear')}<span>Home style<small>Layout, icon size, spacing and text — just for you</small></span></button>
             <button type="button" role="menuitem" data-um="theme">${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}<span>${Theme.get() === 'dark' ? 'Light mode' : 'Dark mode'}<small>Switch the colour theme</small></span></button>
             ${Apps.canOpen('users', u) ? `<div class="hm-um-sep">Administration</div>
             <a role="menuitem" href="${ROOT}users/#/users">${icon('users')}<span>Users &amp; Access<small>Create users and set their access</small></span></a>
@@ -229,7 +240,7 @@ function showHome() {
     </header>
     <main class="hm-main">
       <div class="hm-hello">
-        <div>
+        <div class="hm-greet">
           <div class="hm-chip"><span class="hm-chip-logo"><img src="${Brand.prsMark}" alt="PRS"></span><b>${U.esc(today)}</b></div>
           <h1>${greeting()}, ${U.esc(first)}</h1>
           <p>Open any area of <b>PRS</b> · Premium Rental Solution from your personalised workspace.</p>
@@ -242,9 +253,10 @@ function showHome() {
             <span class="hm-icon hm-${a.art}">${art(a.art, a.icon)}</span>
             <b>${U.esc(a.full)}</b><small>${U.esc(a.desc)}</small>
             <span class="hm-open">Open ${icon('arrow-right')}</span>
+            <span class="hm-kebab" role="button" tabindex="0" aria-label="Options for ${U.esc(a.full)}" title="Options">${icon('more')}</span>
           </a>`).join('') || `<div class="hm-empty">${icon('lock')}<b>No modules yet</b><small>Ask an administrator to give your user access.</small></div>`}
       </div>
-      ${toolsHtml()}
+      <p class="hm-help" id="hmHelp">${icon('info')}Hold an icon to move it · <b>⋮</b> on an icon to hide it · ${icon('gear')} <a href="#" data-hm-style>Home style</a> to change the look</p>
     </main>
     <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · <span class="hm-prs"><img class="hm-foot-prs" src="${Brand.prsMark}" alt="PRS"> Premium Rental Solution ${PCR.VERSION}</span> · <kbd>Ctrl</kbd>+click a module to open it in a new tab</footer>
     <div class="hm-arrange" id="hmArrange" hidden role="status">${icon('grid')}<span><b>Arranging your home page</b><small>Drag the icons to their new places — only you see this order</small></span>
@@ -255,26 +267,27 @@ function showHome() {
   const s = $('#hmSearch');
   s.addEventListener('input', () => {
     const q = s.value.trim().toLowerCase();
-    $$('#hmGrid .hm-app, #hmTools .hm-app').forEach(a => { a.hidden = !!q && !a.dataset.keys.includes(q) && !a.textContent.toLowerCase().includes(q); });
-    const tb = $('#hmToolsBox'); if (tb) tb.hidden = !$$('#hmTools .hm-app').some(a => !a.hidden);
+    $('#hmGrid').classList.toggle('searching', !!q);   // while searching, hidden cards can be found too
+    $$('#hmGrid .hm-app').forEach(a => { a.hidden = !!q && !a.dataset.keys.includes(q) && !a.textContent.toLowerCase().includes(q); });
   });
   s.addEventListener('keydown', e => {
     if (e.key === 'Escape') { $('#hmCuRes').hidden = true; return; }
-    if (e.key === 'Enter') { const a = $$('#hmGrid .hm-app, #hmTools .hm-app').find(x => !x.hidden) || $('#hmCuRes .hm-cu-i'); if (a) a.click(); }
+    if (e.key === 'Enter') { const a = $$('#hmGrid .hm-app').find(x => !x.hidden && getComputedStyle(x).display !== 'none') || $('#hmCuRes .hm-cu-i'); if (a) a.click(); }
   });
   if (Apps.canOpen('cu', u)) bindCustomerSearch(s);
-  bindTools();
   bindArrange();
+  bindStyle();
+  applyStyle(homeStyle());
   if (!Prefs.map && API.token) {   // the saved order arrives → put the icons in place (hidden meanwhile: no jumping icons)
     const grids = $$('#home [data-sort]'); grids.forEach(g => g.classList.add('hm-wait'));
     const show = () => grids.forEach(g => g.classList.remove('hm-wait')), safety = setTimeout(show, 800);
-    Prefs.load().then(() => { if (!$('#home').hidden) applyOrder(); }).finally(() => { clearTimeout(safety); show(); });
+    Prefs.load().then(() => { if (!$('#home').hidden) { applyOrder(); applyStyle(homeStyle()); } }).finally(() => { clearTimeout(safety); show(); });
   }
   document.title = 'Home · PRS · Premium Rental Solution';
   prefetch(apps);
   loadCompany();
 }
-/* ------------------- v95: Tools Box + arranging the icons ------------------- */
+/* ------------------- v95/v96: arranging the icons · Home style ------------------- */
 // Settings of the signed-in user only (dw.user_prefs): a new sign-in never sees the previous user's
 function forgetPrefs() { Object.values(Prefs.timers || {}).forEach(clearTimeout); Prefs.timers = {}; Prefs.map = null; Prefs.pending = null; }
 /** list in this user's saved order; anything new (a module or tool added later) keeps its place after them */
@@ -291,24 +304,134 @@ function applyOrder() {
     ordered(tiles, grid.dataset.sort, t => t.dataset.id).forEach(t => grid.appendChild(t));
   });
 }
-function toolsHtml() {
-  const T = window.PCRTools;
-  if (!T || !T.list.length) return '';
-  return `<section class="hm-tools" id="hmToolsBox" aria-labelledby="hmToolsH">
-      <div class="hm-tools-h"><span class="hm-tools-ic">${icon('wrench')}</span><div><h2 id="hmToolsH">Tools Box</h2><small>Quick utilities — more will be added here</small></div></div>
-      <div class="hm-grid hm-tools-grid" id="hmTools" data-sort="home.tools">
-        ${ordered(T.list, 'home.tools', t => t.id).map(t => `<a class="hm-app hm-tool" href="#tool-${t.id}" role="button" data-tool="${t.id}" data-id="${t.id}" data-keys="${U.esc(t.keys)}">
-            <span class="hm-icon">${T.art(t.id)}</span><b>${U.esc(t.title)}</b><small>${U.esc(t.desc)}</small><span class="hm-open">Open ${icon('arrow-right')}</span></a>`).join('')}
-      </div></section>`;
+/* Home style (v96): layout, icon size, spacing, icon background, hover, text, greeting, help line, hidden cards.
+   Saved per user in dw.user_prefs (key home.style); a change shows at once. */
+const STYLE_DEF = { layout: 'icons', size: 100, spacing: 100, cols: 5, bg: 'none', hover: 'zoom', titles: 'regular', text: 'medium', desc: true, greet: true, help: true, hidden: [] };
+function homeStyle() {
+  const v = Prefs.get('home.style');
+  const st = Object.assign({}, STYLE_DEF, v && typeof v === 'object' ? v : {});
+  if (!Array.isArray(st.hidden)) st.hidden = [];
+  return st;
 }
-function bindTools() {
-  const g = $('#hmTools'); if (!g) return;
-  g.addEventListener('click', e => {
-    const t = e.target.closest('[data-tool]'); if (!t) return;
-    e.preventDefault();
-    if (g.closest('.hm-main').classList.contains('arranging')) return;
-    window.PCRTools.open(t.dataset.tool, user);
+function applyStyle(st) {
+  const m = $('#home .hm-main'); if (!m) return;
+  Object.assign(m.dataset, { layout: st.layout, bg: st.bg, hover: st.hover, titles: st.titles, text: st.text });
+  m.style.setProperty('--hm-size', String(Math.min(150, Math.max(60, +st.size || 100)) / 100));
+  m.style.setProperty('--hm-gap', String(Math.min(200, Math.max(40, +st.spacing || 100)) / 100));
+  m.style.setProperty('--hm-cols-pref', String(Math.min(7, Math.max(3, +st.cols || 5))));
+  m.classList.toggle('no-desc', !st.desc); m.classList.toggle('no-greet', !st.greet);
+  const h = $('#hmHelp'); if (h) h.hidden = !st.help;
+  $$('#hmGrid > .hm-app').forEach(t => t.classList.toggle('hm-hidden', st.hidden.includes(t.dataset.id)));
+  const g = $('#hmGrid'), visible = $$('#hmGrid > .hm-app').filter(t => !t.classList.contains('hm-hidden')).length;
+  let e = $('#hmAllHidden');
+  if (g && !visible && $$('#hmGrid > .hm-app').length) {
+    if (!e) { e = document.createElement('div'); e.id = 'hmAllHidden'; e.className = 'hm-allhidden'; e.innerHTML = `${icon('eye-off')}<b>All icons are hidden</b><small>Open <a href="#" data-hm-style>Home style</a> → Hidden cards to show them again.</small>`; g.after(e); }
+  } else if (e) e.remove();
+}
+let styleTimer = null;
+function saveStyle(st, now) {
+  if (!Prefs.map) Prefs.map = {};
+  Prefs.map['home.style'] = st;
+  clearTimeout(styleTimer);
+  const go = () => API.call('dw_pref_set', { p_key: 'home.style', p_value: st }).catch(e => Toast.err('Home style not saved', e.message));
+  if (now) return go();
+  styleTimer = setTimeout(go, 450);
+}
+function setStyle(patch, now) { const st = Object.assign(homeStyle(), patch); applyStyle(st); saveStyle(st, now); return st; }
+const LAYOUT_ART = {
+  icons: '<svg viewBox="0 0 40 28"><g fill="currentColor"><rect x="4" y="3" width="8" height="8" rx="2"/><rect x="16" y="3" width="8" height="8" rx="2"/><rect x="28" y="3" width="8" height="8" rx="2"/><rect x="4" y="16" width="8" height="8" rx="2"/><rect x="16" y="16" width="8" height="8" rx="2"/><rect x="28" y="16" width="8" height="8" rx="2"/></g></svg>',
+  cards: '<svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="2" width="15" height="11" rx="3"/><rect x="22" y="2" width="15" height="11" rx="3"/><rect x="3" y="16" width="15" height="11" rx="3"/><rect x="22" y="16" width="15" height="11" rx="3"/><circle cx="10.5" cy="7.5" r="2" fill="currentColor"/><circle cx="29.5" cy="7.5" r="2" fill="currentColor"/><circle cx="10.5" cy="21.5" r="2" fill="currentColor"/><circle cx="29.5" cy="21.5" r="2" fill="currentColor"/></svg>',
+  list: '<svg viewBox="0 0 40 28"><g fill="currentColor"><rect x="4" y="3" width="5" height="5" rx="1.5"/><rect x="12" y="4" width="24" height="3" rx="1.5"/><rect x="4" y="12" width="5" height="5" rx="1.5"/><rect x="12" y="13" width="24" height="3" rx="1.5"/><rect x="4" y="21" width="5" height="5" rx="1.5"/><rect x="12" y="22" width="24" height="3" rx="1.5"/></g></svg>',
+  compact: '<svg viewBox="0 0 40 28"><g fill="currentColor">' + [0, 1, 2].map(r => [0, 1, 2, 3, 4, 5].map(c => `<rect x="${3 + c * 6}" y="${4 + r * 7}" width="4" height="4" rx="1"/>`).join('')).join('') + '</g></svg>'
+};
+function openStyle() {
+  if ($('#hmStyle')) return;
+  const apps = Apps.forUser(user || {}).filter(a => !a.system);
+  const seg = (key, opts, st) => `<div class="hs-seg" data-k="${key}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(st[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const sw = (key, st) => `<label class="hs-switch"><input type="checkbox" data-sw="${key}" ${st[key] ? 'checked' : ''}><i></i></label>`;
+  const draw = () => {
+    const st = homeStyle();
+    const hid = apps.filter(a => st.hidden.includes(a.id));
+    p.querySelector('.hs-body').innerHTML = `
+      <div class="hs-layouts">${['icons', 'cards', 'list', 'compact'].map(l => `<button type="button" data-layout="${l}" class="${st.layout === l ? 'on' : ''}">${LAYOUT_ART[l]}<span>${l[0].toUpperCase() + l.slice(1)}</span></button>`).join('')}</div>
+      <h4>Icons</h4>
+      <div class="hs-row"><span>Icons per row</span>${seg('cols', [[4, '4'], [5, '5'], [6, '6'], [7, '7']], st)}</div>
+      <div class="hs-range"><div><span>Icon size</span><b data-out="size">${st.size}%</b></div><div class="hs-slide"><button type="button" data-step="size:-10" aria-label="Smaller">−</button><input type="range" min="60" max="150" step="5" value="${st.size}" data-r="size"><button type="button" data-step="size:10" aria-label="Bigger">+</button></div></div>
+      <div class="hs-range"><div><span>Spacing</span><b data-out="spacing">${st.spacing}%</b></div><div class="hs-slide"><button type="button" data-step="spacing:-10" aria-label="Closer">−</button><input type="range" min="40" max="200" step="10" value="${st.spacing}" data-r="spacing"><button type="button" data-step="spacing:10" aria-label="Wider">+</button></div></div>
+      <div class="hs-row"><span>Icon background</span>${seg('bg', [['none', 'None'], ['circle', 'Circle'], ['square', 'Square']], st)}</div>
+      <div class="hs-row"><span>Hover effect</span>${seg('hover', [['zoom', 'Zoom'], ['lift', 'Lift'], ['none', 'None']], st)}</div>
+      <h4>Text</h4>
+      <div class="hs-row"><span>Titles</span>${seg('titles', [['regular', 'Regular'], ['bold', 'Bold']], st)}</div>
+      <div class="hs-row"><span>Text size</span>${seg('text', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], st)}</div>
+      <div class="hs-row"><span>Descriptions<small>Short text under each title</small></span>${sw('desc', st)}</div>
+      <div class="hs-row"><span>Greeting and date<small>“${greeting()}” heading at the top</small></span>${sw('greet', st)}</div>
+      <div class="hs-row"><span>Help line<small>“Hold an icon to move it” under the icons</small></span>${sw('help', st)}</div>
+      <h4>Hidden cards</h4>
+      ${hid.length ? `<div class="hs-hidden">${hid.map(a => `<div><span class="hs-hi" style="--c1:${a.color};--c2:${a.color2 || a.color}">${icon(a.icon)}</span><b>${U.esc(a.full)}</b><button type="button" class="btn btn-sm" data-unhide="${a.id}">${icon('eye')}Show</button></div>`).join('')}</div>`
+        : `<p class="hs-note">No hidden cards. Use an icon's <b>⋮</b> menu › Hide from Home.</p>`}`;
+  };
+  const p = document.createElement('div');
+  p.id = 'hmStyle'; p.className = 'hs-wrap';
+  p.innerHTML = `<div class="hs-back" data-hs-close></div><aside class="hs-panel" role="dialog" aria-modal="true" aria-labelledby="hsTitle">
+      <div class="hs-head"><div><h3 id="hsTitle">Home Style</h3><small>Changes show at once and are saved to your account.</small></div><button type="button" class="icon-btn ghost" data-hs-close aria-label="Close">${icon('x')}</button></div>
+      <div class="hs-body"></div>
+      <div class="hs-foot"><button type="button" class="btn" id="hsReset">${icon('refresh')}Reset to default</button><button type="button" class="btn btn-primary" data-hs-close>Done</button></div>
+    </aside>`;
+  document.body.appendChild(p);
+  draw();
+  requestAnimationFrame(() => p.classList.add('open'));
+  const close = () => { saveStyle(homeStyle(), true); p.classList.remove('open'); document.removeEventListener('keydown', esc); setTimeout(() => p.remove(), 220); const b = $('#hmStyleBtn'); if (b) b.focus(); };
+  const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', esc);
+  p.addEventListener('click', e => {
+    if (e.target.closest('[data-hs-close]')) return close();
+    const L = e.target.closest('[data-layout]'); if (L) { setStyle({ layout: L.dataset.layout }); return draw(); }
+    const sg = e.target.closest('.hs-seg button'); if (sg) { const k = sg.parentElement.dataset.k; setStyle({ [k]: k === 'cols' ? +sg.dataset.v : sg.dataset.v }); return draw(); }
+    const step = e.target.closest('[data-step]'); if (step) { const [k, d] = step.dataset.step.split(':'); const r = p.querySelector(`[data-r="${k}"]`); const v = Math.min(+r.max, Math.max(+r.min, +r.value + +d)); setStyle({ [k]: v }); r.value = v; p.querySelector(`[data-out="${k}"]`).textContent = v + '%'; return; }
+    const un = e.target.closest('[data-unhide]'); if (un) { setStyle({ hidden: homeStyle().hidden.filter(x => x !== un.dataset.unhide) }); return draw(); }
   });
+  p.addEventListener('input', e => {
+    const r = e.target.closest('[data-r]'); if (r) { setStyle({ [r.dataset.r]: +r.value }); p.querySelector(`[data-out="${r.dataset.r}"]`).textContent = r.value + '%'; }
+  });
+  p.addEventListener('change', e => { const w = e.target.closest('[data-sw]'); if (w) setStyle({ [w.dataset.sw]: w.checked }); });
+  p.querySelector('#hsReset').addEventListener('click', () => { setStyle(Object.assign({}, STYLE_DEF, { hidden: [] }), true); draw(); Toast.ok('Home style reset', 'The default look is back (your icon order is kept).'); });
+  setTimeout(() => { const f = p.querySelector('.hs-layouts .on'); if (f) f.focus(); }, 80);
+}
+function tileMenu(tile, anchor) {
+  closeTileMenu();
+  const id = tile.dataset.id, a = Apps.list.find(x => x.id === id); if (!a) return;
+  const m = document.createElement('div'); m.className = 'hm-tmenu'; m.id = 'hmTmenu'; m.setAttribute('role', 'menu');
+  m.innerHTML = `<a role="menuitem" href="${Apps.href(a)}" target="_blank" rel="noopener">${icon('external')}Open in a new tab</a>
+    <button type="button" role="menuitem" data-tm="hide">${icon('eye-off')}Hide from Home</button>
+    <button type="button" role="menuitem" data-tm="arrange">${icon('grid')}Arrange icons</button>
+    <button type="button" role="menuitem" data-tm="style">${icon('gear')}Home style…</button>`;
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
+  m.style.top = (r.bottom + h + 8 > window.innerHeight ? r.top - h - 4 : r.bottom + 4) + 'px';
+  m.addEventListener('click', e => {
+    const b = e.target.closest('[data-tm]'); if (!b && !e.target.closest('a')) return;
+    if (b) {
+      if (b.dataset.tm === 'hide') { setStyle({ hidden: [...new Set([...homeStyle().hidden, id])] }, true); Toast.ok(`${a.full} hidden`, 'Show it again from Home style › Hidden cards. Search still finds it.'); }
+      if (b.dataset.tm === 'arrange') { const main = $('#home .hm-main'); main.classList.add('arranging'); $('#hmArrange').hidden = false; }
+      if (b.dataset.tm === 'style') openStyle();
+    }
+    closeTileMenu();
+  });
+  setTimeout(() => { const f = m.querySelector('[role=menuitem]'); if (f) f.focus(); }, 30);
+}
+function closeTileMenu() { const m = $('#hmTmenu'); if (m) m.remove(); }
+function bindStyle() {
+  const home = $('#home'); if (home._style) return; home._style = true;
+  home.addEventListener('click', e => {
+    const st = e.target.closest('[data-hm-style]');
+    if (st) { e.preventDefault(); const um = $('#hmUm .hm-um-menu'); if (um && !um.hidden) $('#hmUserBtn').click(); openStyle(); return; }
+    const k = e.target.closest('.hm-kebab');
+    if (k) { e.preventDefault(); e.stopPropagation(); if ($('#hmTmenu')) return closeTileMenu(); tileMenu(k.closest('.hm-app'), k); }
+  }, true);
+  home.addEventListener('keydown', e => { const k = e.target.closest('.hm-kebab'); if (k && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); tileMenu(k.closest('.hm-app'), k); } });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#hmTmenu') && !e.target.closest('.hm-kebab')) closeTileMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeTileMenu(); });
 }
 // Long press (≈0.45 s) on any icon → arranging: the icons wiggle and can be dragged to a new place (mouse or touch).
 // The order is saved per user in the database right away; "Default order" forgets it. Esc / Done / a click outside ends it.
@@ -379,7 +502,7 @@ function bindArrange() {
   const cancelPress = () => { if (press) { clearTimeout(press.t); press = null; } };
   main.addEventListener('pointerdown', e => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    const tile = e.target.closest('[data-sort] > .hm-app'); if (!tile) return;
+    const tile = e.target.closest('[data-sort] > .hm-app'); if (!tile || e.target.closest('.hm-kebab')) return;
     if (arranging()) { e.preventDefault(); swallowClick = true; begin(tile, e.clientX, e.clientY); try { tile.setPointerCapture(e.pointerId); } catch (x) { /* ok */ } return; }
     cancelPress();
     press = { tile, x: e.clientX, y: e.clientY, id: e.pointerId,
@@ -419,7 +542,7 @@ function bindArrange() {
       if (Prefs.map) delete Prefs.map[key];
       API.call('dw_pref_set', { p_key: key, p_value: null }).catch(e => Toast.err('Could not reset the order', e.message));
     });
-    const defIds = { 'home.order': Apps.forUser(user || {}).filter(a => !a.system).map(a => a.id), 'home.tools': (window.PCRTools ? window.PCRTools.list : []).map(t => t.id) };
+    const defIds = { 'home.order': Apps.forUser(user || {}).filter(a => !a.system).map(a => a.id) };
     $$('#home [data-sort]').forEach(g => flip(g, () => (defIds[g.dataset.sort] || []).forEach(id => { const t = g.querySelector(`:scope > [data-id="${id}"]`); if (t) g.appendChild(t); })));
     Toast.ok('Default order restored');
   });

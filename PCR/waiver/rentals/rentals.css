@@ -459,3 +459,11 @@ details.ra-tr-paid[open] .ra-tr-caret { transform: rotate(45deg); }
 .ra-trtop { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 12px; flex-wrap: wrap; }
 .ra-trtop > .btn, .ra-trtop > .dd { flex: none; }
 .ra-trtop .dd-menu { right: 0; left: auto; }
+
+/* v96: six boxes (Closed rentals) · today's rentals note (lazy lists) */
+.ra-kpis.k6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1350px) { .ra-kpis.k6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .ra-kpis.k6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ra-dayinfo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 0; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--brand) 25%, var(--border)); border-radius: 12px; background: var(--brand-soft); font-size: 12.5px; }
+.ra-dayinfo > svg { width: 16px; height: 16px; color: var(--brand); flex: none; }
+.ra-dayinfo small { font-size: 11.5px; }

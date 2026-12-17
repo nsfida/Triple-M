@@ -219,3 +219,21 @@
 .vs-note { margin-top: 10px; }
 @media (max-width: 1100px) { .vs-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .vs-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* v96: vehicle History — rentals, service & maintenance, fines, Salik · Cards column */
+.vh-ks { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin-bottom: 12px; min-width: 0; }
+#vhBox { min-width: 0; max-width: 100%; }
+.vh-k { display: flex; align-items: center; gap: 9px; padding: 10px; min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.vh-k > span { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--c, var(--brand)) 14%, transparent); color: var(--c, var(--brand)); }
+.vh-k > span svg { width: 15px; height: 15px; }
+.vh-k.t-sky { --c: #0ea5e9; } .vh-k.t-green { --c: #10b981; } .vh-k.t-violet { --c: #8b5cf6; } .vh-k.t-orange { --c: #f97316; } .vh-k.t-indigo { --c: #6366f1; }
+.vh-k small { display: block; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.vh-k > div { min-width: 0; } .vh-k b { display: block; font-size: 14px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .vh-k em { font-style: normal; font-size: 11px; color: var(--muted); }
+.vh-tw { overflow-x: auto; max-width: 100%; }
+.vh-t td:nth-child(2) { min-width: 120px; }
+.vh-t { width: 100%; font-size: 12.5px; } .vh-t .r { text-align: right; } .vh-t td { vertical-align: top; }
+.vh-t a { color: var(--brand); font-weight: 600; }
+.vh-t tr.vh-res td { background: color-mix(in srgb, #f59e0b 8%, transparent); }
+.vh-open { color: #059669; }
+.vh-salik { display: flex; align-items: center; gap: 6px; } .vh-salik svg { width: 14px; height: 14px; }
+.vc-cardmiss { white-space: nowrap; }

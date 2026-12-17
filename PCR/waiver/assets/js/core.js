@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '95';   // set by the build (cache-busting)
+const ASSET_V = '96';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -960,6 +960,10 @@ const APPS = [
     desc: 'Staff, QR attendance, payroll (WPS SIF) & du mobile bills', icon: 'clock', art: 'ap', assets: ['app.js?v=' + ASSET_V, 'payroll.css?v=' + ASSET_V],
     keys: 'attendance payroll salary staff employees wps sif check in check out qr mobile bill du phone',
     access: n => n.admin },
+  { id: 'tb', path: 'tools/', name: 'Tools Box', full: 'Tools Box', color: '#8b5cf6', color2: '#f43f5e',
+    desc: 'Quick utilities: payment-link batch file, JPG ⇄ PDF', icon: 'wrench', art: 'tb', assets: ['app.js?v=' + ASSET_V, 'tools.css?v=' + ASSET_V],
+    keys: 'tools box utilities create link payment link batch csv einvoice pdf tools jpg jpeg png image convert',
+    access: () => true },
   { id: 'users', path: 'users/', name: 'Users & Access', full: 'Users & Access', color: '#a855f7', color2: '#6366f1', system: true,
     desc: 'Create users, sign-ins and detailed access for every module', icon: 'users', art: 'users', assets: ['app.js?v=' + ASSET_V],
     keys: 'users access permissions roles administrator password sign in sessions team staff',

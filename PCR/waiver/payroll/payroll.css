@@ -209,3 +209,65 @@
 .ap-dedline:last-child { border-bottom: 0; }
 .ap-dedline small { flex-basis: 100%; }
 .ap-rv .ap-rv-x { background: var(--surface-2); color: var(--muted); }
+
+/* v96: dashboard day card — ‹ day › and a date to jump to */
+.ap-dayhead { flex-wrap: wrap; gap: 8px; }
+.ap-daynav { display: inline-flex; align-items: center; gap: 2px; }
+.ap-daynav h3 { margin: 0 2px; min-width: 64px; text-align: center; justify-content: center; }
+.ap-daynav .icon-btn { width: 28px; height: 28px; }
+.ap-daynav .icon-btn svg { width: 15px; height: 15px; }
+.ap-daynav [data-day-step="-1"] svg { transform: rotate(180deg); }
+.ap-daynav .icon-btn:disabled { opacity: .35; cursor: default; }
+.ap-daypick { width: 138px; height: 30px; font-size: 12px; }
+.ap-dayoff { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 12.5px; color: var(--text-2); }
+.ap-dayoff svg { width: 15px; height: 15px; color: var(--muted); }
+.ap-dayempty { padding: 14px 4px; }
+.ap-daycard.ap-loading .card-body { opacity: .45; pointer-events: none; transition: opacity .15s; }
+
+/* v96: Monthly Attendance tabs + Summary sheet (like the company's Excel) */
+.ap-atttabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-xs); }
+.ap-atttabs .tab { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 16px; border-radius: 9px; color: var(--text-2); font-size: 13px; font-weight: 600; text-decoration: none; }
+.ap-atttabs .tab svg { width: 15px; height: 15px; }
+.ap-atttabs .tab:hover { background: var(--surface-2); }
+.ap-atttabs .tab.active { background: var(--brand-soft); color: var(--brand); }
+.seg-sm { display: inline-flex; padding: 3px; gap: 2px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); height: 32px; }
+.seg-sm button { border: 0; border-radius: 7px; padding: 0 10px; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+.seg-sm button.on { background: var(--surface); color: var(--brand); font-weight: 600; box-shadow: var(--shadow-xs); }
+.ap-sumcard .card-head { gap: 8px; }
+.ap-sumwrap { overflow: auto; max-height: calc(100vh - 250px); outline: none; border-top: 1px solid var(--border); }
+.ap-sum { border-collapse: collapse; font-size: 11.5px; min-width: 100%; user-select: none; -webkit-user-select: none; }
+.ap-sum td { padding: 3px 6px; height: 22px; border: 1px solid var(--border-2); text-align: center; white-space: nowrap; cursor: cell; font-variant-numeric: tabular-nums; }
+.ap-sum tr.hdr td { position: sticky; top: 0; z-index: 2; background: #0f172a; color: #fff; font-weight: 700; font-size: 11.5px; border-color: #334155; }
+.ap-sum td.dt, .ap-sum td.rl { position: sticky; left: 0; z-index: 1; text-align: left; font-weight: 600; background: var(--surface); min-width: 120px; }
+.ap-sum tr.hdr td.hd:first-child { left: 0; z-index: 3; }
+.ap-sum td.lab { text-align: left; color: var(--muted); font-size: 11px; min-width: 96px; }
+.ap-sum tr.offrow td { background: #92d050; color: #0f172a; font-weight: 700; }
+.ap-sum tr.offrow td.dt { background: #92d050; }
+.ap-sum tr.offrow td.lab { color: #14532d; }
+.ap-sum td.worked { font-weight: 700; color: #14532d; }
+.ap-sum td.absent, .ap-sum td.unpaid { color: var(--rose); font-weight: 700; }
+.ap-sum td.leave { background: #ede9fe; color: #5b21b6; font-weight: 600; }
+.ap-sum td.late, .ap-sum td.warn { background: #fef3c7; color: #92400e; font-size: 10.5px; }
+.ap-sum td.join { color: var(--brand); font-weight: 700; }
+.ap-sum td.pre { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--surface-2) 5px 7px); }
+.ap-sum tr.secrow td { background: var(--surface-3, #e2e8f0); color: var(--text-2); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; text-align: left; }
+.ap-sum td.neg { color: var(--rose); }
+.ap-sum td.tot { font-weight: 700; background: var(--surface-2); }
+.ap-sum tr.strong td { font-weight: 700; }
+.ap-sum tr.hl td { background: #bfdbfe; color: #0f172a; font-weight: 700; }
+.ap-sum tr.hl td.rl { background: #bfdbfe; }
+.ap-sum tr.total td { background: #dbeafe; color: #0f172a; font-weight: 800; font-size: 12px; border-top: 2px solid #1e3a8a; }
+.ap-sum tr.total td.rl { background: #dbeafe; }
+.ap-sum tr.info td { color: var(--muted); font-size: 10.5px; font-style: italic; }
+.ap-sum tr.info td.open { color: #b45309; } .ap-sum tr.info td.paidb { color: #15803d; }
+.ap-sum td.sel { background: color-mix(in srgb, var(--brand) 22%, transparent) !important; outline: 1px solid var(--brand); outline-offset: -1px; }
+.ap-sumfoot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px 12px; }
+.ap-selsum { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 9px; background: var(--brand-soft); color: var(--text); font-size: 12px; }
+.ap-selsum[hidden] { display: none; }
+[data-theme="dark"] .ap-sum tr.offrow td { background: #3f6212; color: #ecfccb; }
+[data-theme="dark"] .ap-sum tr.offrow td.lab { color: #d9f99d; }
+[data-theme="dark"] .ap-sum td.worked { color: #bbf7d0; }
+[data-theme="dark"] .ap-sum td.leave { background: #2e1065; color: #ddd6fe; }
+[data-theme="dark"] .ap-sum td.late, [data-theme="dark"] .ap-sum td.warn { background: #451a03; color: #fde68a; }
+[data-theme="dark"] .ap-sum tr.hl td { background: #1e3a8a; color: #e0e7ff; }
+[data-theme="dark"] .ap-sum tr.total td { background: #172554; color: #e0e7ff; }

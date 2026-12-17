@@ -48,12 +48,17 @@ const AG_VIEWS = {
   renewals: ['Monthly Renewals', 'Monthly rentals ending soon — prepare the renewal, e-mail the customer, post the payment'],
   short: ['Daily rentals', 'Rentals of less than 30 rental days'],
   monthly: ['Monthly rentals', 'Rentals of 30 rental days or more'],
-  list: ['Rental agreements', 'Departing today — search every rental with the filters: date, open / closed, name, mobile, e-mail, plate…'],
-  // older links (#/agreements/open | closed | all) open the Rental agreements list with that status
-  open: ['Rental agreements', 'Open rentals'], closed: ['Rental agreements', 'Closed rentals'], all: ['Rental agreements', 'All rentals']
+  closed: ['Closed rentals', 'Rental contracts that are closed — they no longer appear in Daily or Monthly rentals'],
+  list: ['Rental agreements', 'Today’s rentals — search every rental with the filters: date, open / closed, name, mobile, e-mail, plate…'],
+  // older links (#/agreements/open | all) open the Rental agreements list with that status
+  open: ['Rental agreements', 'Open rentals'], all: ['Rental agreements', 'All rentals']
 };
 const todayIso = () => localIso(new Date()).slice(0, 10);
-const LIST_DEF = () => ({ q: '', status: '', date_field: 'open', from: todayIso(), to: todayIso(), category: '', overdue: false, pay: '' });
+// v96: Rental agreements, Daily, Monthly and Closed rentals open with TODAY's rentals only (departing, due back or returned
+// today) — no filter is set; searching, the filters or “Load all” request more from the database
+const DAY_VIEWS = ['list', 'short', 'monthly', 'closed'];
+const BLANK_F = () => ({ q: '', status: '', date_field: 'open', from: '', to: '', category: '', overdue: false, pay: '', day: '' });
+const LIST_DEF = () => Object.assign(BLANK_F(), { day: todayIso() });
 
 /* =============================== routing =============================== */
 async function route(force) {
@@ -69,11 +74,12 @@ async function route(force) {
   if (!['agreements', 'reservations', 'settings', 'dashboard', 'calendar', 'payments', 'renewals'].includes(v)) v = 'agreements';
   if (v !== 'agreements') S.prevView = null;
   if (v === 'agreements') {
+    // #/agreements/id/<id>[/deprefund | credit | money] — open one rental (links from the Customers Base / Vehicles Center)
+    if (parts[1] === 'id' && Number(parts[2])) { S.deep = { id: Number(parts[2]), act: parts[3] || '' }; history.replaceState(null, '', '#/agreements/list'); parts[1] = 'list'; }
     let nv = AG_VIEWS[parts[1]] ? parts[1] : 'today';
-    if (['open', 'closed', 'all'].includes(nv)) { S.f = Object.assign(LIST_DEF(), { from: '', to: '', status: nv === 'all' ? '' : nv }); S.fd = { ...S.f }; S.prevView = 'list'; history.replaceState(null, '', '#/agreements/list'); nv = 'list'; }
-    // entering Rental agreements from another view: departures of today
-    if (nv === 'list' && S.prevView !== 'list') { S.f = LIST_DEF(); S.fd = { ...S.f }; }
-    if (nv !== 'list' && S.prevView === 'list') { S.f = { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '', status: '' }; S.fd = { ...S.f }; }
+    if (['open', 'all'].includes(nv)) { S.f = Object.assign(BLANK_F(), { status: nv === 'all' ? '' : nv }); S.fd = { ...S.f }; S.prevView = 'list'; history.replaceState(null, '', '#/agreements/list'); nv = 'list'; }
+    // entering a list from another view: today's rentals only (lazy — the rest is loaded on request)
+    if (nv !== S.prevView) { S.f = DAY_VIEWS.includes(nv) ? LIST_DEF() : BLANK_F(); S.fd = { ...S.f }; }
     S.view = nv; S.prevView = nv;
   }
   if (v === 'reservations') S.resView = RES_VIEWS[parts[1]] ? parts[1] : (parts[1] === 'new' ? S.resView || 'active' : 'active');
@@ -106,7 +112,11 @@ async function route(force) {
         else resForm(null, parts[2] === 'vehicle' ? { vehicle_id: parts[3] } : parts[2] === 'customer' ? { customer_id: parts[3] } : {}).catch(e => Toast.err(e.message));
       }
     }
-    else if (v === 'agreements') { el.innerHTML = el.innerHTML || skel(); await loadAgr(); renderAgr(el); }
+    else if (v === 'agreements') {
+      if (!el.innerHTML || el.dataset.shown !== S.view) el.innerHTML = skel();   // another list → skeleton, not the old rows
+      await loadAgr(); renderAgr(el); el.dataset.shown = S.view;
+      if (S.deep) { const dp = S.deep; S.deep = null; openDeep(dp).catch(e => Toast.err(e.message)); }
+    }
     else if (v === 'dashboard') { el.innerHTML = el.innerHTML || skel(); if (S.can.edit === undefined) await loadAgr().catch(() => {}); await renderDash(el); }
     else if (v === 'calendar') { el.innerHTML = el.innerHTML || skel(); await renderCal(el); }
     else if (v === 'payments') { el.innerHTML = el.innerHTML || skel(); if (S.can.edit === undefined) await loadAgr().catch(() => {}); await renderPayIn(el); }
@@ -119,7 +129,7 @@ async function route(force) {
 const skel = () => `<div class="ra-sk-kpis">${'<div class="skeleton" style="height:96px"></div>'.repeat(4)}</div><div class="card" style="margin-top:12px;padding:14px">${Skel.table(8)}</div>`;
 function badges() {
   const set = (k, n) => { const b = $(`[data-badge="${k}"]`); if (b) b.textContent = n || ''; };
-  set('today', S.counts.today); set('renewals', S.counts.renewals); set('open', S.counts.open); set('res', S.resCounts.active); Object.keys(RES_VIEWS).forEach(k => set('res-' + k, S.resCounts[k])); set('returns', S.counts.returns); set('overdue', S.counts.overdue);
+  set('today', S.counts.today); set('renewals', S.counts.renewals); set('open', S.counts.open); set('closed', S.counts.closed); set('res', S.resCounts.active); Object.keys(RES_VIEWS).forEach(k => set('res-' + k, S.resCounts[k])); set('returns', S.counts.returns); set('overdue', S.counts.overdue);
 }
 
 /* =============================== reservations =============================== */
@@ -139,7 +149,7 @@ const RES_VIEWS = {
   all: ['All reservations', 'Everything not finalised (finalised reservations live on as rentals)', () => true]
 };
 async function loadRes() {
-  const r = await API.call('ra_reservations_list', { p_f: { view: 'all', q: S.resQ } });
+  const r = await API.call('ra_reservations_list', { p_f: { view: 'notfinal', q: S.resQ } });   // v96: not the finalised ones (they live on as rentals)
   const all = (r.rows || []).filter(x => x.status !== 'finalized');
   const today = localIso(new Date()).slice(0, 10);
   S.resAll = all;
@@ -306,7 +316,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=95', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=96', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -2090,8 +2100,15 @@ async function finalizeRes(r) {
 }
 
 /* =============================== agreements =============================== */
+async function openDeep(dp) {
+  await openAgr(dp.id, dp.act ? 'money' : 'overview');
+  if (!dp.act || dp.act === 'money') return;
+  const x = await API.call('ra_get', { p_kind: 'agreement', p_id: dp.id }), reopen = () => openAgr(dp.id, 'money');
+  if (dp.act === 'deprefund') { if (await depositRefund(x, ledgerOf(x, 'agreement'))) reopen(); }
+  if (dp.act === 'credit') await creditDialog(x, 'agreement', reopen);
+}
 async function loadAgr() {
-  const f = Object.assign({ view: S.view === 'list' ? 'all' : S.view, renew_days: settings().renew_days || 3 }, S.view === 'list' ? { limit: 2000 } : {}, S.f.status ? { status: S.f.status } : {}, S.f.q ? { q: S.f.q } : {}, S.f.from ? { from: S.f.from, date_field: S.f.date_field } : {}, S.f.to ? { to: S.f.to, date_field: S.f.date_field } : {},
+  const f = Object.assign({ view: S.view === 'list' ? 'all' : S.view, renew_days: settings().renew_days || 3 }, DAY_VIEWS.includes(S.view) && !S.f.day ? { limit: 2000 } : {}, S.f.day ? { day: S.f.day } : {}, S.f.status ? { status: S.f.status } : {}, S.f.q ? { q: S.f.q } : {}, S.f.from ? { from: S.f.from, date_field: S.f.date_field } : {}, S.f.to ? { to: S.f.to, date_field: S.f.date_field } : {},
     S.f.category ? { category: S.f.category } : {}, S.f.overdue ? { overdue: true } : {}, S.f.pay ? { pay: S.f.pay } : {});
   const r = await API.call('ra_agreements_list', { p_f: f });
   S.agr = r.rows || []; S.counts = r.counts || {}; S.can = r.can || {}; S.settings = r.settings || {}; badges();
@@ -2101,18 +2118,19 @@ const activeF = () => { const f = S.f, out = [];
   if (f.from || f.to) out.push(`${({ close: 'drop off', returned: 'closed' })[f.date_field] || 'departure'} ${f.from && f.from === f.to ? (f.from === todayIso() ? 'today' : dmy(f.from)) : `${f.from ? dmy(f.from) : '…'} – ${f.to ? dmy(f.to) : '…'}`}`);
   if (f.category) out.push(f.category === 'short' ? 'daily' : 'monthly'); if (f.pay) out.push(f.pay === 'due' ? 'balance to pay' : 'settled'); if (f.overdue) out.push('overdue');
   return out; };
-async function applyF(el) { S.f = { ...S.fd }; await loadAgr(); renderAgr(el); const i = $('#agQ', el); if (i && S.f.q) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+async function applyF(el) { S.fd.day = ''; S.f = { ...S.fd }; const t = $('#agTable', el); if (t) t.innerHTML = Skel.table(8); await loadAgr(); renderAgr(el); const i = $('#agQ', el); if (i && S.f.q) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
 function renderAgr(el) {
   if (!S.fd) S.fd = { ...S.f };
   const c = S.counts, rows = S.agr || [];
   const ren = S.view === 'renewals';
   el.innerHTML = `
-    <div class="kpis ra-kpis k5">
+    <div class="kpis ra-kpis k6">
       ${kpi('t-amber', 'clock', 'Due today / tomorrow', c.today || 0, 'returns, renewals, overdue', 'data-go="today"')}
       ${kpi('t-rose', 'alert', 'Overdue', c.overdue || 0, 'past the closing time, still open', 'data-overdue="1"')}
       ${kpi('t-violet', 'refresh', 'Monthly renewals', c.renewals || 0, `ending within ${settings().renew_days} days`, 'data-gorenew="1"')}
       ${kpi('t-teal', 'key', 'Short-term rentals', c.open_short || 0, 'open · daily / weekly', 'data-go="short"')}
       ${kpi('t-indigo', 'calendar', 'Monthly rentals', c.open_monthly || 0, 'open · 30 days or more', 'data-go="monthly"')}
+      ${kpi('t-slate', 'archive', 'Closed rentals', c.closed || 0, `${c.closed_today || 0} closed today`, 'data-go="closed"')}
     </div>
     <div class="filters ra-filters" id="agFilters">
       <div class="ra-search">${icon('search')}<input id="agQ" type="search" placeholder="Contract no. (CNo-…), reservation no., customer, mobile, e-mail, plate, model, company…" value="${esc(S.fd.q)}"></div>
@@ -2123,10 +2141,11 @@ function renderAgr(el) {
       <label><select class="select input-sm" data-f="pay"><option value="">Any payment status</option><option value="due" ${S.fd.pay === 'due' ? 'selected' : ''}>Balance to pay</option><option value="settled" ${S.fd.pay === 'settled' ? 'selected' : ''}>Settled</option></select></label>
       <label class="ra-chk"><input type="checkbox" data-f="overdue" ${S.fd.overdue ? 'checked' : ''}>Overdue only</label>
       <button class="btn btn-sm btn-primary" data-apply-f>${icon('filter')}Apply filters</button>
-      ${activeF().length ? `<button class="btn btn-sm ghost" data-clear-f>${S.view === 'list' ? 'All dates' : 'Clear'}</button>` : ''}${S.view === 'list' && !(S.f.from === todayIso() && S.f.to === todayIso() && S.f.date_field === 'open') ? '<button class="btn btn-sm ghost" data-today-f>Today</button>' : ''}
+      ${activeF().length ? `<button class="btn btn-sm ghost" data-clear-f>Clear</button>` : ''}${DAY_VIEWS.includes(S.view) && !S.f.day ? '<button class="btn btn-sm ghost" data-today-f title="Back to today’s rentals">Today</button>' : ''}
       <span class="ra-unapplied" id="agUnapplied" hidden>Changes not applied yet</span>
       ${S.can.pay ? `<span class="spacer"></span><button class="btn btn-sm" data-links title="Download the payment-link batch file for the provider, and add the links they send back">${icon('link')}Payment links</button>` : ''}
     </div>
+    ${S.f.day ? `<div class="ra-dayinfo">${icon('calendar')}<span>Showing <b>today’s rentals</b> (departing, due back or returned today) · ${rows.length}${S.view === 'closed' ? ' closed' : ''}</span><button class="btn btn-xs" data-loadall>${icon('download')}Load all ${esc(S.view === 'list' ? 'rentals' : AG_VIEWS[S.view][0].toLowerCase())}</button><small class="muted">— or search / use the filters: only what you ask for is loaded</small></div>` : ''}
     ${activeF().length ? `<div class="ra-active-f">Filters: ${activeF().map(x => `<span class="chip sm t-indigo">${esc(x)}</span>`).join('')}</div>` : ''}
     ${ren && edit ? `<div class="ra-steps"><span><b>1</b>Tick the rentals → <em>Prepare renewals (+30 days)</em></span><span><b>2</b><em>Payment links (batch file)</em> → upload to the provider → add the links back</span><span><b>3</b><em>E-mail renewals</em> — one Pay button, invoices, Salik trips, fines (tickets), agreement</span></div>` : ''}
     <div id="agTable"></div>`;
@@ -2145,7 +2164,7 @@ function renderAgr(el) {
       { key: 'rate', label: 'Rate', align: 'right', numeric: true, html: r => `${money(r.rate)}<span class="ra-sub">per ${r.rate_basis}</span>`, get: r => Number(r.rate) },
       { key: 'balance', label: 'Balance', align: 'right', numeric: true, html: r => { const b = balOf(r); return `<b class="${b > 0.005 ? 'ra-due' : 'ra-okc'}">${money(b)}</b><span class="ra-sub">${b > 0.005 ? 'to pay' : 'settled'}</span>`; }, get: r => balOf(r) },
       { key: 'status', label: 'Status', html: r => `<span class="chip ${({ open: 't-teal', closed: 't-slate', cancelled: 't-rose' })[r.status]}">${r.status}</span>${r.pending_renewal ? `<span class="ra-sub"><span class="chip t-amber">renewal ${r.pending_renewal.emailed_at ? 'e-mailed · ' : ''}unpaid</span></span>` : ''}` }
-    ], onRowClick: r => openAgr(r.id), emptyText: S.view === 'today' ? 'Nothing due today or tomorrow.' : S.view === 'list' && S.f.from === todayIso() && S.f.to === todayIso() && !S.f.q ? 'No rental departs today — use the filters (dates, Open / Closed, name, mobile, e-mail, plate) to find others.' : 'No agreement matches.' });
+    ], onRowClick: r => openAgr(r.id), emptyText: S.view === 'today' ? 'Nothing due today or tomorrow.' : S.f.day ? `No ${S.view === 'closed' ? 'closed rental' : S.view === 'short' ? 'daily rental' : S.view === 'monthly' ? 'monthly rental' : 'rental'} departs, is due back or was returned today — “Load all”, or search / use the filters.` : 'No agreement matches.' });
   t.setRows(rows);
   el.onclick = async e => {
     if (e.target.closest('[data-gorenew]')) { location.hash = '#/renewals'; return; }
@@ -2153,8 +2172,9 @@ function renderAgr(el) {
     if (e.target.closest('[data-goopen]')) { S.prevView = 'list'; S.f = Object.assign(LIST_DEF(), { from: '', to: '', status: 'open' }); S.fd = { ...S.f }; if (location.hash === '#/agreements/list') { await loadAgr(); renderAgr(el); } else location.hash = '#/agreements/list'; return; }
     if (e.target.closest('[data-overdue]')) { location.hash = '#/agreements/overdue'; return; }
     if (e.target.closest('[data-apply-f]')) return applyF(el);
-    if (e.target.closest('[data-clear-f]')) { S.f = S.view === 'list' ? Object.assign(LIST_DEF(), { from: '', to: '' }) : { q: '', from: '', to: '', date_field: 'open', category: '', overdue: false, pay: '', status: '' }; S.fd = { ...S.f }; await loadAgr(); renderAgr(el); return; }
+    if (e.target.closest('[data-clear-f]')) { S.f = DAY_VIEWS.includes(S.view) ? LIST_DEF() : BLANK_F(); S.fd = { ...S.f }; await loadAgr(); renderAgr(el); return; }
     if (e.target.closest('[data-today-f]')) { S.f = LIST_DEF(); S.fd = { ...S.f }; await loadAgr(); renderAgr(el); return; }
+    if (e.target.closest('[data-loadall]')) { S.f = BLANK_F(); S.fd = { ...S.f }; const t = $('#agTable', el); if (t) t.innerHTML = Skel.table(10); await loadAgr(); renderAgr(el); return; }
     const b = e.target.closest('[data-bulk]');
     if (e.target.closest('[data-links]')) { try { const sel = t.selectedRows(); await linkBatch(sel, sel.length ? null : t.view); } catch (err) { Toast.err(err.message); } return; }
     if (b) { const sel = t.selectedRows(); if (!sel.length) return Toast.warn('Select agreements first.'); try { if (b.dataset.bulk === 'prepare') await prepareRenewals(sel); else if (b.dataset.bulk === 'links') await linkBatch(sel); else await mailRenewals(sel); } catch (err) { Toast.err(err.message); } }
@@ -2389,7 +2409,16 @@ async function openAgr(id, tab = 'overview') {
         await API.call('ra_policy_save', { p_kind: 'agreement', p_id: a.id, p_data: { km_limit_daily: Number(v.km_limit_daily), km_limit_month: Number(v.km_limit_month), extra_km_rate: Number(v.extra_km_rate), fuel_rate: Number(v.fuel_rate), reason: v.reason } });
         Toast.ok('Terms saved for this contract'); return reopen(id, 'overview');
       }
-      if (act === 'cancel') { const v = await ask(`Cancel ${a.agreement_no}?`, '<p class="muted">Only possible without posted payments. Its invoices are voided; everything stays in the history.</p><label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Cancel agreement'); if (!v) return; await API.call('ra_agreement_cancel', { p_id: a.id, p_reason: v.reason }); Toast.ok('Agreement cancelled'); return reopen(id); }
+      if (act === 'cancel') {
+        const paid = (a.payments || []).filter(p => p.status === 'posted');
+        if (paid.length) { Toast.warn(`${paid.length} payment${paid.length === 1 ? ' is' : 's are'} posted on ${a.agreement_no}`, 'Delete the payment(s) first (Ledger → payment → Delete), then cancel the rental.'); return openAgr(id, 'money'); }
+        const v = await ask(`Cancel ${a.agreement_no}?`, `<p class="muted">${a.res_no ? `The rental goes <b>back to reservation ${esc(a.res_no)}</b> (confirmed again) — finalise it again later, or cancel the reservation there. ` : ''}Its invoices are voided; the cancelled rental stays in the history.</p><label class="field"><span>Reason</span><input class="input" name="reason"></label>`, a.res_no ? 'Cancel → back to reservation' : 'Cancel agreement');
+        if (!v) return;
+        const r = await API.call('ra_agreement_cancel', { p_id: a.id, p_reason: v.reason });
+        S.resAll = null;   // the reservation list has one more entry
+        if (r && r.back_to_reservation) { Toast.ok(`Back to reservation ${r.back_to_reservation.res_no}`, `${a.agreement_no} cancelled — the reservation is confirmed again`); Panel.close(); location.hash = '#/reservations/open/' + r.back_to_reservation.id; return; }
+        Toast.ok('Agreement cancelled'); return reopen(id);
+      }
     } catch (err) { Toast.err(err.message); }
   };
 }

@@ -1,0 +1,65 @@
+/* =====================================================================
+   PRS · Tools Box  (tools/app.js)
+   The Tools Box module: opened from its icon on the home page like every other module. Shows the tools
+   (same icons as before) and opens each one; the tools themselves live in assets/js/tools.js (window.PCRTools).
+     #/            all tools
+     #/link        Create Link (payment-link batch file)
+     #/pdf         PDF Tools (JPG → PDF, PDF → JPG)
+   ===================================================================== */
+(function () {
+'use strict';
+const { API, U, $, $$, icon, Toast, Modal, Shell, Theme, ROOT, Exporter } = window.PCR;
+const T = window.PCRTools;
+const S = { me: null };
+
+const App = {
+  async boot() {
+    Exporter.meta = () => ({ company: 'Premium Car Rentals', user: S.me ? S.me.username : '', brand: 'Tools Box' });
+    const next = () => ROOT + '?next=' + encodeURIComponent('tools/' + location.hash);
+    API.onExpired = () => { API.clearSession(); location.replace(ROOT + '?expired=1&next=' + encodeURIComponent('tools/' + location.hash)); };
+    try { API.init(); } catch (e) { this.hideBoot(); return Toast.err(e.message); }
+    const s = API.loadSession();
+    if (!s || !s.token) { location.replace(next()); return; }
+    S.me = await API.fastSession(() => location.replace(next()));
+    if (!S.me) { API.clearSession(); location.replace(next()); return; }
+    $('#app').hidden = false;
+    await Shell.mount('tb', S.me);
+    try { if (localStorage.getItem('dw_side') === 'collapsed') $('#app').classList.add('collapsed'); } catch (e) { /* */ }
+    this.render(); this.bind(); this.route();
+    this.hideBoot();
+  },
+  hideBoot() { const b = $('#boot'); if (!b) return; b.classList.add('out'); setTimeout(() => b.remove(), 350); },
+  render() {
+    $('#tbCount').textContent = T.list.length;
+    $('#tbNav').innerHTML = T.list.map(t => `<a href="#/${t.id}" data-view="${t.id}">${icon(t.icon || 'wrench')}<span>${U.esc(t.title)}</span></a>`).join('');
+    $('#view-all').innerHTML = `<div class="tb-wrap">
+        <div class="tb-intro">${icon('wrench')}<div><b>Quick utilities for the team</b><small>Everything runs in your browser · files never leave this computer unless you download them</small></div></div>
+        <div class="hm-grid tb-grid" id="tbGrid">
+          ${T.list.map(t => `<a class="hm-app tb-tool" href="#/${t.id}" data-tool="${t.id}" data-keys="${U.esc(t.keys)}">
+              <span class="hm-icon">${T.art(t.id)}</span><b>${U.esc(t.title)}</b><small>${U.esc(t.desc)}</small><span class="hm-open">Open ${icon('arrow-right')}</span></a>`).join('')}
+        </div>
+        <p class="tb-more muted small">${icon('info')}More tools will be added here.</p>
+      </div>`;
+  },
+  bind() {
+    window.addEventListener('hashchange', () => this.route());
+    Theme.bindButton($('#themeBtn'));
+    $('#sideCollapse').addEventListener('click', () => { const c = $('#app').classList.toggle('collapsed'); try { localStorage.setItem('dw_side', c ? 'collapsed' : ''); } catch (e) { /* */ } });
+    $('#menuBtn').addEventListener('click', () => $('#app').classList.toggle('menu-open'));
+    $('#nav').addEventListener('click', () => $('#app').classList.remove('menu-open'));
+  },
+  route() {
+    const id = location.hash.replace(/^#\/?/, '').split('/')[0];
+    const tool = T.list.find(t => t.id === id);
+    $$('#nav a[data-view]').forEach(a => a.classList.toggle('active', a.dataset.view === (tool ? tool.id : 'all')));
+    $('#pageTitle').textContent = tool ? tool.title : 'Tools Box';
+    $('#pageSub').textContent = tool ? tool.desc : 'Quick utilities — open a tool to start';
+    Shell.title(tool ? tool.title : 'Tools Box');
+    if (!tool) { if (!$('#modalWrap').hidden && this.open) Modal.close(); return; }
+    if (this.open === tool.id && !$('#modalWrap').hidden) return;
+    this.open = tool.id;
+    T.open(tool.id, S.me, () => { this.open = null; if (location.hash.replace(/^#\/?/, '') === tool.id) history.replaceState(null, '', '#/'); this.route(); });
+  }
+};
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => App.boot()); else App.boot();
+})();

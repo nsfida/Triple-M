@@ -981,6 +981,86 @@ function kpi(tone, ic, label, value, sub, href) {
 const pctOf = (n, t) => t ? Math.round(n / t * 100) : 0;
 
 /* ------------------------------ views ------------------------------ */
+/* ---------------------------------------------------------------------
+   Customer › History (v96): rental contracts, invoices, payments, deposits held (refund) and the customer
+   credit / deposit on file — from the Rentals module (ra_customer_history). Refunds and pay-outs open the
+   rental in Rentals with the same dialogs used there (nothing is done twice).
+   --------------------------------------------------------------------- */
+const CuHistory = {
+  cache: new Map(),
+  async load(box, c, fresh) {
+    if (!box) return;
+    const hit = this.cache.get(c.id);
+    if (!fresh && hit && Date.now() - hit.at < 30000) return this.render(box, c, hit.d);
+    box.innerHTML = `<div class="cu-hk">${'<div class="skeleton" style="height:76px"></div>'.repeat(5)}</div><div class="card mt"><div class="card-body">${Skel ? Skel.table(6) : ''}</div></div>`;
+    try { const d = await API.call('ra_customer_history', { p_customer: c.id }); this.cache.set(c.id, { at: Date.now(), d }); if (box.isConnected) this.render(box, c, d); }
+    catch (e) { box.innerHTML = `<div class="card empty-state mt"><h3>History not available</h3><p>${esc(errMsg(e))}</p></div>`; }
+  },
+  render(box, c, d) {
+    const m = v => U.money(Number(v || 0)), dt = v => v ? U.fmtDate(String(v).slice(0, 10)) : '—';
+    const R = '../rentals/#/agreements/id/';
+    const agr = d.agreements || [], inv = (d.invoices || []).filter(i => i.status !== 'deleted'), pays = d.payments || [], deps = d.deposits || [], cr = d.credit || {};
+    const live = agr.filter(a => a.status !== 'cancelled');
+    const invTot = inv.filter(i => i.status === 'issued').reduce((t, i) => t + Number(i.total), 0);
+    const paidTot = pays.filter(p => p.status === 'posted' && p.kind === 'rent').reduce((t, p) => t + Number(p.amount), 0);
+    const due = live.reduce((t, a) => t + Math.max(0, Number(a.balance || 0)), 0);
+    const held = deps.reduce((t, x) => t + Math.max(0, Number(x.held || 0)), 0);
+    const ST = { open: 't-green', closed: 't-slate', cancelled: 't-rose', pending: 't-amber', confirmed: 't-sky', no_show: 't-rose', issued: 't-indigo', void: 't-rose', posted: 't-green', reversed: 't-rose' };
+    const chipS = (st, label) => `<span class="chip sm ${ST[st] || 't-slate'}">${esc(label || st)}</span>`;
+    const KIND = { rent: 'Payment', deposit: 'Deposit received', deposit_refund: 'Deposit refunded', fine: 'Traffic fine', salik: 'Salik' };
+    const METHOD = { cash: 'Cash', card: 'Card', link: 'Payment link', bank: 'Bank transfer', credit: 'Customer credit', other: 'Other' };
+    const k = (tone, ic, label, val, sub) => `<div class="card kpi ${tone}"><div class="kpi-top"><span class="kpi-ico">${icon(ic)}</span><span class="kpi-label">${label}</span></div><div class="kpi-value">${val}</div><div class="kpi-sub">${sub}</div></div>`;
+    const sec = (id, ic, title, n, body, extra = '') => `<details class="card cu-hsec mt" data-hsec="${id}" ${this.open && this.open[id] === false ? '' : 'open'}><summary><h3>${icon(ic)}${title} <span class="muted">(${n})</span></h3>${extra}</summary><div class="cu-htable">${body}</div></details>`;
+    const canPay = d.can && d.can.pay;
+    box.innerHTML = `
+      <div class="kpis cu-hk">
+        ${k('t-sky', 'key', 'Rentals', U.int(live.length), `${live.filter(a => a.status === 'open').length} open · ${(d.reservations || []).filter(r => ['pending', 'confirmed'].includes(r.status)).length} reservation(s)`)}
+        ${k('t-indigo', 'receipt', 'Invoiced', `<small>AED</small>${m(invTot)}`, `${inv.filter(i => i.status === 'issued').length} invoice(s)`)}
+        ${k('t-green', 'cash', 'Paid', `<small>AED</small>${m(paidTot)}`, `${pays.filter(p => p.status === 'posted').length} payment(s)`)}
+        ${k(due > 0.005 ? 't-rose' : 't-slate', 'alert', 'Balance due', `<small>AED</small>${m(due)}`, due > 0.005 ? 'still open on the rentals' : 'nothing open')}
+        ${k('t-violet', 'wallet', 'Deposits held', `<small>AED</small>${m(held)}`, `credit ${m(cr.credit)} · on file ${m(cr.deposit)}`)}
+      </div>
+      ${sec('agr', 'doc', 'Rental contracts', agr.length, agr.length ? `<table class="tbl cu-ht"><thead><tr><th>Contract</th><th>Status</th><th>Vehicle</th><th>Pick-up</th><th>Return</th><th class="r">Rate</th><th class="r">Invoiced</th><th class="r">Paid</th><th class="r">Balance</th><th class="r">Deposit held</th></tr></thead><tbody>
+          ${agr.map(a => `<tr class="${a.status === 'cancelled' ? 'cu-void' : ''}"><td><a class="mono cu-link" href="${R}${a.id}" target="_blank" rel="noopener" title="Open in Rentals">${esc(a.no)}</a>${a.res_no ? `<span class="cell-sub">${esc(a.res_no)}</span>` : ''}</td>
+            <td>${chipS(a.status)}${a.category ? `<span class="cell-sub">${esc(a.category === 'monthly' ? 'Monthly' : 'Daily')}</span>` : ''}</td>
+            <td><b>${esc(a.plate || '')}</b><span class="cell-sub">${esc(a.vehicle || '')}</span></td>
+            <td class="nowrap">${dt(a.open_at)}</td><td class="nowrap">${dt(a.returned_at || a.close_at)}${a.returned_at ? '' : '<span class="cell-sub">due</span>'}</td>
+            <td class="r mono">${a.rate ? `${m(a.rate)}<span class="cell-sub">/ ${esc(a.rate_basis || '')}</span>` : '—'}</td>
+            <td class="r mono">${m(a.invoiced)}</td><td class="r mono">${m(a.paid)}</td>
+            <td class="r mono ${Number(a.balance) > 0.005 ? 'cu-due' : ''}">${m(a.balance)}</td><td class="r mono">${Number(a.deposit_held) > 0.005 ? m(a.deposit_held) : '—'}</td></tr>`).join('')}</tbody></table>`
+          : '<p class="muted small">No rental contract in PRS yet.</p>')}
+      ${deps.length || Number(cr.credit) > 0.005 || Number(cr.deposit) > 0.005 ? sec('dep', 'wallet', 'Deposits & customer credit', deps.length, `
+          ${Number(cr.credit) > 0.005 || Number(cr.deposit) > 0.005 ? `<div class="cu-hcredit"><div><small>Customer credit</small><b>AED ${m(cr.credit)}</b></div><div><small>Deposit on file (next rental)</small><b>AED ${m(cr.deposit)}</b></div>
+            ${canPay && live[0] ? `<a class="btn btn-sm" href="${R}${live[0].id}/credit" target="_blank" rel="noopener">${icon('wallet')}Credit · pay out / use…</a>` : ''}</div>` : ''}
+          ${deps.length ? `<table class="tbl cu-ht"><thead><tr><th>Rental</th><th>Status</th><th class="r">Agreed</th><th class="r">Received</th><th class="r">Refunded</th><th class="r">Held now</th><th class="r">Rental balance</th><th></th></tr></thead><tbody>
+            ${deps.map(x => `<tr><td><a class="mono cu-link" href="${R}${x.agreement_id}" target="_blank" rel="noopener">${esc(x.agreement_no)}</a><span class="cell-sub">${dt(x.open_at)}${x.returned_at ? ' – ' + dt(x.returned_at) : ''}</span></td><td>${chipS(x.status)}</td>
+              <td class="r mono">${m(x.agreed)}</td><td class="r mono">${m(x.received)}</td><td class="r mono">${m(x.refunded)}</td><td class="r mono"><b>${m(x.held)}</b></td>
+              <td class="r mono ${Number(x.balance) > 0.005 ? 'cu-due' : ''}">${m(x.balance)}</td>
+              <td class="r nowrap">${Number(x.held) > 0.005 && canPay ? `<a class="btn btn-xs btn-primary" href="${R}${x.agreement_id}/deprefund" target="_blank" rel="noopener" title="Refund the deposit — opens the rental in Rentals">${icon('cash')}Refund</a>` : Number(x.held) > 0.005 ? '<span class="chip sm t-violet">held</span>' : Number(x.received) > 0.005 ? '<span class="chip sm t-green plain">refunded</span>' : '<span class="muted small">not received</span>'}</td></tr>`).join('')}</tbody></table>` : ''}`) : ''}
+      ${sec('inv', 'receipt', 'Invoices', inv.length, inv.length ? `<table class="tbl cu-ht"><thead><tr><th>Invoice</th><th>Date</th><th>For</th><th>What</th><th>Status</th><th class="r">Total</th><th class="r">Paid</th><th class="r">Open</th></tr></thead><tbody>
+          ${inv.map(i => { const open = i.status === 'issued' ? Number(i.total) - Number(i.paid) : 0; return `<tr class="${i.status === 'void' ? 'cu-void' : ''}"><td class="mono"><b>${esc(i.no)}</b></td><td class="nowrap">${dt(i.date)}</td>
+            <td>${i.agreement_id ? `<a class="mono cu-link" href="${R}${i.agreement_id}/money" target="_blank" rel="noopener">${esc(i.agreement_no)}</a>` : esc(i.res_no || '')}</td>
+            <td>${esc(i.head || i.kind || '')}${i.period_from ? `<span class="cell-sub">${dt(i.period_from)} – ${dt(i.period_to)}</span>` : ''}</td><td>${chipS(i.status)}</td>
+            <td class="r mono">${m(i.total)}</td><td class="r mono">${m(i.paid)}</td><td class="r mono ${open > 0.005 ? 'cu-due' : ''}">${open > 0.005 ? m(open) : '—'}</td></tr>`; }).join('')}</tbody></table>`
+          : '<p class="muted small">No invoice yet.</p>')}
+      ${sec('pay', 'cash', 'Payments', pays.length, pays.length ? `<table class="tbl cu-ht"><thead><tr><th>Date</th><th>Receipt</th><th>Type</th><th>Method</th><th>For</th><th>Status</th><th class="r">AED</th></tr></thead><tbody>
+          ${pays.map(p => `<tr class="${p.status !== 'posted' ? 'cu-void' : ''}"><td class="nowrap">${dt(p.date)}</td><td class="mono">${esc(p.receipt_no || '—')}</td>
+            <td>${esc(KIND[p.kind] || p.kind)}${p.invoice_no ? `<span class="cell-sub">${esc(p.invoice_no)}</span>` : ''}</td>
+            <td>${esc(METHOD[p.method] || p.method || '')}${p.card_last4 ? ` <span class="muted">•••• ${esc(p.card_last4)}</span>` : ''}${p.reference ? `<span class="cell-sub">${esc(p.reference)}</span>` : ''}</td>
+            <td>${p.agreement_id ? `<a class="mono cu-link" href="${R}${p.agreement_id}/money" target="_blank" rel="noopener">${esc(p.agreement_no)}</a>` : esc(p.res_no || '')}</td>
+            <td>${chipS(p.status)}${p.status !== 'posted' && p.reverse_reason ? `<span class="cell-sub">${esc(p.reverse_reason)}</span>` : ''}</td>
+            <td class="r mono ${Number(p.amount) < 0 || p.kind === 'deposit_refund' ? 'cu-due' : ''}"><b>${p.kind === 'deposit_refund' ? '−' : ''}${m(p.amount)}</b></td></tr>`).join('')}</tbody></table>`
+          : '<p class="muted small">No payment yet.</p>')}
+      ${(d.reservations || []).length ? sec('res', 'calendar', 'Reservations (not finalised)', d.reservations.length, `<table class="tbl cu-ht"><thead><tr><th>Reservation</th><th>Status</th><th>Vehicle</th><th>From</th><th>To</th><th>Note</th></tr></thead><tbody>
+          ${d.reservations.map(r => `<tr><td><a class="mono cu-link" href="../rentals/#/reservations/open/${r.id}" target="_blank" rel="noopener">${esc(r.no)}</a>${r.contract_no ? `<span class="cell-sub">${esc(r.contract_no)}</span>` : ''}</td><td>${chipS(r.status, r.status.replace('_', '-'))}</td>
+            <td><b>${esc(r.plate || '')}</b><span class="cell-sub">${esc(r.vehicle || '')}</span></td><td class="nowrap">${dt(r.open_at)}</td><td class="nowrap">${dt(r.close_at)}</td><td class="small">${esc(r.reason || '')}</td></tr>`).join('')}</tbody></table>`) : ''}
+      <div class="cu-hfoot"><span class="muted small">${Number(d.fines) ? `${U.int(d.fines)} traffic fine(s) on the rentals · ` : ''}Refunds, pay-outs and payments open the rental in Rentals — the same steps as there.</span><span class="spacer"></span><button class="btn btn-sm btn-ghost" data-hreload>${icon('refresh')}Reload</button></div>`;
+    $('[data-hreload]', box).addEventListener('click', () => this.load(box, c, true));
+    this.open = this.open || {};
+    $$('[data-hsec]', box).forEach(x => x.addEventListener('toggle', () => { this.open[x.dataset.hsec] = x.open; }));
+  }
+};
+
 const Views = {
   dashboard(el) {
     const m = Data.mains(), dr = Data.drivers(), all = S.rows;
@@ -1322,6 +1402,9 @@ const Views = {
           ${(isDriver ? canC('edit') : canC('delete')) ? `<button class="btn btn-ghost" data-archive>${icon(c.archived ? 'refresh' : 'archive')}${c.archived ? 'Restore' : 'Archive'}</button>` : ''}
         </div>
       </div>
+      ${(() => { if (S.cuTab === undefined) { try { S.cuTab = sessionStorage.getItem('cu_ptab') || 'profile'; } catch (e2) { S.cuTab = 'profile'; } } return ''; })()}
+      ${!isDriver && can('ra.agreements', 'view') ? `<div class="cu-ptabs" role="tablist"><button type="button" role="tab" data-ptab="profile" class="${S.cuTab !== 'history' ? 'on' : ''}">${icon('user')}Profile</button><button type="button" role="tab" data-ptab="history" class="${S.cuTab === 'history' ? 'on' : ''}">${icon('history')}History<small>rentals · payments · invoices · deposits</small></button></div>` : ''}
+      <div data-cupane="profile" ${S.cuTab === 'history' && !isDriver && can('ra.agreements', 'view') ? 'hidden' : ''}>
       <div class="cu-prof mt">
         <div class="cu-prof-main">
           <div class="card"><div class="card-head"><h3>${icon('user')}Personal information</h3><span class="spacer"></span>${editable ? `<button class="btn btn-xs btn-ghost" data-edit-tab="general">${icon('edit')}Edit</button>` : ''}</div>
@@ -1375,8 +1458,13 @@ const Views = {
               <span><b>Last updated</b> ${esc(U.fmtTS(c.updated_at))}${c.updated_by ? ' by ' + esc(c.updated_by) : ''}</span></div></div>
           ${c.notes ? `<div class="card"><div class="card-head"><h3>${icon('note')}Notes</h3></div><div class="card-body"><p class="cu-notes">${esc(c.notes)}</p></div></div>` : ''}
         </div>
-      </div>`;
-    if (global.CuOutreach && !isDriver && !c.archived) global.CuOutreach.profile(el, c, row);   // v48: rentals + messages card, Message button
+      </div>      </div>
+      <div data-cupane="history" class="cu-hpane" ${S.cuTab === 'history' && !isDriver && can('ra.agreements', 'view') ? '' : 'hidden'}></div>`;
+    if (global.CuOutreach && !isDriver && !c.archived) global.CuOutreach.profile(el, c, row);
+    // v96: Profile | History (the history is loaded only when the tab is opened)
+    const showTab = t => { S.cuTab = t; try { sessionStorage.setItem('cu_ptab', t); } catch (e2) { /* private mode */ }  $$('[data-ptab]', el).forEach(b => b.classList.toggle('on', b.dataset.ptab === t)); $$('[data-cupane]', el).forEach(x => { x.hidden = x.dataset.cupane !== t; }); if (t === 'history') CuHistory.load($('[data-cupane="history"]', el), c); };
+    $$('[data-ptab]', el).forEach(b => b.addEventListener('click', () => showTab(b.dataset.ptab)));
+    if (S.cuTab === 'history' && $('[data-ptab]', el)) CuHistory.load($('[data-cupane="history"]', el), c);   // v48: rentals + messages card, Message button
     const on = (sel, fn) => $$(sel, el).forEach(b => b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); fn(b, e); }));
     on('[data-edit]', () => Form.customer(c.id));
     on('[data-edit-tab]', b => Form.customer(c.id, { tab: b.dataset.editTab }));

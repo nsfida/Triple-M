@@ -759,6 +759,10 @@ const FleetCols = {
   location: { key: 'location', label: 'Location', hidden: true },
   mortgage: { key: 'mortgaged_by', label: 'Mortgaged by', hidden: true },
   insurance: { key: 'insurance_company', label: 'Insurance', hidden: true },
+  // v96: the registration card right from the list — Download, or "Missing" (same as the Registration section)
+  cards: { key: 'card', label: 'Cards', get: v => v.card ? 'Yes · exp ' + (U.fmtDate(v.card.expiry_date) || '') : 'Missing', xlabel: 'Registration card',
+    sortGet: v => v.card ? v.card.expiry_date || '9999' : '',
+    html: v => v.card ? Reg.cardCell(v) : '<span class="chip sm t-rose plain vc-cardmiss" title="No registration card uploaded — add it in Registration">Missing</span>' },
   wo: { key: 'wo_open', label: 'WO', align: 'right', numeric: true, html: v => v.wo_open ? `<span class="chip sm t-amber">${v.wo_open} open</span>` : '<span class="muted">—</span>', xlabel: 'Open work orders' }
 };
 
@@ -786,13 +790,14 @@ Views.fleet = {
     const C = FleetCols;
     State.tables.fleet = new DataTable($('#flTable', el), {
       selectable: canEdit(), title: 'Vehicles', exportName: 'vehicles', rowKey: v => v.id, sort: { key: 'plate', dir: 'asc' },
-      columns: [C.plate, C.vehicle, C.chassis, C.make, C.model, C.year, C.status, C.reg, C.fleetNo, C.salik, C.daily, C.weekly, C.monthly, C.odo, C.fines, C.location, C.mortgage, C.insurance, C.wo],
+      columns: [C.plate, C.vehicle, C.chassis, C.make, C.model, C.year, C.status, C.reg, C.cards, C.fleetNo, C.salik, C.daily, C.weekly, C.monthly, C.odo, C.fines, C.location, C.mortgage, C.insurance, C.wo],
       toolbar: `<div class="dd" data-dd><button class="btn btn-sm">${icon('csv')}Update CSV</button><div class="dd-menu">
           <button data-act="csv-filtered">${icon('download')}These vehicles → quick-update CSV</button><button data-act="csv-blank">${icon('doc')}Blank template (new cars)</button>
           ${canEdit() ? `<hr><button data-act="go-import">${icon('upload')}Upload a filled CSV…</button>` : ''}</div></div>`,
       bulk: canEdit() ? `${can('vc.fleet', 'edit') ? `<button class="btn btn-xs btn-primary" data-bulk="status">${icon('flag')}Change status</button>` : ''}${can('vc.workorders', 'add') ? `<button class="btn btn-xs" data-bulk="wo">${icon('wrench')}Work order</button>` : ''}` : '',
       onRowClick: v => Drawer.open(v.id)
     });
+    Reg.bindCells($('#flTable', el));   // v96: Cards column → download without opening the vehicle
     el.addEventListener('click', e => {
       const a = e.target.closest('[data-act]');
       if (a) { $$('.dd.open').forEach(d => d.classList.remove('open')); if (a.dataset.act === 'csv-filtered') Csv.download(State.tables.fleet.view, 'vehicles_update'); if (a.dataset.act === 'csv-blank') Csv.download([], 'vehicles_template'); if (a.dataset.act === 'go-import') location.hash = '#/import'; }
@@ -1116,8 +1121,60 @@ const Drawer = {
     return `${GROUPS.map(g => `<div class="panel"><h4>${U.esc(g)}</h4><div class="form-grid vc-form" data-group="${U.esc(g)}">${FIELDS.filter(f => f.g === g && f.k !== 'status').map(f => R.input(f, v[f.k], { disabled: dis, prefix: 'fAll_' })).join('')}</div></div>`).join('')}
       ${dis ? '' : `<div class="vc-sticky-save"><button class="btn btn-primary" data-save="fAll">${icon('check')}Save all changes</button>${can('vc.fleet', 'delete') ? `<button class="btn btn-danger btn-sm" id="drDelete" style="margin-left:auto">${icon('trash')}Delete vehicle</button>` : ''}</div>`}`;
   },
+  // v96: rentals, reservations, service & maintenance (work orders), traffic fines and Salik of the vehicle — loaded when
+  // the History tab is opened (vc_vehicle_history), then the change log as before
+  histHtml(h) {
+    const m = n => U.money(Number(n || 0)), dt = x => x ? U.fmtDate(String(x).slice(0, 10)) : '—';
+    const R = '../rentals/#/agreements/id/';
+    const rent = h.rentals || [], wos = h.work_orders || [], res = (h.reservations || []).filter(r => ['pending', 'confirmed'].includes(r.status));
+    const days = rent.reduce((t, r) => t + Number(r.days || 0), 0), rev = rent.reduce((t, r) => t + Number(r.invoiced || 0), 0);
+    const woCost = wos.filter(w => w.status !== 'cancelled').reduce((t, w) => t + Number(w.total || 0), 0);
+    const WT = { service: 'Service', maintenance: 'Maintenance', repair: 'Repair', accident: 'Accident', tyres: 'Tyres', inspection: 'Inspection', cleaning: 'Cleaning', other: 'Other' };
+    const k = (tone, ic, label, val, sub) => `<div class="vh-k t-${tone}"><span>${icon(ic)}</span><div><small>${label}</small><b>${val}</b><em>${sub}</em></div></div>`;
+    return `<div class="vh-ks">
+        ${k('sky', 'key', 'Rentals', U.int(rent.length), `${U.int(days)} rental days`)}
+        ${k('green', 'receipt', 'Invoiced', 'AED ' + m(rev), 'rent & charges')}
+        ${k('violet', 'wrench', 'Service & repairs', U.int(wos.length), 'AED ' + m(woCost))}
+        ${k('orange', 'alert', 'Traffic fines', U.int(h.fines.count), 'AED ' + m(h.fines.total))}
+        ${k('indigo', 'tag', 'Salik trips', U.int(h.salik.count), 'AED ' + m(h.salik.total))}
+      </div>
+      ${h.rentals_visible === false ? '' : `<div class="panel"><h4>${icon('key')}Rentals <span class="muted">(${rent.length})</span>${res.length ? `<span class="spacer"></span><span class="chip sm t-amber">${res.length} reservation${res.length === 1 ? '' : 's'} coming</span>` : ''}</h4>
+        ${rent.length || res.length ? `<div class="vh-tw"><table class="tbl vh-t"><thead><tr><th>Contract</th><th>Customer</th><th>From</th><th>To</th><th class="r">Days</th><th class="r">Km</th><th class="r">Invoiced</th></tr></thead><tbody>
+          ${res.map(r => `<tr class="vh-res"><td><a class="mono" href="../rentals/#/reservations/open/${r.id}" target="_blank" rel="noopener">${U.esc(r.no)}</a><span class="cell-sub">reservation · ${U.esc(r.status)}</span></td><td>${U.esc(r.customer || '')}</td><td class="nowrap">${dt(r.from)}</td><td class="nowrap">${dt(r.to)}</td><td></td><td></td><td></td></tr>`).join('')}
+          ${rent.map(r => `<tr><td><a class="mono" href="${R}${r.id}" target="_blank" rel="noopener" title="Open in Rentals">${U.esc(r.no)}</a><span class="cell-sub">${r.status === 'open' ? '<b class="vh-open">on rent now</b>' : U.esc(r.status)}${r.part ? ` · ${r.part === 'replacement' ? 'given as replacement' : 'replaced'}` : ''}${r.monthly ? ' · monthly' : ''}</span></td>
+            <td>${U.esc(r.customer || '')}${r.company ? `<span class="cell-sub">${U.esc(r.company)}</span>` : ''}</td><td class="nowrap">${dt(r.from)}</td><td class="nowrap">${dt(r.to)}${r.returned_at || r.part === 'replaced' ? '' : '<span class="cell-sub">due</span>'}</td>
+            <td class="r mono">${U.int(r.days)}</td><td class="r mono">${r.km_out != null && r.km_in != null ? U.int(r.km_in - r.km_out) : r.km_out != null ? `out ${U.int(r.km_out)}` : '—'}</td><td class="r mono">${m(r.invoiced)}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted small">Not rented in PRS yet.</p>'}</div>`}
+      <div class="panel"><h4>${icon('wrench')}Service & maintenance <span class="muted">(${wos.length})</span><span class="spacer"></span>${can('vc.workorders', 'add') ? `<button class="btn btn-xs" id="vhWo">${icon('plus')}Work order</button>` : ''}</h4>
+        ${wos.length ? `<div class="vh-tw"><table class="tbl vh-t"><thead><tr><th>Work order</th><th>Type</th><th>Status</th><th>Opened</th><th>Done</th><th class="r">Odometer</th><th class="r">Cost</th></tr></thead><tbody>
+          ${wos.map(w => `<tr class="click" data-wo="${w.id}"><td><b class="mono">${U.esc(w.no || '')}</b><span class="cell-sub">${U.esc(w.title || '')}${w.vendor ? ' · ' + U.esc(w.vendor) : ''}</span></td><td>${U.esc(WT[w.type] || w.type || '')}</td>
+            <td><span class="chip sm t-${w.status === 'completed' ? 'green' : w.status === 'cancelled' ? 'slate' : 'amber'}">${U.esc(w.status || '')}</span></td><td class="nowrap">${dt(w.opened_on)}</td><td class="nowrap">${dt(w.completed_on)}</td>
+            <td class="r mono">${w.odometer ? U.int(w.odometer) : '—'}</td><td class="r mono">${m(w.total)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No service or maintenance recorded yet.</p>'}</div>
+      ${h.fines.count ? `<div class="panel"><h4>${icon('alert')}Traffic fines <span class="muted">(${U.int(h.fines.count)} · AED ${m(h.fines.total)})</span></h4><div class="vh-tw"><table class="tbl vh-t"><thead><tr><th>When</th><th>Offence</th><th>Rental / customer</th><th>Status</th><th class="r">AED</th></tr></thead><tbody>
+          ${h.fines.latest.map(f => `<tr><td class="nowrap">${dt(f.at)}</td><td class="small">${U.esc(f.offense || '')}</td><td>${U.esc(f.agreement_no || '—')}<span class="cell-sub">${U.esc(f.customer || '')}</span></td><td>${U.esc(f.status || '')}</td><td class="r mono">${m(f.total)}</td></tr>`).join('')}</tbody></table></div>
+          ${h.fines.count > h.fines.latest.length ? `<p class="muted small">Latest ${h.fines.latest.length} shown — all in Traffic Fines.</p>` : ''}</div>` : ''}
+      ${h.salik.count ? `<p class="muted small vh-salik">${icon('tag')}Salik: ${U.int(h.salik.count)} trips · AED ${m(h.salik.total)} · last ${U.fmtTS(h.salik.last_at)} — details in <a href="../traffic/#/salik" target="_blank" rel="noopener">Salik Trips</a>.</p>` : ''}`;
+  },
+  async loadHist(id, fresh) {
+    this.hist = this.hist || new Map();
+    const box = () => $('#vhBox');
+    const hit = this.hist.get(id);
+    if (hit && !fresh && Date.now() - hit.at < 60000) { const b = box(); if (b) b.innerHTML = this.histHtml(hit.h); this.bindHist(); return; }
+    try {
+      const h = await API.call('vc_vehicle_history', { p_id: id });
+      this.hist.set(id, { at: Date.now(), h });
+      if (this.id === id && box()) { box().innerHTML = this.histHtml(h); this.bindHist(); }
+    } catch (e) { const b = box(); if (b) b.innerHTML = `<div class="notice amber">${icon('alert')}<span>Rentals / service history not available: ${U.esc(e.message)}${/vc_vehicle_history|function/i.test(e.message) ? ' — run migrations/SQL_067.sql' : ''}</span></div>`; }
+  },
+  bindHist() {
+    const b = $('#vhBox'); if (!b) return;
+    const wo = $('#vhWo', b); if (wo) wo.addEventListener('click', () => WO.edit(null, this.id));
+    $$('[data-wo]', b).forEach(r => r.addEventListener('click', () => WO.edit(+r.dataset.wo)));
+  },
   tab_history() {
-    return `${canEdit() ? `<div class="panel"><h4>${icon('note')}Add a note</h4><div class="grid" style="gap:8px"><textarea class="input" id="hnText" placeholder="E.g. scratch on rear bumper, customer complaint, police case number…" style="min-height:70px"></textarea><div><button class="btn btn-primary btn-sm" id="hnSave">${icon('check')}Save note</button></div></div></div>` : ''}
+    setTimeout(() => this.loadHist(this.id), 0);
+    return `<div id="vhBox"><div class="vh-ks">${'<div class="skeleton" style="height:64px"></div>'.repeat(5)}</div><div class="panel">${Skel ? Skel.table(4) : '<div class="skeleton" style="height:120px"></div>'}</div></div>
+      ${canEdit() ? `<div class="panel"><h4>${icon('note')}Add a note</h4><div class="grid" style="gap:8px"><textarea class="input" id="hnText" placeholder="E.g. scratch on rear bumper, customer complaint, police case number…" style="min-height:70px"></textarea><div><button class="btn btn-primary btn-sm" id="hnSave">${icon('check')}Save note</button></div></div></div>` : ''}
       <div class="panel"><h4>${icon('history')}Vehicle history</h4>${this.events === null ? '<div class="skeleton" style="height:80px"></div>' : this.timeline(this.events)}</div>`;
   },
   timeline(ev) {
