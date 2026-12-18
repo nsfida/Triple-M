@@ -2038,3 +2038,13 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 /* v101 — a payment found only by amount / similar name: never looks like the deposit payment */
 .cc-root .dpr-pay.weak:not(.on) { border-style: dashed; border-color: color-mix(in srgb, #e11d48 45%, var(--border)); background: var(--surface); }
 .cc-root .dpr-weak-t { color: var(--rose); }
+
+/* v105: Day panel tabs · refunds loading skeleton · refund amount to correct */
+.cc-root .day-panel .dp-tabs { top: -14px; margin-top: -2px; }
+.cc-root .day-panel [data-dtab][hidden] { display: none !important; }
+.cc-root .day-panel .dp-tabs i[hidden] { display: none; }
+.cc-root .dp-sk { display: grid; gap: 8px; }
+.cc-root .dp-sk span { display: block; height: 34px; border-radius: 8px; background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2, var(--surface)) 50%, var(--surface-3) 75%); background-size: 200% 100%; animation: dpSk 1.2s infinite; }
+@keyframes dpSk { to { background-position: -200% 0; } }
+.cc-root .dp-rf-table td:last-child { white-space: nowrap; }
+.cc-root .dp-rf-table .dp-fixexp { margin-top: 5px; display: block; }

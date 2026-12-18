@@ -11,7 +11,7 @@
  *   - the customer can be told by email or WhatsApp with a professional, detailed message.
  */
 
-import { cardBrand } from './daily-reports.js?v=recon-14';
+import { cardBrand } from './daily-reports.js?v=recon-15';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -410,7 +410,7 @@ export function createRefundsImport(app, { section, footer }) {
     if (phase === 'done') { renderDone(); return; }
     section.innerHTML = `
       <div class="rf-head">
-        <div><span>Card refunds in the bank report</span><strong>AED ${money(total)}</strong><small>${items.length} refund${items.length === 1 ? '' : 's'} · report ${escapeHtml(dmy(bank.date))} · fees returned ${money(fees)} · net effect ${money(net)}</small></div>
+        <div><span>${bank.kind === 'link' ? 'Refunds in the payment-link report' : 'Card refunds in the bank report'}</span><strong>AED ${money(total)}</strong><small>${items.length} refund${items.length === 1 ? '' : 's'} · report ${escapeHtml(dmy(bank.date))} · fees returned ${money(fees)} · net effect ${money(net)}</small></div>
       </div>
       ${priorManaged ? '' : '<p class="ap-note ap-note-warn">Run migrations/SQL_006.sql to keep a record of refunds (prevents posting twice, shows them in Reports and remembers customer emails). Expenses entries still work without it.</p>'}
       <div class="sp-toolbar ap-tight"><span class="sp-section-label">POST TO EXPENSES AS</span></div>
@@ -418,7 +418,7 @@ export function createRefundsImport(app, { section, footer }) {
         <div class="cl-type-row"><span>Payment type</span><select data-role="type">${typeOptions()}</select></div>
         <div class="cl-type-row"><span>Default column</span><select data-role="default-column">${columnOptions(defaultColumn)}</select><button type="button" class="sp-btn sp-btn-small" data-role="apply-column">Apply to all</button></div>
       </div>
-      <p class="ri-hint">Each refund becomes one Expenses row dated ${escapeHtml(dmy(bank.date))} (the bank report): Supplier “Card refund ****1234 · CN …”, Name = customer, Inv# = “RF &lt;auth code&gt;”, amount = the <b>net taken by the bank</b> (the refund less the charges the bank gave back). New refunds are added automatically as “Network”.</p>
+      <p class="ri-hint">Each refund becomes one Expenses row dated ${escapeHtml(dmy(bank.date))} (the ${bank.kind === 'link' ? 'payment-link' : 'bank'} report): Supplier “${bank.kind === 'link' ? 'Link' : 'Card'} refund ****1234 · CN …”, Name = customer, Inv# = “RF &lt;auth code&gt;”, amount = the <b>net taken by the bank</b> (the refund less the charges the bank gave back). New refunds are added automatically as “Network”.</p>
       <div class="sp-toolbar ap-tight"><span class="sp-section-label">REFUNDS · ${items.length}</span></div>
       <div class="rf-list">${items.map(itemHtml).join('') || '<p class="ri-empty">No refunds in this report.</p>'}</div>`;
     renderFooter();
@@ -475,7 +475,7 @@ export function createRefundsImport(app, { section, footer }) {
       const fresh = chosen.filter(item => !invoiceRefs.has(`RF ${item.txn.auth}`));
       const entries = fresh.map(item => ({
         entry_date: bank.date,
-        supplier: `Card refund ****${item.txn.last4}${item.contract_no ? ` · CN ${item.contract_no}` : ''}`,
+        supplier: `${bank.kind === 'link' ? 'Link' : 'Card'} refund ****${item.txn.last4}${item.contract_no ? ` · CN ${item.contract_no}` : ''}`,
         spent_by: item.customer_name,
         invoice_number: `RF ${item.txn.auth}`,
         transaction_type: type,
@@ -486,7 +486,7 @@ export function createRefundsImport(app, { section, footer }) {
       const records = fresh.map(item => ({
         refund_date: bank.date,
         original_date: item.txn.date || null,
-        txn_type: item.txn.type,
+        txn_type: item.txn.type || (bank.kind === 'link' ? 'Payment-link refund' : ''),
         card_number: item.txn.cardNo,
         card_last4: item.txn.last4,
         card_brand: cardBrand(item.txn.cardNo),
@@ -510,7 +510,7 @@ export function createRefundsImport(app, { section, footer }) {
         item.record = saved?.find(record => record.arn === item.txn.arn && record.auth_code === item.txn.auth) || { ...records[index], id: null };
       });
       phase = 'done';
-      app.showToast(`${auto ? 'Card refunds of the bank report added to Expenses automatically' : `Posted ${added} refund${added === 1 ? '' : 's'} to Expenses`}: ${added} × ${type}, AED ${money(fresh.reduce((sum, item) => sum + bankNet(item.txn), 0))} (net taken by the bank). Saving automatically.`);
+      app.showToast(`${auto ? `${bank.kind === 'link' ? 'Refunds of the payment-link report' : 'Card refunds of the bank report'} added to Expenses automatically (net taken)` : `Posted ${added} refund${added === 1 ? '' : 's'} to Expenses`}: ${added} × ${type}, AED ${money(fresh.reduce((sum, item) => sum + bankNet(item.txn), 0))} (net taken by the bank). Saving automatically.`);
       app.onRefundsChanged?.();
     } catch (error) {
       app.showToast(error?.message || 'The refunds could not be posted.', true);
@@ -562,8 +562,12 @@ export function createRefundsImport(app, { section, footer }) {
     else if (action === 'close') app.close();
   });
 
+  // v105: the bank POS report and the payment-link report can both carry refunds; imported together, they are handled
+  // one after the other (each posts its own refunds at the net taken)
+  let queue = Promise.resolve();
+  const setBankQueued = report => { queue = queue.then(() => setBank(report)).catch(() => {}); return queue; };
   return {
-    setBank,
+    setBank: setBankQueued,
     render,
     hasData: () => Boolean(bank && items.length),
     count: () => items.length,

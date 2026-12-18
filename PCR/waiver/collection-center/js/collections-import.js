@@ -8,7 +8,7 @@
  * and can be downloaded as Excel.
  */
 
-import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-14';
+import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-15';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -232,7 +232,10 @@ export function createCollectionsImport(app, { section, footer }) {
         status: txn.voided ? 'voided' : entryOf.has(txn) ? 'matched' : 'unmatched',
         name: entryOf.get(txn)?.name || '', contract: entryOf.get(txn)?.contract || ''
       })) : [],
-      refunds: (result.refunds || []).map(txn => ({ originalDate: txn.date, card: txn.cardNo, type: txn.type, arn: txn.arn, auth: txn.auth, cents: -txn.cents, feeCents: -txn.feeCents, netCents: txn.netCents })),
+      // v105: the refunds of the bank POS report AND of the payment-link report (source 'link'), each with what the bank /
+      // provider really took (net)
+      refunds: [...(result.refunds || []), ...(result.linkRefunds || [])].map(txn => ({ originalDate: txn.originalDate || txn.date, card: txn.cardNo, type: txn.type, source: txn.source === 'link' ? 'link' : 'pos',
+        arn: txn.arn, auth: txn.auth, cents: -txn.cents, feeCents: -(txn.feeCents || 0), netCents: txn.netCents })),
       link: reports.link ? reports.link.txns.map(txn => ({
         date: txn.date, order: txn.order, card: txn.cardNo, rrn: txn.rrn, auth: txn.auth || '', arn: txn.arn || '', cents: txn.cents, netCents: txn.netCents,
         status: entryOf.has(txn) ? 'matched' : 'unmatched', name: entryOf.get(txn)?.name || '', contract: entryOf.get(txn)?.contract || txn.contract
@@ -303,7 +306,7 @@ export function createCollectionsImport(app, { section, footer }) {
   function reconciliationHtml(snap) {
     const t = snap.totals;
     const cashDiff = snap.cash.sheetCents - snap.cash.cents;
-    const settlement = (t.linkNet ?? 0) + (t.posNet ?? 0);
+    const settlement = (t.linkNet ?? 0) - (t.linkRefundsNet || 0) + (t.posNet ?? 0);   // v105: link refunds come out of the link payout
     const reportSum = t.linkReport != null && t.posReport != null ? t.linkReport + t.posReport + t.bank : null;
     return `
       <div class="rc-card">
@@ -322,9 +325,10 @@ export function createCollectionsImport(app, { section, footer }) {
           <div><span>Cash in Caryaati</span><strong>${money(snap.cash.cents)}</strong><small>not imported · entered manually</small></div>
           <div class="${cashDiff === 0 ? 'ok' : 'warn'}"><span>Cash in Received ${escapeHtml(dmy(snap.date))}</span><strong>${money(snap.cash.sheetCents)}</strong><small>${cashDiff === 0 ? '✓ matches Caryaati' : `${cashDiff > 0 ? '+' : '−'}${money(Math.abs(cashDiff))} vs Caryaati`} · ${snap.cash.sheetCount} row${snap.cash.sheetCount === 1 ? '' : 's'}</small></div>
           ${t.linkFees != null ? `<div><span>Link fees</span><strong>${money(t.linkFees)}</strong><small>net ${money(t.linkNet)}</small></div>` : ''}
+          ${t.linkRefundsCount ? `<div class="warn"><span>Refunds in link report</span><strong>−${money(t.linkRefundsNet)}</strong><small>${t.linkRefundsCount} refund${t.linkRefundsCount === 1 ? '' : 's'} · AED ${money(t.linkRefunds)} to the customers, ${money(t.linkRefundsNet)} taken from the link payout (charges given back)</small></div>` : ''}
           ${t.posFees != null ? `<div><span>POS fees</span><strong>${money(t.posFees)}</strong><small>net payable ${money(t.posNet)}</small></div>` : ''}
           ${t.refundsCount ? `<div class="warn"><span>Card refunds in bank report</span><strong>−${money(t.refunds)}</strong><small>${t.refundsCount} refund${t.refundsCount === 1 ? '' : 's'} of earlier payments · fees back ${money(t.refundsFeesReturned)} · see Refunds tab</small></div>` : ''}
-          ${t.linkNet != null || t.posNet != null ? `<div class="rc-wide"><span>Expected card settlement (net)</span><strong>${money(settlement)}</strong><small>link net + bank net payable${t.refundsCount ? ' (after refunds)' : ''}${t.linkNet == null || t.posNet == null ? ' (one report missing)' : ''}</small></div>` : ''}
+          ${t.linkNet != null || t.posNet != null ? `<div class="rc-wide"><span>Expected card settlement (net)</span><strong>${money(settlement)}</strong><small>link net${t.linkRefundsCount ? ' − link refunds' : ''} + bank net payable${t.refundsCount ? ' (after refunds)' : ''}${t.linkNet == null || t.posNet == null ? ' (one report missing)' : ''}</small></div>` : ''}
         </div>
         ${snap.warnings.length ? `<ul class="rc-notes">${snap.warnings.map(text => `<li>${escapeHtml(text)}</li>`).join('')}</ul>` : ''}
         ${snap.exceptions.length ? `<div class="rc-exceptions"><strong>${snap.exceptions.some(item => item.severity === 'error' && !item.ack) ? `Needs attention (${snap.exceptions.filter(item => item.severity === 'error' && !item.ack).length})` : 'Checks'} <span class="rc-ex-legend"><i class="lg-bad"></i>to resolve <i class="lg-warn"></i>small / fils <i class="lg-ok"></i>resolved</span></strong>${snap.exceptions.slice().sort((a, b) => (Number(Boolean(a.ack)) - Number(Boolean(b.ack))) || (['error', 'warn', 'small', 'info'].indexOf(a.severity) - ['error', 'warn', 'small', 'info'].indexOf(b.severity))).map(item => exceptionHtml(item, phase === 'review' || phase === 'done')).join('')}</div>` : ''}
@@ -565,6 +569,7 @@ export function createCollectionsImport(app, { section, footer }) {
         ['Cash in Caryaati (not imported)', amount(snap.cash.cents)],
         ['Cash in Received sheet', amount(snap.cash.sheetCents), '', amount(snap.cash.sheetCents - snap.cash.cents), `${snap.cash.sheetCount} rows`],
         ['Link fees', amount(t.linkFees), 'Link net', amount(t.linkNet)],
+        ...(t.linkRefundsCount ? [['Link refunds (taken from the payout)', amount(t.linkRefundsNet), 'To the customers', amount(t.linkRefunds)]] : []),
         ['POS fees', amount(t.posFees), 'POS net payable', amount(t.posNet)],
         [],
         ['Warnings'], ...snap.warnings.map(text => [text]),

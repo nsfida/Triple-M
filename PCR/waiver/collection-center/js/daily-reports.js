@@ -354,7 +354,12 @@ export function parseLinkReport(rows, fileName = '') {
         row: header.index + offset + 2, date, originalDate: date,
         cardType: String(cleanCell(row[col.cardType]) || ''), cardNo, last4: /(\d{4})\s*$/.exec(cardNo)?.[1] || '',
         auth: String(cleanCell(row[col.auth]) || ''), arn: String(cleanCell(row[col.arn]) || ''),
-        cents: -Math.abs(cents), netCents: Number.isFinite(netRaw) ? netRaw : -Math.abs(cents), order, orderRef
+        cents: -Math.abs(cents), netCents: Number.isFinite(netRaw) ? -Math.abs(netRaw) : -Math.abs(cents), order, orderRef,
+        // v105: what the provider really takes from us = the Net Amount (the refund less the commission + VAT given back),
+        // signed like the bank POS refunds: cents / netCents / feeCents negative
+        commissionCents: col.commission >= 0 ? Math.abs(toCents(cleanCell(row[col.commission])) || 0) : 0,
+        vatCents: col.vat >= 0 ? Math.abs(toCents(cleanCell(row[col.vat])) || 0) : 0,
+        feeCents: Number.isFinite(netRaw) ? -Math.abs(cents) + Math.abs(netRaw) : 0
       });
       return;
     }
@@ -682,13 +687,18 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
     link: { report: Boolean(link), matched: [], unmatched: [] },
     pos: { report: Boolean(bank), matched: [], unmatched: [], voided: [] },
     warnings: [],
-    refunds: bank ? bank.refunds || bank.txns.filter(txn => txn.refund) : []
+    refunds: bank ? bank.refunds || bank.txns.filter(txn => txn.refund) : [],
+    // v105: refunds of the payment-link report (the provider takes their NET out of the link payout)
+    linkRefunds: link ? link.refunds || [] : []
   };
   const refundTotals = {
     refunds: result.refunds.reduce((sum, txn) => sum - txn.cents, 0),
     refundsFeesReturned: result.refunds.reduce((sum, txn) => sum - txn.feeCents, 0),
     refundsNet: result.refunds.reduce((sum, txn) => sum - txn.netCents, 0),
-    refundsCount: result.refunds.length
+    refundsCount: result.refunds.length,
+    linkRefunds: result.linkRefunds.reduce((sum, txn) => sum - txn.cents, 0),
+    linkRefundsNet: result.linkRefunds.reduce((sum, txn) => sum + Math.abs(Number(txn.netCents) || 0), 0),
+    linkRefundsCount: result.linkRefunds.length
   };
   if (!caryaati) { result.totals = refundTotals; return result; }
 
@@ -747,6 +757,36 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
       }
     });
   }
+
+  // v105: one Caryaati posting paid with SEVERAL payment-link payments of the same card (e.g. 730 + 270 = 1,000 for a
+  // deposit). The card digits decide which customer: a posting with the same digits first; a posting without digits
+  // only when it is the only one that fits.
+  const takeLinks = (txns, chosen, how, note) => {
+    chosen.forEach(voucher => used.add(voucher));
+    const entry = makeEntry('link', chosen, { status: 'matched', match: txns[0], matches: txns.slice(), matchedBy: how });
+    if (!entry.last4 && txns[0].last4) { entry.last4 = txns[0].last4; entry.notes.push(`Caryaati has no card digits — card ****${txns[0].last4} from the link report.`); }
+    if (note) entry.notes.push(note);
+    if (txns.length === 1) noteSmallDiff(entry, txns[0], 'link');
+    result.entries.push(entry);
+    txns.forEach(txn => { const i = pendingLinks.indexOf(txn); if (i >= 0) pendingLinks.splice(i, 1); });
+    result.link.matched.push({ txn: txns[0], txns: txns.slice(), entries: 1 });
+  };
+  const linkSplits = noDigits => {
+    [...groupBy(pendingLinks.filter(txn => txn.last4), txn => txn.last4).values()].filter(list => list.length > 1).forEach(list => {
+      const last4 = list[0].last4;
+      const pool = free(card).filter(voucher => (noDigits ? !voucher.last4 : voucher.last4 === last4));
+      const fits = [];
+      for (const group of groupBy(pool, voucher => voucher.contract).values()) {
+        const left = list.filter(txn => pendingLinks.includes(txn));
+        const pays = left.length > 1 ? findSubset(left, sumCents(group)) : null;
+        if (pays && pays.length > 1) fits.push([group, pays]);
+      }
+      // with digits: the first fitting contract of that card; without digits: only when exactly one contract fits
+      const pick = noDigits ? (fits.length === 1 ? fits[0] : null) : fits[0];
+      if (pick) takeLinks(pick[1], pick[0], ['card digits', 'several payments', 'amount'], `Paid with ${pick[1].length} payment-link payments of card ****${last4}: ${pick[1].map(t => (t.cents / 100).toFixed(2)).join(' + ')}.`);
+    });
+  };
+  if (link) linkSplits(false);
 
   // 2) Bank POS (card machine): card digits + amount, per contract first.
   if (bank) {
@@ -818,12 +858,50 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
     });
   }
 
+  // v105: link payments of one card for a posting WITHOUT card digits (only when exactly one posting fits)
+  if (link) linkSplits(true);
+
+  // v105: one posting paid with the SAME card partly by payment link and partly on the card machine (e.g. 730 by link +
+  // 270 swiped): the posting is split into a link row and a card row (amounts per column in proportion), like a voucher
+  // paid with two cards. Same card digits only.
+  if (link && bank && pendingLinks.length && result.pos.unmatched.length) {
+    const cut = (voucher, cents, n, of) => {
+      const keys = Object.keys(voucher.columns), ratio = cents / voucher.cents; let acc = 0;
+      const columns = {}; keys.forEach((k, i) => { const c = i === keys.length - 1 ? cents - acc : Math.round(voucher.columns[k] * ratio); columns[k] = c; acc += c; });
+      return Object.assign({}, voucher, { cents, columns, part: `${n}/${of}`, splitFrom: voucher.voucher, lines: voucher.lines });
+    };
+    [...new Set(pendingLinks.map(txn => txn.last4).filter(Boolean))].forEach(last4 => {
+      const links = pendingLinks.filter(txn => txn.last4 === last4), swipes = result.pos.unmatched.filter(txn => txn.last4 === last4);
+      if (!links.length || !swipes.length) return;
+      for (const voucher of free(card).filter(v => v.last4 === last4 && !v.part)) {
+        const pays = findSubset([...links, ...swipes], voucher.cents);
+        if (!pays) continue;
+        const lp = pays.filter(t => t.source === 'link'), cp = pays.filter(t => t.source !== 'link');
+        if (!lp.length || !cp.length) continue;
+        const linkCents = sumCents(lp), a = cut(voucher, linkCents, 1, 2), b = cut(voucher, voucher.cents - linkCents, 2, 2);
+        used.add(voucher);
+        const note = `One posting paid with card ****${last4}: ${lp.map(t => (t.cents / 100).toFixed(2)).join(' + ')} by payment link and ${cp.map(t => (t.cents / 100).toFixed(2)).join(' + ')} on the card machine.`;
+        const le = makeEntry('link', [a], { status: 'matched', match: lp[0], matches: lp, matchedBy: ['card digits', 'link + card machine', 'amount'], split: true });
+        const ce = makeEntry('card', [b], { status: 'matched', match: cp[0], matches: cp, matchedBy: ['card digits', 'link + card machine', 'amount'], split: true });
+        le.notes.push(note); ce.notes.push(note);
+        result.entries.push(le, ce);
+        lp.forEach(txn => { pendingLinks.splice(pendingLinks.indexOf(txn), 1); }); result.link.matched.push({ txn: lp[0], txns: lp, entries: 1 });
+        cp.forEach(txn => { result.pos.matched.push({ txn }); result.pos.unmatched = result.pos.unmatched.filter(t => t !== txn); result.exceptions = result.exceptions.filter(x => !(x.kind === 'pos-unmatched' && x.txn === txn)); });
+        break;
+      }
+    });
+  }
+
   // 2b) Payment links still unmatched: one link payment may have been posted in Caryaati over
   //     several contracts (or under a different contract / card). Search the card postings
   //     left after the card-machine matching: first those related by contract, card digits or
   //     customer, then (amount only) any leftover card posting.
-  pendingLinks.forEach(txn => {
-    const pool = free(card);
+  pendingLinks.slice().forEach(txn => {
+    // v105: card digits first — a posting with OTHER card digits is only used when no posting with the same digits or
+    // without digits fits (and then flagged)
+    const all = free(card);
+    const fitsCard = voucher => !txn.last4 || !voucher.last4 || voucher.last4 === txn.last4;
+    const pool = all.some(fitsCard) ? all.filter(fitsCard) : all;
     const norm = text => String(text || '').toUpperCase().replace(/[^A-Z]/g, '');
     const contractVouchers = txn.contract ? vouchers.filter(voucher => voucher.contract === txn.contract) : [];
     const customers = new Set(contractVouchers.map(voucher => norm(voucher.customer)).filter(Boolean));
@@ -833,7 +911,8 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
     let chosen = related.length ? findSubset(related, txn.cents) : null;
     let how = chosen ? ['related contract / card / customer', 'amount'] : null;
     if (!chosen) {   // one posting (or one contract's postings) with exactly this amount, nothing else the same
-      const singles = pool.filter(voucher => voucher.cents === txn.cents);
+      const sameDigits = pool.filter(voucher => voucher.cents === txn.cents && txn.last4 && voucher.last4 === txn.last4);
+      const singles = sameDigits.length ? sameDigits : pool.filter(voucher => voucher.cents === txn.cents);
       const sameLink = pendingLinks.filter(other => other.cents === txn.cents).length;
       if (singles.length === 1 && sameLink === 1) { chosen = singles; how = ['amount only']; }
     }
@@ -852,6 +931,7 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
     const parts = groups.map(group => `${group[0].contract || group[0].customer} (${(sumCents(group) / 100).toFixed(2)})`);
     groups.forEach(group => {
       const entry = makeEntry('link', group, { status: 'matched', match: txn, matchedBy: how, split: groups.length > 1 });
+      if (!entry.last4 && txn.last4) { entry.last4 = txn.last4; entry.notes.push(`Caryaati has no card digits — card ****${txn.last4} from the link report.`); }
       entry.notes.push(groups.length > 1
         ? `Part of one payment-link payment ${label} of AED ${(txn.cents / 100).toFixed(2)}, posted over ${groups.length} contracts: ${parts.join(', ')}.`
         : `Payment link ${label} (contract ${txn.contract || '—'}) was posted in Caryaati under contract ${entry.contract}.`);

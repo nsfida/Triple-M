@@ -1,9 +1,9 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=104';
+import { createDepositRefunds } from './deposit-refunds.js?v=105';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=104';
-import { createRefundMessenger } from './refunds.js?v=38';
-import { createReports } from './reports.js?v=34';
+import { setupReceiptImport } from './receipt-import.js?v=105';
+import { createRefundMessenger } from './refunds.js?v=39';
+import { createReports } from './reports.js?v=35';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
 import { createAccountPanel } from './account-panel.js?v=20';
 import { createRestore } from './restore.js?v=cc-3';
@@ -1142,6 +1142,24 @@ function addExpenseEntries(entries) {
   setSheetStatus(UNSYNCED_TEXT, 'dirty');
   scheduleAutosave('expenses');
   return entries.length;
+}
+
+// v105: a refund posted to Expenses with the wrong amount (the refund instead of what the bank / provider took) is
+// corrected in place: the one amount column of that row (found by its Inv# "RF <auth>") gets the new amount, and the
+// row is saved like any edit. Nothing else changes. Returns the number of rows corrected.
+function fixExpenseAmount(invoice, cents) {
+  if (!canEdit('expenses') || !invoice || !(cents > 0)) return 0;
+  const key = String(invoice).trim().toUpperCase();
+  const hits = rows.filter(row => String(row.invoice_number || '').trim().toUpperCase() === key);
+  if (hits.length !== 1) return 0;   // none or several rows: left to be checked by hand
+  const row = hits[0], fields = AMOUNT_FIELDS.filter(field => Math.round(Number(row[field] || 0) * 100));
+  if (fields.length !== 1) return 0;
+  row[fields[0]] = (cents / 100).toFixed(2);
+  row._dirty = true;
+  renderTable();
+  setSheetStatus(UNSYNCED_TEXT, 'dirty');
+  scheduleAutosave('expenses');
+  return 1;
 }
 
 // ---- Company profile, card refunds and saved daily reconciliations (migration 017) ------
@@ -4517,7 +4535,7 @@ setupReceiptImport({
   ingestBankReport: async report => {
     try {
       const res = await callApi('cc_bank_report_ingest', { p_report: { date: report.date, file: report.fileName || '',
-        txns: (report.txns || []).map(t => ({ date: t.date, card: t.cardNo, type: t.type, auth: t.auth, arn: t.arn, cents: t.cents, voided: !!t.voided, refund: !!t.refund })) } });
+        txns: (report.txns || []).map(t => ({ date: t.date, card: t.cardNo, type: t.type, auth: t.auth, arn: t.arn, cents: t.cents, netCents: t.refund && Number.isFinite(t.netCents) ? t.netCents : undefined, voided: !!t.voided, refund: !!t.refund })) } });
       const moved = res.refunded || [];
       // the same report imported again: complete the Received rows it can identify (card + amount + day)
       let applied = null;
@@ -4538,7 +4556,7 @@ setupReceiptImport({
     try {
       const list = report.refunds || [];
       const res = await callApi('cc_bank_report_ingest', { p_report: { date: report.date, file: report.fileName || '',
-        txns: list.map(t => ({ date: t.originalDate || t.date, card: t.cardNo, type: 'Payment-link refund', auth: t.auth, arn: t.arn, cents: t.cents, voided: false, refund: true })) } });
+        txns: list.map(t => ({ date: t.originalDate || t.date, card: t.cardNo, type: 'Payment-link refund', auth: t.auth, arn: t.arn, cents: t.cents, netCents: Number.isFinite(t.netCents) ? t.netCents : undefined, voided: false, refund: true })) } });
       const moved = res.refunded || [];
       logImport({ kind: 'link_refunds', files: [report.fileName || ''], period_from: report.date, period_to: report.date,
         counts: { refunds: list.length, stored: res.lines || 0, refunds_moved: moved.length }, details: { refunds: moved.map(r => r.contract_no) } });
@@ -4563,6 +4581,7 @@ setupReceiptImport({
   isCashType: name => cashTypeNames.has(name),
   existingInvoiceNumbers,
   addExpenseEntries,
+  fixExpenseAmount,
   workDate,
   editCutoffDate,
   isDateEditable,
@@ -4630,6 +4649,7 @@ reports = createReports({
   messenger: refundMessenger,
   call: callApi,                         // v94: refunds of a day
   addExpenseEntries,
+  fixExpenseAmount,
   expenseTypeNames: () => typesForLedger('expenses').map(type => type.name),
   showToast
 });
