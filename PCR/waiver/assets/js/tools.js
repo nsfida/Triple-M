@@ -14,6 +14,7 @@ const V = '?v=' + String(window.PCR.VERSION || '').replace(/^v/, '');
 
 const TOOLS = [
   { id: 'parking', icon: 'car', page: true, need: u => window.PCR.Perms.can(u, 'cu.customers') || window.PCR.Perms.can(u, 'ra.agreements'), title: 'Parking Messages', desc: 'Parkin pay-later SMS and Dubai Police “move your vehicle” messages → find the renter → e-mail / WhatsApp (recorded, never sent twice)', keys: 'parking messages parkin sms paylater pay later city walk mall emirates damac rigga customer whatsapp email' },
+  { id: 'quote', icon: 'doc', page: true, need: u => window.PCR.Perms.can(u, 'ra.reservations'), title: 'Quotation', desc: 'A price offer for a customer: vehicle, rate, days, free days, deposit or waiver — saved, edited and sent as a PDF', keys: 'quotation quote offer price estimate proposal customer rate days free deposit waiver pdf' },
   { id: 'link', icon: 'link', title: 'Create Link', desc: 'Payment-link batch file for the provider — one or many customers at once', keys: 'create link payment link batch csv einvoice provider customer' },
   { id: 'pdf', icon: 'pdf', title: 'PDF Tools', desc: 'JPG → PDF and PDF → JPG, right here in the browser', keys: 'pdf tools jpg jpeg png image convert merge pages' }
 ];
@@ -21,6 +22,14 @@ const TOOLS = [
 const esc = U.esc;
 const money = v => U.money ? U.money(v) : Number(v || 0).toFixed(2);
 const ART = {
+  quote: `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true"><defs>
+      <linearGradient id="tlQ1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f59e0b"/><stop offset="1" stop-color="#ea580c"/></linearGradient>
+      <linearGradient id="tlQ2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff7ed"/></linearGradient></defs>
+    <rect x="14" y="10" width="56" height="72" rx="10" fill="url(#tlQ2)" stroke="#fed7aa" stroke-width="2"/>
+    <rect x="14" y="10" width="56" height="16" rx="10" fill="url(#tlQ1)"/><rect x="14" y="18" width="56" height="8" fill="url(#tlQ1)"/>
+    <path d="M24 38h24M24 47h34M24 56h18" stroke="#fdba74" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="66" cy="68" r="19" fill="url(#tlQ1)"/>
+    <path d="M66 58v20M71 61.5c-1-1.6-2.8-2.5-5-2.5-3 0-5 1.6-5 3.8 0 5.4 10.5 2.9 10.5 8.6 0 2.3-2.2 4.1-5.5 4.1-2.4 0-4.4-1-5.5-2.7" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>`,
   parking: `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true"><defs>
       <linearGradient id="tlC1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0ea5e9"/><stop offset="1" stop-color="#2563eb"/></linearGradient>
       <linearGradient id="tlC2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#059669"/></linearGradient></defs>
@@ -365,6 +374,12 @@ window.PCRTools = { list: TOOLS, art: id => ART[id] || '',
   forUser: u => TOOLS.filter(t => !t.need || t.need(u || {})),
   // a tool with its own page (not a dialog): drawn into the Tools Box section
   page(id, el, user) {
+    if (id === 'quote') {   // v104
+      const goQ = () => window.PCRQuote.render(el, user);
+      if (window.PCRQuote) return goQ();
+      el.innerHTML = window.PCR.Skel ? window.PCR.Skel.panel(4) : '';
+      return Libs.script(ROOT + 'tools/quote.js' + V).then(goQ).catch(e => { el.innerHTML = `<div class="card empty-state"><h3>Could not open the tool</h3><p>${esc(e.message)}</p></div>`; });
+    }
     if (id !== 'parking') return;
     const go = () => window.PCRParking.render(el, user);
     if (window.PCRParking) return go();

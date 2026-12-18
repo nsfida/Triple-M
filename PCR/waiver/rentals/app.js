@@ -24,6 +24,11 @@ const hoursBetween = (a, b) => (parseTs(b) - parseTs(a)) / 3600000;
 const today = () => localIso(new Date()).slice(0, 10);
 const uid = () => (global.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
 const DIV = { day: 1, week: 7, month: 30 };
+// v104: free days of a rental that still count at its end (before any renewal; afterwards they are in the past)
+// v104: the free days of a rental (after the paid days of the first period, before any renewal)
+const freePeriod = a => { const fr = (a.renewals || []).filter(r => r.status === 'active').sort((x, y) => String(x.from_at).localeCompare(String(y.from_at)))[0];
+  const to = String(fr ? fr.from_at : a.close_at).slice(0, 16); return { to, from: addDays(to, -Number(a.free_days || 0)).slice(0, 16) }; };
+const freeOf = a => (Number(a.free_days) > 0 && !(a.renewals || []).some(r => r.status === 'active') ? Number(a.free_days) : 0);
 const calc = (a, b, basis, rate) => { const h = hoursBetween(a, b); const days = Math.max(Math.ceil(h / 24 - 1e-9), 1); return { h, days, cat: days < 30 ? 'short' : 'monthly', rent: Math.round(Number(rate || 0) * days / (DIV[basis] || 1) * 100) / 100 }; };
 const vat = n => Math.round(Number(n || 0) * 5) / 100;
 // km allowed for a period: under 30 rental days → km per 24-h day × days; 30 days or more → km per 30 days × days ÷ 30
@@ -184,7 +189,7 @@ function renderRes(el) {
       { key: 'customer', label: 'Customer', html: r => `<span class="ra-name">${esc(r.customer.name)}</span><span class="ra-sub">${esc(r.company ? r.company.name : r.customer.mobile ? '+' + r.customer.mobile : '')}</span>`, get: r => r.customer.name },
       { key: 'vehicle', label: 'Vehicle', html: r => `<span class="ra-plate">${esc(r.vehicle.plate)}</span><span class="ra-sub">${esc([r.vehicle.make, r.vehicle.model, r.vehicle.model_year].filter(Boolean).join(' '))}</span>`, get: r => r.vehicle.plate },
       { key: 'open_at', label: 'Opening', html: r => `<span class="mono">${dmyhm(r.open_at)}</span>${dueChip(r.open_at, r.status)}` },
-      { key: 'close_at', label: 'Closing', html: r => `<span class="mono">${dmyhm(r.close_at)}</span><span class="ra-sub">${r.calc.days} day(s)</span>` },
+      { key: 'close_at', label: 'Closing', html: r => `<span class="mono">${dmyhm(r.close_at)}</span><span class="ra-sub">${r.calc.days} day(s)${Number(r.free_days) ? ` + ${r.free_days} free` : ''}</span>` },
       { key: 'cat', label: 'Category', html: r => catChip(r.calc.category), get: r => r.calc.category },
       { key: 'rate', label: 'Agreed rate', align: 'right', numeric: true, html: r => `${money(r.rate)}<span class="ra-sub">per ${r.rate_basis}${r.rate_default != null && Number(r.rate) !== Number(r.rate_default) ? ' · agreed' : ''}</span>`, get: r => Number(r.rate) },
       { key: 'rent', label: 'Rent', align: 'right', numeric: true, html: r => `<b>${money(r.calc.rent)}</b>`, get: r => Number(r.calc.rent) },
@@ -319,7 +324,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=103', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=104', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -769,7 +774,7 @@ function ledgerPanel(x, kind, opts = {}) {
   const L = ledgerOf(x, kind), canPay = can('ra.payments', 'add') && x.status !== 'cancelled' && (kind === 'agreement' || ['pending', 'confirmed'].includes(x.status));
   const showDel = !!opts.showDeleted, edit = can(areaOf(kind), 'edit');
   const allInv = (x.invoices || []).filter(i => showDel || i.status !== 'deleted');
-  const st = i => i.status === 'void' ? '<span class="chip sm t-slate">void</span>' : i.status === 'deleted' ? '<span class="chip sm t-slate">deleted</span>' : Math.abs(Number(i.total) - L.paidInv(i.id)) < 0.005 ? '<span class="chip sm t-green">paid</span>' : L.paidInv(i.id) > 0 ? '<span class="chip sm t-amber">part paid</span>' : '<span class="chip sm t-rose">unpaid</span>';
+  const st = i => i.status === 'void' ? '<span class="chip sm t-slate">void</span>' : i.status === 'deleted' ? '<span class="chip sm t-slate">deleted</span>' : i.kind === 'free' ? '<span class="chip sm t-green">free days</span>' : Math.abs(Number(i.total) - L.paidInv(i.id)) < 0.005 ? '<span class="chip sm t-green">paid</span>' : L.paidInv(i.id) > 0 ? '<span class="chip sm t-amber">part paid</span>' : '<span class="chip sm t-rose">unpaid</span>';
   const invHeads = i => [...new Set((i.lines || []).map(l => lineHead(l, i)))];
   const invRow = i => `<div class="ra-li ${i.status !== 'issued' ? 'ra-void' : ''}"><div class="grow"><b class="mono">${esc(i.invoice_no)}</b>${Number(i.total) < 0 ? ' · credit note' : ''} · ${i.created_at ? when(i.created_at) : dmy(i.invoice_date)}${i.rev ? ` · <span class="chip sm t-indigo plain">rev. ${i.rev}</span>` : ''}
       <small>${i.period_from ? `${dmyhm(i.period_from)} – ${dmyhm(i.period_to)} · ` : ''}${esc((i.lines || []).map(l => l.label).join(', '))} · net ${money(i.subtotal)} + VAT ${money(i.vat)}${i.status === 'void' ? ' · VOID: ' + esc(i.void_reason) : i.status === 'deleted' ? ' · DELETED: ' + esc(i.delete_reason || '') : ` · paid ${money(L.paidInv(i.id))}`}</small></div>
@@ -792,7 +797,7 @@ function ledgerPanel(x, kind, opts = {}) {
     const ps = k === 'salik' || k === 'fines' ? pays.filter(p => p.item_kind === (k === 'salik' ? 'salik' : 'fine')) : pays.filter(p => p.invoice_id && ids.has(p.invoice_id));
     return `<details class="ra-lh" ${opts.open && opts.open.includes(k) ? 'open' : ''} data-lh="${k}"><summary><b>${k === 'vat' ? 'VAT 5%' : esc(headName(k, h.name))}</b><small>charged ${money(h.charged)} · paid ${money(h.paid)}</small><span class="spacer"></span><b class="${h.balance > 0.005 ? 'ra-due' : 'ra-okc'}">Balance ${money(h.balance)}</b></summary><div class="ra-lbody">
       <table class="ra-lt"><thead><tr><th>Charge</th><th class="r">Amount</th>${noVat ? '' : '<th class="r">VAT</th>'}<th class="r">Paid</th><th class="r">Balance</th></tr></thead><tbody>
-      ${h.rows.map(r => `<tr><td>${esc(r.label)}<small>${r.inv ? esc(r.inv.invoice_no) + ' · ' : ''}${esc(r.detail || '')}${r.item ? ` · ${esc(r.item.status)}${r.outside ? ' (settled in Traffic)' : ''}` : ''}</small></td><td class="r">${money(r.net)}</td>${noVat ? '' : `<td class="r">${money(r.vat)}</td>`}<td class="r">${money(r.paid)}</td><td class="r"><b>${money(r.net - r.paid)}</b></td></tr>`).join('') || `<tr><td colspan="5" class="muted">Nothing charged.</td></tr>`}</tbody></table>
+      ${h.rows.map(r => `<tr><td>${esc(r.label)}<small>${r.inv ? esc(r.inv.invoice_no) + ' · ' : ''}${esc(r.detail || '')}${r.item ? ` · ${esc(r.item.status)}${r.outside ? ' (settled in Traffic)' : ''}` : ''}</small></td><td class="r">${money(r.net)}</td>${noVat ? '' : `<td class="r">${money(r.vat)}</td>`}${r.inv && r.inv.kind === 'free' ? '<td class="r"><span class="chip sm t-green">free</span></td><td class="r"><b>0.00</b></td>' : `<td class="r">${money(r.paid)}</td><td class="r"><b>${money(r.net - r.paid)}</b></td>`}</tr>`).join('') || `<tr><td colspan="5" class="muted">Nothing charged.</td></tr>`}</tbody></table>
       ${k === 'salik' || k === 'fines' ? `${sub('Invoices', invs.map(invRow).join(''))}${sub('Payments', ps.map(payRow).join(''))}`
         // v103: each invoice with the receipts paid against it, right under it
         : sub('Invoices &amp; payments', invs.map(i => { const ip = ps.filter(p => p.invoice_id === i.id);
@@ -995,10 +1000,11 @@ async function depositApply(x, L) {
 // Receive payment: tick what is paid (whole groups at once: all invoices, all Salik trips, all fines), then how it was
 // paid — one method by default, or split over several (e.g. half card, half cash): one receipt per method, posted together.
 const PAY_METHODS = [['card', 'Card (POS)'], ['cash', 'Cash'], ['bank', 'Bank transfer'], ['link', 'Payment link (paid)'], ['other', 'Other']];
-async function receiveDialog(x, kind, after) {
+async function receiveDialog(x, kind, after, opts = {}) {
   const L = ledgerOf(x, kind), me = (S.me && (S.me.full_name || S.me.username)) || '';
   const rows = [];
-  L.invs.filter(i => i.status === 'issued').forEach(i => { const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal > 0.005) { const hs = [...new Set((i.lines || []).map(l => headName(lineHead(l, i))))]; rows.push({ g: 'inv', kind: 'rent', invoice_id: i.id, renewal_id: i.renewal_id || null, head: Number(i.total) < 0 ? 'Credit note' : hs.join(' + ') || 'Invoice', desc: `${i.period_from ? `${dmy(i.period_from)} – ${dmy(i.period_to)} · ` : ''}${(i.lines || []).map(l => l.label).slice(0, 2).join(', ')}`, doc: i.invoice_no, bal }); } });
+  L.invs.filter(i => i.status === 'issued').forEach(i => { const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal > 0.005) { const hs = [...new Set((i.lines || []).map(l => headName(lineHead(l, i))))]; rows.push({ g: 'inv', kind: 'rent', invoice_id: i.id, renewal_id: (x.pending_renewal && x.pending_renewal.id === i.renewal_id) ? i.renewal_id : null,   // v104: a confirmed renewal is paid as a normal invoice
+ head: Number(i.total) < 0 ? 'Credit note' : hs.join(' + ') || 'Invoice', desc: `${i.period_from ? `${dmy(i.period_from)} – ${dmy(i.period_to)} · ` : ''}${(i.lines || []).map(l => l.label).slice(0, 2).join(', ')}`, doc: i.invoice_no, bal }); } });
   L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ g: r.ik === 'fine' ? 'fine' : svcOfRef(r.item.ref), kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : SVC_WORD[svcOfRef(r.item.ref)], desc: `${r.label} · ${r.detail}`, doc: r.item.ref || '', bal,
       at: r.item.at || '', place: r.ik === 'fine' ? (r.item.offense || r.label) : (r.item.gate || r.label) }); });
   rows.push({ g: 'other', kind: 'deposit', head: 'Security deposit', desc: 'Deposit received', doc: '', bal: null });
@@ -1114,6 +1120,8 @@ async function receiveDialog(x, kind, after) {
           if (out) { its.forEach(([, i]) => setRow(i, out.has(i))); sum(); }
         };
         paintParts();
+        // v104: opened for one invoice (e.g. the renewal): that invoice is ticked; everything else can still be added
+        if (opts.invoiceId) { rows.forEach((r, i) => { if (r.invoice_id === opts.invoiceId) { setRow(i, true); const tr = $(`tr[data-row="${i}"]`, m); if (tr) { tr.classList.add('ra-focus'); setTimeout(() => tr.scrollIntoView({ block: 'nearest' }), 60); } } }); sum(); }
         m.addEventListener('input', e => { const t = e.target;
           if (t.dataset.ra != null) sum();
           if (t.dataset.pa != null) { const k = +t.dataset.pa; parts[k].amount = t.value; parts[k].auto = false; if (parts.length > 1 && k < parts.length - 1) parts[parts.length - 1].auto = true; sum(); }
@@ -1143,11 +1151,13 @@ async function receiveDialog(x, kind, after) {
           if (ps.length > 1 && new Set(ps.map(p => p.method + (p.card_last4 || ''))).size < ps.length && !confirm('Two parts have the same method — post them as separate receipts anyway?')) return;
           // share the items over the methods, in order (an item can be split between two methods)
           const left = items.filter(it => it.kind !== 'deposit_refund').map(it => ({ ...it, rest: Math.round(it.amount * 100) }));
+          // v104: all receipts of this one payment share a batch key ("B<batch>~<n>") → one entry in the Payments tab
+          const batch = 'B' + String(uid()).replace(/[^A-Za-z0-9]/g, '').slice(0, 24);
           const out = ps.map((p, k) => {
             let need = Math.round(p.amount * 100); const its = [];
             for (const it of left) { if (need <= 0) break; if (it.rest <= 0) continue; const take = Math.min(need, it.rest); it.rest -= take; need -= take; const { rest, ...base } = it; its.push({ ...base, amount: take / 100 }); }
             if (k === 0) items.filter(it => it.kind === 'deposit_refund').forEach(it => its.push(it));
-            const d = { idem_key: uid(), paid_at: nm('paid_at').value, method: p.method, note: nm('note').value.trim(), items: its };
+            const d = { idem_key: `${batch}~${k}`, paid_at: nm('paid_at').value, method: p.method, note: nm('note').value.trim(), items: its };
             if (p.method === 'card' || p.method === 'link') Object.assign(d, { card_network: p.card_network || CARD_NETS[0], card_last4: (p.card_last4 || '').trim() });
             if (['card', 'bank', 'other', 'cash'].includes(p.method)) d.reference = (p.reference || '').trim();
             if (p.method === 'link') Object.assign(d, { gateway_ref: (p.gateway_ref || '').trim(), link_ref: (p.link_ref || '').trim() });
@@ -1578,10 +1588,12 @@ async function swapCar(v, mode) {
 async function resForm(id, preset = {}) {
   let r = id ? await API.call('ra_get', { p_kind: 'reservation', p_id: id }) : null;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
-  const F = r ? { vehicle: r.vehicle, customer: r.customer, company: r.company, drivers: r.drivers.slice(), open_at: String(r.open_at).slice(0, 16), close_at: String(r.close_at).slice(0, 16),
+  // v104: in the form the closing is the end of the PAID days; the free days come after it (saved: close_at = the end of the whole contract)
+  const F = r ? { vehicle: r.vehicle, customer: r.customer, company: r.company, drivers: r.drivers.slice(), open_at: String(r.open_at).slice(0, 16), free: Number(r.free_days) || 0,
+      close_at: Number(r.free_days) ? addDays(String(r.close_at).slice(0, 16), -Number(r.free_days)).slice(0, 16) : String(r.close_at).slice(0, 16),
       rate_basis: r.rate_basis, rate: r.rate, rateTouched: true, basisTouched: true, deposit: r.deposit, extras: r.extras.map(x => (Number(x.amount) < 0 ? Object.assign({}, x, { discount: true }) : x)), km_out: r.km_out, fuel_out: r.fuel_out, notes: r.notes, status: r.status, kmTouched: true, fuelTouched: true,
       pol: { km_limit_daily: r.km_limit_daily, km_limit_month: r.km_limit_month, extra_km_rate: r.extra_km_rate, fuel_rate: r.fuel_rate }, polSaved: { km_limit_daily: r.km_limit_daily, km_limit_month: r.km_limit_month, extra_km_rate: r.extra_km_rate, fuel_rate: r.fuel_rate } }
-    : { vehicle: null, customer: null, company: null, drivers: [], open_at: localIso(now), close_at: addDays(localIso(now), 1), rate_basis: 'day', rate: null, rateTouched: false, basisTouched: false, deposit: null, extras: [], km_out: null, fuel_out: 100, notes: '', status: 'pending', pol: null, polSaved: null };
+    : { vehicle: null, customer: null, company: null, drivers: [], free: 0, open_at: localIso(now), close_at: addDays(localIso(now), 1), rate_basis: 'day', rate: null, rateTouched: false, basisTouched: false, deposit: null, extras: [], km_out: null, fuel_out: 100, notes: '', status: 'pending', pol: null, polSaved: null };
   const rateOk = can('ra.rates', 'edit');
   if (F.customer && !F.customer.gender) F.customer = Object.assign({}, F.customer, { gender: await liveGender(F.customer.id) });
   const dr = Panel.open(Panel.head(id ? `Edit ${esc(r.res_no)}` : 'New reservation', 'Vehicle · customer · dates · agreed rate', '', 'calendar') + `<div class="dr-body ra-form">
@@ -1589,6 +1601,9 @@ async function resForm(id, preset = {}) {
       <div class="ra-grid3"><label class="field"><span>Opening date &amp; time</span><input class="input" type="datetime-local" name="open_at" value="${F.open_at}"></label>
       <label class="field"><span>Closing date</span><input class="input" type="date" name="close_date" value="${String(F.close_at).slice(0, 10)}"><small data-ctime>Closes at ${esc(String(F.open_at).slice(11, 16))}, the opening time — rentals run in 24 h</small></label>
       <div class="field"><span>Quick length</span><div class="ra-quick ra-quick-in">${[1, 3, 7, 30].map(n => `<button type="button" class="btn btn-xs" data-len="${n}">${n === 30 ? '1 month' : n === 7 ? '1 week' : n + ' day' + (n > 1 ? 's' : '')}</button>`).join('')}</div></div></div>
+      <div class="ra-free"><label class="field"><span>Free days</span><div class="ra-free-in"><button type="button" class="icon-btn sm" data-free="-1" aria-label="One free day less">−</button><input class="input mono" type="number" min="0" max="90" step="1" name="free_days" value="${F.free}"><button type="button" class="icon-btn sm" data-free="1" aria-label="One free day more">${icon('plus')}</button></div></label>
+        <div class="ra-quick">${[1, 2, 3, 5, 7].map(n => `<button type="button" class="btn btn-xs" data-freeset="${n}">${n} free</button>`).join('')}<button type="button" class="btn btn-xs ghost" data-freeset="0">None</button></div>
+        <small class="muted" data-freehint>Added after the closing date, at no charge: the contract runs longer and a free-days invoice (AED 0) shows them.</small></div>
       <div class="ra-durbar" id="raDur"></div></section>
     <section class="panel"><h4>${icon('car')}Vehicle <span class="spacer"></span><small class="muted">Vehicles Center · only Available vehicles free for the period can be chosen</small></h4>
       <div id="raVehSel"></div>
@@ -1625,6 +1640,7 @@ async function resForm(id, preset = {}) {
   const q = sel => $(sel, dr), nm = n => dr.querySelector(`[name="${n}"]`);
   nm('rate_basis').value = F.rate_basis; nm('status').value = F.status === 'confirmed' ? 'confirmed' : 'pending';
   const vehRate = () => F.vehicle ? Number(F.vehicle[{ day: 'rate_daily', week: 'rate_weekly', month: 'rate_monthly' }[F.rate_basis]] || 0) || null : null;
+  const endAt = () => (F.free > 0 && F.close_at ? addDays(F.close_at, F.free).slice(0, 16) : F.close_at);
   const autoBasis = () => { const d = calc(F.open_at, F.close_at).days; return d >= 30 ? 'month' : d >= 7 ? 'week' : 'day'; };
   // opening mileage / fuel: the vehicle's last closing reading (or its odometer); the policy from the
   // vehicle, else Settings. Values typed by hand are kept until the vehicle changes.
@@ -1642,7 +1658,7 @@ async function resForm(id, preset = {}) {
   function allowText() {
     const el = q('#raAllow'); if (!el || !F.pol) return;
     const ok = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at);
-    el.textContent = ok ? `Allowed for this period: ${allowedKm(F.pol, F.open_at, F.close_at).toLocaleString()} km · excess AED ${money(F.pol.extra_km_rate)}/km · fuel AED ${money(F.pol.fuel_rate)} per 5 % missing (+ VAT)` : '';
+    el.textContent = ok ? `Allowed for this period: ${allowedKm(F.pol, F.open_at, endAt()).toLocaleString()} km · excess AED ${money(F.pol.extra_km_rate)}/km · fuel AED ${money(F.pol.fuel_rate)} per 5 % missing (+ VAT)` : '';
   }
   // Security deposit: AED 1,000 by default (or the vehicle's own deposit). With a deposit waiver there is no deposit:
   // it is set to 0 and the waiver fee has to be entered instead. Removing the waiver brings the deposit back.
@@ -1735,16 +1751,16 @@ async function resForm(id, preset = {}) {
     if (!q('#raDur')) return;                 // the form was closed
     const ok = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at);
     const c = ok ? calc(F.open_at, F.close_at, F.rate_basis, F.rate) : null;
-    q('#raDur').innerHTML = ok ? `${catChip(c.cat)} <b>${c.days} day(s)</b> <span class="muted">· ${Math.round(c.h * 10) / 10} hours · one day = 24 h · ${c.cat === 'monthly' ? '30 rental days or more = monthly' : 'under 30 rental days = short-term'}</span>` : '<span class="ra-warn-t">The closing must be after the opening.</span>';
+    q('#raDur').innerHTML = ok ? `${catChip(c.cat)} <b>${c.days} day(s)</b>${F.free ? ` <span class="chip sm t-green">+ ${F.free} free day${F.free === 1 ? '' : 's'}</span> <b>= ${c.days + F.free} days</b> <span class="muted">· contract ends ${dmyhm(endAt())}</span>` : ` <span class="muted">· ${Math.round(c.h * 10) / 10} hours · one day = 24 h · ${c.cat === 'monthly' ? '30 rental days or more = monthly' : 'under 30 rental days = short-term'}</span>`}` : '<span class="ra-warn-t">The closing must be after the opening.</span>';
     const ex = F.extras.filter(x => Number(x.amount));
     const sub = (c ? c.rent : 0) + ex.reduce((s, x) => s + Number(x.amount), 0);
     const v = vat(c ? c.rent : 0) + ex.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
     q('#raSum').innerHTML = `<h4>${icon('receipt')}Summary</h4><div class="money-grid ra-money"><div class="money"><small>Rent (${c ? c.days : 0} d × ${money(F.rate)} / ${F.rate_basis})</small><b>${money(c ? c.rent : 0)}</b></div>
-      <div class="money"><small>Extras</small><b>${money(sub - (c ? c.rent : 0))}</b></div><div class="money"><small>VAT 5%</small><b>${money(v)}</b></div><div class="money ok"><small>Total</small><b>AED ${money(sub + v)}</b></div><div class="money"><small>Deposit</small><b>${money(F.deposit)}</b></div></div><div id="raConf"></div>`;
+      <div class="money"><small>Extras</small><b>${money(sub - (c ? c.rent : 0))}</b></div><div class="money"><small>VAT 5%</small><b>${money(v)}</b></div><div class="money ok"><small>Total</small><b>AED ${money(sub + v)}</b></div><div class="money"><small>Deposit</small><b>${money(F.deposit)}</b></div>${F.free ? `<div class="money ra-freem"><small>Free days</small><b>${F.free} · AED 0</b></div>` : ''}</div><div id="raConf"></div>`;
     clearTimeout(confTimer);
     if (ok && F.vehicle) confTimer = setTimeout(async () => {
       try {
-        const conf = await API.call('ra_conflicts', { p_vehicle: F.vehicle.id, p_open: F.open_at, p_close: F.close_at, p_skip_res: id || null });
+        const conf = await API.call('ra_conflicts', { p_vehicle: F.vehicle.id, p_open: F.open_at, p_close: endAt(), p_skip_res: id || null });
         const box = q('#raConf'); if (!box) return;
         box.innerHTML = conf.map(x => `<div class="${x.block ? 'ra-err' : 'ra-warnbox'}">${x.kind === 'status' ? `Vehicle status: <b>${esc(x.status)}</b>${x.block ? ' — it cannot be rented.' : ''}` : x.kind === 'caryaati' ? `Caryaati still has contract <b>${esc(x.no)}</b> (${esc(x.customer)}) open on this vehicle since ${dmyhm(x.from)}.` : `Booked: <b>${esc(x.no)}</b> ${esc(x.customer)} · ${dmyhm(x.from)} – ${dmyhm(x.to)}`}</div>`).join('') || '<div class="ra-okbox">The vehicle is free for this period.</div>';
       } catch (e) { /* the save checks again */ }
@@ -1761,7 +1777,7 @@ async function resForm(id, preset = {}) {
     if (!text) { box.innerHTML = ''; return; }
     const seq = ++vehSeq;
     box.innerHTML = Skel.lines([34, 34, 34]);
-    const list = await vehSearch({ p_q: text, p_open: F.open_at || null, p_close: F.close_at || null }, id);
+    const list = await vehSearch({ p_q: text, p_open: F.open_at || null, p_close: endAt() || null }, id);
     if (seq !== vehSeq || !q('#raVehList')) return;
     box.innerHTML = list.map(v => `<button type="button" class="ra-item ${v.selectable ? '' : 'busy'}" data-veh="${v.id}" ${v.selectable ? '' : 'aria-disabled="true"'}><span class="ra-plate">${esc(v.plate)}</span><span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b><small>${esc([v.color, v.fleet_no ? 'fleet ' + v.fleet_no : ''].filter(Boolean).join(' · '))}${v.rate_daily ? ` · day ${money(v.rate_daily)}` : ''}${v.rate_monthly ? ` · month ${money(v.rate_monthly)}` : ''}</small>${v.reason ? `<small class="ra-why">${esc(v.reason)}</small>` : ''}</span>
       ${vehStatusChip(v.status)}${v.selectable ? '<span class="chip t-green">free for these dates</span>' : v.status === 'available' ? '<span class="chip t-rose">booked</span>' : ''}</button>${swapRow(v)}`).join('')
@@ -1772,7 +1788,7 @@ async function resForm(id, preset = {}) {
   async function recheckVehicle() {
     if (!F.vehicle) return;
     try {
-      const [v] = await vehSearch({ p_id: F.vehicle.id, p_open: F.open_at || null, p_close: F.close_at || null }, id);
+      const [v] = await vehSearch({ p_id: F.vehicle.id, p_open: F.open_at || null, p_close: endAt() || null }, id);
       const own = id && r && r.vehicle && r.vehicle.id === F.vehicle.id;
       F.vehicleBad = !v ? 'This vehicle can no longer be rented (Vehicles Center).' : v.selectable ? '' : own && v.status !== 'available' && !(v.conflicts || []).some(x => x.block) ? '' : v.reason;
       paintSel();
@@ -1813,12 +1829,13 @@ async function resForm(id, preset = {}) {
   dr.addEventListener('click', async e => {
     const t = e.target.closest('button'); if (!t) return;
     try {
+      if (t.dataset.free || t.dataset.freeset != null) { F.free = Math.max(0, Math.min(90, t.dataset.freeset != null ? Number(t.dataset.freeset) : F.free + Number(t.dataset.free))); nm('free_days').value = F.free; summary(); loadVehicles(); recheckVehicle(); return; }
       if (t.dataset.len) { F.close_at = addDays(F.open_at, Number(t.dataset.len)); nm('close_date').value = F.close_at.slice(0, 10); syncRate(); summary(); loadVehicles(); recheckVehicle(); }
       else if (t.dataset.swapHere || t.dataset.swapThere) {
         // v103: the car is booked on another reservation → take it here, that reservation gets another free car
         const v = q('#raVehList')._list.find(x => String(x.id) === (t.dataset.swapHere || t.dataset.swapThere));
         if (v && await swapCar(v, t.dataset.swapThere ? 'pick' : 'auto')) {
-          const [fresh] = await vehSearch({ p_id: v.id, p_open: F.open_at || null, p_close: F.close_at || null }, id);
+          const [fresh] = await vehSearch({ p_id: v.id, p_open: F.open_at || null, p_close: endAt() || null }, id);
           if (fresh && fresh.selectable) await useVehicle(fresh); else { Toast.warn(`${v.plate} is still not free`, fresh ? fresh.reason : ''); loadVehicles(); }
         }
       }
@@ -1827,7 +1844,7 @@ async function resForm(id, preset = {}) {
         if (!v.selectable) return Toast.warn(`${v.plate} can not be reserved`, swappable(v) ? 'Booked on another reservation — use “Choose here” to take it.' : v.reason || 'Only Available vehicles free for these dates can be chosen.');
         await useVehicle(v);
       }
-      else if (t.dataset.keepveh) { const [v] = await vehSearch({ p_id: r.vehicle.id, p_open: F.open_at || null, p_close: F.close_at || null }, id); F.vehicle = v || r.vehicle; F.vehicleBad = ''; F.km_out = r.km_out; F.fuel_out = r.fuel_out; F.kmTouched = true; F.fuelTouched = true; if (!F.depTouched) F.deposit = r.deposit; q('#raVehQ').value = ''; syncRate(); paintSel(); recheckVehicle(); }
+      else if (t.dataset.keepveh) { const [v] = await vehSearch({ p_id: r.vehicle.id, p_open: F.open_at || null, p_close: endAt() || null }, id); F.vehicle = v || r.vehicle; F.vehicleBad = ''; F.km_out = r.km_out; F.fuel_out = r.fuel_out; F.kmTouched = true; F.fuelTouched = true; if (!F.depTouched) F.deposit = r.deposit; q('#raVehQ').value = ''; syncRate(); paintSel(); recheckVehicle(); }
       else if (t.dataset.cust) await pickCustomer(t.dataset.cust);
       else if (t.dataset.setg) { await setGender(F.customer, t.dataset.setg); paintSel(); }
       else if (t.dataset.company) { const co = await API.call('cu_company_get', { p_id: Number(t.dataset.company) }); F.company = co.company; q('#raCustList').innerHTML = ''; paintSel(); }
@@ -1848,6 +1865,7 @@ async function resForm(id, preset = {}) {
   });
   dr.addEventListener('input', e => {
     const t = e.target;
+    if (t.name === 'free_days') { F.free = Math.max(0, Math.min(90, Math.floor(Number(t.value) || 0))); summary(); clearTimeout(t._t); t._t = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400); return; }
     if (t.name === 'open_at' || t.name === 'close_date') {
       // the closing time always follows the opening time (24-hour rental days); only the closing DATE is chosen
       if (t.name === 'open_at') F.open_at = t.value;
@@ -1896,7 +1914,7 @@ async function resForm(id, preset = {}) {
         if (!ok) return;
       } }
     if (!F.customer.gender) { const gb = q('.ra-gneed'); if (gb) { gb.classList.add('flash'); gb.scrollIntoView({ block: 'center', behavior: 'smooth' }); } return Toast.warn('Choose the customer’s gender (Male / Female)', 'It is printed on the rental agreement.'); }
-    const data = { vehicle_id: F.vehicle.id, customer_id: F.customer.id, company_id: F.company ? F.company.id : null, drivers: F.drivers.map(d => d.id), open_at: F.open_at, close_at: F.close_at,
+    const data = { vehicle_id: F.vehicle.id, customer_id: F.customer.id, company_id: F.company ? F.company.id : null, drivers: F.drivers.map(d => d.id), open_at: F.open_at, close_at: endAt(), free_days: F.free,
       rate_basis: F.rate_basis, rate: F.rate, deposit: F.deposit, extras: F.extras.filter(x => x.label || Number(x.amount)).map(x => ({ label: x.label || 'Other', amount: Number(x.amount || 0), vat: x.vat !== false })),
       km_out: F.km_out, fuel_out: F.fuel_out, notes: nm('notes').value.trim(), status: nm('status').value, force: !!force,
       ...(F.pol && rateOk ? { km_limit_daily: F.pol.km_limit_daily, extra_km_rate: F.pol.extra_km_rate } : {}) };
@@ -1926,7 +1944,7 @@ async function resForm(id, preset = {}) {
   // preselected from the Vehicles Center / Customers Base
   if (!id && preset.vehicle_id) {
     try {
-      const [v] = await API.call('ra_vehicle_search', { p_id: Number(preset.vehicle_id), p_open: F.open_at, p_close: F.close_at });
+      const [v] = await API.call('ra_vehicle_search', { p_id: Number(preset.vehicle_id), p_open: F.open_at, p_close: endAt() });
       if (!v) Toast.warn('This vehicle can not be rented', 'It is sold, stolen, written off or inactive in the Vehicles Center.');
       else if (!v.selectable && v.status !== 'available') Toast.warn(`${v.plate} is not available`, v.reason);
       else { F.vehicle = v; F.vehicleBad = v.selectable ? '' : v.reason; }
@@ -1987,17 +2005,17 @@ async function openRes(id, tab = 'overview') {
   const extras = (r.extras || []).filter(x => Number(x.amount));
   const sub = Number(c.rent) + extras.reduce((s, x) => s + Number(x.amount), 0), v = vat(c.rent) + extras.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
   const resTabs = [['overview', 'Overview'], ['money', 'Ledger', mo.payments.filter(p => p.status === 'posted').length], ['handover', 'Handover', hoDone(r.handover) ? `${hoDone(r.handover)}/${HO_CHECKS.length}` : 0],
-    ['files', 'Files', Number(r.att_count) || 0], ['notes', 'Notes', (r.notes_list || []).length], ['customer', 'Customer'], ['history', 'History', (r.events || []).length]];
-  const overview = () => `      <div class="money-grid ra-money"><div class="money"><small>Period</small><b>${c.days} day(s)</b></div><div class="money"><small>Rent</small><b>${money(c.rent)}</b></div><div class="money"><small>Total incl. VAT</small><b>${money(sub + v)}</b></div><div class="money"><small>Deposit</small><b>${money(r.deposit)}</b></div></div>
+    ['payments', 'Payments'], ['files', 'Files', Number(r.att_count) || 0], ['notes', 'Notes', (r.notes_list || []).length], ['customer', 'Customer'], ['history', 'History', (r.events || []).length]];
+  const overview = () => `      <div class="money-grid ra-money"><div class="money"><small>Period</small><b>${c.days} day(s)${Number(r.free_days) ? ` <span class="chip sm t-green">+ ${r.free_days} free</span>` : ''}</b></div><div class="money"><small>Rent</small><b>${money(c.rent)}</b></div><div class="money"><small>Total incl. VAT</small><b>${money(sub + v)}</b></div><div class="money"><small>Deposit</small><b>${money(r.deposit)}</b></div></div>
       ${r.conflicts.length && active ? r.conflicts.map(x => `<div class="${x.block ? 'ra-err' : 'ra-warnbox'}">${x.kind === 'caryaati' ? `Caryaati contract ${esc(x.no)} (${esc(x.customer)}) is still open on this vehicle.` : x.kind === 'status' ? `Vehicle status: ${esc(x.status)}` : `Overlaps ${esc(x.no)} ${esc(x.customer)}`}</div>`).join('') : ''}
       ${active ? `<div class="panel"><h4>${icon('flag')}Stage <span class="spacer"></span><small class="muted">${r.stage_at ? 'since ' + when(r.stage_at) : ''}</small></h4><div class="ra-stages">${Object.entries(RES_STAGE).map(([k, [tone, label]]) => `<button type="button" class="ra-stage ${(r.stage || r.status) === k ? 'on' : ''}" data-stage="${k}" ${can('ra.reservations', 'edit') ? '' : 'disabled'}>${label}</button>`).join('')}</div></div>` : ''}
-      <div class="panel"><h4>${icon('clock')}Period &amp; rate</h4><dl class="kv"><dt>Opening</dt><dd>${dmyhm(r.open_at)}</dd><dt>Closing</dt><dd>${dmyhm(r.close_at)}</dd><dt>Duration</dt><dd>${c.days} day(s) · ${c.hours} h</dd>
+      <div class="panel"><h4>${icon('clock')}Period &amp; rate</h4><dl class="kv"><dt>Opening</dt><dd>${dmyhm(r.open_at)}</dd><dt>Closing</dt><dd>${dmyhm(r.close_at)}</dd><dt>Duration</dt><dd>${Number(r.free_days) ? `${c.days} paid day(s) + <b>${r.free_days} free day${Number(r.free_days) === 1 ? '' : 's'}</b> = ${c.days + Number(r.free_days)} days` : `${c.days} day(s) · ${c.hours} h`}</dd>
         <dt>Agreed rate</dt><dd>AED ${money(r.rate)} per ${r.rate_basis}${r.rate_default != null && Number(r.rate) !== Number(r.rate_default) ? ` <span class="chip t-amber">vehicle rate ${money(r.rate_default)}</span>` : ''}</dd>
         ${extras.map(x => `<dt>${esc(x.label)}</dt><dd>AED ${money(x.amount)}${x.vat === false ? ' (no VAT)' : ''}</dd>`).join('')}
         <dt>Opening</dt><dd>${r.km_out != null ? Number(r.km_out).toLocaleString() + ' km' : '—'} · fuel ${r.fuel_out != null ? r.fuel_out + '%' : '—'}</dd>
         <dt>Allowance</dt><dd>${allowedKm(r, r.open_at, r.close_at).toLocaleString()} km for this period · ${Number(r.km_limit_daily || 200)} km / 24 h · ${Number(r.km_limit_month || 4500).toLocaleString()} km / 30 days · excess AED ${money(r.extra_km_rate ?? 0.5)}/km · fuel AED ${money(r.fuel_rate ?? 18.25)} per 5 %</dd>${r.notes ? `<dt>Notes</dt><dd>${esc(r.notes)}</dd>` : ''}</dl></div>
 `;
-  const resBody = k => k === 'overview' ? overview() : k === 'money' ? (r.invoices.some(i => i.status === 'issued') || r.payments.length ? '' : `<div class="ra-warnbox">No invoice yet — it is made when you print the invoice or receive the first payment.</div>`) + ledgerPanel(r, 'reservation')
+  const resBody = k => k === 'overview' ? overview() : k === 'payments' ? '<div data-async data-paybox></div>' : k === 'money' ? (r.invoices.some(i => i.status === 'issued') || r.payments.length ? '' : `<div class="ra-warnbox">No invoice yet — it is made when you print the invoice or receive the first payment.</div>`) + ledgerPanel(r, 'reservation')
     : k === 'handover' ? handoverPanel(r, active && can('ra.reservations', 'edit'))
     : k === 'history' ? `<div class="panel"><h4>${icon('history')}History</h4>${timeline(r.events)}</div>` : '<div data-async></div>';
   let cur = tab;
@@ -2016,13 +2034,14 @@ async function openRes(id, tab = 'overview') {
      ${r.agreement_id ? `<button class="btn btn-sm btn-primary" data-a="agr">Open ${esc(r.agreement_no)}</button>` : ''}`);
   const rb = $('#resBody', dr);
   const paint = k => { cur = k; $$('.dr-tabs button', dr).forEach(b => b.classList.toggle('on', b.dataset.tab === k)); rb.innerHTML = resBody(k); const box = $('[data-async]', rb);
-    if (k === 'files') filesTab(box, 'reservation', r.id); if (k === 'notes') notesTab(box, 'reservation', r.id, r.notes_list); if (k === 'customer') customerTab(box, r); };
+    if (k === 'payments') paymentsTab(box, r, 'reservation'); if (k === 'files') filesTab(box, 'reservation', r.id); if (k === 'notes') notesTab(box, 'reservation', r.id, r.notes_list); if (k === 'customer') customerTab(box, r); };
   paint(tab);
   // receiving money on a reservation: its invoice is made first, so every payment is posted against it
   const receive = async () => { if (active && !r.invoices.some(i => i.status === 'issued')) { await API.call('ra_res_invoice', { p_id: r.id }); const m2 = await API.call('ra_res_money', { p_id: r.id }); r.invoices = m2.invoices; r.payments = m2.payments; }
     return receiveDialog(r, 'reservation', () => openRes(r.id, 'money')); };
   dr.onclick = async e => {
     const tb = e.target.closest('.dr-tabs [data-tab]'); if (tb) return paint(tb.dataset.tab);
+    const pg = e.target.closest('[data-paygrp]'); if (pg) { const bx = pg.closest('[data-paybox]'); return paymentDetail(bx._groups[+pg.dataset.paygrp], r, 'reservation'); }
     if (e.target.closest('#resBody')) { const lg = e.target.closest('[data-lg="receive"]'); if (lg) { e.stopPropagation(); try { await receive(); } catch (err) { Toast.err(err.message); } return; }
       if (await ledgerClick(e, r, 'reservation', () => openRes(r.id, 'money'), rb)) return; }
     const d = { stage: e.target.closest('[data-stage]')?.dataset.stage, rcpt: e.target.closest('[data-rcpt]')?.dataset.rcpt, rev: e.target.closest('[data-resrev]')?.dataset.resrev,
@@ -2103,7 +2122,9 @@ async function finalizeRes(r) {
   const paidDep = r2(Number(r.deposit_held || 0) || posted.filter(p => p.kind === 'deposit').reduce((t, p) => t + Number(p.amount), 0) - posted.filter(p => p.kind === 'deposit_refund').reduce((t, p) => t + Number(p.amount), 0));
   const cust = Object.assign({}, r.customer, { id: r.customer.id || r.customer_id });
   if (!cust.gender) cust.gender = await liveGender(cust.id);
-  const F = { open_at: String(r.open_at).slice(0, 16), close_at: String(r.close_at).slice(0, 16), rate_basis: r.rate_basis, rate: Number(r.rate), deposit: Number(r.deposit || 0),
+  // v104: "To" is the end of the paid days; the free days of the reservation follow it
+  const FREE = Number(r.free_days) || 0;
+  const F = { open_at: String(r.open_at).slice(0, 16), close_at: FREE ? addDays(String(r.close_at).slice(0, 16), -FREE).slice(0, 16) : String(r.close_at).slice(0, 16), rate_basis: r.rate_basis, rate: Number(r.rate), deposit: Number(r.deposit || 0),
     extras: (r.extras || []).map(x => ({ label: x.label, amount: Number(x.amount), vat: x.vat !== false })),
     pay: false, method: 'card', card_network: CARD_NETS[0], card_last4: '', reference: '', received_by: (S.me && (S.me.full_name || S.me.username)) || '', paid_at: today(), rentAmt: null, depAmt: null };
   const orig = JSON.stringify([F.open_at, F.close_at, F.rate_basis, F.rate, F.deposit, F.extras]);
@@ -2154,7 +2175,7 @@ async function finalizeRes(r) {
         <div><span>Security deposit</span><b>${money(z.dep)}</b></div>
         ${paidRent > 0.005 || paidDep > 0.005 ? `<div class="ok"><span>Already received</span><b>− ${money(paidRent + Math.min(paidDep, z.dep))}</b></div>` : ''}
         <div class="due"><span>To collect now</span><b>AED ${money(z.rentDue + z.depDue)}</b></div></div>
-      <small class="muted">${z.c.days >= 30 ? 'Monthly rental' : 'Short-term rental'} · ${dmyhm(F.open_at)} → ${dmyhm(F.close_at)}${JSON.stringify([F.open_at, F.close_at, F.rate_basis, F.rate, F.deposit, F.extras]) !== orig ? ' · <b>changed</b> — the reservation is updated first' : ''}</small>`;
+      <small class="muted">${z.c.days >= 30 ? 'Monthly rental' : 'Short-term rental'} · ${dmyhm(F.open_at)} → ${dmyhm(F.close_at)}${FREE ? ` · <b>+ ${FREE} free day${FREE === 1 ? '' : 's'}</b> until ${dmyhm(addDays(F.close_at, FREE))} (free-days invoice AED 0)` : ''}${JSON.stringify([F.open_at, F.close_at, F.rate_basis, F.rate, F.deposit, F.extras]) !== orig ? ' · <b>changed</b> — the reservation is updated first' : ''}</small>`;
     if (F.pay && !F.payTouched) { F.rentAmt = z.rentDue.toFixed(2); F.depAmt = z.depDue.toFixed(2); $$('[data-fzp="rentAmt"],[data-fzp="depAmt"]', dr).forEach(i => { i.value = F[i.dataset.fzp]; }); }
   };
   const paintEx = () => { $('[data-fzx]', dr).innerHTML = extrasHtml(); paintSum(); };
@@ -2201,7 +2222,7 @@ async function finalizeRes(r) {
         step('Saving the changes…');
         try {
           await API.call('ra_reservation_save', { p_id: r.id, p_data: { vehicle_id: r.vehicle.id, customer_id: cust.id, company_id: r.company_id || (r.company && r.company.id) || null,
-            drivers: (r.drivers || []).map(x => x.id), open_at: F.open_at, close_at: F.close_at, rate_basis: F.rate_basis, rate: Number(F.rate), deposit: z.dep,
+            drivers: (r.drivers || []).map(x => x.id), open_at: F.open_at, close_at: FREE ? addDays(F.close_at, FREE).slice(0, 16) : F.close_at, rate_basis: F.rate_basis, rate: Number(F.rate), deposit: z.dep,
             extras: F.extras.filter(x => Number(x.amount)).map(x => ({ label: String(x.label).trim(), amount: Number(x.amount), vat: x.vat })), km_out: km === '' ? null : Number(km), fuel_out: fuel,
             notes: r.notes || '', status: r.status, force: !!force } });
         } catch (err) {
@@ -2418,6 +2439,87 @@ async function renderRenewals(el) {
   el.oninput = e => { if (e.target.dataset.rbf && e.target.type === 'date') clearTimeout(rbT); };
 }
 
+/* =============================== v104: Payments tab — every payment received at once is one entry =============================== */
+// The Receive payment dialog sends its parts (one receipt per method) with the keys "B<batch>~<n>" → ra.receipts.batch_key.
+// Older receipts are one entry each; payments with no receipt (older card / link postings, credit moves) are one entry each.
+const PAY_ICON = { card: 'idcard', link: 'link', cash: 'cash', bank: 'building', other: 'wallet', credit: 'coins' };
+const payTxt = p => [METHOD[p.method] || p.method, p.card_last4 ? `${p.card_network || 'Card'} •••• ${p.card_last4}` : '', p.reference || '', p.gateway_ref ? 'gateway ' + p.gateway_ref : ''].filter(Boolean).join(' · ');
+function payGroups(x, rcs) {
+  const inv = id => (x.invoices || []).find(i => i.id === id);
+  const groups = new Map();
+  (rcs || []).forEach(rc => { const k = rc.batch_key || 'R' + rc.id; if (!groups.has(k)) groups.set(k, { key: k, receipts: [], loose: [] }); groups.get(k).receipts.push(rc); });
+  (x.payments || []).filter(p => !p.receipt_id && p.status !== 'deleted').forEach(p => groups.set('P' + p.id, { key: 'P' + p.id, receipts: [], loose: [p] }));
+  return [...groups.values()].map(g => {
+    const lines = g.receipts.flatMap(rc => (rc.lines || []).map(l => Object.assign({}, l, { rc })))
+      .concat(g.loose.map(p => { const i = inv(p.invoice_id); return { id: p.id, kind: p.kind, amount: Number(p.amount), status: p.status, invoice_id: p.invoice_id, invoice_no: i ? i.invoice_no : '', invoice_kind: i ? i.kind : '', item_kind: p.item_kind, item: '', p }; }));
+    const posted = lines.filter(l => l.status === 'posted');
+    const first = g.receipts[0] || g.loose[0];
+    const parts = g.receipts.length ? g.receipts.map(rc => ({ rc, method: rc.method, text: payTxt(rc), amount: Number(rc.total) })) : g.loose.map(p => ({ method: p.method, text: payTxt(p), amount: Number(p.amount) }));
+    return { key: g.key, receipts: g.receipts, loose: g.loose, lines, posted, first, parts,
+      paid_at: first.paid_at, created_at: first.created_at, by: first.created_by || '', note: first.note || '',
+      total: r2(posted.reduce((t, l) => t + (l.kind === 'deposit_refund' ? 0 : Number(l.amount)), 0)),
+      refunded: r2(posted.filter(l => l.kind === 'deposit_refund').reduce((t, l) => t + Number(l.amount), 0)),
+      state: !posted.length ? 'reversed' : posted.length < lines.length ? 'partly reversed' : 'posted',
+      nos: g.receipts.map(rc => rc.receipt_no).concat(g.loose.map(p => p.receipt_no).filter(Boolean)) };
+  }).sort((p, q) => String(q.created_at).localeCompare(String(p.created_at)));
+}
+// what a payment was for, in a few words: "Rent INV-… · Salik 3 trips · Deposit"
+function payFor(lines) {
+  const out = [], cnt = {};
+  lines.forEach(l => {
+    if (l.item_kind) { const k = l.item_kind === 'fine' ? 'fine' : (l.svc || 'salik'); cnt[k] = (cnt[k] || 0) + 1; return; }
+    const t = l.kind === 'deposit' ? 'Security deposit' : l.kind === 'deposit_refund' ? 'Deposit refunded' : l.invoice_no ? `${l.invoice_kind === 'renewal' ? 'Renewal' : l.invoice_kind === 'closing' ? 'Closing' : l.invoice_kind === 'free' ? 'Free days' : headName(l.head || 'rent', 'Rent')} ${l.invoice_no}` : l.method === 'credit' || (l.p && l.p.method === 'credit') ? 'Customer credit' : 'Advance / on account';
+    if (!out.includes(t)) out.push(t);
+  });
+  const W = { salik: ['Salik trip', 'Salik trips'], parking: ['parking', 'parkings'], darb: ['DARB trip', 'DARB trips'], fine: ['traffic fine', 'traffic fines'] };
+  Object.entries(cnt).forEach(([k, n]) => out.push(`${n} ${W[k][n === 1 ? 0 : 1]}`));
+  return out;
+}
+async function paymentsTab(box, x, kind) {
+  if (!box) return;
+  box.innerHTML = `<div class="ra-pays">${[0, 1, 2].map(() => '<div class="ra-pay ra-pay-sk"><span class="sk sk-ic"></span><span class="grow"><span class="sk sk-l"></span><span class="sk sk-s"></span></span><span class="sk sk-a"></span></div>').join('')}</div>`;
+  let rcs; try { rcs = await API.call('ra_receipts_of', { p_kind: kind, p_id: x.id }); } catch (e) { box.innerHTML = `<div class="ra-err">Could not load the payments: ${esc(e.message)}</div>`; return; }
+  const G = payGroups(x, rcs), got = r2(G.reduce((t, g) => t + g.total, 0));
+  box._groups = G;
+  box.innerHTML = !G.length ? `<div class="card empty-state ra-pays-empty">${icon('wallet')}<h3>No payment yet</h3><p>Payments appear here as they are received — one entry for everything received at once.</p>${S.can.pay && x.status !== 'cancelled' ? `<button class="btn btn-sm btn-primary" data-a="pay">${icon('cash')}Receive payment</button>` : ''}</div>`
+    : `<div class="ra-pays-head"><div><b>${G.filter(g => g.state !== 'reversed').length} payment${G.filter(g => g.state !== 'reversed').length === 1 ? '' : 's'}</b><small class="muted">AED ${money(got)} received${G.some(g => g.refunded) ? ` · AED ${money(G.reduce((t, g) => t + g.refunded, 0))} refunded` : ''}</small></div><span class="spacer"></span>${S.can.pay && x.status !== 'cancelled' ? `<button class="btn btn-xs btn-primary" data-a="pay">${icon('cash')}Receive payment</button>` : ''}</div>
+    <div class="ra-pays">${G.map((g, i) => `<button type="button" class="ra-pay ${g.state === 'reversed' ? 'rev' : ''}" data-paygrp="${i}">
+        <span class="ra-pay-ic t-${g.state === 'reversed' ? 'slate' : g.refunded && !g.total ? 'rose' : 'green'}">${icon(PAY_ICON[g.parts[0].method] || 'wallet')}</span>
+        <span class="grow"><b>${g.nos.length ? esc(g.nos.join(' + ')) : 'Payment'}</b><small>${dmy(g.paid_at)} · ${g.parts.map(pt => esc(METHOD[pt.method] || pt.method) + (pt.rc && pt.rc.card_last4 ? ' ••' + esc(pt.rc.card_last4) : '')).join(' + ')}${g.by ? ' · ' + esc(g.by) : ''}</small>
+          <span class="ra-pay-for">${payFor(g.posted.length ? g.posted : g.lines).map(t => `<i>${esc(t)}</i>`).join('')}</span></span>
+        <span class="ra-pay-amt">${g.state !== 'posted' ? `<span class="chip sm ${g.state === 'reversed' ? 't-slate' : 't-amber'}">${g.state}</span>` : ''}<b>${g.refunded && !g.total ? '− ' + money(g.refunded) : money(g.total)}</b><small>AED</small></span>
+        ${icon('chevron')}</button>`).join('')}</div>`;
+}
+// the same invoice / item paid by two methods is one line (the methods are listed apart)
+const mergeLines = lines => { const out = []; lines.forEach(l => { const k = [l.status, l.kind, l.invoice_id || '', l.item || '', l.item_kind ? l.id : ''].join('|'), o = out.find(x => x._k === k);
+  if (o) o.amount = r2(Number(o.amount) + Number(l.amount)); else out.push(Object.assign({}, l, { _k: k, amount: Number(l.amount) })); }); return out; };
+async function paymentDetail(g, x, kind) {
+  const rows = mergeLines(g.lines).map(l => `<tr class="${l.status !== 'posted' ? 'off' : ''}"><td>${esc(l.item || (l.kind === 'deposit' ? 'Security deposit (refundable)' : l.kind === 'deposit_refund' ? 'Security deposit refunded' : l.invoice_no ? `${l.invoice_kind === 'renewal' ? 'Renewal invoice' : l.invoice_kind === 'closing' ? 'Closing invoice' : headName(l.head || 'rent', 'Rent') + ' invoice'}` : 'Advance / on account'))}${l.status !== 'posted' ? ` <span class="chip sm t-slate">${esc(l.status)}</span>` : ''}</td>
+      <td class="mono">${esc(l.invoice_no || '')}</td><td class="r mono">${l.kind === 'deposit_refund' ? '− ' : ''}${money(l.amount)}</td></tr>`).join('');
+  const bal = kind === 'agreement' ? balOf(x) : null;
+  Modal.open({ title: g.nos.length ? `Payment ${esc(g.nos.join(' + '))}` : 'Payment', sub: `${esc(x.customer.name)} · ${esc(x.agreement_no || x.res_no)} · received ${dmy(g.paid_at)}`, size: 'wide',
+    body: `<div class="ra-payd">
+      <div class="money-grid ra-money"><div class="money ok"><small>Received</small><b>AED ${money(g.total)}</b></div>${g.refunded ? `<div class="money"><small>Refunded</small><b>AED ${money(g.refunded)}</b></div>` : ''}<div class="money"><small>Date</small><b>${dmy(g.paid_at)}</b></div><div class="money"><small>Posted by</small><b>${esc(g.by || '—')}</b></div></div>
+      <h4 class="ra-payd-h">${icon('wallet')}How it was paid</h4>
+      <div class="ra-payd-parts">${g.parts.map(pt => `<div class="ra-payd-part"><span class="ra-pay-ic t-sky">${icon(PAY_ICON[pt.method] || 'wallet')}</span><span class="grow"><b>${esc(METHOD[pt.method] || pt.method)}</b><small>${esc(pt.text)}${pt.rc ? ` · receipt <span class="mono">${esc(pt.rc.receipt_no)}</span>${pt.rc.legacy_no ? ` (prev. ${esc(pt.rc.legacy_no)})` : ''}` : ''}${pt.rc && pt.rc.received_by ? ' · received by ' + esc(pt.rc.received_by) : ''}</small></span><b class="mono">${money(pt.amount)}</b></div>`).join('')}</div>
+      <h4 class="ra-payd-h">${icon('receipt')}What it paid</h4>
+      <div class="ra-rt-wrap"><table class="ra-rt ra-payd-t"><thead><tr><th>For</th><th>Invoice</th><th class="r">AED</th></tr></thead><tbody>${rows}</tbody>
+        <tfoot><tr><td colspan="2"><b>Total</b></td><td class="r mono"><b>${money(g.total)}</b></td></tr></tfoot></table></div>
+      ${g.note ? `<p class="muted ra-payd-note">${icon('note')}${esc(g.note)}</p>` : ''}
+      ${bal != null ? `<small class="muted">Balance of the rental now: <b>AED ${money(Math.max(bal, 0))}</b></small>` : ''}</div>`,
+    foot: `<button class="btn" data-close>Close</button><span class="spacer"></span>${g.receipts.length || g.loose.length ? `<button class="btn btn-primary" data-paypdf>${icon('pdf')}Receipt${g.receipts.length > 1 ? ' (one for all)' : ''}</button>` : ''}`,
+    onOpen: m => { const b = $('[data-paypdf]', m); if (b) b.onclick = async () => {
+      try {
+        if (g.receipts.length > 1) {   // one receipt for everything received at once (each method on its own line)
+          const J = await pdfLib(), lg = await logo(), rc = Object.assign({}, g.receipts[0], { lines: mergeLines(g.receipts.flatMap(r => r.lines || [])), parts: g.receipts });
+          const p0 = { receipt_id: rc.id, receipt_no: rc.receipt_no, paid_at: rc.paid_at, status: 'posted', amount: g.total };
+          return pdfModal(`Receipt ${esc(g.nos.join(' + '))}`, 'Top half of an A4 page', () => D().receiptPdf(J, p0, x, { logo: lg, balance: bal, ref: [x.agreement_no, x.res_no].filter(Boolean).join(' / '), receipt: rc }), `${g.nos[0]} ${x.agreement_no || x.res_no}.pdf`);
+        }
+        const p = g.receipts.length ? Object.assign({}, (x.payments || []).find(q => q.receipt_id === g.receipts[0].id) || {}, { receipt_id: g.receipts[0].id, receipt_no: g.receipts[0].receipt_no, paid_at: g.receipts[0].paid_at }) : g.loose[0];
+        return showReceipt(p, x, bal);
+      } catch (e) { Toast.err(e.message); } }; } });
+}
+
 /* =============================== customer payments (from the secure payment page) =============================== */
 const PI_KIND = { card: ['Card details', 'idcard'], bank_receipt: ['Bank-transfer receipt', 'building'], link_receipt: ['Payment-link receipt', 'link'] };
 async function renderPayIn(el) {
@@ -2481,7 +2583,7 @@ async function openAgr(id, tab = 'overview') {
   const bal = balOf(a), open = a.status === 'open', ren = a.pending_renewal;
   if (['handover', 'customer', 'notes'].includes(tab)) tab = 'overview';
   const tabs = [['overview', 'Overview'], ['files', 'Files', Number(a.att_count) || 0], ['renewals', 'Renewal', (a.renewals || []).filter(x => x.status === 'pending').length], ['vehicle', 'Vehicle', (a.exchanges || []).length], ['fines', 'Tolls, Parking & Fines', (a.fines || []).length + (a.salik || []).length],
-    ['money', 'Ledger', (a.invoices || []).filter(i => i.status === 'issued').length], ['condition', 'Condition'], ['history', 'History', (a.versions || []).length]];
+    ['money', 'Ledger', (a.invoices || []).filter(i => i.status === 'issued').length], ['payments', 'Payments'], ['condition', 'Condition'], ['history', 'History', (a.versions || []).length]];
   const dr = Panel.open(Panel.head(`${esc(a.agreement_no)} <small class="muted">v${a.version}</small>`, `${esc(a.customer.name)}${a.company ? ' · ' + esc(a.company.name) : ''} · <span class="ra-plate">${esc(a.vehicle.plate)}</span>${esc([a.vehicle.make, a.vehicle.model, a.vehicle.model_year].filter(Boolean).join(' '))}`,
     `<span class="chip ${({ open: 't-teal', closed: 't-slate', cancelled: 't-rose' })[a.status]}">${a.status}</span>${catChip(a.category)}${open && parseTs(a.close_at) < new Date() ? '<span class="chip t-rose">overdue</span>' : ''}${ren ? '<span class="chip t-amber">renewal waiting for payment</span>' : ''}${bal > 0.005 ? `<span class="chip t-rose">balance AED ${money(bal)}</span>` : '<span class="chip t-green">settled</span>'}`) +
     `<div class="dr-tabs">${tabs.map(([k, l, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<i>${n}</i>` : ''}</button>`).join('')}</div><div class="dr-body" id="agBody"></div>`,
@@ -2494,13 +2596,14 @@ async function openAgr(id, tab = 'overview') {
      ${open && S.can.edit ? `<button class="btn btn-sm btn-primary" data-a="close">${icon('lock')}Close rental</button>` : ''}`, true);
   const body = $('#agBody', dr);
   const paint = k => { $$('.dr-tabs button', dr).forEach(b => b.classList.toggle('on', b.dataset.tab === k)); body.innerHTML = agTab(a, k); const box = $('[data-async]', body);
-    if (k === 'files') filesTab(box, 'agreement', a.id); if (k === 'condition') conditionTab(box, a); if (k === 'renewals') renewalLinkState(body, a).catch(() => {});
+    if (k === 'files') filesTab(box, 'agreement', a.id); if (k === 'condition') conditionTab(box, a); if (k === 'payments') paymentsTab(box, a, 'agreement'); if (k === 'renewals') renewalLinkState(body, a).catch(() => {});
     if (k === 'overview') { const nb = $('[data-notes]', body); if (nb) notesTab(nb, 'agreement', a.id, a.notes_list); } };
   paint(tab);
   dr.onclick = async e => {
     const tb = e.target.closest('[data-tab]'); if (tb) return paint(tb.dataset.tab);
+    const pg = e.target.closest('[data-paygrp]'); if (pg) { const bx = pg.closest('[data-paybox]'); return paymentDetail(bx._groups[+pg.dataset.paygrp], a, 'agreement'); }
     if (e.target.closest('#agBody') && await ledgerClick(e, a, 'agreement', () => reopen(id, 'money'), body)) return;
-    const el = e.target.closest('[data-a],[data-trpdf],[data-inv],[data-invvoid],[data-payrev],[data-ver],[data-renmail],[data-rencancel],[data-renpay],[data-rcpt],[data-hosave],[data-colsave]'); if (!el) return;
+    const el = e.target.closest('[data-a],[data-trpdf],[data-inv],[data-invvoid],[data-payrev],[data-ver],[data-renmail],[data-rencancel],[data-renpay],[data-renconf],[data-renundo],[data-rcpt],[data-hosave],[data-colsave]'); if (!el) return;
     try {
       const d = el.dataset;
       if (el.matches('[data-colsave]')) { const v = {}; $$('[data-cof]', dr).forEach(i => { v[i.dataset.cof] = i.value.trim(); }); await API.call('ra_collection_save', { p_id: a.id, p_data: v }); Toast.ok('Collection saved'); return reopen(id, 'handover'); }
@@ -2511,7 +2614,13 @@ async function openAgr(id, tab = 'overview') {
       if (d.payrev) { const v = await ask('Reverse payment', '<p class="muted">The payment stays in the history as reversed.</p><label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Reverse'); if (!v) return; await API.call('ra_payment_reverse', { p_payment: Number(d.payrev), p_reason: v.reason }); Toast.ok('Payment reversed'); return reopen(id, 'money'); }
       if (d.ver) { const snap = await API.call('ra_version', { p_id: a.id, p_version: Number(d.ver) }); return printAgreement(Object.assign({}, snap, { res_no: a.res_no }), null); }
       if (d.renmail) return mailRenewal(a, a.renewals.find(x => String(x.id) === d.renmail));
-      if (d.renpay) return payment(a, a.renewals.find(x => String(x.id) === d.renpay));
+      if (d.renpay) { const rn = a.renewals.find(x => String(x.id) === d.renpay); return receiveDialog(a, 'agreement', () => reopen(id, 'renewals'), { invoiceId: rn && rn.invoice_id }); }
+      if (d.renconf) { const rn = a.renewals.find(x => String(x.id) === d.renconf); if (!(await Modal.confirm(`Confirm the ${rn.kind === 'renewal' ? 'renewal' : 'extension'} now?`, `The rental continues until <b>${dmyhm(rn.to_at)}</b> straight away. Its invoice (AED ${money(rn.total)}) stays outstanding until it is paid.`, 'Confirm'))) return;
+        const r = await API.call('ra_renewal_confirm', { p_renewal: rn.id }); Toast.ok(`${rn.kind === 'renewal' ? 'Renewal' : 'Extension'} confirmed · until ${dmyhm(rn.to_at)}`, r.outstanding > 0.005 ? `AED ${money(r.outstanding)} outstanding` : 'Fully paid'); return reopen(id, 'renewals'); }
+      if (d.renundo) { const rn = a.renewals.find(x => String(x.id) === d.renundo);
+        const v = await ask(`Undo the ${rn.kind === 'renewal' ? 'renewal' : 'extension'}`, `<p class="muted" style="margin:0 0 8px">The rental goes back to closing <b>${dmyhm(rn.from_at)}</b> at AED ${money(rn.prev_rate)} per ${esc(rn.prev_basis)}; its invoice is voided. Kept in the history.</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>`, 'Undo');
+        if (!v) return; if (!String(v.reason || '').trim()) return Toast.err('Enter the reason.');
+        await API.call('ra_renewal_revert', { p_renewal: rn.id, p_reason: v.reason }); Toast.ok('Undone', `Closing back to ${dmyhm(rn.from_at)}`); return reopen(id, 'renewals'); }
       if (d.rencancel) { const v = await ask('Cancel the renewal', '<label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Cancel renewal'); if (!v) return; await API.call('ra_renewal_cancel', { p_renewal: Number(d.rencancel), p_reason: v.reason }); Toast.ok('Renewal cancelled'); return reopen(id, 'renewals'); }
       const act = d.a;
       if (act === 'mail-cust') return composeMessage(a, 'agreement', null, { channel: 'email' });
@@ -2566,11 +2675,15 @@ async function openAgr(id, tab = 'overview') {
 }
 // extensions & renewals: in the Overview (compact, with Extend / renew) and on its own tab
 // v80: the renewal of one rental, step by step: prepare → details → payment link → receive payment → confirm (activates)
+// v104: what is paid on a renewal — against the renewal (before it was confirmed) or against its invoice
+const renPaid = (a, r) => r2((a.payments || []).filter(p => p.status === 'posted' && (p.renewal_id === r.id || (r.invoice_id && p.invoice_id === r.invoice_id))).reduce((t, p) => t + Number(p.amount), 0));
+// v104: the last active renewal of an open rental with nothing paid on it can be undone
+const renUndoable = (a, r) => a.status === 'open' && r.status === 'active' && String(r.to_at).slice(0, 16) === String(a.close_at).slice(0, 16) && !a.pending_renewal && renPaid(a, r) < 0.005;
 function renewalFlow(a) {
   if (a.status !== 'open') return '';
   const list = (a.renewals || []).filter(x => x.status !== 'cancelled'), pend = list.find(x => x.status === 'pending');
   const last = pend || list.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)))[0];
-  const ren = pend || null, paidOf = x => (a.payments || []).filter(p => p.renewal_id === x.id && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0);
+  const ren = pend || null, paidOf = x => renPaid(a, x);
   const paid = ren ? r2(paidOf(ren)) : 0, due = ren ? Math.max(r2(Number(ren.total) - paid), 0) : 0;
   const inv = ren && (a.invoices || []).find(i => i.id === ren.invoice_id);
   const daysLeft = Math.round((parseTs(a.close_at) - new Date()) / 864e5);
@@ -2584,7 +2697,8 @@ function renewalFlow(a) {
       <div class="ra-quick">${inv ? `<button class="btn btn-xs" data-inv="${inv.id}">${icon('pdf')}Invoice</button>` : ''}<button class="btn btn-xs" data-renmail="${ren.id}">${icon('mail')}E-mail billing</button>${S.can.edit ? `<button class="btn btn-xs ghost" data-rencancel="${ren.id}">Cancel renewal</button>` : ''}</div>` : '<small class="muted">Shown once prepared.</small>')}
     ${step(3, 'Payment link', ren ? (paid > 0.005 ? 'done' : 'cur') : 'todo', ren ? `<small data-rflink>Checking…</small>${S.can.pay ? `<div class="ra-quick"><button class="btn btn-xs" data-a="renlink">${icon('link')}Create / add payment link</button></div>` : ''}` : '<small class="muted">After the renewal is prepared.</small>')}
     ${step(4, 'Receive payment', ren ? st(4) : 'todo', ren ? `<small>Paid <b>${money(paid)}</b> of ${money(ren.total)}${due > 0.005 ? ` · <b class="ra-due">AED ${money(due)} due</b>` : ' · fully paid'}</small>${S.can.pay && due > 0.005 ? `<div class="ra-quick"><button class="btn btn-xs btn-primary" data-renpay="${ren.id}">${icon('cash')}Receive payment</button></div>` : ''}` : '<small class="muted">—</small>')}
-    ${step(5, 'Confirm renewal', ren ? 'todo' : (last && last.status === 'active' ? 'done' : 'todo'), ren ? `<small>Activates by itself when the payment covers AED ${money(ren.total)}: the rental then closes <b>${dmyhm(ren.to_at)}</b>.</small>` : last && last.status === 'active' ? `<small>Active since ${when(last.activated_at)}${last.activated_by ? ' · ' + esc(last.activated_by) : ''}</small>` : '<small class="muted">—</small>')}
+    ${step(5, 'Confirm renewal', ren ? 'todo' : (last && last.status === 'active' ? 'done' : 'todo'), ren ? `<small>Activates by itself when the payment covers AED ${money(ren.total)} — or confirm it now and receive the payment later: the rental then closes <b>${dmyhm(ren.to_at)}</b>.</small>${S.can.edit ? `<div class="ra-quick"><button class="btn btn-xs btn-primary" data-renconf="${ren.id}">${icon('check')}Confirm now</button></div>` : ''}`
+      : last && last.status === 'active' ? `<small>Active since ${when(last.activated_at)}${last.activated_by ? ' · ' + esc(last.activated_by) : ''}${r2(Number(last.total) - renPaid(a, last)) > 0.005 ? ` · <b class="ra-due">AED ${money(Number(last.total) - renPaid(a, last))} outstanding</b>` : ''}</small>${S.can.edit && renUndoable(a, last) ? `<div class="ra-quick"><button class="btn btn-xs ghost" data-renundo="${last.id}">${icon('history')}Undo</button></div>` : ''}` : '<small class="muted">—</small>')}
   </div>`;
 }
 async function renewalLinkState(box, a) {
@@ -2596,16 +2710,17 @@ async function renewalLinkState(box, a) {
 }
 function renewalsHtml(a, compact) {
   const list = (a.renewals || []).slice().reverse(), canRen = a.status === 'open' && S.can.edit && !a.pending_renewal;
-  const row = r => { const paid = (a.payments || []).filter(p => p.renewal_id === r.id && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0); return `<div class="ra-ren ${r.status}"><div><b>${r.kind === 'renewal' ? 'Renewal' : 'Extension'} · ${dmyhm(r.from_at)} → ${dmyhm(r.to_at)}</b><span class="chip ${({ pending: 't-amber', active: 't-green', cancelled: 't-slate' })[r.status]}">${r.status === 'pending' ? 'waiting for payment' : r.status}</span></div>
+  const row = r => { const paid = renPaid(a, r), owe = r2(Number(r.total) - paid); return `<div class="ra-ren ${r.status}"><div><b>${r.kind === 'renewal' ? 'Renewal' : 'Extension'} · ${dmyhm(r.from_at)} → ${dmyhm(r.to_at)}</b><span class="chip ${({ pending: 't-amber', active: 't-green', cancelled: 't-slate' })[r.status]}">${r.status === 'pending' ? 'waiting for payment' : r.status === 'active' && owe > 0.005 ? 'active · unpaid' : r.status}</span>${Number(r.total) === 0 && r.status !== 'cancelled' ? '<span class="chip t-green">free</span>' : ''}</div>
       <small class="muted">${r.days} day(s) · AED ${money(r.rate)} per ${r.rate_basis}${Number(r.prev_rate) !== Number(r.rate) ? ` (was ${money(r.prev_rate)} per ${r.prev_basis})` : ''} · rent ${money(r.rent)}${(r.extras || []).map(x => ` + ${esc(x.label)} ${money(x.amount)}`).join('')} + VAT ${money(r.vat)} = <b>${money(r.total)}</b> · paid ${money(paid)}</small>
       ${compact ? '' : `<small class="muted">Requested ${when(r.created_at)} by ${esc(r.created_by || '')}${r.emailed_at ? ` · e-mailed ${when(r.emailed_at)}` : ''}${r.activated_at ? ` · activated ${when(r.activated_at)} by ${esc(r.activated_by || '')}` : ''}${r.cancel_reason ? ' · ' + esc(r.cancel_reason) : ''}</small>`}
-      ${r.status === 'pending' ? `<div class="ra-quick">${S.can.pay ? `<button class="btn btn-xs btn-primary" data-renpay="${r.id}">Post payment → activate</button>` : ''}<button class="btn btn-xs" data-renmail="${r.id}">${icon('mail')}E-mail customer</button>${S.can.edit ? `<button class="btn btn-xs ghost" data-rencancel="${r.id}">Cancel</button>` : ''}</div>` : ''}</div>`; };
+      ${r.status === 'pending' ? `<div class="ra-quick">${S.can.pay ? `<button class="btn btn-xs btn-primary" data-renpay="${r.id}">${icon('cash')}Receive payment</button>` : ''}${S.can.edit ? `<button class="btn btn-xs" data-renconf="${r.id}">${icon('check')}Confirm (pay later)</button>` : ''}<button class="btn btn-xs" data-renmail="${r.id}">${icon('mail')}E-mail customer</button>${S.can.edit ? `<button class="btn btn-xs ghost" data-rencancel="${r.id}">Cancel</button>` : ''}</div>`
+        : r.status === 'active' && (owe > 0.005 || renUndoable(a, r)) ? `<div class="ra-quick">${owe > 0.005 && S.can.pay ? `<button class="btn btn-xs btn-primary" data-renpay="${r.id}">${icon('cash')}Receive AED ${money(owe)}</button>` : ''}${S.can.edit && renUndoable(a, r) ? `<button class="btn btn-xs ghost" data-renundo="${r.id}">${icon('history')}Undo</button>` : ''}</div>` : ''}</div>`; };
   const shown = compact ? list.slice(0, 3) : list;
   return `<div class="panel"><h4>${icon('refresh')}Extensions &amp; renewals${canRen ? `<span class="spacer"></span><button class="btn btn-xs btn-primary" data-a="renew">${icon('refresh')}Extend / renew</button>` : ''}</h4>
     ${a.status === 'open' ? `<small class="muted ra-renhint">Paid until <b>${dmyhm(a.close_at)}</b>${a.category === 'monthly' || a.rate_basis === 'month' ? ' · monthly: renew by 30 days' : ''}</small>` : ''}
     ${shown.map(row).join('') || '<small class="muted">No extensions or renewals yet.</small>'}
     ${compact && list.length > 3 ? `<button class="btn btn-xs ghost" data-tab="renewals">All ${list.length} →</button>` : ''}
-    ${compact ? '' : '<p class="muted ra-note">A renewal stays pending — the agreement keeps its current closing date — until payments posted against it cover the renewal total. Then it activates once.</p>'}</div>`;
+    ${compact ? '' : '<p class="muted ra-renhow">A renewal waits — the rental keeps its closing date — until its payment is posted, or until you <b>Confirm</b> it (the invoice then stays outstanding). The last renewal can be undone while nothing is paid on it.</p>'}</div>`;
 }
 async function reopen(id, tab) { S.agr = null; await openAgr(id, tab); if (location.hash.startsWith('#/agreements')) { await loadAgr(); renderAgr($('#view-agreements')); } else if (location.hash.startsWith('#/renewals')) await renderRenewals($('#view-renewals')); }
 function agTab(a, k) {
@@ -2616,6 +2731,7 @@ function agTab(a, k) {
       ${a.pending_renewal ? `<div class="ra-warnbox">${a.pending_renewal.kind === 'renewal' ? 'Renewal' : 'Extension'} to <b>${dmyhm(a.pending_renewal.to_at)}</b> · AED ${money(a.pending_renewal.total)} — <b>not active until paid</b>${a.pending_renewal.emailed_at ? ` · e-mailed ${when(a.pending_renewal.emailed_at)}` : ''}.</div>` : ''}
       <div class="panel"><h4>${icon('clock')}Rental<span class="spacer"></span>${a.status !== 'cancelled' && (S.can.edit || S.can.rates) ? `<span class="ra-dots"><button type="button" class="btn btn-xs ghost ra-edit-btn" data-dots title="Edit">${icon('edit')}Edit</button><span class="ra-dots-menu" hidden>${S.can.edit ? '<button type="button" data-a="edit">Rental details — dates, rate, extras (new version)</button>' : ''}${a.status === 'open' && S.can.rates ? '<button type="button" data-a="policy">Mileage &amp; fuel terms</button>' : ''}${S.can.edit ? `<button type="button" data-a="depmode">${hasWaiver(a) ? 'Change back to security deposit' : 'Change deposit to deposit waiver'}</button><button type="button" data-a="cylink">Same contract in Caryaati…</button>` : ''}</span></span>` : ''}</h4><dl class="kv"><dt>Opened</dt><dd>${dmyhm(a.open_at)}</dd><dt>Closes</dt><dd>${dmyhm(a.close_at)}${a.first_close_at !== a.close_at ? ` <small class="muted">(first period to ${dmyhm(a.first_close_at)})</small>` : ''}</dd>
         <dt>Duration</dt><dd>${D().daysOf(a.open_at, a.close_at)} day(s) · ${Math.round(hoursBetween(a.open_at, a.close_at))} h · ${a.category === 'monthly' ? 'monthly' : 'short-term'}</dd>
+        ${Number(a.free_days) ? `<dt>Free days</dt><dd><span class="chip sm t-green">${a.free_days} free day${Number(a.free_days) === 1 ? '' : 's'}</span> included · rent charged ${D().daysOf(a.open_at, freePeriod(a).from)} day(s) to ${dmyhm(freePeriod(a).from)}, free until ${dmyhm(freePeriod(a).to)}</dd>` : ''}
         <dt>Agreed rate</dt><dd>AED ${money(a.rate)} per ${a.rate_basis}</dd>${a.cy_contract_no ? `<dt>Caryaati</dt><dd>Same contract: ${esc(a.cy_contract_no)}</dd>` : ''}${extras.map(x => `<dt>${esc(x.label)}</dt><dd>AED ${money(x.amount)}</dd>`).join('')}
         <dt>Opening</dt><dd>${a.km_out != null ? Number(a.km_out).toLocaleString() + ' km' : '—'} · fuel ${a.fuel_out != null ? a.fuel_out + '%' : '—'}</dd>
         <dt>Allowance</dt><dd>${allowedKm(a, a.open_at, a.close_at).toLocaleString()} km for this period (${Number(a.km_limit_daily || 200)} km / 24 h · ${Number(a.km_limit_month || 4500).toLocaleString()} km / 30 days) · excess AED ${money(a.extra_km_rate ?? 0.5)}/km · fuel AED ${money(a.fuel_rate ?? 18.25)} per 5 % (+ VAT)</dd>
@@ -2629,6 +2745,7 @@ function agTab(a, k) {
   if (k === 'vehicle') return vehicleTab(a);
   if (['files', 'notes', 'customer', 'condition'].includes(k)) return '<div data-async></div>';
   if (k === 'money') return ledgerPanel(a, 'agreement');
+  if (k === 'payments') return '<div data-async data-paybox></div>';
   if (k === 'renewals') return renewalFlow(a) + renewalsHtml(a, false);
   if (k === 'fines') {
     const ST = { review: ['review', 't-amber'], assigned: ['to invoice', 't-blue'], invoiced: ['billed', 't-violet'], emailed: ['e-mailed', 't-indigo'], paid: ['paid', 't-green'], waived: ['waived', 't-slate'] };
@@ -2698,8 +2815,8 @@ async function renewForm(a) {
     <div class="panel"><h4>${icon('plus')}Charged again with the renewal</h4><div id="rnEx"><small class="muted">Checking the period before…</small></div>
       <small class="muted">CDW (full insurance), deposit waiver and additional driver charged in the period before. Untick what the customer no longer takes.</small></div>
     <div class="panel" id="rnSum"></div>
-    <p class="muted ra-note">The renewal invoice is made now. The new period becomes active only when its payment is posted.</p></div>`,
-    `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rnOk">Create renewal &amp; invoice</button>`);
+    <p class="muted ra-renhow"><b>Create &amp; confirm</b>: the new period starts now and the invoice stays outstanding until it is paid. <b>Wait for payment</b>: the period starts when its payment is posted (or when you confirm it later).</p></div>`,
+    `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn" id="rnWait">Wait for payment</button><button class="btn btn-primary" id="rnOk">${icon('check')}Create &amp; confirm</button>`);
   const nm = n => dr.querySelector(`[name="${n}"]`);
   let EX = [];
   // v82: only the date is chosen; the time stays the rental's closing time (a car exchange never changes it)
@@ -2720,13 +2837,16 @@ async function renewForm(a) {
   dr.onchange = e => { const t = e.target; if (t.dataset.rnx != null) EX[+t.dataset.rnx].on = t.checked; sum(); };
   dr.onclick = async e => {
     const p = e.target.closest('[data-plus]'); if (p) { nm('to_date').value = String(addDays(a.close_at, Number(p.dataset.plus))).slice(0, 10); if (Number(p.dataset.plus) === 30 && a.rate_basis !== 'month' && !rateOk) { /* keep the basis */ } sum(); return; }
-    if (e.target.id !== 'rnOk') return;
+    const btn = e.target.closest('#rnOk,#rnWait'); if (!btn) return;
+    const confirmNow = btn.id === 'rnOk';
     try {
+      $$('#rnOk,#rnWait', dr).forEach(b => { b.disabled = true; });
       const r = await API.call('ra_renewal_create', { p_id: a.id, p_data: { to_at: toAt(), rate_basis: nm('rate_basis').value, rate: Number(nm('rate').value),
         extras: exOn().map(x => ({ label: x.label, amount: Number(x.amount), vat: x.vat !== false, detail: x.detail || '', carry: x.carry })) } });
-      Toast.ok(`${r.kind === 'renewal' ? 'Renewal' : 'Extension'} created · invoice ${r.invoice.invoice_no}`, 'E-mail it to the customer; it activates when the payment is posted.');
+      if (confirmNow) { await API.call('ra_renewal_confirm', { p_renewal: r.id }); Toast.ok(`${r.kind === 'renewal' ? 'Renewal' : 'Extension'} confirmed · until ${dmyhm(r.to_at)}`, `Invoice ${r.invoice.invoice_no} · AED ${money(r.total)} outstanding until paid`); }
+      else Toast.ok(`${r.kind === 'renewal' ? 'Renewal' : 'Extension'} created · invoice ${r.invoice.invoice_no}`, 'E-mail it to the customer; it activates when the payment is posted (or confirm it).');
       await reopen(a.id, 'renewals');
-    } catch (err) { Toast.err(err.message); }
+    } catch (err) { $$('#rnOk,#rnWait', dr).forEach(b => { b.disabled = false; }); Toast.err(err.message); }
   };
   sum();
 }
@@ -2957,6 +3077,7 @@ async function correctForm(a) {
       ${hasRen ? `<label class="field"><span>Opening — time only</span><div class="ra-dt-lock"><span class="input ra-dt-day">${dmy(a.open_at)}</span><input class="input" type="time" name="open_time" value="${String(a.open_at).slice(11, 16)}"></div><small class="muted">Renewed — the opening date stays</small></label>`
         : `<label class="field"><span>Opening</span><input class="input" type="datetime-local" name="open_at" value="${String(a.open_at).slice(0, 16)}"></label>`}
       <label class="field"><span>${hasRen ? 'Closing — end of the last renewal' : 'Closing'}</span><input class="input" type="datetime-local" name="close_at" value="${String(a.close_at).slice(0, 16)}" ${a.pending_renewal ? 'disabled title="A renewal is waiting for payment"' : ''}>${hasRen ? `<small class="muted">Last period from ${dmyhm(lastRen.from_at)}</small>` : ''}</label>
+      ${!hasRen && a.status === 'open' || Number(a.free_days) ? `<label class="field"><span>Free days</span><input class="input mono" type="number" min="0" max="90" step="1" name="free_days" value="${Number(a.free_days) || 0}" ${hasRen || a.status !== 'open' ? 'disabled title="Fixed once the rental is renewed or closed"' : ''}><small class="muted">Included in the closing — changing them moves it</small></label>` : ''}
       <label class="field"><span>KM at handover</span><input class="input" type="number" name="km_out" value="${a.km_out ?? ''}"></label>
       <label class="field"><span>Fuel at handover</span><select class="select" name="fuel_out">${fuelOpts(a.fuel_out)}</select></label>
       ${a.status === 'closed' ? `<label class="field"><span>Returned</span><input class="input" type="datetime-local" name="returned_at" value="${String(a.returned_at || '').slice(0, 16)}"></label><label class="field"><span>KM in</span><input class="input" type="number" name="km_in" value="${a.km_in ?? ''}"></label><label class="field"><span>Fuel in</span><select class="select" name="fuel_in">${fuelOpts(a.fuel_in)}</select></label>` : ''}
@@ -2990,6 +3111,9 @@ async function correctForm(a) {
   $('#cfCompQ', dr).oninput = e => search(e.target, $('#cfCompList', dr), 'comp');
   $('#cfDrvQ', dr).oninput = e => search(e.target, $('#cfDrvList', dr), 'drv');
   $('#cfVehQ', dr).oninput = e => search(e.target, $('#cfVehList', dr), 'veh');
+  // v104: free days are part of the contract — changing them moves the closing by the same number of days
+  { const fd = nm('free_days'); if (fd && !fd.disabled) { let was = Number(fd.value) || 0; fd.addEventListener('change', () => { const now = Math.max(0, Math.min(90, Math.floor(Number(fd.value) || 0))); fd.value = now;
+      const c = nm('close_at'); if (c && !c.disabled && c.value && now !== was) { c.value = addDays(c.value, now - was).slice(0, 16); Toast.show(`Closing moved to ${dmyhm(c.value)}`, 'info', `${now} free day${now === 1 ? '' : 's'}`); } was = now; }); } }
   let refresh = false;
   dr.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -3006,6 +3130,7 @@ async function correctForm(a) {
       if (hasRen) { const t = nm('open_time').value; if (!/^\d{2}:\d{2}$/.test(t)) return Toast.err('Enter the opening time.'); put('open_at', String(a.open_at).slice(0, 10) + 'T' + t, String(a.open_at).slice(0, 16)); }
       else put('open_at', nm('open_at').value, String(a.open_at).slice(0, 16));
       if (!nm('close_at').disabled) put('close_at', nm('close_at').value, String(a.close_at).slice(0, 16));
+      if (nm('free_days') && !nm('free_days').disabled) put('free_days', Math.max(0, Math.floor(Number(nm('free_days').value) || 0)), Number(a.free_days) || 0);
       put('km_out', nm('km_out').value === '' ? null : Number(nm('km_out').value), a.km_out); put('fuel_out', Number(nm('fuel_out').value), a.fuel_out);
       if (a.status === 'closed') { put('returned_at', nm('returned_at').value, String(a.returned_at || '').slice(0, 16)); put('km_in', nm('km_in').value === '' ? null : Number(nm('km_in').value), a.km_in); put('fuel_in', Number(nm('fuel_in').value), a.fuel_in); }
       if (rateOk) { put('rate', Number(nm('rate').value), Number(a.rate)); put('rate_basis', nm('rate_basis').value, a.rate_basis); }
@@ -3026,7 +3151,10 @@ async function correctForm(a) {
 /* ---------- closing ---------- */
 async function closeForm(a) {
   const now = localIso(new Date());
+  const pr = a.pending_renewal;
   const dr = Panel.open(Panel.head(`Close ${esc(a.agreement_no)}`, `Vehicle return · ${esc(a.customer.name)} · <span class="ra-plate">${esc(a.vehicle.plate)}</span>`, '', 'lock') + `<div class="dr-body ra-form">
+    ${pr ? `<div class="ra-warnbox ra-clren">${icon('refresh')}<div class="grow"><b>${pr.kind === 'renewal' ? 'Renewal' : 'Extension'} waiting for payment</b><small>${dmyhm(pr.from_at)} → ${dmyhm(pr.to_at)} · AED ${money(pr.total)}. Confirm it (it stays outstanding) or cancel it, then close.</small></div>
+      <button type="button" class="btn btn-xs btn-primary" data-clren="confirm">${icon('check')}Confirm</button><button type="button" class="btn btn-xs ghost" data-clren="cancel">Cancel it</button></div>` : ''}
     <div class="panel"><h4>${icon('gauge')}Return</h4><div class="ra-grid3">
       <label class="field"><span>Actual return date &amp; time</span><input class="input" type="datetime-local" name="returned_at" value="${now}"></label>
       <label class="field"><span>Closing mileage (km)</span><input class="input" type="number" name="km_in" placeholder="${a.km_out ?? ''}"></label>
@@ -3048,9 +3176,11 @@ async function closeForm(a) {
     const late = hoursBetween(a.close_at, ret);
     // returned early: the unused whole days of the paid period come back (rate ÷ 1 / 7 / 30 × days) as a credit note;
     // what was paid in excess goes to the customer credit after closing
-    const early = hoursBetween(ret, a.close_at);
+    // v104: free days are not paid, so they never come back: the unused days count up to the end of the paid days
+    const paidEnd = freeOf(a) ? localIso(new Date(parseTs(a.close_at).getTime() - freeOf(a) * 864e5)).slice(0, 16) : a.close_at;
+    const early = hoursBetween(ret, paidEnd);
     if (early >= 24) { const n = Math.floor(early / 24 + 1e-9), perDay = Number(a.rate) / (DIV[a.rate_basis] || 1), amt = -Math.round(n * perDay * 100) / 100;
-      out.push({ label: 'Unused days (early return)', head: 'rent', detail: `Returned ${dmyhm(ret)}, paid until ${dmyhm(a.close_at)} · ${n} unused day(s) × AED ${money(perDay)} (AED ${money(a.rate)} per ${a.rate_basis}${a.rate_basis === 'day' ? '' : ' ÷ ' + DIV[a.rate_basis]})`, amount: amt, calc: amt, vat: true, auto: true }); }
+      out.push({ label: 'Unused days (early return)', head: 'rent', detail: `Returned ${dmyhm(ret)}, paid until ${dmyhm(paidEnd)} · ${n} unused day(s) × AED ${money(perDay)} (AED ${money(a.rate)} per ${a.rate_basis}${a.rate_basis === 'day' ? '' : ' ÷ ' + DIV[a.rate_basis]})`, amount: amt, calc: amt, vat: true, auto: true }); }
     if (late > 2) { const days = Math.ceil(late / 24 - 1e-9), perDay = Number(a.rate) / (DIV[a.rate_basis] || 1); out.push({ label: 'Extra time', detail: `Returned ${Math.round(late * 10) / 10} h after ${dmyhm(a.close_at)} · ${days} day(s) × AED ${money(perDay)}`, amount: Math.round(days * perDay * 100) / 100, vat: true, auto: true }); }
     // excess mileage: driven − allowed for the whole period out (policy kept on the contract)
     if (kmIn != null && a.km_out != null) {
@@ -3087,11 +3217,19 @@ async function closeForm(a) {
   dr.addEventListener('input', e => { const t = e.target; if (t.dataset.cl != null) all()[+t.dataset.cl].label = t.value; if (t.dataset.ca != null) { all()[+t.dataset.ca].amount = Number(t.value); } if (t.name === 'km_in') { clearTimeout(t._t); t._t = setTimeout(suggest, 400); } });
   dr.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.clren) {
+      try {
+        if (b.dataset.clren === 'confirm') { await API.call('ra_renewal_confirm', { p_renewal: pr.id }); Toast.ok('Confirmed', `The rental runs until ${dmyhm(pr.to_at)} · AED ${money(pr.total)} outstanding`); }
+        else { const v = await ask('Cancel the renewal', '<label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Cancel renewal'); if (!v) return; await API.call('ra_renewal_cancel', { p_renewal: pr.id, p_reason: v.reason }); Toast.ok('Renewal cancelled'); }
+        return closeForm(await API.call('ra_get', { p_kind: 'agreement', p_id: a.id }));
+      } catch (err) { return Toast.err(err.message); }
+    }
     if (b.dataset.add) { manual.push({ label: b.dataset.add.replace(/ \(.*/, ''), amount: /Smoking/.test(b.dataset.add) ? 500 : 0, vat: true }); paint(); }
     if (b.dataset.cr) { const i = +b.dataset.cr; if (i < lines.length) { removed.push(lines[i]); lines.splice(i, 1); } else manual.splice(i - lines.length, 1); paint(); }
     if (b.id === 'clOk') {
       try {
         // returned after the paid period + 2 h: extend (renew) the rental first, so the extra day(s) get their invoice
+        if (a.pending_renewal) return Toast.warn('A renewal is waiting for payment', 'Confirm it or cancel it (top of this panel), then close the rental.');
         const ret = nm('returned_at').value, late = hoursBetween(a.close_at, ret);
         if (late > 2) {
           if (!(await closeExtend(a, ret, late))) return;
@@ -3128,16 +3266,35 @@ async function closeForm(a) {
 // paid-until time), invoice the extension, then the rental can be closed
 async function closeExtend(a, ret, late) {
   const days = Math.ceil((late - 2) / 24 - 1e-9) || 1, toAt = localIso(new Date(parseTs(a.close_at).getTime() + days * 864e5)).slice(0, 16);
-  const perDay = Number(a.rate) / (DIV[a.rate_basis] || 1), rent = r2(days * perDay), v = vat(rent);
-  if (a.pending_renewal) { Toast.warn('A renewal is waiting for payment', 'Cancel it or post its payment, then close the rental.'); return false; }
+  const perDay = r2(Number(a.rate) / (DIV[a.rate_basis] || 1));
+  if (a.pending_renewal) { Toast.warn('A renewal is waiting for payment', 'Confirm it or cancel it, then close the rental.'); return false; }
+  // v104: the rate of the extension is chosen here: the agreed rate, free (AED 0 — the late return is not charged) or another day rate
   return new Promise(resolve => {
     let done = false;
-    Modal.open({ title: 'Renew before closing', sub: `${esc(a.agreement_no)} · paid until ${dmyhm(a.close_at)}`,
-      body: `<div class="ra-warnbox">The vehicle is returned <b>${dmyhm(ret)}</b> — ${Math.round(late * 10) / 10} h after the paid period (allowance 2 h).<br>Extend the rental first so the extra time is invoiced, then close it.</div>
-        <dl class="kv"><dt>Extension</dt><dd>${dmyhm(a.close_at)} → <b>${dmyhm(toAt)}</b> (${days} day${days === 1 ? '' : 's'} of 24 h)</dd><dt>Rate</dt><dd>AED ${money(perDay)} per day (${money(a.rate)} per ${a.rate_basis})</dd><dt>Invoice</dt><dd>rent ${money(rent)} + VAT ${money(v)} = <b>AED ${money(rent + v)}</b></dd></dl>
-        <small class="muted">The extension is active at once and its invoice stays open until it is paid (receive the payment from the Ledger, before or after closing).</small>`,
+    Modal.open({ title: 'Extend before closing', sub: `${esc(a.agreement_no)} · rental ended ${dmyhm(a.close_at)}`,
+      body: `<div class="ra-warnbox">The vehicle is returned <b>${dmyhm(ret)}</b> — ${Math.round(late * 10) / 10} h after the end of the rental (2 h allowed).<br>Extend it to the return first, then close.</div>
+        <dl class="kv"><dt>Extension</dt><dd>${dmyhm(a.close_at)} → <b>${dmyhm(toAt)}</b> · ${days} day${days === 1 ? '' : 's'} of 24 h</dd></dl>
+        <div class="ra-ceopts">
+          <label class="ra-ceopt"><input type="radio" name="ce_rate" value="agreed" checked><span><b>Agreed rate</b><small>AED ${money(perDay)} per day (${money(a.rate)} per ${a.rate_basis})</small></span></label>
+          <label class="ra-ceopt"><input type="radio" name="ce_rate" value="free"><span><b>Free — not charged</b><small>AED 0 · the late return is not charged (free day${days === 1 ? '' : 's'})</small></span></label>
+          <label class="ra-ceopt ${S.can.rates ? '' : 'off'}"><input type="radio" name="ce_rate" value="other" ${S.can.rates ? '' : 'disabled'}><span><b>Another rate</b><small>${S.can.rates ? 'AED per day, excl. VAT' : 'Only authorised users can change the rate'}</small></span><input class="input input-sm mono" type="number" step="0.01" min="0" name="ce_other" placeholder="0.00" ${S.can.rates ? '' : 'disabled'}></label>
+        </div>
+        <div class="ra-cesum" id="ceSum"></div>
+        <small class="muted">The extension is active at once; its invoice stays outstanding until it is paid (before or after closing).</small>`,
       foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="ceOk">Extend &amp; continue closing</button>',
-      onOpen: m => { $('#ceOk', m).onclick = async () => { try { const r = await API.call('ra_renewal_create', { p_id: a.id, p_data: { to_at: toAt, activate_now: true } }); done = true; Toast.ok(`Extended to ${dmyhm(toAt)}`, `Invoice ${r.invoice ? r.invoice.invoice_no : ''} · AED ${money(r.total)}`); Modal.close(); resolve(true); } catch (e) { Toast.err(e.message); } }; } });
+      onOpen: m => {
+        const pick = () => (($('[name="ce_rate"]:checked', m) || {}).value || 'agreed'), other = () => Number($('[name="ce_other"]', m).value || 0);
+        const rate = () => (pick() === 'free' ? 0 : pick() === 'other' ? other() : perDay);
+        const paintSum = () => { const rent = r2(days * rate()), v = vat(rent);
+          $('#ceSum', m).innerHTML = rate() === 0 ? `<span class="chip t-green">Free</span> <b>AED 0.00</b> <small class="muted">— an invoice of AED 0 shows the extension</small>` : `Rent ${days} × AED ${money(rate())} = ${money(rent)} + VAT ${money(v)} = <b>AED ${money(rent + v)}</b>`; };
+        m.addEventListener('change', paintSum); m.addEventListener('input', e => { if (e.target.name === 'ce_other') { $('[name="ce_rate"][value="other"]', m).checked = true; } paintSum(); }); paintSum();
+        $('#ceOk', m).onclick = async () => {
+          if (pick() === 'other' && !(other() > 0)) return Toast.err('Enter the rate per day — or choose Free.');
+          const data = { to_at: toAt, activate_now: true };
+          if (pick() !== 'agreed') Object.assign(data, { rate: rate(), rate_basis: 'day', extras: pick() === 'free' ? [] : undefined });
+          try { const r = await API.call('ra_renewal_create', { p_id: a.id, p_data: data }); done = true;
+            Toast.ok(`Extended to ${dmyhm(toAt)}`, Number(r.total) ? `Invoice ${r.invoice ? r.invoice.invoice_no : ''} · AED ${money(r.total)}` : 'Free — not charged'); Modal.close(); resolve(true); } catch (e) { Toast.err(e.message); } };
+      } });
     const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(false); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
   });
 }

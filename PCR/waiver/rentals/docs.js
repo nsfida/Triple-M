@@ -80,6 +80,9 @@ function drawLogo(doc, src, x, y, maxW, maxH) {
   return h;
 }
 // one shared kit for every document: Latin (helvetica) + Arabic (embedded DejaVu subset, shaped by jsPDF)
+// v104: "YYYY-MM-DDTHH:MM" minus whole days (local time, as the rental dates are kept)
+function minusDays(s, n) { const d = new Date(String(s).slice(0, 19).replace(' ', 'T')); d.setDate(d.getDate() - n); const z = x => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; }
 function kit(doc, o) {
   const INK = [22, 28, 45], SOFT = [100, 108, 124], LINE = [196, 202, 212], BRAND = [31, 73, 125];
   let ar = false;
@@ -180,7 +183,9 @@ function agreementLayout(J, a, o, S, TS = 1) {
   ]);
   // charges
   const basis = p ? p.rate_basis : a.rate_basis, rate = p ? p.rate : a.rate;
-  const rentAmt = p ? rent(a.close_at, p.to_at, basis, rate) : rent(a.open_at, a.close_at, basis, rate);
+  // v104: free days — the rent is charged up to the end of the paid days; the free days are listed at AED 0
+  const fd = p ? 0 : Number(a.free_days || 0), payEnd = fd ? minusDays(a.close_at, fd) : a.close_at;
+  const rentAmt = p ? rent(a.close_at, p.to_at, basis, rate) : rent(a.open_at, payEnd, basis, rate);
   const ex = p ? [] : (a.extras || []).filter(e => Number(e.amount));
   const pick = re => ex.filter(e => re.test(e.label || '')).reduce((s, e) => s + Number(e.amount), 0);
   const known = /deliver|pick|cdw|collision|deposit waiver|waiver|discount/i;
@@ -188,6 +193,7 @@ function agreementLayout(J, a, o, S, TS = 1) {
     ['Other Charges', 'رسوم الخدمات الإضافية', '', ex.filter(e => !known.test(e.label || '')).reduce((s, e) => s + Number(e.amount), 0)], ['CDW', 'ضرر المواجهة', '', pick(/cdw|collision/i)],
     ['Deposit Waiver', 'التنازل عن الودائع', '', pick(/waiver/i)]];
   if (pick(/discount/i)) rows.push(['Discount', 'الخصم', '', pick(/discount/i)]);
+  if (fd) rows.splice(1, 0, [`Free Days (${fd})`, 'أيام مجانية', `${dt(payEnd)} - ${dt(a.close_at)}`, 0]);
   const taxable = rows.reduce((s, r) => s + r[3], 0), total = taxable + (p ? vat5(rentAmt) : vat5(rentAmt) + ex.reduce((s, e) => s + (e.vat === false ? 0 : vat5(e.amount)), 0));
   let yc = bar('Rental Charges Information', 'معلومات الرسوم', cx0, y, chw);
   const rh = fs(11.2);
@@ -316,7 +322,7 @@ function invoicePdf(J, inv, a, o = {}) {
     T(inv.invoice_no, R, f(50), { bold: true, size: f(10), align: 'right' }); T(`Date ${inv.created_at ? ldt(inv.created_at) : d8(inv.invoice_date)}${inv.legacy_no ? ` · prev. no. ${inv.legacy_no}` : ''}`, R, f(60), { size: f(7), align: 'right', color: SOFT });
     let y = f(68);
     const c = a.customer || {}, co = a.company, v = a.vehicle || {};
-    const kindTxt = ({ rental: 'Rental', renewal: 'Renewal / extension', closing: 'Closing / final settlement', adjustment: 'Adjustment' })[inv.kind] || '';
+    const kindTxt = ({ rental: 'Rental', renewal: 'Renewal / extension', closing: 'Closing / final settlement', adjustment: 'Adjustment', free: 'Free days (no charge)' })[inv.kind] || '';
     const gap = f(12), bw = (R - L - gap) / 2, lh = f(9.6);
     const addr = co ? (co.address || c.address) : c.address, mail = co ? (co.email || c.email) : c.email;
     const fromL = [[CO.name, 1], [`TRN ${CO.trn}`], ...K.wrap(CO.address, bw - 16, f(7)).map(t => [t]), [`Tel ${CO.phone} · ${CO.email}`], [CO.web]];
@@ -386,7 +392,10 @@ function invoicePdf(J, inv, a, o = {}) {
       T('PAYMENTS RECEIVED AGAINST THIS INVOICE', L, y, { bold: true, size: f(6.4), color: SOFT }); y += f(9);
       pl.forEach(p => { T(`${d8(p.paid_at)} · ${p.receipt_no || ''} · ${payText(p)}`, L, y, { size: f(6.8), max: 400 }); T(money(p.amount), R - 4, y, { size: f(6.8), align: 'right' }); y += f(9.5); });
     }
-    if (inv.kind === 'renewal') { y += f(4); T('The renewal period becomes valid only when this invoice is paid.', L, y, { size: f(6.8), bold: true, color: [133, 77, 14] }); y += f(8); }
+    // v104: a confirmed renewal is valid already — the note is only for a renewal still waiting for its payment
+    const renWait = inv.kind === 'renewal' && inv.status === 'issued' && !(a.renewals || []).some(r => r.invoice_id === inv.id && r.status === 'active');
+    if (renWait) { y += f(4); T('The renewal period becomes valid when this invoice is paid.', L, y, { size: f(6.8), bold: true, color: [133, 77, 14] }); y += f(8); }
+    if (inv.kind === 'free') { y += f(4); T('Complimentary days: no charge. Shown for the rental period only.', L, y, { size: f(6.8), bold: true, color: [21, 128, 61] }); y += f(8); }
     if (inv.status === 'void' && inv.void_reason) { y += f(4); T(`Void: ${inv.void_reason}`, L, y, { size: f(6.8), color: [200, 30, 30] }); y += f(8); }
     halfFoot(doc, K, H, `Prices in AED · VAT 5% shown per line · TRN ${CO.trn} · This is a system generated document and does not require a signature.`);
     return y;
@@ -401,10 +410,12 @@ function receiptPdf(J, pay, a, o = {}) {
   const allVoid = rc ? !lines.length : pay.status !== 'posted';
   const doc = halfDoc(J, o, (doc, K, S, H) => {
     const { T, SOFT, BRAND } = K, L = 28, R = HALF.W - 28, f = n => n * S;
-    let y = halfHead(doc, K, o, S, allVoid ? 'VOID' : 'PAYMENT RECEIPT', 'إيصال دفع', src.receipt_no || pay.receipt_no || `P-${pay.id}`, `${d8(src.paid_at)}${(src.legacy_no || pay.legacy_receipt_no) ? ` · prev. no. ${src.legacy_no || pay.legacy_receipt_no}` : ''}`);
+    // v104: one payment received with several methods → one receipt (rc.parts: the receipts of each method)
+    const parts = rc && rc.parts && rc.parts.length > 1 ? rc.parts : null;
+    let y = halfHead(doc, K, o, S, allVoid ? 'VOID' : 'PAYMENT RECEIPT', 'إيصال دفع', parts ? parts.map(r => r.receipt_no).join(' + ') : (src.receipt_no || pay.receipt_no || `P-${pay.id}`), `${d8(src.paid_at)}${(src.legacy_no || pay.legacy_receipt_no) ? ` · prev. no. ${src.legacy_no || pay.legacy_receipt_no}` : ''}`);
     const c = a.customer || {}, co = a.company, refs = refLines(a, o).join(' · ');
     const rows = [['Received from', co ? `${co.name} (${c.name})` : c.name], ['Rental', `${refs} · ${[a.vehicle && a.vehicle.plate, a.vehicle && a.vehicle.make, a.vehicle && a.vehicle.model].filter(Boolean).join(' ')}`],
-      ['Payment method', payText(src)], ['Received by', src.received_by || src.created_by || ''], ['Notes', src.note || '']].filter(r => r[1]);
+      ['Payment method', parts ? parts.map(r => `${payText(r)}: AED ${money(r.total)}`).join(' + ') : payText(src)], ['Received by', parts ? [...new Set(parts.map(r => r.received_by || r.created_by).filter(Boolean))].join(', ') : (src.received_by || src.created_by || '')], ['Notes', src.note || '']].filter(r => r[1]);
     rows.forEach(r => { T(r[0], L, y, { size: f(7.2), color: SOFT }); T(r[1], 120, y, { size: f(7.6), max: R - 120 }); y += f(12.5); });
     y += f(4);
     doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, f(14), 'F');
@@ -894,5 +905,101 @@ function eml(mail, inline, files) {
   return out.join('\r\n');
 }
 
-root.RaDocs = { hasCdw, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+/* ------------------------------ v104: quotation (Tools Box › Quotation), A4 ------------------------------ */
+// q: {quote_no, quote_date, valid_until, customer_name, customer_mobile, customer_email, customer_type, vehicle, rate_basis, rate,
+//     days, free_days, deposit, waiver, km_limit, extras: [{label, amount, vat}], notes, rent, vat, total}. o: {logo, arabic}
+const QT_PER = { day: 'day', week: 'week', month: 'month (30 days)' };
+function quotationPdf(J, q, o = {}) {
+  const doc = new J({ unit: 'pt', format: 'a4', compress: true });
+  const K = kit(doc, o), { T, AR, SOFT, BRAND, LINE } = K, W = 595.28, H = 841.89, L = 36, R = W - 36;
+  const fd = Number(q.free_days || 0), days = Number(q.days || 1), exs = (q.extras || []).filter(x => Number(x.amount));
+  // header: logo, title, number, dates
+  drawLogo(doc, o.logo, L, 28, 120, 46);
+  T('QUOTATION', R, 44, { bold: true, size: 20, align: 'right', color: BRAND }); AR('عرض سعر', R, 60, { size: 10, color: BRAND });
+  T(q.quote_no, R, 76, { bold: true, size: 11, align: 'right' });
+  T(`Date ${d8(q.quote_date)}  ·  Valid until ${d8(q.valid_until)}`, R, 88, { size: 7.6, align: 'right', color: SOFT });
+  doc.setDrawColor(BRAND[0], BRAND[1], BRAND[2]); doc.setLineWidth(1.2); doc.line(L, 98, R, 98); doc.setLineWidth(0.5);
+  // from / to
+  let y = 112; const gap = 14, bw = (R - L - gap) / 2, lh = 11;
+  const fromL = [[CO.name, 1], [`TRN ${CO.trn}`], ...K.wrap(CO.address, bw - 18, 7.6).map(t => [t]), [`Tel ${CO.phone}`], [`${CO.email} · ${CO.web}`]];
+  const toL = [[q.customer_name || 'Customer', 1], q.customer_mobile ? [`Mobile ${q.customer_mobile}`] : null, q.customer_email ? [`E-mail ${q.customer_email}`] : null,
+    [q.customer_type === 'resident' ? 'UAE resident' : q.customer_type === 'tourist' ? 'Tourist / visitor' : 'Resident or tourist']].filter(Boolean);
+  const bh = Math.max(fromL.length, toL.length) * lh + 22;
+  [['FROM', fromL, L], ['PREPARED FOR', toL, L + bw + gap]].forEach(([t, ls, x]) => {
+    doc.setDrawColor(LINE[0], LINE[1], LINE[2]); doc.roundedRect(x, y, bw, bh, 4, 4); doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(x, y, 3, bh, 'F');
+    T(t, x + 11, y + 12, { bold: true, size: 6.8, color: BRAND });
+    ls.forEach((l, j) => T(l[0], x + 11, y + 24 + j * lh, { size: l[1] ? 9 : 7.6, bold: !!l[1], max: bw - 18 }));
+  });
+  y += bh + 16;
+  // the offer: vehicle + period
+  doc.setFillColor(240, 245, 252); doc.setDrawColor(BRAND[0], BRAND[1], BRAND[2]); doc.roundedRect(L, y, R - L, 44, 4, 4, 'FD');
+  T('VEHICLE', L + 12, y + 14, { bold: true, size: 6.8, color: SOFT }); T(q.vehicle, L + 12, y + 31, { bold: true, size: 12.5, max: 270 });
+  T('RENTAL PERIOD', 330, y + 14, { bold: true, size: 6.8, color: SOFT });
+  T(`${days} day${days === 1 ? '' : 's'}${fd ? ` + ${fd} free day${fd === 1 ? '' : 's'} = ${days + fd} days` : ''}`, 330, y + 31, { bold: true, size: 11 });
+  y += 58;
+  // price table
+  const cQ = 380, cR = 460;
+  doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, 17, 'F');
+  [['Description', L + 6, 'left'], ['Qty', cQ, 'right'], ['Rate (AED)', cR, 'right'], ['Amount (AED)', R - 6, 'right']].forEach(h => T(h[0], h[1], y + 11.5, { bold: true, size: 7.6, color: [255, 255, 255], align: h[2] }));
+  y += 17;
+  const perDay = Number(q.rate) / ({ month: 30, week: 7 }[q.rate_basis] || 1);
+  const lines = [[`Rent — ${q.vehicle}`, `AED ${money(q.rate)} per ${QT_PER[q.rate_basis] || q.rate_basis}`, `${days} day${days === 1 ? '' : 's'}`, q.rate_basis === 'day' ? money(q.rate) : money(perDay) + ' /day', money(q.rent)]];
+  if (fd) lines.push([`Free days (complimentary)`, `${fd} extra day${fd === 1 ? '' : 's'} after the paid period, at no charge (value AED ${money(perDay * fd)})`, `${fd} day${fd === 1 ? '' : 's'}`, '0.00', '0.00']);
+  exs.forEach(x => lines.push([x.label, x.vat === false ? 'No VAT' : '', '1', money(x.amount), money(x.amount)]));
+  lines.forEach((l, i) => {
+    const h = l[1] ? 25 : 16;
+    if (i % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, h, 'F'); }
+    T(l[0], L + 6, y + 11, { bold: true, size: 8.4, max: cQ - L - 50, color: /^Free days/.test(l[0]) ? [21, 128, 61] : undefined }); if (l[1]) T(l[1], L + 6, y + 20.5, { size: 6.8, color: SOFT, max: cQ - L - 40 });
+    T(l[2], cQ, y + 11, { size: 8.2, align: 'right' }); T(l[3], cR, y + 11, { size: 8.2, align: 'right' }); T(l[4], R - 6, y + 11, { size: 8.4, align: 'right', bold: true });
+    y += h;
+  });
+  doc.setDrawColor(150, 155, 165); doc.line(L, y, R, y); y += 14;
+  // totals (right) + deposit / waiver (left)
+  const TX = 360; let yr = y;
+  [['Subtotal (excl. VAT)', Number(q.rent) + exs.reduce((t, x) => t + Number(x.amount), 0)], ['VAT 5%', q.vat]].forEach(r => { T(r[0], TX + 6, yr, { size: 8, color: SOFT }); T(money(r[1]), R - 6, yr, { size: 8, align: 'right' }); yr += 13; });
+  doc.setFillColor(31, 42, 68); doc.rect(TX, yr - 5, R - TX, 21, 'F');
+  T('TOTAL incl. VAT (AED)', TX + 8, yr + 9, { bold: true, size: 8.4, color: [255, 255, 255] }); T(money(q.total), R - 8, yr + 9.5, { bold: true, size: 11, align: 'right', color: [255, 255, 255] });
+  yr += 26;
+  let yl = y; const LW = TX - L - 16;
+  const dep = Number(q.deposit || 0), wv = Number(q.waiver || 0);
+  if (dep || wv) {
+    const rows = [dep ? ['Security deposit (refundable)', `AED ${money(dep)}`, 'Refundable 30 days after the vehicle is returned, less any unpaid rent, Salik, traffic fines, damages or other charges. Not subject to VAT.'] : null,
+      wv ? [dep ? 'Or: deposit waiver' : 'Deposit waiver', `AED ${money(wv)}`, `No security deposit is needed with the deposit waiver (+ VAT, non-refundable)${dep ? ' — instead of the deposit above' : ''}.`] : null].filter(Boolean);
+    const blocks = rows.map(r => ({ r, note: K.wrap(r[2], LW - 14, 6.6) })), bhh = blocks.reduce((t, b) => t + 16 + b.note.length * 8 + 4, 6);
+    doc.setDrawColor(BRAND[0], BRAND[1], BRAND[2]); doc.setFillColor(240, 245, 252); doc.rect(L, yl - 8, LW, bhh, 'FD');
+    let yy = yl + 4; blocks.forEach(b => { T(b.r[0].toUpperCase(), L + 7, yy, { bold: true, size: 7.2, color: BRAND }); T(b.r[1], L + LW - 7, yy, { bold: true, size: 8.4, align: 'right', color: BRAND });
+      b.note.forEach((t, i) => T(t, L + 7, yy + 10 + i * 8, { size: 6.6, color: SOFT })); yy += 16 + b.note.length * 8 + 4; });
+    yl += bhh;
+  }
+  if (q.km_limit) { T('Mileage', L, yl + 6, { bold: true, size: 7.4, color: SOFT }); T(q.km_limit, L + 50, yl + 6, { size: 7.6, max: LW - 50 }); yl += 14; }
+  y = Math.max(yl, yr) + 14;
+  if (q.notes) { const nl = K.wrap(q.notes, R - L - 12, 7.6); T('NOTES', L, y, { bold: true, size: 6.8, color: SOFT }); nl.forEach((t, i) => T(t, L, y + 11 + i * 10, { size: 7.6 })); y += 14 + nl.length * 10 + 6; }
+  // required documents
+  const sec = (title) => { doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, 15, 'F'); T(title, L + 6, y + 10.5, { bold: true, size: 7.8, color: [255, 255, 255] }); y += 22; };
+  sec('DOCUMENTS REQUIRED FOR THE RENTAL');
+  const cols = [['UAE residents', ['Emirates ID (front and back)', 'UAE driving licence (front and back)']], ['Tourists / visitors', ['Passport', 'International driving licence']],
+    ['Everyone', ['E-mail address', 'Mobile number', 'Residence address']]].filter(c => !(q.customer_type === 'resident' && c[0] === 'Tourists / visitors') && !(q.customer_type === 'tourist' && c[0] === 'UAE residents'));
+  const cw = (R - L - (cols.length - 1) * 10) / cols.length; let ymax = y;
+  cols.forEach(([t, items], i) => { const x = L + i * (cw + 10);
+    doc.setDrawColor(LINE[0], LINE[1], LINE[2]); doc.roundedRect(x, y - 4, cw, 16 + items.length * 11 + 6, 3, 3);
+    T(t, x + 8, y + 7, { bold: true, size: 7.8, color: BRAND }); items.forEach((it, j) => { doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.circle(x + 10, y + 17 + j * 11, 1.3, 'F'); T(it, x + 15, y + 19 + j * 11, { size: 7.4 }); });
+    ymax = Math.max(ymax, y - 4 + 16 + items.length * 11 + 6); });
+  y = ymax + 14;
+  // terms
+  sec('TERMS & CONDITIONS');
+  const terms = [`This quotation is valid until ${d8(q.valid_until)} and is subject to the vehicle being available when the booking is confirmed.`,
+    'Prices are in AED. VAT (5%) is shown separately and included in the total.',
+    fd ? `The ${fd} free day${fd === 1 ? '' : 's'} follow${fd === 1 ? 's' : ''} the paid rental period at no charge and ${fd === 1 ? 'is' : 'are'} part of the same rental contract.` : null,
+    TERMS[1], TERMS[2], TERMS[3], TERMS[12],
+    'The rental agreement is signed at the vehicle handover; its terms and conditions apply to the rental.'].filter(Boolean);
+  terms.forEach((t, i) => { const tl = K.wrap(t, R - L - 18, 7.2); if (y + tl.length * 9 > H - 50) { doc.addPage(); y = 44; } T(`${i + 1}.`, L, y, { size: 7.2, color: SOFT }); tl.forEach((l, j) => T(l, L + 14, y + j * 9, { size: 7.2 })); y += tl.length * 9 + 4; });
+  // footer on every page
+  const pages = doc.getNumberOfPages();
+  for (let pg = 1; pg <= pages; pg += 1) { doc.setPage(pg); doc.setDrawColor(LINE[0], LINE[1], LINE[2]); doc.line(L, H - 34, R, H - 34);
+    T(`${CO.name} · TRN ${CO.trn} · ${CO.phone} · ${CO.email} · ${CO.web}`, W / 2, H - 22, { size: 6.8, align: 'center', color: SOFT });
+    T(`${q.quote_no} · This is a system generated quotation and does not require a signature.${pages > 1 ? ` · Page ${pg} of ${pages}` : ''}`, W / 2, H - 13, { size: 6.4, align: 'center', color: SOFT }); }
+  doc.setProperties({ title: `Quotation ${q.quote_no}`, author: CO.name });
+  return doc;
+}
+root.RaDocs = { quotationPdf, hasCdw, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

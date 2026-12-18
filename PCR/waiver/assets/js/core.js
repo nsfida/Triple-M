@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '103';   // set by the build (cache-busting)
+const ASSET_V = '104';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -384,7 +384,9 @@ const FileView = {
 /* ---------- modal ---------- */
 const Modal = {
   open({ title, sub = '', body = '', foot = '', size = '', onOpen }) {
-    const m = $('#modal');
+    // v104: a fresh dialog element each time — listeners added to the previous dialog (m.addEventListener in onOpen)
+    // must never fire in the next one (an old Receive payment dialog could otherwise post its own lines again)
+    const old = $('#modal'), m = old.cloneNode(false); old.replaceWith(m);
     m.className = 'modal ' + size;
     m.innerHTML = `<div class="m-head"><div><h3>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div><button class="icon-btn ghost" data-close>${icon('x')}</button></div>
       <div class="m-body">${body}</div>${foot ? `<div class="m-foot">${foot}</div>` : ''}`;

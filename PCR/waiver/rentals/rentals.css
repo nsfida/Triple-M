@@ -522,3 +522,54 @@ details.ra-tr-paid[open] .ra-tr-caret { transform: rotate(45deg); }
 /* v103 — opened from a home page notification */
 .ra-focus { animation: raFocus 2.4s ease-out 1; box-shadow: 0 0 0 2px var(--brand, #4f46e5); }
 @keyframes raFocus { 0%, 30% { background: color-mix(in srgb, var(--brand, #4f46e5) 14%, var(--surface)); } 100% { background: var(--surface); } }
+
+/* ---------------- v104: free days · renewal confirm · late extension · Payments tab ---------------- */
+.ra-free { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 14px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.ra-free .field { margin: 0; } .ra-free > small { flex-basis: 100%; }
+.ra-free-in { display: inline-flex; align-items: center; gap: 4px; }
+.ra-free-in .input { width: 70px; text-align: center; }
+.ra-free-in .icon-btn { font-weight: 700; font-size: 16px; line-height: 1; }
+.ra-freem b { color: var(--green); }
+.ra-clren { display: flex; align-items: center; gap: 10px; }
+.ra-clren > svg { width: 18px; height: 18px; flex: none; color: var(--amber); }
+.ra-clren b { display: block; } .ra-clren small { display: block; color: var(--text-2); }
+.ra-ceopts { display: grid; gap: 8px; margin: 12px 0 10px; }
+.ra-ceopt { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; transition: border-color .15s, background .15s; }
+.ra-ceopt:hover { border-color: var(--brand); }
+.ra-ceopt:has(input[type=radio]:checked) { border-color: var(--brand); background: var(--brand-soft); }
+.ra-ceopt.off { opacity: .55; cursor: not-allowed; }
+.ra-ceopt > span { flex: 1; min-width: 0; } .ra-ceopt b { display: block; font-size: 13px; } .ra-ceopt small { color: var(--muted); font-size: 12px; }
+.ra-ceopt .input { width: 110px; flex: none; }
+.ra-cesum { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 13px; margin-bottom: 8px; }
+/* Payments tab */
+.ra-pays-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.ra-pays-head b { display: block; font-size: 14px; } .ra-pays-head small { font-size: 12px; }
+.ra-pays { display: grid; gap: 8px; }
+.ra-pay { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; text-align: left; font: inherit; color: var(--text); border: 1px solid var(--border); border-radius: 12px; background: var(--surface); cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.ra-pay:hover { border-color: var(--brand); box-shadow: var(--shadow-sm); }
+.ra-pay:focus-visible { outline: 0; box-shadow: 0 0 0 3px var(--ring); }
+.ra-pay > .grow { flex: 1; min-width: 0; }
+.ra-pay b { display: block; font-size: 13px; } .ra-pay .grow > small { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ra-pay > svg { width: 15px; height: 15px; color: var(--muted); flex: none; transform: rotate(-90deg); }
+.ra-pay.rev { opacity: .6; } .ra-pay.rev .ra-pay-amt b { text-decoration: line-through; }
+.ra-pay-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--t-bg, var(--surface-2)); color: var(--t, var(--brand)); }
+.ra-pay-ic svg { width: 17px; height: 17px; }
+.ra-pay-ic.t-green { --t: var(--green); --t-bg: var(--green-bg); } .ra-pay-ic.t-rose { --t: var(--rose); --t-bg: var(--rose-bg); }
+.ra-pay-ic.t-slate { --t: var(--slate); --t-bg: var(--slate-bg); } .ra-pay-ic.t-sky { --t: var(--sky); --t-bg: var(--sky-bg); }
+.ra-pay-for { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.ra-pay-for i { font-style: normal; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); }
+.ra-pay-amt { display: grid; justify-items: end; gap: 2px; flex: none; }
+.ra-pay-amt b { font-size: 15px; font-variant-numeric: tabular-nums; } .ra-pay-amt small { font-size: 10.5px; color: var(--muted); }
+.ra-pays-empty { display: grid; justify-items: center; gap: 6px; padding: 28px 12px; } .ra-pays-empty > svg { width: 30px; height: 30px; color: var(--muted); }
+.ra-pay-sk { cursor: default; } .ra-pay-sk:hover { border-color: var(--border); box-shadow: none; }
+.ra-pay-sk .sk { display: block; background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%); background-size: 200% 100%; animation: sk 1.2s infinite; border-radius: 7px; }
+.ra-pay-sk .sk-ic { width: 36px; height: 36px; border-radius: 10px; flex: none; } .ra-pay-sk .sk-l { height: 12px; width: 40%; } .ra-pay-sk .sk-s { height: 10px; width: 65%; margin-top: 7px; } .ra-pay-sk .sk-a { width: 70px; height: 16px; flex: none; }
+.ra-payd { display: grid; gap: 10px; }
+.ra-payd-h { display: flex; align-items: center; gap: 7px; margin: 4px 0 0; font-size: 13px; } .ra-payd-h svg { width: 15px; height: 15px; color: var(--brand); }
+.ra-payd-parts { display: grid; gap: 6px; }
+.ra-payd-part { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.ra-payd-part .grow { flex: 1; min-width: 0; } .ra-payd-part b { display: block; font-size: 13px; } .ra-payd-part small { color: var(--muted); font-size: 12px; }
+.ra-payd-part > b.mono { font-size: 14px; }
+.ra-payd-t tr.off td { color: var(--muted); text-decoration: line-through; }
+.ra-payd-note { display: flex; align-items: center; gap: 6px; margin: 0; } .ra-payd-note svg { width: 14px; height: 14px; }
+.ra-renhow { font-size: 11.5px; line-height: 1.5; margin: 10px 4px 0; }
