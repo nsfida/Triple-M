@@ -313,7 +313,7 @@ function invoicePdf(J, inv, a, o = {}) {
     const title = inv.status === 'void' ? 'VOID' : credit ? 'TAX CREDIT NOTE' : 'TAX INVOICE';
     drawLogo(doc, o.logo, L, f(14), f(86), f(30));
     T(title, R, f(25), { bold: true, size: f(13), align: 'right', color: title === 'VOID' ? [200, 30, 30] : BRAND }); K.AR(credit ? 'إشعار دائن ضريبي' : 'فاتورة ضريبية', R, f(37), { size: f(8.4), color: BRAND });
-    T(inv.invoice_no, R, f(50), { bold: true, size: f(10), align: 'right' }); T(`Date ${inv.created_at ? ldt(inv.created_at) : d8(inv.invoice_date)}`, R, f(60), { size: f(7), align: 'right', color: SOFT });
+    T(inv.invoice_no, R, f(50), { bold: true, size: f(10), align: 'right' }); T(`Date ${inv.created_at ? ldt(inv.created_at) : d8(inv.invoice_date)}${inv.legacy_no ? ` · prev. no. ${inv.legacy_no}` : ''}`, R, f(60), { size: f(7), align: 'right', color: SOFT });
     let y = f(68);
     const c = a.customer || {}, co = a.company, v = a.vehicle || {};
     const kindTxt = ({ rental: 'Rental', renewal: 'Renewal / extension', closing: 'Closing / final settlement', adjustment: 'Adjustment' })[inv.kind] || '';
@@ -401,7 +401,7 @@ function receiptPdf(J, pay, a, o = {}) {
   const allVoid = rc ? !lines.length : pay.status !== 'posted';
   const doc = halfDoc(J, o, (doc, K, S, H) => {
     const { T, SOFT, BRAND } = K, L = 28, R = HALF.W - 28, f = n => n * S;
-    let y = halfHead(doc, K, o, S, allVoid ? 'VOID' : 'PAYMENT RECEIPT', 'إيصال دفع', src.receipt_no || pay.receipt_no || `P-${pay.id}`, d8(src.paid_at));
+    let y = halfHead(doc, K, o, S, allVoid ? 'VOID' : 'PAYMENT RECEIPT', 'إيصال دفع', src.receipt_no || pay.receipt_no || `P-${pay.id}`, `${d8(src.paid_at)}${(src.legacy_no || pay.legacy_receipt_no) ? ` · prev. no. ${src.legacy_no || pay.legacy_receipt_no}` : ''}`);
     const c = a.customer || {}, co = a.company, refs = refLines(a, o).join(' · ');
     const rows = [['Received from', co ? `${co.name} (${c.name})` : c.name], ['Rental', `${refs} · ${[a.vehicle && a.vehicle.plate, a.vehicle && a.vehicle.make, a.vehicle && a.vehicle.model].filter(Boolean).join(' ')}`],
       ['Payment method', payText(src)], ['Received by', src.received_by || src.created_by || ''], ['Notes', src.note || '']].filter(r => r[1]);
@@ -467,9 +467,38 @@ function settlementPdf(J, a, o = {}) {
   }
   const invs = (a.invoices || []).filter(i => i.status !== 'deleted');
   const pI = id => (G ? G.paidInv(id) : 0), iss = invs.filter(i => i.status === 'issued');
-  if (!o.only) table('Invoices', ['Invoice', 'Date', 'Category / period', 'Status', 'Total', 'Paid', 'Due (AED)'],
-    invs.map(i => [i.invoice_no, d8(i.invoice_date), `${HEAD_NAME[i.head] || i.kind}${i.period_from ? ` · ${dts(i.period_from)} – ${dts(i.period_to)}` : ''}`, i.status, money(i.total), i.status === 'issued' ? money(pI(i.id)) : '-', i.status === 'issued' ? money(Number(i.total) - pI(i.id)) : '-']),
-    [80, 58, 170, 50, 60, 55, 58], 3, ['Total invoices', '', '', '', money(iss.reduce((t, i) => t + Number(i.total), 0)), money(iss.reduce((t, i) => t + pI(i.id), 0)), money(iss.reduce((t, i) => t + Number(i.total) - pI(i.id), 0))]);
+  // v103: each invoice with the receipts paid against it (statement of account)
+  const allPays = (a.payments || []).filter(p => p.status !== 'deleted');
+  if (!o.only && invs.length) {
+    if (y > 720) { doc.addPage(); y = 40; }
+    const cols = [L + 5, L + 112, L + 170, L + 352], rx = [R - 118, R - 62, R - 5];
+    doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, 15, 'F'); T('Invoices & payments', L + 5, y + 10.5, { bold: true, size: 8, color: [255, 255, 255] }); y += 15;
+    [['Invoice / receipt', 0], ['Date', 1], ['Category / period · method', 2]].forEach(([h, i]) => T(h, cols[i], y + 10, { bold: true, size: 7, color: SOFT }));
+    [['Amount', 0], ['Paid', 1], ['Due (AED)', 2]].forEach(([h, i]) => T(h, rx[i], y + 10, { bold: true, size: 7, color: SOFT, align: 'right' })); y += 14;
+    const cut = (t, w) => { let x = asc(String(t || '')); doc.setFontSize(7.4); if (doc.getTextWidth(x) > w) { while (x.length > 1 && doc.getTextWidth(x + '...') > w) x = x.slice(0, -1); x = x.trimEnd() + '...'; } return x; };
+    invs.forEach(i => {
+      const ip = allPays.filter(p => p.invoice_id === i.id), iss = i.status === 'issued', pd = iss ? pI(i.id) : 0;
+      const hh = i.legacy_no ? 21 : 14;   // the previous number on its own small line: the period is never cut
+      const need = hh + 1 + ip.length * 12 + 4; if (y + need > 780) { doc.addPage(); y = 40; }
+      doc.setFillColor(240, 242, 248); doc.rect(L, y, R - L, hh, 'F');
+      if (i.legacy_no) T(`prev. no. ${i.legacy_no}`, cols[0], y + 17.4, { size: 6.4, color: SOFT });
+      T(i.invoice_no, cols[0], y + 9.6, { bold: true, size: 7.6 }); T(d8(i.invoice_date), cols[1], y + 9.6, { size: 7.4 });
+      T(cut(`${HEAD_NAME[i.head] || i.kind}${i.period_from ? ` · ${dts(i.period_from)} – ${dts(i.period_to)}` : ''}${!iss ? ` · ${i.status}` : ''}`, 178), cols[2], y + 9.6, { size: 7.4 });
+      T(money(i.total), rx[0], y + 9.6, { size: 7.6, bold: true, align: 'right' }); T(iss ? money(pd) : '-', rx[1], y + 9.6, { size: 7.4, align: 'right' });
+      T(iss ? money(Number(i.total) - pd) : '-', rx[2], y + 9.6, { size: 7.6, bold: true, align: 'right', color: iss && Number(i.total) - pd > 0.005 ? [190, 18, 60] : undefined }); y += hh;
+      ip.forEach(p => {
+        doc.setDrawColor(200, 205, 215); doc.line(L + 9, y - 1, L + 9, y + 9); doc.line(L + 9, y + 5, L + 14, y + 5);
+        T(p.receipt_no || 'Payment', cols[0] + 14, y + 8.4, { size: 7.2, color: p.status === 'posted' ? undefined : SOFT }); T(d8(p.paid_at), cols[1], y + 8.4, { size: 7.2 });
+        T(cut(`${payText(p)}${p.status !== 'posted' ? ' · ' + p.status : ''}`, 178), cols[2], y + 8.4, { size: 7.2, color: SOFT });
+        T((p.status === 'posted' ? '' : '(') + money(p.amount) + (p.status === 'posted' ? '' : ')'), rx[1], y + 8.4, { size: 7.2, align: 'right' }); y += 12;
+      });
+      y += 3;
+    });
+    doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, y, R, y);
+    T('Total invoices', cols[0], y + 10, { size: 7.6, bold: true });
+    T(money(iss.reduce((t, i) => t + Number(i.total), 0)), rx[0], y + 10, { size: 7.6, bold: true, align: 'right' }); T(money(iss.reduce((t, i) => t + pI(i.id), 0)), rx[1], y + 10, { size: 7.6, bold: true, align: 'right' });
+    T(money(iss.reduce((t, i) => t + Number(i.total) - pI(i.id), 0)), rx[2], y + 10, { size: 7.6, bold: true, align: 'right' }); y += 22;
+  }
   // Salik and traffic fines with every part of the charge, exactly as stored by Traffic (Salik: trip + AED 1 admin
   // per trip + 5% VAT on both; fines: fine + RTA fee + admin 10% of (fine + RTA fee) + 5% VAT on the admin fee)
   const A = o.account, sum = (l, k) => l.reduce((t, r) => t + Number(r[k] || 0), 0);
@@ -511,8 +540,9 @@ function settlementPdf(J, a, o = {}) {
   const closing = invs.find(i => i.kind === 'closing' && i.status === 'issued');
   if (closing) table('Closing charges', ['Charge', 'Calculation', 'Amount (AED)'], (closing.lines || []).map(l => [l.label, l.detail || '', money(l.amount)]), [110, 330, 91]);
   if (o.pay && o.pay.url) { if (y > 760) { doc.addPage(); y = 40; } T('Pay securely online:', L, y, { size: 8, bold: true }); doc.setTextColor(31, 95, 191); doc.textWithLink(String(o.pay.url).slice(0, 90), L + 92, y, { url: o.pay.url }); doc.setTextColor(0, 0, 0); y += 16; }
-  const pays = (a.payments || []).filter(p => p.status !== 'deleted');
-  table('Payments', ['Receipt', 'Date', 'Method', 'Status', 'Amount (AED)'], pays.map(p => [p.receipt_no || '-', d8(p.paid_at), `${payText(p)} · ${p.kind.replace('_', ' ')}`, p.status, money(p.amount)]), [90, 80, 170, 80, 111]);
+  const other = allPays.filter(p => !p.invoice_id);
+  if (other.length) table('Other payments — deposit, Salik / fines, on account', ['Receipt', 'Date', 'Method', 'For', 'Amount (AED)'],
+    other.map(p => [p.receipt_no || '-', d8(p.paid_at), `${payText(p)}${p.status !== 'posted' ? ' · ' + p.status : ''}`, ({ deposit: 'Security deposit', deposit_refund: 'Deposit refund', salik: 'Salik / parking / DARB', fine: 'Traffic fine', rent: 'On account' })[p.kind] || p.kind.replace('_', ' '), money(p.amount)]), [92, 66, 182, 110, 81]);
   const inv = G ? G.total : Number(a.invoiced || 0), paid = G ? G.paid : Number(a.paid || 0), bal = inv - paid;
   if (y > 740) { doc.addPage(); y = 40; }
   doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(320, y, R, y); y += 14;

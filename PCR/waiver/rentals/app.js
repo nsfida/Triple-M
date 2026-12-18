@@ -18,6 +18,7 @@ const parseTs = s => s ? new Date(String(s).replace(' ', 'T').slice(0, 16)) : nu
 const addDays = (s, n) => { const d = parseTs(s); d.setDate(d.getDate() + n); return localIso(d); };
 const dmyhm = s => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : ''; };
 const dmy = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+const titleCase = s => String(s || '').toLowerCase().replace(/(^|[\s'-])\S/g, m => m.toUpperCase());
 const when = s => new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const hoursBetween = (a, b) => (parseTs(b) - parseTs(a)) / 3600000;
 const today = () => localIso(new Date()).slice(0, 10);
@@ -69,6 +70,8 @@ async function route(force) {
   if (v === 'reservations' && !can('ra.reservations')) v = 'agreements';
   if (['dashboard', 'calendar'].includes(v) && !can('ra.agreements')) v = 'reservations';
   if (v === 'payments' && !can('ra.payments')) v = 'agreements';
+  // v103: #/payments/<id> — one customer payment (home page notifications)
+  if (v === 'payments' && Number(parts[1])) { S.piFocus = Number(parts[1]); history.replaceState(null, '', '#/payments'); }
   if (v === 'agreements' && parts[1] === 'renewals') { history.replaceState(null, '', '#/renewals'); v = 'renewals'; }   // the old "Upcoming renewals" list
   if (v === 'renewals' && !can('ra.agreements')) v = 'reservations';
   if (!['agreements', 'reservations', 'settings', 'dashboard', 'calendar', 'payments', 'renewals'].includes(v)) v = 'agreements';
@@ -316,7 +319,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=102', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=103', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -790,7 +793,10 @@ function ledgerPanel(x, kind, opts = {}) {
     return `<details class="ra-lh" ${opts.open && opts.open.includes(k) ? 'open' : ''} data-lh="${k}"><summary><b>${k === 'vat' ? 'VAT 5%' : esc(headName(k, h.name))}</b><small>charged ${money(h.charged)} · paid ${money(h.paid)}</small><span class="spacer"></span><b class="${h.balance > 0.005 ? 'ra-due' : 'ra-okc'}">Balance ${money(h.balance)}</b></summary><div class="ra-lbody">
       <table class="ra-lt"><thead><tr><th>Charge</th><th class="r">Amount</th>${noVat ? '' : '<th class="r">VAT</th>'}<th class="r">Paid</th><th class="r">Balance</th></tr></thead><tbody>
       ${h.rows.map(r => `<tr><td>${esc(r.label)}<small>${r.inv ? esc(r.inv.invoice_no) + ' · ' : ''}${esc(r.detail || '')}${r.item ? ` · ${esc(r.item.status)}${r.outside ? ' (settled in Traffic)' : ''}` : ''}</small></td><td class="r">${money(r.net)}</td>${noVat ? '' : `<td class="r">${money(r.vat)}</td>`}<td class="r">${money(r.paid)}</td><td class="r"><b>${money(r.net - r.paid)}</b></td></tr>`).join('') || `<tr><td colspan="5" class="muted">Nothing charged.</td></tr>`}</tbody></table>
-      ${sub('Invoices', invs.map(invRow).join(''))}${sub('Payments', ps.map(payRow).join(''))}</div></details>`;
+      ${k === 'salik' || k === 'fines' ? `${sub('Invoices', invs.map(invRow).join(''))}${sub('Payments', ps.map(payRow).join(''))}`
+        // v103: each invoice with the receipts paid against it, right under it
+        : sub('Invoices &amp; payments', invs.map(i => { const ip = ps.filter(p => p.invoice_id === i.id);
+            return `<div class="ra-invgrp">${invRow(i)}${ip.length ? `<div class="ra-invpays">${ip.map(payRow).join('')}</div>` : (i.status === 'issued' && Number(i.total) > 0.005 ? '<div class="ra-invpays ra-invnone"><small>No payment yet</small></div>' : '')}</div>`; }).join(''))}</div></details>`;
   });
   const depPays = pays.filter(p => p.kind === 'deposit' || p.kind === 'deposit_refund'), advPays = pays.filter(p => p.kind === 'rent' && !p.invoice_id);
   if (depPays.length || Number(x.deposit)) sections.push(`<details class="ra-lh" data-lh="deposit"><summary><b>Security deposit</b><small>agreed ${money(x.deposit)} · received ${money(depPays.filter(p => p.kind === 'deposit' && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0))}</small><span class="spacer"></span><b>Held ${money(L.deposit)}</b></summary><div class="ra-lbody">${kind === 'agreement' && canPay && L.deposit > 0.005 ? `<div class="ra-depbar"><button class="btn btn-xs" data-lg="deprefund">${icon('out')}Refund deposit</button>${L.balance > 0.005 ? `<button class="btn btn-xs" data-lg="depapply">${icon('swap')}Deduct outstanding (AED ${money(Math.min(L.balance, L.deposit))})</button>` : ''}<button class="btn btn-xs" data-lg="depkeep">Keep for the next rental</button><small class="muted">Held AED ${money(L.deposit)}${L.balance > 0.005 ? ` · open on the rental AED ${money(L.balance)}` : ''}</small></div>` : ''}${kind === 'agreement' && edit && ['open', 'closed'].includes(x.status) && !hasWaiver(x) ? `<div class="ra-depbar"><button class="btn btn-xs" data-lg="depmode">Change to deposit waiver</button><small class="muted">when the customer took a deposit waiver instead of a deposit</small></div>` : ''}${sub('Payments', depPays.map(payRow).join('')) || '<p class="muted">No deposit received yet.</p>'}</div></details>`);
@@ -993,11 +999,13 @@ async function receiveDialog(x, kind, after) {
   const L = ledgerOf(x, kind), me = (S.me && (S.me.full_name || S.me.username)) || '';
   const rows = [];
   L.invs.filter(i => i.status === 'issued').forEach(i => { const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal > 0.005) { const hs = [...new Set((i.lines || []).map(l => headName(lineHead(l, i))))]; rows.push({ g: 'inv', kind: 'rent', invoice_id: i.id, renewal_id: i.renewal_id || null, head: Number(i.total) < 0 ? 'Credit note' : hs.join(' + ') || 'Invoice', desc: `${i.period_from ? `${dmy(i.period_from)} – ${dmy(i.period_to)} · ` : ''}${(i.lines || []).map(l => l.label).slice(0, 2).join(', ')}`, doc: i.invoice_no, bal }); } });
-  L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ g: r.ik === 'fine' ? 'fine' : svcOfRef(r.item.ref), kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : SVC_WORD[svcOfRef(r.item.ref)], desc: `${r.label} · ${r.detail}`, doc: r.item.ref || '', bal }); });
+  L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ g: r.ik === 'fine' ? 'fine' : svcOfRef(r.item.ref), kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : SVC_WORD[svcOfRef(r.item.ref)], desc: `${r.label} · ${r.detail}`, doc: r.item.ref || '', bal,
+      at: r.item.at || '', place: r.ik === 'fine' ? (r.item.offense || r.label) : (r.item.gate || r.label) }); });
   rows.push({ g: 'other', kind: 'deposit', head: 'Security deposit', desc: 'Deposit received', doc: '', bal: null });
   if (kind === 'agreement' && L.deposit > 0.005) rows.push({ g: 'other', kind: 'deposit_refund', head: 'Deposit refund', desc: `Refund of the deposit held (AED ${money(L.deposit)}) — money going out`, doc: '', bal: L.deposit });
   rows.push({ g: 'other', kind: 'advance', head: 'Advance / on account', desc: 'Not for a specific invoice yet', doc: '', bal: null });
   const GROUPS = [['inv', 'Invoices'], ['salik', 'Salik trips'], ['parking', 'Parking'], ['darb', 'DARB trips (Abu Dhabi)'], ['fine', 'Traffic fines'], ['other', 'Deposit & advance']];
+  const ITEM_GROUPS = ['salik', 'parking', 'darb', 'fine'];
   const parts = [{ method: 'card', amount: '', auto: true }];
   const partHtml = (p, k) => `<div class="ra-part" data-part="${k}">
       <label class="field"><span>${parts.length > 1 ? `Method ${k + 1}` : 'Payment method'}</span><select class="select" data-pm="${k}">${PAY_METHODS.map(([v, l]) => `<option value="${v}" ${p.method === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -1024,6 +1032,13 @@ async function receiveDialog(x, kind, after) {
         <div class="ra-pay-top"><label class="field"><span>Date</span><input class="input" type="date" name="paid_at" value="${today()}"></label><label class="field grow"><span>Notes</span><input class="input" name="note" placeholder="optional"></label></div>
         <div class="ra-rt-wrap"><table class="ra-rt"><thead><tr><th class="cb"></th><th>Payment head</th><th>Description</th><th>Invoice / ref.</th><th class="r">Balance</th><th class="r">Amount</th><th class="r">Final balance</th></tr></thead>
           ${GROUPS.map(([g, label]) => { const gr = rows.map((r, i) => [r, i]).filter(([r]) => r.g === g); if (!gr.length) return ''; const tick = gr.filter(([r]) => r.bal && r.kind !== 'deposit_refund');
+            // v103: Salik / parking / DARB / fines — one line per group: "Choose trips", the amount follows the trips chosen
+            if (ITEM_GROUPS.includes(g)) return `<tbody data-grp="${g}" class="ra-rt-items"><tr class="ra-rt-g ra-rt-one"><td class="cb"><input type="checkbox" data-gall="${g}" title="All ${esc(label.toLowerCase())}"></td>
+                <td><b>${label}</b><small class="muted ra-rt-cnt">${gr.length} open</small></td><td><small data-gsel="${g}" class="muted">None chosen</small></td>
+                <td><button type="button" class="btn btn-xs" data-choose="${g}">${icon('check')}Choose ${g === 'fine' ? 'fines' : 'trips'}</button></td>
+                <td class="r">${money(gr.reduce((t, [r]) => t + r.bal, 0))}</td><td class="r"><input class="input input-sm mono ra-ro" readonly tabindex="-1" data-gamt="${g}" placeholder="0.00" title="The total of the ${g === 'fine' ? 'fines' : 'trips'} chosen"></td>
+                <td class="r" data-gfin="${g}">${money(gr.reduce((t, [r]) => t + r.bal, 0))}</td></tr>
+              ${gr.map(([r, i]) => `<tr data-row="${i}" hidden><td class="cb"><input type="checkbox" data-rc="${i}"></td><td></td><td></td><td></td><td></td><td><input type="number" data-ra="${i}" readonly></td><td data-rf="${i}"></td></tr>`).join('')}</tbody>`;
             return `<tbody data-grp="${g}"><tr class="ra-rt-g"><td class="cb">${tick.length ? `<input type="checkbox" data-gall="${g}" title="Tick all">` : ''}</td><td colspan="3"><b>${label}</b>${tick.length ? ` <small class="muted">${tick.length} open · AED ${money(tick.reduce((t, [r]) => t + r.bal, 0))}</small>` : ''}</td><td colspan="3" class="r">${tick.length > 1 ? `<button type="button" class="btn btn-xs ghost" data-gall-btn="${g}">Pay all ${label.toLowerCase()}</button>` : ''}</td></tr>
               ${gr.map(([r, i]) => `<tr data-row="${i}"><td class="cb">${r.bal != null && r.kind !== 'deposit_refund' ? `<input type="checkbox" data-rc="${i}">` : ''}</td><td><b>${esc(r.head)}</b></td><td><small>${esc(r.desc)}</small></td><td class="mono">${esc(r.doc)}</td><td class="r">${r.bal != null ? money(r.bal) : '—'}</td>
                 <td class="r"><input class="input input-sm mono" type="number" step="0.01" min="0" ${r.bal != null && r.kind !== 'deposit_refund' ? `max="${r.bal}"` : ''} data-ra="${i}" placeholder="0.00"></td><td class="r" data-rf="${i}">${r.bal != null ? money(r.bal) : '—'}</td></tr>`).join('')}</tbody>`; }).join('')}
@@ -1043,6 +1058,11 @@ async function receiveDialog(x, kind, after) {
         const sum = () => {
           let t = 0; rows.forEach((r, i) => { const v = Number($(`[data-ra="${i}"]`, m).value || 0); t += r.kind === 'deposit_refund' ? 0 : v; if (r.bal != null) $(`[data-rf="${i}"]`, m).textContent = money(r.bal - v); const cb = $(`[data-rc="${i}"]`, m); if (cb) cb.checked = v > 0.005; });
           GROUPS.forEach(([g]) => { const ga = $(`[data-gall="${g}"]`, m); if (!ga) return; const cbs = $$(`[data-grp="${g}"] [data-rc]`, m); ga.checked = cbs.length && cbs.every(c => c.checked); ga.indeterminate = !ga.checked && cbs.some(c => c.checked); });
+          ITEM_GROUPS.forEach(g => { const amt = $(`[data-gamt="${g}"]`, m); if (!amt) return;
+            const its = rows.map((r, i) => [r, i]).filter(([r]) => r.g === g), on = its.filter(([, i]) => Number($(`[data-ra="${i}"]`, m).value || 0) > 0.005);
+            const tot = r2(on.reduce((t2, [, i]) => t2 + Number($(`[data-ra="${i}"]`, m).value || 0), 0)), open = r2(its.reduce((t2, [r]) => t2 + r.bal, 0));
+            amt.value = tot ? tot.toFixed(2) : ''; $(`[data-gfin="${g}"]`, m).textContent = money(open - tot);
+            $(`[data-gsel="${g}"]`, m).innerHTML = on.length ? `<b>${on.length}</b> of ${its.length} chosen` : 'None chosen'; });
           $('[data-rtot]', m).textContent = money(t);
           // one method: its amount follows the total; several: the last one takes what is left
           if (parts.length === 1 && parts[0].auto) { parts[0].amount = t ? r2(t).toFixed(2) : ''; const pa = $('[data-pa="0"]', m); if (pa) pa.value = parts[0].amount; }
@@ -1050,6 +1070,49 @@ async function receiveDialog(x, kind, after) {
           status();
         };
         const setRow = (i, on) => { const r = rows[i]; $(`[data-ra="${i}"]`, m).value = on && r.bal ? r.bal.toFixed(2) : ''; };
+        // v103: choose the trips / fines that are paid (e.g. the ones in the bill sent to the customer) — the amount follows
+        let billed = null;
+        const chooseItems = async g => {
+          const its = rows.map((r, i) => [r, i]).filter(([r]) => r.g === g);
+          if (!billed && kind === 'agreement') billed = await API.call('ra_items_billed', { p_id: x.id }).catch(() => ({ salik: [], fines: [] }));
+          const bi = new Map([...((billed || {}).salik || []).map(b2 => ['salik:' + b2.id, b2]), ...((billed || {}).fines || []).map(b2 => ['fine:' + b2.id, b2])]);
+          const info = ([r]) => bi.get((r.kind === 'fine' ? 'fine:' : 'salik:') + r.item_id) || {};
+          const picked = new Set(its.filter(([, i]) => Number($(`[data-ra="${i}"]`, m).value || 0) > 0.005).map(([, i]) => i));
+          const bills = {}; its.forEach(it => { const e2 = info(it).emailed_at; if (e2) { const d = String(e2).slice(0, 10); (bills[d] = bills[d] || []).push(it[1]); } });
+          const word = g === 'fine' ? 'fines' : 'trips', lbl = (GROUPS.find(z => z[0] === g) || [])[1] || word;
+          // a sheet over the payment dialog (one modal at a time): Cancel / Use these brings the dialog back
+          const out = await new Promise(res => {
+            const sh = document.createElement('div'); sh.className = 'ra-ch-sheet'; sh.setAttribute('role', 'dialog');
+            sh.innerHTML = `<div class="ra-ch-card"><div class="ra-ch-h"><div><h4>Choose the ${esc(g === 'fine' ? 'traffic fines' : lbl.replace(/^(Parking)$/, 'parking fees'))} paid</h4><small>${its.length} open · tick the ${word} the customer is paying — the amount follows</small></div>
+                <button type="button" class="icon-btn sm ghost" data-chx title="Back">${icon('x')}</button></div>
+              <div class="ra-ch-quick"><button type="button" class="btn btn-xs" data-q="all">All ${its.length}</button><button type="button" class="btn btn-xs" data-q="none">None</button>
+                ${Object.keys(bills).sort().reverse().map(d => `<button type="button" class="btn btn-xs ra-ch-bill" data-q="bill:${d}">${icon('mail')}In the bill sent ${dmy(d)} <b>${bills[d].length}</b></button>`).join('')}
+                <label class="ra-ch-upto">Up to <input class="input input-sm" type="date" data-upto></label></div>
+              <div class="ra-ch-list"><table class="ra-rt"><thead><tr><th class="cb"><input type="checkbox" data-chall></th><th>Date &amp; time</th><th>${g === 'fine' ? 'Ticket / offence' : 'Gate / place'}</th><th>Ref.</th><th>Billed</th><th class="r">Open</th></tr></thead><tbody>
+                ${its.map(([r, i]) => { const b2 = info([r]); return `<tr data-chr="${i}"><td class="cb"><input type="checkbox" data-ch="${i}" ${picked.has(i) ? 'checked' : ''}></td><td class="nowrap">${dmyhm(r.at || '')}</td><td><small>${esc(r.place || r.desc)}</small></td><td class="mono"><small>${esc(r.doc)}</small></td>
+                  <td>${b2.emailed_at ? `<span class="chip sm t-indigo plain">${dmy(b2.emailed_at)}</span>` : '<small class="muted">—</small>'}</td><td class="r">${money(r.bal)}</td></tr>`; }).join('')}</tbody></table></div>
+              <div class="ra-ch-f"><span class="ra-ch-tot" data-cht></span><span class="spacer"></span><button type="button" class="btn" data-chx>Cancel</button><button type="button" class="btn btn-primary" data-chok>Use these ${word}</button></div></div>`;
+            m.appendChild(sh);
+            const cbs = () => $$('[data-ch]', sh);
+            const paint = () => { const on = cbs().filter(c => c.checked); const t2 = r2(on.reduce((t3, c) => t3 + rows[+c.dataset.ch].bal, 0));
+              $('[data-cht]', sh).innerHTML = `<b>${on.length}</b> ${word} · AED <b>${money(t2)}</b>`; const all = $('[data-chall]', sh); all.checked = on.length === cbs().length; all.indeterminate = on.length > 0 && !all.checked;
+              $$('[data-chr]', sh).forEach(tr => tr.classList.toggle('on', $('[data-ch]', tr).checked)); };
+            const finish = v => { sh.remove(); document.removeEventListener('keydown', esc2, true); res(v); };
+            const esc2 = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); finish(null); } };
+            document.addEventListener('keydown', esc2, true);
+            sh.addEventListener('change', e => { e.stopPropagation(); if (e.target.dataset.chall != null) cbs().forEach(c => { c.checked = e.target.checked; });
+              if (e.target.dataset.upto != null && e.target.value) cbs().forEach(c => { c.checked = String(rows[+c.dataset.ch].at || '').slice(0, 10) <= e.target.value; });
+              paint(); });
+            sh.addEventListener('input', e => e.stopPropagation());
+            sh.addEventListener('click', e => { e.stopPropagation(); const q2 = e.target.closest('[data-q]'); if (q2) { const v2 = q2.dataset.q;
+                cbs().forEach(c => { c.checked = v2 === 'all' ? true : v2 === 'none' ? false : (bills[v2.slice(5)] || []).includes(+c.dataset.ch); }); paint(); return; }
+              if (e.target.closest('[data-chx]')) return finish(null);
+              if (e.target.closest('[data-chok]')) return finish(new Set(cbs().filter(c => c.checked).map(c => +c.dataset.ch)));
+              const tr = e.target.closest('[data-chr]'); if (tr && !e.target.closest('input')) { const c = $('[data-ch]', tr); c.checked = !c.checked; paint(); } });
+            paint(); setTimeout(() => { const f = $('[data-chok]', sh); if (f) f.focus(); }, 40);
+          });
+          if (out) { its.forEach(([, i]) => setRow(i, out.has(i))); sum(); }
+        };
         paintParts();
         m.addEventListener('input', e => { const t = e.target;
           if (t.dataset.ra != null) sum();
@@ -1061,6 +1124,7 @@ async function receiveDialog(x, kind, after) {
           if (t.dataset.pm != null) { parts[+t.dataset.pm].method = t.value; paintParts(); }
           if (t.dataset.pf) { const [k, f] = t.dataset.pf.split(':'); parts[+k][f] = t.value; } });
         m.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+          if (b.dataset.choose) { chooseItems(b.dataset.choose); return; }
           if (b.dataset.gallBtn) { $$(`[data-grp="${b.dataset.gallBtn}"] [data-rc]`, m).forEach(c => setRow(+c.dataset.rc, true)); sum(); }
           if (b.dataset.payall != null) { rows.forEach((r, i) => { if (r.bal && r.kind !== 'deposit_refund') setRow(i, true); }); sum(); }
           if (b.dataset.padd != null) { if (parts.length >= 4) return Toast.warn('At most 4 methods.'); parts.forEach(p => { p.auto = false; }); parts.push({ method: parts[0].method === 'cash' ? 'card' : 'cash', amount: '', auto: true }); paintParts(); sum(); }
@@ -1457,6 +1521,60 @@ async function vehSearch(args, skipRes) {
   if (vsFor) { try { return await API.call('ra_vehicle_search_for', Object.assign({ p_skip_res: skipRes || null }, args)); } catch (e) { if (!/could not find|does not exist|schema cache/i.test(e.message)) throw e; vsFor = false; } }
   return API.call('ra_vehicle_search', args);
 }
+/* ---------- v103: a car booked on another reservation: "Choose here" / "Another car there" ---------- */
+// only when every booking in the way is a reservation (a car out on rent can not be swapped) and the car is Available
+const swapBlocks = v => (v.conflicts || []).filter(c => c.block);
+const swappable = v => v && !v.selectable && v.status === 'available' && can('ra.reservations', 'edit') && swapBlocks(v).length > 0 && swapBlocks(v).every(c => c.kind === 'reservation');
+function swapRow(v) {
+  if (!swappable(v)) return '';
+  const b = swapBlocks(v);
+  return `<div class="ra-swap"><span class="ra-swap-t">${icon('calendar')}${b.map(c => `<b>${esc(c.no)}</b> ${esc(titleCase(c.customer || ''))} · ${dmyhm(c.from)} – ${dmyhm(c.to)}`).join('<br>')}</span>
+    <button type="button" class="btn btn-xs btn-primary" data-swap-here="${v.id}" title="Use this car here — ${b.length > 1 ? 'those reservations get' : 'that reservation gets'} another free car">Choose here</button>
+    <button type="button" class="btn btn-xs" data-swap-there="${v.id}" title="Pick the car for ${esc(b.map(c => c.no).join(', '))}">Another car there</button></div>`;
+}
+const carName = c => [c.make, c.model, c.model_year].filter(Boolean).join(' ');
+// a free car for one reservation, picked from a list (null when closed)
+function pickFreeCar(c, take) {
+  return new Promise(resolve => {
+    let done = false, seq = 0;
+    Modal.open({ title: `Another car for ${esc(c.no)}`, sub: `${esc(titleCase(c.customer || ''))} · ${dmyhm(c.from)} – ${dmyhm(c.to)} · cars free for these dates`,
+      body: `<div class="ra-search">${icon('search')}<input id="swQ" type="search" placeholder="Plate, make or model…" autocomplete="off"></div><div class="ra-pick ra-swap-list" id="swList">${Skel.lines([34, 34, 34, 34])}</div>`,
+      foot: '<button class="btn" data-close>Cancel</button>',
+      onOpen: m => {
+        const load = async () => { const my = ++seq; const r = await API.call('ra_res_free_vehicles', { p_res: c.id, p_q: $('#swQ', m).value.trim() }).catch(e => ({ err: e.message })); if (my !== seq) return;
+          const box = $('#swList', m); if (r.err) { box.innerHTML = `<div class="ra-err">${esc(r.err)}</div>`; return; }
+          box._l = r.vehicles; box.innerHTML = r.vehicles.map(x => `<button type="button" class="ra-item" data-sw="${x.id}"><span class="ra-plate">${esc(x.plate)}</span><span><b>${esc(carName(x))}</b><small>${esc([x.color, x.body_type].filter(Boolean).join(' · '))}</small></span>${x.rank === 0 ? '<span class="chip t-green">same model</span>' : ''}</button>`).join('')
+            || '<div class="ra-empty">No free car for these dates.</div>'; };
+        let tm; $('#swQ', m).oninput = () => { clearTimeout(tm); tm = setTimeout(load, 250); }; load();
+        $('#swList', m).onclick = e => { const b = e.target.closest('[data-sw]'); if (!b) return; done = true; const car = $('#swList', m)._l.find(x => String(x.id) === b.dataset.sw); Modal.close(); resolve(car); };
+        setTimeout(() => $('#swQ', m).focus(), 50);
+      } });
+    const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(null); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
+  });
+}
+// gives the reservation(s) in the way another car; true when the car is free for this reservation now
+async function swapCar(v, mode) {
+  const blocks = swapBlocks(v), plan = [];
+  try {
+    for (const c of blocks) {
+      let car;
+      if (mode === 'pick') { car = await pickFreeCar(c, v); if (!car) return false; }
+      else { const r = await API.call('ra_res_free_vehicles', { p_res: c.id, p_q: '' }); car = r.vehicles[0];
+        if (!car) { Toast.err(`No other car is free for ${c.no}`, `${dmyhm(c.from)} – ${dmyhm(c.to)} — choose another car here.`); return false; } }
+      plan.push({ c, car });
+    }
+    const ok = await Modal.confirm(`Use ${esc(v.plate)} here?`, `<div class="ra-swap-plan">${plan.map(({ c, car }) => `<div><b>${esc(c.no)}</b> ${esc(titleCase(c.customer || ''))}<small>${dmyhm(c.from)} – ${dmyhm(c.to)}</small>
+        <span class="ra-swap-arrow"><span class="ra-plate">${esc(v.plate)}</span> → <span class="ra-plate">${esc(car.plate)}</span> ${esc(carName(car))}</span></div>`).join('')}</div>
+        <p class="muted" style="margin:10px 0 0">The agreed rate of ${plan.length > 1 ? 'those reservations' : 'that reservation'} stays the same; its history shows the change.</p>`, plan.length > 1 ? 'Change the cars' : 'Change the car');
+    if (!ok) return false;
+    for (const { c, car } of plan) {
+      const r = await API.call('ra_res_move_vehicle', { p_res: c.id, p_vehicle: car.id });
+      Toast.ok(`${r.res_no} now has ${r.new_plate}`, `${titleCase(r.customer || '')} · ${r.old_plate} is free for this reservation`);
+    }
+    S.res = null; S.resAll = null;   // lists reload with the new cars
+    return true;
+  } catch (e) { Toast.err('The car was not changed', e.message); return false; }
+}
 async function resForm(id, preset = {}) {
   let r = id ? await API.call('ra_get', { p_kind: 'reservation', p_id: id }) : null;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
@@ -1646,7 +1764,7 @@ async function resForm(id, preset = {}) {
     const list = await vehSearch({ p_q: text, p_open: F.open_at || null, p_close: F.close_at || null }, id);
     if (seq !== vehSeq || !q('#raVehList')) return;
     box.innerHTML = list.map(v => `<button type="button" class="ra-item ${v.selectable ? '' : 'busy'}" data-veh="${v.id}" ${v.selectable ? '' : 'aria-disabled="true"'}><span class="ra-plate">${esc(v.plate)}</span><span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b><small>${esc([v.color, v.fleet_no ? 'fleet ' + v.fleet_no : ''].filter(Boolean).join(' · '))}${v.rate_daily ? ` · day ${money(v.rate_daily)}` : ''}${v.rate_monthly ? ` · month ${money(v.rate_monthly)}` : ''}</small>${v.reason ? `<small class="ra-why">${esc(v.reason)}</small>` : ''}</span>
-      ${vehStatusChip(v.status)}${v.selectable ? '<span class="chip t-green">free for these dates</span>' : v.status === 'available' ? '<span class="chip t-rose">booked</span>' : ''}</button>`).join('')
+      ${vehStatusChip(v.status)}${v.selectable ? '<span class="chip t-green">free for these dates</span>' : v.status === 'available' ? '<span class="chip t-rose">booked</span>' : ''}</button>${swapRow(v)}`).join('')
       || `<div class="ra-empty">No vehicle with “${esc(text)}” in the plate. Sold, stolen, written-off and inactive vehicles are not listed.</div>`;
     box._list = list;
   }
@@ -1687,16 +1805,27 @@ async function resForm(id, preset = {}) {
       if (parts.length) Toast.show(`${c.name} has customer credit`, 'info', parts.join(' · '), 9000);
     }).catch(() => {});
   }
+  async function useVehicle(v) {
+    if ((F.kmTouched || F.fuelTouched) && F.vehicle && !(await Modal.confirm('Replace the opening mileage and fuel?', `The opening readings entered for ${esc(F.vehicle.plate)} are replaced by the last readings of ${esc(v.plate)}.`, 'Replace'))) return;
+    const hadVehicle = !!F.vehicle;
+    F.vehicle = v; F.vehicleBad = ''; if (!F.depTouched) F.deposit = null; F.km_out = null; F.kmTouched = false; F.fuelTouched = false; if (hadVehicle && !(F.polSaved)) F.pol = null; q('#raVehQ').value = ''; syncRate(); paintSel();
+  }
   dr.addEventListener('click', async e => {
     const t = e.target.closest('button'); if (!t) return;
     try {
       if (t.dataset.len) { F.close_at = addDays(F.open_at, Number(t.dataset.len)); nm('close_date').value = F.close_at.slice(0, 10); syncRate(); summary(); loadVehicles(); recheckVehicle(); }
+      else if (t.dataset.swapHere || t.dataset.swapThere) {
+        // v103: the car is booked on another reservation → take it here, that reservation gets another free car
+        const v = q('#raVehList')._list.find(x => String(x.id) === (t.dataset.swapHere || t.dataset.swapThere));
+        if (v && await swapCar(v, t.dataset.swapThere ? 'pick' : 'auto')) {
+          const [fresh] = await vehSearch({ p_id: v.id, p_open: F.open_at || null, p_close: F.close_at || null }, id);
+          if (fresh && fresh.selectable) await useVehicle(fresh); else { Toast.warn(`${v.plate} is still not free`, fresh ? fresh.reason : ''); loadVehicles(); }
+        }
+      }
       else if (t.dataset.veh) {
         const v = q('#raVehList')._list.find(x => String(x.id) === t.dataset.veh);
-        if (!v.selectable) return Toast.warn(`${v.plate} can not be reserved`, v.reason || 'Only Available vehicles free for these dates can be chosen.');
-        if ((F.kmTouched || F.fuelTouched) && F.vehicle && !(await Modal.confirm('Replace the opening mileage and fuel?', `The opening readings entered for ${esc(F.vehicle.plate)} are replaced by the last readings of ${esc(v.plate)}.`, 'Replace'))) return;
-        const hadVehicle = !!F.vehicle;
-        F.vehicle = v; F.vehicleBad = ''; if (!F.depTouched) F.deposit = null; F.km_out = null; F.kmTouched = false; F.fuelTouched = false; if (hadVehicle && !(F.polSaved)) F.pol = null; q('#raVehQ').value = ''; syncRate(); paintSel();
+        if (!v.selectable) return Toast.warn(`${v.plate} can not be reserved`, swappable(v) ? 'Booked on another reservation — use “Choose here” to take it.' : v.reason || 'Only Available vehicles free for these dates can be chosen.');
+        await useVehicle(v);
       }
       else if (t.dataset.keepveh) { const [v] = await vehSearch({ p_id: r.vehicle.id, p_open: F.open_at || null, p_close: F.close_at || null }, id); F.vehicle = v || r.vehicle; F.vehicleBad = ''; F.km_out = r.km_out; F.fuel_out = r.fuel_out; F.kmTouched = true; F.fuelTouched = true; if (!F.depTouched) F.deposit = r.deposit; q('#raVehQ').value = ''; syncRate(); paintSel(); recheckVehicle(); }
       else if (t.dataset.cust) await pickCustomer(t.dataset.cust);
@@ -1929,12 +2058,23 @@ function resMoneyPanel(r, mo, total, active) {
     <h5 class="ra-sub-h">Payments</h5>${payRows(mo.payments, active && can('ra.payments', 'edit') ? 'data-resrev' : '')}
     ${bal < -0.005 ? '<div class="ra-warnbox">Overpaid — the difference is kept on the rental and settled at closing.</div>' : ''}</div>`;
 }
+// v103: the customer in full — Emirates ID / passport / licence with numbers, issue and expiry, gender, nationality, address
+function custDocsKv(c) {
+  const today = new Date().toISOString().slice(0, 10);
+  const doc = (label, no, issue, exp, extra) => no ? `<div class="ra-doc"><b>${esc(label)}</b><span class="mono">${esc(no)}</span>${extra ? `<small>${esc(extra)}</small>` : ''}${issue ? `<small>issued ${dmy(issue)}</small>` : ''}${exp ? `<small class="${String(exp).slice(0, 10) < today ? 'ra-exp-bad' : ''}">expires ${dmy(exp)}${String(exp).slice(0, 10) < today ? ' · expired' : ''}</small>` : ''}</div>` : '';
+  const ids = [doc('Emirates ID', c.eid_no, c.eid_issue, c.eid_expiry), doc('Passport', c.passport_no, c.passport_issue, c.passport_expiry, c.passport_country)].join('');
+  const lic = [doc('UAE licence', c.dl_no, c.dl_issue, c.dl_expiry, c.dl_country && !/^(AE|UAE|United Arab Emirates)$/i.test(c.dl_country) ? c.dl_country : ''), doc('International licence', c.idl_no, c.idl_issue, c.idl_expiry, c.idl_country)].join('');
+  const g = { male: 'Male', female: 'Female' }[String(c.gender || '').toLowerCase()] || '';
+  return `<dt>ID / passport</dt><dd><div class="ra-docs">${ids || '—'}</div></dd><dt>Licence</dt><dd><div class="ra-docs">${lic || '—'}</div></dd>
+    <dt>Gender</dt><dd>${g || '<span class="muted">not set</span>'}</dd>${c.nationality ? `<dt>Nationality</dt><dd>${esc(c.nationality)}</dd>` : ''}${c.dob ? `<dt>Date of birth</dt><dd>${dmy(c.dob)}</dd>` : ''}
+    <dt>Address</dt><dd>${c.address ? esc(c.address) : '<span class="muted">not set</span>'}</dd>`;
+}
 function partyPanel(x, live) {
   const c = x.customer || {}, wa = waNumber(c), mail = c.email || (x.company && x.company.email) || '';
   const contact = live ? [wa ? `<button type="button" class="ra-contact" data-a="wa-cust" title="WhatsApp message">${icon('whatsapp')}+${esc(wa)}</button>` : '', mail ? `<button type="button" class="ra-contact" data-a="mail-cust" title="E-mail (company layout)">${icon('mail')}${esc(mail)}</button>` : ''].filter(Boolean).join(' ')
     : esc([c.mobile ? '+' + c.mobile : '', c.email].filter(Boolean).join(' · '));
   return `<div class="panel"><h4>${icon('people')}Customer${x.company ? ' &amp; company' : ''}${live ? '<span class="spacer"></span><button type="button" class="btn btn-xs ghost" data-a="cust-history">Rental history</button>' : ''}</h4><dl class="kv"><dt>Customer</dt><dd><a href="../customers/#/customer/${x.customer_id}" target="_blank" rel="noopener">${esc(c.name)} ↗</a></dd>
-    <dt>Contact</dt><dd>${contact || '—'}</dd><dt>ID</dt><dd>${esc(c.eid_no || c.passport_no || '—')}</dd><dt>Licence</dt><dd>${esc(c.dl_no || c.idl_no || '—')}${c.dl_expiry ? ' · exp. ' + dmy(c.dl_expiry) : ''}</dd>
+    <dt>Contact</dt><dd>${contact || '—'}</dd>${custDocsKv(c)}
     ${x.company ? `<dt>Company</dt><dd>${esc(x.company.name)}${x.company.trn ? ' · TRN ' + esc(x.company.trn) : ''}</dd>` : ''}
     <dt>Additional drivers</dt><dd>${(x.drivers || []).map(d => esc(d.name) + (d.dl_no ? ` <small class="muted">(${esc(d.dl_no)})</small>` : '')).join('<br>') || 'None'}</dd></dl>${live ? '<div data-custhist hidden></div>' : ''}</div>`;
 }
@@ -2284,6 +2424,7 @@ async function renderPayIn(el) {
   const st = S.piSt || 'new';
   let list = []; try { list = await API.call('ra_pay_inbox', { p_status: st }); } catch (e) { el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(e.message)}</p></div>`; return; }
   payCount();
+  if (S.piFocus && !list.some(x => x.id === S.piFocus) && st !== 'all') { S.piSt = 'all'; return renderPayIn(el); }
   const canEditPay = can('ra.payments', 'edit');
   el.innerHTML = `<div class="notice">${icon('shield')}<span>What customers sent through their <b>secure payment page</b> (the Pay button in rental e-mails). Card numbers are stored encrypted and shown only to users who may edit payments — every view is logged with its reason. They are erased 30 days after the rental closes, or when you choose <b>Erase card number</b>. A CVV / PIN is never asked for.</span></div>
     <div class="filter-chips mt">${[['new', 'To check'], ['done', 'Done'], ['rejected', 'Rejected'], ['all', 'All']].map(([k, l]) => `<a class="fchip ${st === k ? 'active' : ''}" data-pist="${k}">${l}</a>`).join('')}</div>
@@ -2296,6 +2437,7 @@ async function renderPayIn(el) {
       ${dots([x.kind === 'card' && x.has_number && canEditPay && ['Show full card number', `data-pireveal="${x.id}"`], x.kind !== 'card' && ['Open receipt', `data-pifile="${x.id}" data-mime="${esc(x.file_mime || '')}"`],
         x.status === 'new' && x.kind !== 'card' && ['Post the payment…', `data-pipost="${x.id}"`], x.status === 'new' && ['Mark done', `data-pidone="${x.id}"`], x.status === 'new' && ['Reject…', `data-pirej="${x.id}"`, true],
         x.kind === 'card' && x.has_number && canEditPay && ['Erase card number', `data-pierase="${x.id}"`, true]], 'Actions')}</div>`; }).join('') || `<div class="card empty-state"><h3>Nothing here</h3><p>${st === 'new' ? 'Nothing waiting to be checked.' : 'No items in this list.'}</p></div>`}</div>`;
+  if (S.piFocus) { const it = $(`.ra-pi[data-pi="${S.piFocus}"]`, el); S.piFocus = null; if (it) { it.classList.add('ra-focus'); setTimeout(() => it.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80); } }
   // receipt thumbnails
   list.filter(x => x.kind !== 'card' && /^image\/(jpeg|png|webp)/.test(x.file_mime || '')).forEach(async x => { try { const f = await API.call('ra_pay_file', { p_id: x.id }); const t = $(`.ra-pi-thumb[data-pifile="${x.id}"]`, el); if (t) t.style.backgroundImage = `url("${URL.createObjectURL(new Blob([await Files.bytes(f, 'b64')], { type: f.mime }))}")`; } catch (e) { /* */ } });
   el.onclick = async e => {
@@ -2612,7 +2754,7 @@ async function mailRenewals(sel) {
 }
 // which documents go with the billing e-mail (the choice is remembered on this computer)
 const BILL_ATT = [['summary', 'Billing summary', 'one line per invoice; Salik trips and traffic fines as one line each (from – to, amount, admin fee, VAT)', true, true],
-  ['renewal', 'Renewal tax invoice', 'the RI- invoice of the new period', true], ['invoices', 'Other open tax invoices', 'each open rental invoice (delivery, damage, cleaning…) as its own PDF', false],
+  ['renewal', 'Renewal tax invoice', 'the invoice of the new period', true], ['invoices', 'Other open tax invoices', 'each open rental invoice (delivery, damage, cleaning…) as its own PDF', false],
   ['salik', 'Salik trips & parking reports', 'every trip / parking with date, time, gate or location, admin fee and VAT — when there are any', true], ['fines', 'Traffic fine tickets', 'each fine ticket with the charge — when there are fines', true],
   ['statement', 'Statement of account', 'the full ledger of the rental', false], ['agreement', 'Rental agreement (renewal)', 'the agreement with the new period', true]];
 function billingAttachDialog(n) {
@@ -2807,18 +2949,22 @@ async function resLinkDialog(x, defAmt, after) {
 async function correctForm(a) {
   const F = { drivers: (a.drivers || []).map(d => ({ id: d.id, name: d.name })), company: a.company ? { id: a.company.id, name: a.company.name } : null, vehicle: null, customer: null };
   const rateOk = S.can.rates;
+  // v103: with a renewal / extension the opening date stays (its time can be corrected); the closing = end of the last renewal
+  const ren = (a.renewals || []).filter(r => r.status === 'active').sort((p, q) => String(p.from_at).localeCompare(String(q.from_at)));
+  const hasRen = ren.length > 0, lastRen = ren[ren.length - 1];
   const dr = Panel.open(Panel.head(`Correct ${esc(a.agreement_no)}`, 'Every change makes a new version; the old one is kept with the reason', '', 'edit') + `<div class="dr-body ra-form">
     <div class="panel"><h4>${icon('clock')}Dates &amp; handover</h4><div class="ra-grid3">
-      <label class="field"><span>Opening</span><input class="input" type="datetime-local" name="open_at" value="${String(a.open_at).slice(0, 16)}"></label>
-      <label class="field"><span>Closing</span><input class="input" type="datetime-local" name="close_at" value="${String(a.close_at).slice(0, 16)}" ${a.pending_renewal ? 'disabled title="A renewal is waiting for payment"' : ''}></label>
+      ${hasRen ? `<label class="field"><span>Opening — time only</span><div class="ra-dt-lock"><span class="input ra-dt-day">${dmy(a.open_at)}</span><input class="input" type="time" name="open_time" value="${String(a.open_at).slice(11, 16)}"></div><small class="muted">Renewed — the opening date stays</small></label>`
+        : `<label class="field"><span>Opening</span><input class="input" type="datetime-local" name="open_at" value="${String(a.open_at).slice(0, 16)}"></label>`}
+      <label class="field"><span>${hasRen ? 'Closing — end of the last renewal' : 'Closing'}</span><input class="input" type="datetime-local" name="close_at" value="${String(a.close_at).slice(0, 16)}" ${a.pending_renewal ? 'disabled title="A renewal is waiting for payment"' : ''}>${hasRen ? `<small class="muted">Last period from ${dmyhm(lastRen.from_at)}</small>` : ''}</label>
       <label class="field"><span>KM at handover</span><input class="input" type="number" name="km_out" value="${a.km_out ?? ''}"></label>
       <label class="field"><span>Fuel at handover</span><select class="select" name="fuel_out">${fuelOpts(a.fuel_out)}</select></label>
       ${a.status === 'closed' ? `<label class="field"><span>Returned</span><input class="input" type="datetime-local" name="returned_at" value="${String(a.returned_at || '').slice(0, 16)}"></label><label class="field"><span>KM in</span><input class="input" type="number" name="km_in" value="${a.km_in ?? ''}"></label><label class="field"><span>Fuel in</span><select class="select" name="fuel_in">${fuelOpts(a.fuel_in)}</select></label>` : ''}
     </div></div>
     <div class="panel"><h4>${icon('coins')}Agreed rate</h4><div class="ra-grid3"><label class="field"><span>Rate per</span><select class="select" name="rate_basis" ${rateOk ? '' : 'disabled'}>${['day', 'week', 'month'].map(b => `<option ${a.rate_basis === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
       <label class="field"><span>Rate (AED)</span><input class="input" type="number" step="0.01" name="rate" value="${a.rate}" ${rateOk ? '' : 'readonly'}></label>
-      <label class="ra-chk" style="align-self:end"><input type="checkbox" name="adjust">Issue an adjustment invoice for the rent difference</label></div>
-      <small class="muted">Issued invoices are never changed. Tick the box to bill (or credit) the difference of the rent.</small></div>
+      </div>
+      <div class="ra-follow">${icon('receipt')}<span><b>The invoice follows.</b> ${hasRen ? 'A new opening time updates the rental invoice; a new closing date updates the last renewal invoice.' : 'New dates or rate update the rental invoice.'} The old version is kept. If more was paid than the new total, the difference goes to the customer credit.</span></div></div>
     <div class="panel"><h4>${icon('people')}Customer, company &amp; drivers</h4>
       <div class="ra-quick"><button type="button" class="btn btn-xs" data-x="refresh">Refresh customer details from the Customers Base</button></div>
       <div class="ra-sub2"><b>Company</b></div><div id="cfComp"></div><div class="ra-search">${icon('search')}<input id="cfCompQ" type="search" placeholder="Assign / change the company…"></div><div class="ra-pick" id="cfCompList"></div>
@@ -2855,9 +3001,10 @@ async function correctForm(a) {
     if (b.dataset.x === 'refresh') { refresh = true; b.textContent = '✓ Customer details will be refreshed'; }
     if (b.id === 'cfOk') {
       const reason = nm('reason').value.trim(); if (!reason) return Toast.err('Enter the reason for the correction.');
-      const d = { reason, adjust: nm('adjust').checked, notes: nm('notes').value.trim() };
+      const d = { reason, notes: nm('notes').value.trim() };
       const put = (k, v, old) => { if (String(v ?? '') !== String(old ?? '')) d[k] = v; };
-      put('open_at', nm('open_at').value, String(a.open_at).slice(0, 16));
+      if (hasRen) { const t = nm('open_time').value; if (!/^\d{2}:\d{2}$/.test(t)) return Toast.err('Enter the opening time.'); put('open_at', String(a.open_at).slice(0, 10) + 'T' + t, String(a.open_at).slice(0, 16)); }
+      else put('open_at', nm('open_at').value, String(a.open_at).slice(0, 16));
       if (!nm('close_at').disabled) put('close_at', nm('close_at').value, String(a.close_at).slice(0, 16));
       put('km_out', nm('km_out').value === '' ? null : Number(nm('km_out').value), a.km_out); put('fuel_out', Number(nm('fuel_out').value), a.fuel_out);
       if (a.status === 'closed') { put('returned_at', nm('returned_at').value, String(a.returned_at || '').slice(0, 16)); put('km_in', nm('km_in').value === '' ? null : Number(nm('km_in').value), a.km_in); put('fuel_in', Number(nm('fuel_in').value), a.fuel_in); }
@@ -2866,7 +3013,10 @@ async function correctForm(a) {
       if (JSON.stringify(F.drivers.map(x => x.id)) !== JSON.stringify((a.drivers || []).map(x => x.id))) d.drivers = F.drivers.map(x => x.id);
       if (F.vehicle) d.vehicle_id = F.vehicle.id;
       if (refresh) d.refresh_customer = true;
-      try { const r = await API.call('ra_agreement_update', { p_id: a.id, p_data: d }); Toast.ok(r.version > a.version ? `Saved as version ${r.version}` : 'Nothing changed'); reopen(a.id, 'history'); }
+      try { const r = await API.call('ra_agreement_update', { p_id: a.id, p_data: d });
+        const rv = r.revised_invoices || [], cr = Number(r.moved_to_credit || 0);
+        Toast.ok(r.version > a.version ? `Saved as version ${r.version}` : 'Nothing changed', [rv.length ? `Invoice ${rv.join(', ')} updated` : '', cr > 0.005 ? `AED ${money(cr)} moved to the customer credit` : ''].filter(Boolean).join(' · '));
+        reopen(a.id, rv.length ? 'money' : 'history'); }
       catch (err) { Toast.err(err.message); }
     }
   };

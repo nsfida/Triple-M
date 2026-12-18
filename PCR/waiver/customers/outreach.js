@@ -720,8 +720,11 @@ function acceptReq(r, reload) {
       };
     } });
 }
-async function docUpdatesView(el) {
+async function docUpdatesView(el, rest) {
   const f = S.filters.du = Object.assign({ st: 'submitted' }, S.filters.du || {});
+  // v103: #/doc-updates/<id> — one submission (home page notifications)
+  const focus = rest && Number(rest[0]) ? Number(rest[0]) : (docUpdatesView.focus || null); docUpdatesView.focus = null;
+  if (rest && Number(rest[0])) history.replaceState(null, '', '#/doc-updates');
   pollDocs(true);
   el.innerHTML = '<div class="skeleton" style="height:140px"></div>';
   let list = []; try { list = await API.call('cu_doc_inbox', { p_status: f.st }); } catch (e) { el.innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`; return; }
@@ -730,6 +733,10 @@ async function docUpdatesView(el) {
     <div class="co-reqs mt">${list.map(reqCard).join('') || `<div class="card empty-state"><div class="dz-ico">${icon('check')}</div><h3>Nothing here</h3><p>${f.st === 'submitted' ? 'No documents waiting for review.' : 'No document updates in this list.'}</p></div>`}</div>`;
   $$('[data-st]', el).forEach(a => { a.onclick = () => { f.st = a.dataset.st; docUpdatesView(el); }; });
   bindReqs($('.co-reqs', el), list, () => docUpdatesView(el));
+  if (focus) {
+    if (!list.some(r => r.id === focus) && f.st !== 'all') { f.st = 'all'; docUpdatesView.focus = focus; return docUpdatesView(el); }
+    const c = $(`.co-req[data-req="${focus}"]`, el); if (c) { c.classList.add('cu-focus'); setTimeout(() => c.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80); }
+  }
 }
 // menu badge + notification when new documents arrive (checked every minute while Customers Base is open)
 let lastDocN = null;

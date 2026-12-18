@@ -383,7 +383,7 @@ async function importDarb(file) {
   if (Prog.on) return Toast.warn('An import is already running.');
   try {
     Prog.show('Reading the DARB report'); Prog.step('read', `Reading ${file.name}`); await tick();
-    const [lib, mod] = await Promise.all([pdfjsLib(), import(new URL('./darb.js?v=102', document.baseURI).href)]);
+    const [lib, mod] = await Promise.all([pdfjsLib(), import(new URL('./darb.js?v=103', document.baseURI).href)]);
     const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
     const rep = await mod.parseDarbPdf(pdf);
     Prog.hide();
@@ -534,6 +534,8 @@ const VIEWS = {
 function setPageSub(t) { $('#pageSub').textContent = t; }
 async function route(force) {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
+  // v103: #/fines/id/<id> · #/salik/id/<id> — one fine / trip (home page global search)
+  if ((parts[0] === 'fines' || parts[0] === 'salik') && parts[1] === 'id' && Number(parts[2])) { S.deepRec = { kind: parts[0], id: Number(parts[2]) }; history.replaceState(null, '', '#/' + parts[0]); parts.length = 1; }
   let v = parts[0] || '';
   if (v === 'fines' && parts[1] === 'invoices') v = 'fines-invoices';
   if (v === 'fines' && parts[1] === 'nonpayable') v = 'fines-np';
@@ -557,7 +559,8 @@ async function route(force) {
   const rb = $('#robotBtn'); if (rb) { const was = rb.hidden; rb.hidden = !(v === 'salik' && can('tr.salik', 'import')); if (!rb.hidden && was) robotBadge(); }
   const el = $('#view-' + sec);
   try {
-    if (v === 'fines' || v === 'salik') { if (!S.data[S.kind] || force) el.innerHTML = skeleton(); await load(S.kind, force); renderList(el, S.kind); }
+    if (v === 'fines' || v === 'salik') { if (!S.data[S.kind] || force) el.innerHTML = skeleton(); await load(S.kind, force); renderList(el, S.kind);
+      if (S.deepRec && S.deepRec.kind === S.kind) { const d = S.deepRec; S.deepRec = null; openRecord(d.kind, d.id); } }
     else if (sec === 'invoices') { el.innerHTML = skeleton(); await loadInvoices(S.kind, force); renderInvoices(el, S.kind); }
     else if (v === 'fines-np') { await global.TrNP.route(el, force); }
     else if (v === 'fines-fu') { await global.TrFU.route(el, force); }

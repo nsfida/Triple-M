@@ -1,7 +1,7 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=102';
+import { createDepositRefunds } from './deposit-refunds.js?v=103';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=102';
+import { setupReceiptImport } from './receipt-import.js?v=103';
 import { createRefundMessenger } from './refunds.js?v=38';
 import { createReports } from './reports.js?v=34';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
@@ -4671,7 +4671,11 @@ async function restoreBrowserSession() {
     let wanted = (window.location.hash || '').replace('#', '');
     // #summary = Reports → Summary (the day-by-day sheet)
     if (wanted === 'summary') { reports.setMode('summary'); wanted = 'reports'; }
+    // v103: #refunds/<id> — one deposit refund (home page notifications / global search)
+    const one = /^refunds\/(\d+)$/.exec(wanted);
+    if (one) { wanted = 'refunds'; history.replaceState(null, '', '#refunds'); }
     if (wanted && document.querySelector(`.tab-button[data-tab="${CSS.escape(wanted)}"]`)) setActiveTab(wanted);
+    if (one) depositRefunds.openId(Number(one[1]));
     document.dispatchEvent(new CustomEvent('cc:ready', { detail: { user: currentUser, permissions } }));
   } catch (error) {
     const message = error?.message || 'Could not open the Collection Center.';

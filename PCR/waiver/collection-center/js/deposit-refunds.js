@@ -1607,6 +1607,13 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
 
   return {
     show() { render(); (loaded ? load(true) : loading || Promise.resolve()).then(() => { if (rows.length) reconcile(); }); loadInbox(); startInboxPoll(); },
+    // v103: #refunds/<id> — open one refund (home page notifications / global search)
+    async openId(id) {
+      for (let k = 0; k < 60 && !loaded; k++) { if (loading) { try { await loading; } catch (e) { /* */ } } else await new Promise(r => setTimeout(r, 150)); }
+      if (!byId(Number(id))) { try { await load(true); } catch (e) { /* */ } }
+      if (byId(Number(id))) return open(Number(id));
+      app.showToast('That deposit refund is not in the list (it may be cancelled).', true);
+    },
     // a report was imported / saved somewhere else: look again next time (and now, if the page is open)
     invalidate() { lastReconcile = 0; if (loaded && pane && !pane.classList.contains('hidden')) reconcile(true); },
     hide() {},

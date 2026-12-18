@@ -592,6 +592,9 @@ const App = {
   },
   route() {
     let v = (location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard');
+    // v103: #/vehicle/<id> — one vehicle (home page global search)
+    const one = /^vehicle\/(\d+)$/.exec(v);
+    if (one) { history.replaceState(null, '', '#/fleet'); v = 'fleet'; let n = 0; const go = () => (State.byId.has(+one[1]) ? Drawer.open(+one[1]) : ++n < 75 ? setTimeout(go, 200) : Toast.warn('Vehicle not found')); setTimeout(go, 0); }
     if (!VIEW_META[v]) v = 'dashboard';
     if (!viewAllowed(v)) { const first = Object.keys(VIEW_META).find(viewAllowed); if (first && first !== v) { location.replace('#/' + first); return; } }
     State.view = v;

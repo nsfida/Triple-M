@@ -467,3 +467,58 @@ details.ra-tr-paid[open] .ra-tr-caret { transform: rotate(45deg); }
 .ra-dayinfo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 0; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--brand) 25%, var(--border)); border-radius: 12px; background: var(--brand-soft); font-size: 12.5px; }
 .ra-dayinfo > svg { width: 16px; height: 16px; color: var(--brand); flex: none; }
 .ra-dayinfo small { font-size: 11.5px; }
+/* v103 — a car booked on another reservation: "Choose here" / "Another car there" */
+.ra-swap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: -3px 0 2px 14px; padding: 6px 10px; border-left: 2px solid var(--rose, #e11d48); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--rose, #e11d48) 6%, var(--surface)); font-size: 11.5px; }
+.ra-swap-t { flex: 1 1 220px; min-width: 0; color: var(--muted); display: flex; gap: 6px; align-items: flex-start; }
+.ra-swap-t b { color: var(--text); }
+.ra-swap-t svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
+.ra-swap-list { max-height: 360px; }
+.ra-swap-plan { display: grid; gap: 8px; }
+.ra-swap-plan > div { padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); display: grid; gap: 3px; }
+.ra-swap-plan small { color: var(--muted); }
+.ra-swap-arrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+/* v103 — correction: renewed rental (opening time only) · the invoice follows */
+.ra-dt-lock { display: grid; grid-template-columns: 1fr 120px; gap: 6px; }
+.ra-dt-day { display: flex; align-items: center; background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
+.ra-follow { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--brand, #4f46e5) 7%, var(--surface)); border: 1px solid color-mix(in srgb, var(--brand, #4f46e5) 22%, var(--border)); font-size: 12px; line-height: 1.45; }
+.ra-follow svg { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--brand, #4f46e5); }
+/* v103 — the customer in full */
+.kv .ra-docs { display: grid; gap: 3px; }
+.kv .ra-doc { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.kv .ra-doc small { color: var(--muted); }
+.kv .ra-doc .ra-exp-bad { color: var(--rose, #e11d48); font-weight: 600; }
+/* v103 — Receive payment: Salik / parking / DARB / fines as one line each, "Choose trips" */
+.ra-rt-one td { vertical-align: middle; }
+.ra-rt-one .ra-rt-cnt { display: block; }
+.ra-rt-one [data-gsel] b { color: var(--text); }
+.ra-ro { background: var(--surface-2) !important; color: var(--text); cursor: default; }
+.modal { position: relative; }
+.ra-ch-sheet { position: absolute; inset: 0; z-index: 30; display: flex; background: color-mix(in srgb, var(--bg, #0b1020) 38%, transparent); border-radius: inherit; animation: raChIn .14s ease-out; }
+@keyframes raChIn { from { opacity: 0; } to { opacity: 1; } }
+.ra-ch-card { margin: 14px; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 18px 50px rgba(15, 23, 42, .28); overflow: hidden; }
+.ra-ch-h { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px 8px; }
+.ra-ch-h > div { flex: 1; }
+.ra-ch-h h4 { margin: 0; font-size: 14px; }
+.ra-ch-h small { color: var(--muted); }
+.ra-ch-quick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 16px 10px; border-bottom: 1px solid var(--border); }
+.ra-ch-bill svg { width: 12px; height: 12px; }
+.ra-ch-bill b { margin-left: 3px; padding: 0 6px; border-radius: 99px; background: var(--surface-2); }
+.ra-ch-upto { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.ra-ch-upto input { width: 150px; }
+.ra-ch-list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px; }
+.ra-ch-list thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.ra-ch-list tr[data-chr] { cursor: pointer; }
+.ra-ch-list tr[data-chr].on td { background: color-mix(in srgb, var(--brand, #4f46e5) 7%, transparent); }
+.ra-ch-f { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--surface-2); }
+.ra-ch-tot { font-size: 12.5px; color: var(--muted); }
+.ra-ch-tot b { color: var(--text); }
+/* v103 — Ledger: each invoice with its receipts under it */
+.ra-invgrp { margin-bottom: 8px; }
+.ra-invgrp > .ra-li { margin-bottom: 0; }
+.ra-invpays { position: relative; margin: 0 0 0 18px; padding-left: 12px; border-left: 2px solid color-mix(in srgb, var(--green, #16a34a) 45%, var(--border)); }
+.ra-invpays .ra-li { margin: 4px 0 0; background: color-mix(in srgb, var(--green, #16a34a) 4%, var(--surface)); }
+.ra-invpays.ra-invnone { border-left-color: var(--border); padding: 4px 0 2px 12px; }
+.ra-invpays.ra-invnone small { color: var(--muted); }
+/* v103 — opened from a home page notification */
+.ra-focus { animation: raFocus 2.4s ease-out 1; box-shadow: 0 0 0 2px var(--brand, #4f46e5); }
+@keyframes raFocus { 0%, 30% { background: color-mix(in srgb, var(--brand, #4f46e5) 14%, var(--surface)); } 100% { background: var(--surface); } }
