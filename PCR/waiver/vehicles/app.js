@@ -301,54 +301,112 @@ const Cards = {
 
   /* ---------- reading a card PDF ---------- */
   AR: {
-    emirate: { 'دبي': 'Dubai', 'ابوظبي': 'Abu Dhabi', 'أبوظبي': 'Abu Dhabi', 'ابو ظبي': 'Abu Dhabi', 'أبو ظبي': 'Abu Dhabi', 'الشارقة': 'Sharjah', 'عجمان': 'Ajman', 'ام القيوين': 'Umm Al Quwain', 'أم القيوين': 'Umm Al Quwain', 'راس الخيمة': 'Ras Al Khaimah', 'رأس الخيمة': 'Ras Al Khaimah', 'الفجيرة': 'Fujairah' },
+    emirate: { 'دبي': 'Dubai', 'ديب': 'Dubai', 'ابوظبي': 'Abu Dhabi', 'أبوظبي': 'Abu Dhabi', 'ابو ظبي': 'Abu Dhabi', 'أبو ظبي': 'Abu Dhabi', 'الشارقة': 'Sharjah', 'عجمان': 'Ajman', 'ام القيوين': 'Umm Al Quwain', 'أم القيوين': 'Umm Al Quwain', 'راس الخيمة': 'Ras Al Khaimah', 'رأس الخيمة': 'Ras Al Khaimah', 'الفجيرة': 'Fujairah' },
     category: { 'خصوصي': 'Private', 'اجرة': 'Taxi', 'أجرة': 'Taxi', 'تجاري': 'Commercial', 'نقل عام': 'Public transport', 'تأجير': 'Rental', 'تاجير': 'Rental', 'دراجة': 'Motorcycle' },
     insType: { 'شامل': 'Comprehensive', 'ضد الغير': 'Third party', 'طرف ثالث': 'Third party' },
     color: { 'فضي': 'Silver', 'ابيض': 'White', 'أبيض': 'White', 'اسود': 'Black', 'أسود': 'Black', 'رمادي': 'Grey', 'احمر': 'Red', 'أحمر': 'Red', 'ازرق': 'Blue', 'أزرق': 'Blue', 'بني': 'Brown', 'ذهبي': 'Gold', 'اخضر': 'Green', 'أخضر': 'Green', 'بيج': 'Beige', 'برتقالي': 'Orange', 'اصفر': 'Yellow', 'أصفر': 'Yellow', 'عنابي': 'Maroon', 'كحلي': 'Navy', 'بنفسجي': 'Purple', 'برونزي': 'Bronze', 'نبيتي': 'Burgundy', 'سماوي': 'Sky blue', 'رصاصي': 'Grey', 'فيروزي': 'Turquoise' },
     klass: { 'استيشن': 'Station wagon', 'صالون': 'Saloon', 'بيك اب': 'Pick-up', 'بيكب': 'Pick-up', 'باص': 'Bus', 'فان': 'Van', 'كوبيه': 'Coupe', 'هاتشباك': 'Hatchback', 'دراجة نارية': 'Motorcycle', 'جيب': 'SUV' },
     insurer: { 'شركة الامارات للتامين': 'Emirates Insurance Company', 'شركة الإمارات للتأمين': 'Emirates Insurance Company' }
   },
-  ar(map, s) { const k = String(s || '').replace(/[.‏‎]/g, '').trim(); return map[k] || ''; },
+  ar(map, s) {
+    const k = String(s || '').normalize('NFKC').replace(/[.‏‎]/g, '').replace(/\s+/g, ' ').trim(); if (!k) return '';
+    const norm = x => String(x).normalize('NFKC').replace(/\s+/g, ' ').trim();
+    const cands = [k, [...k].reverse().join('').trim(), k.split(' ').reverse().join(' ')];
+    for (const c of cands) for (const [key, val] of Object.entries(map)) if (norm(key) === c) return val;
+    // a longer text that starts with a known name (e.g. "شركة الامارات للتامين ( فرع من شرك…")
+    for (const c of cands) for (const [key, val] of Object.entries(map)) if (norm(key).length >= 6 && c.startsWith(norm(key))) return val;
+    return '';
+  },
   date(s) { const m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(String(s || '').trim()); return m ? `${m[3]}-${U.pad(+m[2])}-${U.pad(+m[1])}` : null; },
-  /** Read the values of one card page from its text (positions of the RTA layout) */
+  /** Read the values of one card page from its text.
+   *  v108: by LINES and their content, not fixed distances — RTA prints the card in two layouts (10 pt text with
+   *  "30-11-2027" dates, and the bulk download: 12.4 pt text, "15/11/2027" dates, Arabic split into single letters
+   *  in visual order). Rows are grouped by height; each field is taken from the row it belongs to. */
   parsePage(items, W, H) {
-    const it = items.map(t => ({ s: String(t.str || '').normalize('NFKC').replace(/\s+/g, ' ').trim(), x: t.transform[4], y: H - t.transform[5], w: t.width || 0 }))
+    const it = items.map(t => ({ s: String(t.str || '').normalize('NFKC').replace(/\s+/g, ' ').trim(), raw: String(t.str || ''), x: t.transform[4], y: H - t.transform[5], w: t.width || 0, fs: Math.abs(t.transform[0]) || 10 }))
       .filter(o => o.s);
     if (!it.length) return { ok: false, error: 'No text on this page (a scanned picture?)' };
     const mid = W / 2;
-    const top = it.filter(o => o.y < H * 0.45).sort((a, b) => a.y - b.y)[0];
-    const vin = it.filter(o => /^[A-HJ-NPR-Z0-9]{11,17}$/i.test(o.s) && o.y > H * 0.4).sort((a, b) => b.s.length - a.s.length || b.y - a.y)[0];
-    const pick = (y0, dy, side) => {
-      const c = it.filter(o => Math.abs(o.y - (y0 + dy)) <= 6 && (side === 'L' ? o.x + o.w / 2 < mid : side === 'R' ? o.x + o.w / 2 >= mid : true));
-      return c.length ? c.map(o => o.s).join(' ') : '';
+    const fsz = it.map(o => o.fs).sort((a, b) => a - b)[Math.floor(it.length / 2)] || 10, tol = Math.max(3, fsz * 0.4);
+    // rows: items within tol of each other's height
+    const rows = [];
+    it.slice().sort((a, b) => a.y - b.y).forEach(o => { const r = rows.find(z => Math.abs(z.y - o.y) <= tol); if (r) { r.items.push(o); r.y = (r.y * (r.items.length - 1) + o.y) / r.items.length; } else rows.push({ y: o.y, items: [o] }); });
+    rows.sort((a, b) => a.y - b.y); rows.forEach(r => r.items.sort((a, b) => a.x - b.x));
+    const AR_RE = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+    const side = (r, sd) => !r ? [] : r.items.filter(o => sd === 'L' ? o.x + o.w / 2 < mid : sd === 'R' ? o.x + o.w / 2 >= mid : true);
+    // text of a set of items: Latin left to right; Arabic split into single letters (visual order) is put back
+    // pdf.js puts some multi-letter pieces in reading order already and leaves others reversed: both readings are
+    // kept; a name is looked up in either (rev = also turn the multi-letter pieces)
+    const text = (list, rev) => {
+      if (!list.length) return '';
+      const ar = list.filter(o => AR_RE.test(o.s));
+      if (ar.length >= 3 && ar.length >= list.length * 0.6) {
+        const vs = list.slice().sort((a, b) => b.x - a.x); let out = '';
+        vs.forEach((o, i) => { const prev = vs[i - 1]; if (prev && prev.x - (o.x + o.w) > o.fs * 0.22) out += ' '; out += rev || [...o.raw].length === 1 ? [...o.raw].reverse().join('') : o.raw; });
+        return out.normalize('NFKC').replace(/\s+/g, ' ').trim();
+      }
+      return list.map(o => o.s).join(' ').replace(/\s+/g, ' ').trim();
     };
-    if (!top) return { ok: false, error: 'This page does not look like a registration card' };
-    const y0 = top.y, yc = vin ? vin.y : null;
+    const T = (r, sd) => text(side(r, sd));
+    const M = (map, r, sd) => this.ar(map, text(side(r, sd))) || this.ar(map, text(side(r, sd), true));
+    const isDate = s => /^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}$/.test(s);
+    const dateIn = (r, sd) => { const o = side(r, sd).find(z => isDate(z.s)); return o ? this.date(o.s) : null; };
+    const PLATE = /^([A-Z0-9]{1,3})\s*\/\s*(\d{1,7})$/i;
+    const VIN = /^[A-HJ-NPR-Z0-9]{11,17}$/i;
+    const topRow = rows.find(r => r.y < H * 0.45 && r.items.some(o => PLATE.test(o.s) || /^\d{1,7}$/.test(o.s))) || rows.find(r => r.y < H * 0.45);
+    if (!topRow) return { ok: false, error: 'This page does not look like a registration card' };
     const f = {};
-    f.traffic_plate = top.s;
-    const pm = /^([A-Z0-9]{1,3})\s*\/\s*(\d{1,7})$/i.exec(top.s) || /^()(\d{1,7})$/.exec(top.s);
+    const plateItem = topRow.items.find(o => PLATE.test(o.s)) || topRow.items.find(o => /^\d{1,7}$/.test(o.s)) || topRow.items[0];
+    f.traffic_plate = plateItem.s;
+    const pm = PLATE.exec(plateItem.s) || /^()(\d{1,7})$/.exec(plateItem.s);
     if (pm) { f.plate_code = (pm[1] || '').toUpperCase() || null; f.plate_no = pm[2]; }
-    f.place_ar = pick(y0, 16, ''); f.emirate = this.ar(this.AR.emirate, f.place_ar);
-    f.tc_no = pick(y0, 30, 'L'); f.category_ar = pick(y0, 30, 'R'); f.category = this.ar(this.AR.category, f.category_ar);
-    f.owner_ar = pick(y0, 47, 'R'); f.owner = pick(y0, 61, 'L'); f.nationality = pick(y0, 76, '');
-    f.expiry_date = this.date(pick(y0, 91, 'L')); f.reg_date = this.date(pick(y0, 91, 'R'));
-    f.insurance_expiry = this.date(pick(y0, 106, 'L')); f.insurer_ar = pick(y0, 106, 'R'); f.insurer = this.ar(this.AR.insurer, f.insurer_ar);
-    f.policy_no = pick(y0, 121, 'L'); f.insurance_type_ar = pick(y0, 121, 'R'); f.insurance_type = this.ar(this.AR.insType, f.insurance_type_ar);
-    f.mortgage_by = pick(y0, 136, '');
-    if (yc != null) {
+    const ti = rows.indexOf(topRow), after = rows.slice(ti + 1);
+    // the first row with two dates: expiry (left) and registration date (right); the next with a date: insurance
+    const dRow = after.find(r => r.y < H * 0.55 && dateIn(r, 'L') && dateIn(r, 'R'));
+    const di = dRow ? after.indexOf(dRow) : -1;
+    const head = di >= 0 ? after.slice(0, di) : after.filter(r => r.y < H * 0.4);
+    // place (emirate) right under the plate; then the TC number + category; the owner in Arabic and in English
+    const placeRow = head[0] && !head[0].items.some(o => /^\d{6,}$/.test(o.s)) ? head[0] : null;
+    if (placeRow) { f.place_ar = T(placeRow, ''); f.emirate = M(this.AR.emirate, placeRow, ''); }
+    const tcRow = head.find(r => r.items.some(o => /^\d{6,10}$/.test(o.s)));
+    if (tcRow) { f.tc_no = (tcRow.items.find(o => /^\d{6,10}$/.test(o.s)) || {}).s; f.category_ar = T(tcRow, 'R'); f.category = M(this.AR.category, tcRow, 'R'); }
+    const rest = head.filter(r => r !== placeRow && r !== tcRow);
+    const ownAr = rest.find(r => AR_RE.test(T(r, ''))), ownEn = rest.find(r => r !== ownAr && /[A-Z]{3}/.test(T(r, '')));
+    if (ownAr) f.owner_ar = T(ownAr, '');
+    if (ownEn) f.owner = T(ownEn, '');
+    const nat = rest.find(r => r !== ownAr && r !== ownEn); if (nat) f.nationality = T(nat, '');
+    if (dRow) {
+      f.expiry_date = dateIn(dRow, 'L'); f.reg_date = dateIn(dRow, 'R');
+      const after2 = after.slice(di + 1);
+      const iRow = after2.find(r => r.y < H * 0.6 && dateIn(r, 'L'));
+      if (iRow) {
+        f.insurance_expiry = dateIn(iRow, 'L'); f.insurer_ar = T(iRow, 'R'); f.insurer = M(this.AR.insurer, iRow, 'R');
+        const pRow = after2[after2.indexOf(iRow) + 1];
+        if (pRow && pRow.y < H * 0.6 && side(pRow, 'L').some(o => /\d+\/\d+/.test(o.s))) {
+          f.policy_no = T(pRow, 'L'); f.insurance_type_ar = T(pRow, 'R'); f.insurance_type = M(this.AR.insType, pRow, 'R');
+          const mRow = after2[after2.indexOf(pRow) + 1];
+          if (mRow && mRow.y < H * 0.5 && !mRow.items.some(o => /^\d{4}$/.test(o.s))) f.mortgage_by = T(mRow, '');
+        }
+      }
+    }
+    // vehicle part, from the chassis number up: engine · weights (when printed) · type / make · class / colour · origin · year / passengers
+    const vinRow = rows.slice().reverse().find(r => r.y > H * 0.4 && r.items.some(o => VIN.test(o.s) && /\d/.test(o.s) && /[A-Z]/i.test(o.s) && o.s.length >= 11));
+    if (vinRow) {
+      const vin = vinRow.items.filter(o => VIN.test(o.s)).sort((a, b) => b.s.length - a.s.length)[0];
       f.chassis_no = vin.s.toUpperCase();
-      f.engine_no = pick(yc, -18, '');
-      f.gvw = pick(yc, -33, 'L').replace(/^null\s*/i, '').trim(); f.empty_weight = pick(yc, -33, 'R').replace(/^null\s*/i, '').trim();
-      f.vehicle_type = pick(yc, -50, 'L'); f.make_ar = pick(yc, -50, 'R');
-      f.class_ar = pick(yc, -66, 'L'); f.vehicle_class = this.ar(this.AR.klass, f.class_ar);
-      f.color_ar = pick(yc, -66, 'R'); f.color = this.ar(this.AR.color, f.color_ar);
-      f.origin = pick(yc, -82, 'L'); f.origin_ar = pick(yc, -82, 'R');
-      const my = pick(yc, -100, 'L'); f.model_year = /^\d{4}$/.test(my) ? +my : null;
-      const ps = pick(yc, -100, 'R'); f.passengers = /^\d{1,3}$/.test(ps) ? +ps : null;
+      const up = rows.filter(r => r.y < vinRow.y && r.y > (dRow ? dRow.y : H * 0.4)).reverse();
+      let k = 0;
+      const eng = up[k]; if (eng && !eng.items.some(o => /^\d{4}$/.test(o.s) && /^(19|20)\d\d$/.test(o.s))) { f.engine_no = T(eng, ''); k++; }
+      const wt = up[k]; if (wt && wt.items.every(o => /^(null|\d+(\.\d+)?)?\s*(k\.?g\.?)?$/i.test(o.s))) {
+        f.gvw = T(wt, 'L').replace(/^null\s*/i, '').trim(); f.empty_weight = T(wt, 'R').replace(/^null\s*/i, '').trim(); k++; }
+      const mk = up[k]; if (mk) { f.vehicle_type = T(mk, 'L'); f.make_ar = T(mk, 'R'); k++; }
+      const cl = up[k]; if (cl) { f.class_ar = T(cl, 'L'); f.vehicle_class = M(this.AR.klass, cl, 'L'); f.color_ar = T(cl, 'R'); f.color = M(this.AR.color, cl, 'R'); k++; }
+      const og = up[k]; if (og) { f.origin = T(og, 'L'); f.origin_ar = T(og, 'R'); k++; }
+      const yr = up[k]; if (yr) { const my = T(yr, 'L'); f.model_year = /^\d{4}$/.test(my) ? +my : null; const ps = T(yr, 'R'); f.passengers = /^\d{1,3}$/.test(ps) ? +ps : null; }
     }
     Object.keys(f).forEach(k => { if (f[k] === '' || f[k] == null) delete f[k]; });
     const ok = !!(f.chassis_no || f.plate_no) && !!f.expiry_date;
-    return { ok, fields: f, error: ok ? '' : 'The plate / chassis number or the expiry date could not be read' };
+    return { ok, fields: f, error: ok ? '' : `The ${!(f.chassis_no || f.plate_no) ? 'plate / chassis number' : 'expiry date'} could not be read` };
   },
   /** Read every page of a card PDF; returns [{ page_no, fields, fingerprint, ok, error }] */
   async readPdf(bytes) {
@@ -2089,7 +2147,7 @@ Views.import = {
       <div class="grid g-12">
         <div class="card"><div class="card-head"><div><h3>Upload a file</h3><p>The type is detected automatically</p></div></div>
           <div class="card-body">
-            ${canEdit() ? `<label class="dropzone" id="imDz"><input type="file" id="imFile" accept=".xls,.xlsx,.csv,.htm,.html,text/csv,.pdf,application/pdf">
+            ${canEdit() ? `<label class="dropzone" id="imDz"><input type="file" id="imFile" multiple accept=".xls,.xlsx,.csv,.htm,.html,text/csv,.pdf,application/pdf">
               <div class="dz-ico">${icon('upload')}</div><h3>Drop the file here or click to choose</h3>
               <p>RTA <b>Report Of Vehicles</b> (my-vehicles.xls) · RTA <b>registration cards</b> (PDF) · Salik <b>Vehicle and Tag List</b> · quick-update CSV / Excel</p></label>` : `<div class="notice">${icon('lock')}<span>Your access is view-only. Ask an administrator for edit access to import files.</span></div>`}
             <div id="imPlan" class="mt"></div>
@@ -2111,11 +2169,27 @@ Views.import = {
     $('#imBlank', el).addEventListener('click', () => Csv.download([], 'vehicles_template'));
     const ic = $('#imColors', el); if (ic) ic.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) { this.forceColors = true; this.read(f); } });
     const dz = $('#imDz', el); if (!dz) return;
-    $('#imFile', el).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) this.read(f); });
+    $('#imFile', el).addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; this.readMany(fs); });
     ['dragenter', 'dragover'].forEach(t => dz.addEventListener(t, e => { e.preventDefault(); dz.classList.add('over'); }));
     ['dragleave', 'drop'].forEach(t => dz.addEventListener(t, e => { e.preventDefault(); dz.classList.remove('over'); }));
-    dz.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) this.read(f); });
+    dz.addEventListener('drop', e => this.readMany([...e.dataTransfer.files]));
     if (this.plan) this.show();
+  },
+  // v108: several registration-card PDFs at once are read together (one plan, every page of every file);
+  // a spreadsheet is still read one at a time
+  async readMany(files) {
+    files = (files || []).filter(Boolean); if (!files.length) return;
+    if (files.length === 1) return this.read(files[0]);
+    const box = $('#imPlan');
+    const isPdf = async f => /\.pdf$/i.test(f.name) || new TextDecoder('latin1').decode(new Uint8Array(await f.slice(0, 5).arrayBuffer())) === '%PDF-';
+    const pdfs = []; for (const f of files) if (await isPdf(f)) pdfs.push(f);
+    if (!pdfs.length) { Toast.warn('One spreadsheet at a time', `Only ${files[0].name} is read.`); return this.read(files[0]); }
+    if (pdfs.length < files.length) Toast.warn('Only the PDF cards are read', `${files.length - pdfs.length} other file(s) left out — import a spreadsheet on its own.`);
+    try {
+      if (!(can('vc.registrations', 'import') || can('vc.import', 'import'))) throw new Error('You do not have permission to import registration cards.');
+      const src = []; for (const f of pdfs) src.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+      return await this.readCardsMany(src);
+    } catch (e) { box.innerHTML = `<div class="notice rose">${icon('alert')}<span>The cards could not be read: ${U.esc(e.message)}</span></div>`; this.plan = null; }
   },
   async read(file) {
     const box = $('#imPlan');
@@ -2195,15 +2269,24 @@ Views.import = {
     } catch (e) { Toast.err('Stopped', e.message); btn.disabled = false; btn.innerHTML = `${icon('check')}Try again`; }
   },
   /* ---------- registration cards PDF ---------- */
-  async readCards(file, buf) {
+  async readCards(file, buf) { return this.readCardsMany([{ name: file.name, bytes: buf }]); },
+  async readCardsMany(src) {
     const box = $('#imPlan');
-    box.innerHTML = `<div class="notice">${icon('refresh')}<span>Reading <b>${U.esc(file.name)}</b>…</span></div>`;
     await Libs.load('pdflib');
-    const pages = await Cards.readPdf(buf);
+    const pages = [];
+    for (let i = 0; i < src.length; i++) {
+      box.innerHTML = `<div class="notice">${icon('refresh')}<span>Reading <b>${U.esc(src[i].name)}</b>${src.length > 1 ? ` (${i + 1} of ${src.length})` : ''}…</span></div>`;
+      try { (await Cards.readPdf(src[i].bytes)).forEach(pg => { pg.src = i; pg.fileName = src[i].name; pages.push(pg); }); }
+      catch (e) { pages.push({ src: i, fileName: src[i].name, page_no: 1, ok: false, error: `The file could not be opened: ${e.message}`, fields: {} }); }
+    }
     const byCh = new Map(State.vehicles.map(v => [v.chassis_no, v]));
-    const plan = { mode: 'cards', file: file.name, bytes: buf, pages, regExpiry: true, insurance: true, lists: { renew: [], add: [], older: [], already: [], notfleet: [], unread: [] } };
+    const file = src.length === 1 ? src[0].name : `${src.length} files`;
+    const plan = { mode: 'cards', file, sources: src, bytes: src[0].bytes, pages, regExpiry: true, insurance: true, lists: { renew: [], add: [], older: [], already: [], notfleet: [], unread: [] } };
+    const seen = new Set();
     for (const p of pages) {
       if (!p.ok) { plan.lists.unread.push({ p }); continue; }
+      if (seen.has(p.fingerprint)) { p.dupe = true; plan.lists.already.push({ p, v: null }); continue; }   // the same card twice in this upload
+      seen.add(p.fingerprint);
       const f = p.fields;
       let v = f.chassis_no ? byCh.get(f.chassis_no) : null;
       if (!v && f.plate_no) v = State.vehicles.find(x => String(x.plate_no) === String(f.plate_no) && (!f.plate_code || (x.plate_code || '') === f.plate_code) && (!f.chassis_no || x.chassis_no === f.chassis_no));
@@ -2232,13 +2315,13 @@ Views.import = {
     const pl = f => `<span class="plate"><i>${U.esc(f.plate_code || '')}</i>${U.esc(f.plate_no || f.traffic_plate || '—')}</span>`;
     const rows = (L[p.tab] || []).slice(0, 400).map(({ p: pg, v }) => {
       const f = pg.fields || {};
-      return `<tr ${v ? `class="click" data-open-vehicle="${v.id}"` : ''}><td class="muted">${pg.page_no}</td><td>${pl(f)}</td><td>${v ? U.esc(V.title(v)) : U.esc(f.vehicle_type || '—')}</td><td class="mono small">${U.esc(f.chassis_no || '—')}</td>
+      return `<tr ${v ? `class="click" data-open-vehicle="${v.id}"` : ''}><td class="muted">${p.sources && p.sources.length > 1 ? `<span class="cell-sub">${U.esc(pg.fileName || '')}</span>` : ''}${pg.page_no}${pg.dupe ? '<span class="cell-sub">twice in this upload</span>' : ''}</td><td>${pl(f)}</td><td>${v ? U.esc(V.title(v)) : U.esc(f.vehicle_type || '—')}</td><td class="mono small">${U.esc(f.chassis_no || '—')}</td>
         <td>${v && p.tab === 'renew' ? `<span class="chg-old">${U.fmtDate(v.reg_expiry_date) || '—'}</span> → ` : ''}<span class="${p.tab === 'renew' ? 'chg-new' : ''}">${U.fmtDate(f.expiry_date) || '—'}</span>${v && p.tab === 'older' ? `<span class="cell-sub" style="color:var(--rose)">Expired card — registration already runs to ${U.fmtDate(v.reg_expiry_date)}. Upload the newer card.</span>` : ''}</td>
         <td>${U.fmtDate(f.insurance_expiry) || '—'}${f.policy_no ? `<span class="cell-sub mono">${U.esc(f.policy_no)}</span>` : ''}</td>
         <td class="small">${U.esc([f.color, f.model_year, f.vehicle_class].filter(Boolean).join(' · '))}${pg.error ? `<span class="cell-sub" style="color:var(--rose)">${U.esc(pg.error)}</span>` : ''}</td></tr>`;
     });
     box.innerHTML = `<div class="vc-plan">
-      <div class="vc-plan-head">${icon('file-check')}<div class="grow"><b>${U.esc(p.file)}</b><small>RTA registration cards · ${U.plural(p.pages.length, 'page')} (one card per page)</small></div><button class="icon-btn ghost" id="imClear" title="Close">${icon('x')}</button></div>
+      <div class="vc-plan-head">${icon('file-check')}<div class="grow"><b>${U.esc(p.file)}</b><small>RTA registration cards · ${p.sources && p.sources.length > 1 ? `${p.sources.length} PDF files · ` : ''}${U.plural(p.pages.length, 'page')} (one card per page)</small></div><button class="icon-btn ghost" id="imClear" title="Close">${icon('x')}</button></div>
       <label class="check mt-sm"><input type="checkbox" id="imRegExp" ${p.regExpiry ? 'checked' : ''}><span></span>Renew the registration expiry from the card when the card's date is later</label>
       <label class="check"><input type="checkbox" id="imIns" ${p.insurance ? 'checked' : ''}><span></span>Update insurance expiry &amp; policy number from the card when the card's date is later</label>
       <div class="filter-chips mt-sm" id="imTabs">${tabs.map(([k, l, c, t]) => `<button class="fchip ${p.tab === k ? 'active' : ''}" data-tab="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(c)}</i></button>`).join('')}</div>
@@ -2261,19 +2344,23 @@ Views.import = {
     const tot = { added: 0, already: 0, renewed: 0, insurance: 0, skipped: 0, errors: [], stored: 0, original: 0, shared: 0 };
     try {
       await Libs.load('pdflib');
-      const src = await global.PDFLib.PDFDocument.load(p.bytes, { updateMetadata: false });
+      const docs = new Map(), sources = p.sources || [{ name: p.file, bytes: p.bytes }];
+      const docOf = async i => { if (!docs.has(i)) docs.set(i, await global.PDFLib.PDFDocument.load(sources[i].bytes, { updateMetadata: false })); return docs.get(i); };
       const sentAssets = new Set();
-      let batch = [];
+      let batch = [], batchFile = null;
       const flush = async () => {
         if (!batch.length) return;
-        const r = await API.call('vc_save_reg_cards', { p_cards: batch, p_file: p.file, p_opts: { reg_expiry: !!p.regExpiry, insurance: !!p.insurance } });
+        const r = await API.call('vc_save_reg_cards', { p_cards: batch, p_file: batchFile || p.file, p_opts: { reg_expiry: !!p.regExpiry, insurance: !!p.insurance } });
         ['added', 'already', 'renewed', 'insurance', 'skipped'].forEach(k => { tot[k] += r[k] || 0; }); tot.errors = tot.errors.concat(r.errors || []);
         batch = [];
       };
       for (let i = 0; i < todo.length; i++) {
         const { p: pg, v } = todo[i];
         btn.innerHTML = `${icon('refresh')}Saving ${i + 1} / ${todo.length}…`;
-        const part = await Cards.splitPage(src, pg.page_no - 1);
+        const fileName = sources[pg.src || 0].name;
+        if (batchFile !== null && batchFile !== fileName) await flush();
+        batchFile = fileName;
+        const part = await Cards.splitPage(await docOf(pg.src || 0), pg.page_no - 1);
         tot.stored += part.pdf.length; tot.original += part.plainSize + part.assets.reduce((n, a) => n + a.data.length, 0);
         const need = part.assets.filter(a => !sentAssets.has(a.sha));
         if (need.length) {
