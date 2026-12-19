@@ -195,7 +195,7 @@ export function createReports(app) {
     });
 
     // Saved reconciliations: charges, report totals, differences.
-    const recon = { days: 0, linkFees: 0, posFees: 0, linkGross: 0, linkNet: 0, posSales: 0, posSalesNet: 0, posNet: 0, carNonCash: 0, carLink: 0, carCard: 0, carBank: 0, linkDiff: 0, posDiff: 0, diffDays: [], softDays: [], refundsInReports: 0 };
+    const recon = { days: 0, posExtra: 0, extraLines: [], linkFees: 0, posFees: 0, linkGross: 0, linkNet: 0, posSales: 0, posSalesNet: 0, posNet: 0, carNonCash: 0, carLink: 0, carCard: 0, carBank: 0, linkDiff: 0, posDiff: 0, diffDays: [], softDays: [], refundsInReports: 0 };
     collections.filter(item => inRange(item.report_date)).forEach(item => {
       const t = item.totals || {};
       recon.days += 1;
@@ -206,6 +206,9 @@ export function createReports(app) {
       recon.posSales += t.posReport || 0;
       recon.posSalesNet += t.posSalesNet ?? ((t.posReport || 0) - (t.posFees || 0));
       recon.posNet += t.posNet || 0;
+      // v106: other bank charges (fraud shield, slice fee…), already inside the net payable
+      recon.posExtra += t.posExtra || 0;
+      (t.posExtraLines || []).forEach(line => recon.extraLines.push({ ...line, day: item.report_date }));
       recon.carNonCash += t.nonCash || 0;
       recon.carLink += t.link || 0;
       recon.carCard += t.pos || 0;
@@ -219,7 +222,7 @@ export function createReports(app) {
       if (open) recon.diffDays.push(item.report_date);
       if (soft) recon.softDays.push(item.report_date);
       const d = day(item.report_date);
-      d.charges += (t.linkFees || 0) + (t.posFees || 0);
+      d.charges += (t.linkFees || 0) + (t.posFees || 0) + (t.posExtra || 0);
       d.recon = { ok: !open, soft, diff: (t.linkDiff || 0) + (t.posDiff || 0), resolved: t.resolved || 0, small: t.smallCount || 0, files: item.files || [] };
     });
 
@@ -778,13 +781,15 @@ export function createReports(app) {
             <div class="${d.recon.posDiff || d.recon.linkDiff ? 'bad' : 'ok'}"><dt>Differences (card ${money(d.recon.posDiff)} · link ${money(d.recon.linkDiff)})</dt><dd>${money(d.recon.posDiff + d.recon.linkDiff)}</dd></div>
             <div class="neg"><dt>Card machine charges (commission + VAT)</dt><dd>−${money(d.recon.posFees)}</dd></div>
             <div class="neg"><dt>Payment-link charges</dt><dd>−${money(d.recon.linkFees)}</dd></div>
+            ${d.recon.posExtra ? `<div class="neg"><dt>Other bank charges (fraud shield, slice fee… see below)</dt><dd>−${money(d.recon.posExtra)}</dd></div>` : ''}
             <div class="neg"><dt>Card refunds paid (${d.refunds.length})</dt><dd>−${money(d.refundsCents)}</dd></div>
             <div class="pos"><dt>Fees returned on refunds</dt><dd>+${money(d.refundFees)}</dd></div>
-            <div class="total"><dt>Expected into the bank</dt><dd>${money(d.recon.posSales + d.recon.linkGross + d.recon.carBank - d.recon.posFees - d.recon.linkFees - d.refundsCents + d.refundFees)}</dd></div>
+            <div class="total"><dt>Expected into the bank</dt><dd>${money(d.recon.posSales + d.recon.linkGross + d.recon.carBank - d.recon.posFees - d.recon.linkFees - d.recon.posExtra - d.refundsCents + d.refundFees)}</dd></div>
             <div class="sub"><dt>Bank net payable (POS reports, after refunds)</dt><dd>${money(d.recon.posNet)}</dd></div>
             <div class="sub"><dt>Payment-link net</dt><dd>${money(d.recon.linkNet)}</dd></div>
-            <div class="sub"><dt>Effective charge rate</dt><dd>${pct(d.recon.posFees + d.recon.linkFees, d.recon.posSales + d.recon.linkGross)}</dd></div>
+            <div class="sub"><dt>Effective charge rate</dt><dd>${pct(d.recon.posFees + d.recon.linkFees + d.recon.posExtra, d.recon.posSales + d.recon.linkGross)}</dd></div>
           </dl>
+          ${d.recon.extraLines.length ? `<div class="rp-extra"><h4>Other bank charges · ${money(d.recon.posExtra)}</h4><table class="rp-table"><thead><tr><th>Date</th><th>Charge</th><th>Reference</th><th class="num">AED</th></tr></thead><tbody>${d.recon.extraLines.sort((a, b) => String(a.day).localeCompare(String(b.day))).map(c => `<tr><td>${escapeHtml(String(c.date || c.day).split("-").reverse().join("/"))}</td><td>${escapeHtml(c.label)}</td><td class="mono">${escapeHtml([c.ref, c.auth].filter(Boolean).join(' · ') || '—')}</td><td class="num">${money(c.cents)}</td></tr>`).join('')}</tbody></table></div>` : ''}
           ${d.recon.days ? '' : '<p class="rp-empty">No saved reconciliations in this period yet. Import the daily Caryaati, payment-link and bank reports, then add (or Save) the collections.</p>'}
         </section>
       </div>
@@ -1632,7 +1637,8 @@ export function createReports(app) {
     let h = `<h5>Charges ${num(row.charges)} · ${row.pct == null ? '' : (row.pct * 100).toFixed(2) + '%'}</h5><p class="st-sub">(Card + Link in Received) − received in bank</p>`;
     if (pos) h += `<div class="st-sec">Card machine</div>${tipRow('Received → Card', num(day.card))}${tipRow('− Paid by the bank (net)', num(t.posNet || 0))}${tipRow('− Refunds taken out', num(t.refundsNet || 0))}${tipRow('= Card charges', num(cardCh), 'strong')}${t.posFees != null ? tipRow('Bank fees in the report', num(t.posFees)) : ''}`;
     if (lnk) h += `<div class="st-sec">Payment link</div>${tipRow('Received → Link', num(day.link))}${tipRow('− Paid by the provider (net)', num(t.linkNet || 0))}${tipRow('= Link charges', num(linkCh), 'strong')}${t.linkFees != null ? tipRow('Provider fees in the report', num(t.linkFees)) : ''}`;
-    const fees = (t.posFees || 0) + (t.linkFees || 0), gap = (row.charges || 0) - fees;
+    if (t.posExtra) h += `<div class="st-sec">Other bank charges (in the card charges)</div>${(t.posExtraLines || []).map(c => tipRow(escapeHtml(c.label), num(c.cents))).join('')}${tipRow('= Other bank charges', num(t.posExtra), 'strong')}`;
+    const fees = (t.posFees || 0) + (t.linkFees || 0) + (t.posExtra || 0), gap = (row.charges || 0) - fees;
     const hints = [];
     if (Math.abs(gap) > 100) hints.push(`The charges are ${sgn(gap)} away from the fees in the reports — that part is not a fee: it is the Diff. of this day (a payment missing or extra in Received) or a refund.`);
     if (row.pct != null && (row.pct > 0.05 || row.pct < 0)) hints.push('Usual charges are 2–3 %. A rate this far off nearly always means a payment is missing / extra in Received or the bank report is for another day.');

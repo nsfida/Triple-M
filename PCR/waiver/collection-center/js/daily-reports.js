@@ -420,6 +420,16 @@ export function isBankPosText(lines) {
 const NUM = '-?[\\d,]+\\.\\d{2}';
 const BANK_ROW = new RegExp(`^(\\d{2}/\\d{2}(?:/\\d{2,4})?)\\s+(\\S+)\\s+(\\d{4,6}X+\\d{4})\\s+([A-Z_]+)\\s+(\\S+)\\s+(\\S+)\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s*(.*)$`);
 
+// v106: extra charges of the bank on the report (no card): FRAUD_SHIELD, SLICE_FEE, VAT_SLICE_FEE, … The date may sit
+// on the line before ("14/11 * *") when the type is wrapped onto the next line.
+const BANK_FEE_ROW = new RegExp(`^(?:(\\d{2}/\\d{2}(?:/\\d{2,4})?)\\s+\\*\\s+\\*\\s+)?([A-Z][A-Z_]{3,})\\s+(\\S+)\\s+(\\S+)\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s*\\*?\\s*$`);
+const BANK_FEE_DATE = /^(\d{2}\/\d{2}(?:\/\d{2,4})?)\s+\*\s+\*\s*$/;
+export function bankChargeLabel(type) {
+  const t = String(type || '').toUpperCase(), vat = /^VAT_/.test(t), base = t.replace(/^VAT_/, '');
+  const name = base.toLowerCase().split('_').filter(Boolean).join(' ').replace(/^./, c => c.toUpperCase());
+  return vat ? `VAT on ${name.toLowerCase()}` : name;
+}
+
 export function parseBankPosLines(lines, fileName = '') {
   if (!isBankPosText(lines)) throw new Error('This is not a bank POS merchant transaction report.');
   const all = lines.join('\n');
@@ -428,8 +438,20 @@ export function parseBankPosLines(lines, fileName = '') {
   const fromIso = toIsoDate(from);
   const year = Number(fromIso.slice(0, 4)) || undefined;
   const grab = regex => { const match = regex.exec(all); return match ? toCents(match[1]) : null; };
-  const txns = [];
+  const txns = [], charges = [];
+  let feeDate = '';
   lines.forEach(line => {
+    const fd = BANK_FEE_DATE.exec(line.trim());
+    if (fd) { feeDate = fd[1]; return; }
+    const fm = !BANK_ROW.test(line.trim()) && BANK_FEE_ROW.exec(line.trim());
+    if (fm && !/^(SALES|REFUND|REVERSAL|SALE)$/.test(fm[2])) {
+      const [, dText, type, ref, auth, amount, msf, fee, vat, net] = fm;
+      const total = Math.abs(toCents(net));
+      if (total) charges.push({ date: toIsoDate(dText || feeDate, year), type, label: bankChargeLabel(type), ref: ref === '*' ? '' : ref, auth: auth === '*' ? '' : auth,
+        cents: Math.abs(toCents(amount)) + Math.abs(toCents(msf)) + Math.abs(toCents(fee)), vatCents: Math.abs(toCents(vat)), totalCents: total, credit: toCents(net) > 0 });
+      feeDate = '';
+      return;
+    }
     const match = BANK_ROW.exec(line.trim());
     if (!match) return;
     const [, dateText, terminal, card, type, arn, auth, amount, msf, fee, vat, net, desc] = match;
@@ -486,7 +508,20 @@ export function parseBankPosLines(lines, fileName = '') {
     merchantName: /Address\s*:?\s*([^\n]+)/i.exec(all)?.[1]?.trim() || '',
     chainId: /Chain ID\s*:?\s*(\d+)/i.exec(all)?.[1] || ''
   };
-  return { kind: 'bank', fileName, date: fromIso, dateTo: toIsoDate(to), merchantNo, header, txns, totals, sumCents, refunds: txns.filter(txn => txn.refund), problems };
+  // v106: what the bank deducted besides the sales charges. Lines first; anything the totals show on top (a deduction
+  // printed only in the summary) is kept as "Other bank deduction" so the figures always add up to NET PAYABLE.
+  const signed = c => (c.credit ? -c.totalCents : c.totalCents);
+  const txnNet = txns.reduce((sum, txn) => sum + txn.netCents, 0);
+  let extraCents = charges.reduce((sum, c) => sum + signed(c), 0);
+  if (totals.netCents != null) {
+    const gap = txnNet - extraCents - totals.netCents;
+    if (Math.abs(gap) >= 1) {
+      charges.push({ date: fromIso, type: 'OTHER', label: 'Other bank deduction (report totals)', ref: '', auth: '', cents: gap, vatCents: 0, totalCents: Math.abs(gap), credit: gap < 0, fromTotals: true });
+      extraCents += gap;
+    }
+  }
+  totals.extraCents = extraCents;
+  return { kind: 'bank', fileName, date: fromIso, dateTo: toIsoDate(to), merchantNo, header, txns, totals, sumCents, charges, extraCents, refunds: txns.filter(txn => txn.refund), problems };
 }
 
 export async function parseBankPosPdf(pdf, fileName = '') {
@@ -1054,7 +1089,10 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
     posFees: bank ? posTotal - posSalesNet : null,             // charges on the day's sales
     posSalesNet,
     posGrand: bank ? (bank.totals.grossCents ?? bank.sumCents) : null, // report grand total (sales − refunds)
-    posNet: bank ? (bank.totals.netCents ?? bank.txns.reduce((sum, txn) => sum + txn.netCents, 0)) : null, // net payable
+    posNet: bank ? (bank.totals.netCents ?? bank.txns.reduce((sum, txn) => sum + txn.netCents, 0) - (bank.extraCents || 0)) : null, // net payable
+    // v106: other charges the bank deducted (fraud shield, slice fee + VAT…), already inside posNet
+    posExtra: bank ? (bank.extraCents || 0) : null,
+    posExtraLines: bank && bank.charges && bank.charges.length ? bank.charges.map(c => ({ date: c.date, type: c.type, label: c.label, ref: c.ref, auth: c.auth, cents: c.credit ? -c.totalCents : c.totalCents, vat: c.vatCents })) : [],
     ...refundTotals
   };
   result.totals.linkDiff = linkTotal == null ? null : result.totals.link - linkTotal;
