@@ -63,6 +63,15 @@ const rent = (a, b, basis, rate) => Math.round(Number(rate || 0) * daysOf(a, b) 
 const TERMS = TERMS_EN({ fuel: money(18.25), km: money(0.5) });
 const vat5 = n => Math.round(Number(n || 0) * 5) / 100;
 const phone = s => s ? '+' + String(s).replace(/^\+/, '') : '';
+// v106: a free-days invoice (value line + 100% discount line) shown as ONE line: the days, their value, no charge
+function freeLines(inv) {
+  const ls = inv.lines || [];
+  if (inv.kind !== 'free' || ls.length < 2) return ls;
+  const pos = ls.filter(l => Number(l.amount) > 0), value = pos.reduce((t, l) => t + Number(l.amount), 0), days = pos.reduce((t, l) => t + Number(l.qty || 0), 0);
+  const m = /(\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}) to (\d{2}\/\d{2}\/\d{4} \d{2}:\d{2})/.exec((pos[0] || {}).detail || '');
+  return [{ label: `Free days (complimentary) · ${days} day${days === 1 ? '' : 's'}`, qty: days, rate: 0, amount: 0, vat: true, free: true,
+    detail: `${m ? `${m[1]} to ${m[2]} · ` : ''}value AED ${money(value)} · 100% discount, no charge` }];
+}
 // insurance excess (AED, + VAT): the vehicle's own amount, else the standard one (Rentals → Settings), else 1,500
 // v80: CDW (full insurance) on the rental → no insurance excess for the customer
 const CDW_RE = /(^|[^a-z])s?cdw([^a-z]|$)|full\s*insurance|collision\s*damage/i;
@@ -350,7 +359,7 @@ function invoicePdf(J, inv, a, o = {}) {
     // full-page mode only (a very long invoice): continue on a new page, footer on every page
     const brk = (need, head) => { if (H !== HALF.FULL || y + need <= H - 30) return; halfFoot(doc, K, H, `${inv.invoice_no} · continued on the next page`); doc.addPage(); y = 36; if (head) thead(); };
     thead();
-    (inv.lines || []).forEach((l, i) => {
+    freeLines(inv).forEach((l, i) => {
       const det = K.wrap(l.detail || '', cQ - L - 40, f(6)), h = f(12) + det.length * f(7.2);
       brk(h, true);
       if (i % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, h, 'F'); }
@@ -415,16 +424,34 @@ function receiptPdf(J, pay, a, o = {}) {
     let y = halfHead(doc, K, o, S, allVoid ? 'VOID' : 'PAYMENT RECEIPT', 'إيصال دفع', parts ? parts.map(r => r.receipt_no).join(' + ') : (src.receipt_no || pay.receipt_no || `P-${pay.id}`), `${d8(src.paid_at)}${(src.legacy_no || pay.legacy_receipt_no) ? ` · prev. no. ${src.legacy_no || pay.legacy_receipt_no}` : ''}`);
     const c = a.customer || {}, co = a.company, refs = refLines(a, o).join(' · ');
     const rows = [['Received from', co ? `${co.name} (${c.name})` : c.name], ['Rental', `${refs} · ${[a.vehicle && a.vehicle.plate, a.vehicle && a.vehicle.make, a.vehicle && a.vehicle.model].filter(Boolean).join(' ')}`],
+      ...(a.open_at && a.close_at ? [['Rental period', `${dt(a.open_at)} - ${dt(a.close_at)}${Number(a.free_days) ? ` (incl. ${a.free_days} free day${Number(a.free_days) === 1 ? '' : 's'})` : ''}`]] : []),
       ['Payment method', parts ? parts.map(r => `${payText(r)}: AED ${money(r.total)}`).join(' + ') : payText(src)], ['Received by', parts ? [...new Set(parts.map(r => r.received_by || r.created_by).filter(Boolean))].join(', ') : (src.received_by || src.created_by || '')], ['Notes', src.note || '']].filter(r => r[1]);
     rows.forEach(r => { T(r[0], L, y, { size: f(7.2), color: SOFT }); T(r[1], 120, y, { size: f(7.6), max: R - 120 }); y += f(12.5); });
     y += f(4);
     doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, f(14), 'F');
     T('Payment for', L + 4, y + f(9.8), { bold: true, size: f(7), color: [255, 255, 255] }); T('Document', 330, y + f(9.8), { bold: true, size: f(7), color: [255, 255, 255] }); T('Amount (AED)', R - 4, y + f(9.8), { bold: true, size: f(7), color: [255, 255, 255], align: 'right' });
     y += f(14);
+    // v106: each line says what it paid — the invoice (kind, period, days), what that invoice charges and what is left on it
+    const invOf = no => (a.invoices || []).find(i => i.invoice_no === no);
+    const KIND = { rental: 'Rental invoice', renewal: 'Renewal / extension invoice', closing: 'Closing invoice', adjustment: 'Invoice', free: 'Free days' };
+    const paidOn = id => (a.payments || []).filter(p => p.status === 'posted' && p.invoice_id === id).reduce((t, p) => t + Number(p.amount), 0);
+    const detailOf = l => {
+      const inv = l.invoice_no && invOf(l.invoice_no); if (!inv) return [];
+      const out = [];
+      if (inv.period_from && inv.period_to) { const dd = Math.max(1, Math.round((new Date(String(inv.period_to).slice(0, 16)) - new Date(String(inv.period_from).slice(0, 16))) / 864e5)); out.push(`${KIND[inv.kind] || 'Invoice'} · period ${dt(inv.period_from)} - ${dt(inv.period_to)} (${dd} day${dd === 1 ? '' : 's'})`); }
+      else out.push(KIND[inv.kind] || 'Invoice');
+      const ls = (inv.lines || []).filter(x => Number(x.amount)).map(x => `${x.label} ${money(x.amount)}`);
+      if (ls.length) out.push(`Charges: ${ls.join(' · ')}${Number(inv.vat) ? ` · VAT ${money(inv.vat)}` : ''} = AED ${money(inv.total)}`);
+      const left = Math.max(0, Math.round((Number(inv.total) - paidOn(inv.id)) * 100) / 100);
+      out.push(left > 0.005 ? `Still due on ${inv.invoice_no}: AED ${money(left)}` : `${inv.invoice_no} fully paid`);
+      return out;
+    };
     lines.forEach((l, i) => {
-      if (i % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, f(13), 'F'); }
+      const det = detailOf(l), rh = f(13) + det.length * f(9);
+      if (i % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, rh, 'F'); }
+      det.forEach((t, k) => T(t, L + 10, y + f(18) + k * f(9), { size: f(6.4), color: SOFT, max: R - L - 70 }));
       const what = l.item || ({ rent: l.invoice_no ? `${HEAD_NAME[l.head] || 'Rent'} invoice` : 'Advance / on account', deposit: 'Security deposit (refundable 30 days after the vehicle is returned)', deposit_refund: 'Security deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[l.kind] || l.kind;
-      T(what, L + 4, y + f(9), { size: f(7.2), max: 300 }); T(l.invoice_no || '', 330, y + f(9), { size: f(7.2) }); T((l.kind === 'deposit_refund' ? '-' : '') + money(l.amount), R - 4, y + f(9), { size: f(7.2), align: 'right' }); y += f(13);
+      T(what, L + 4, y + f(9), { size: f(7.2), max: 300 }); T(l.invoice_no || '', 330, y + f(9), { size: f(7.2) }); T((l.kind === 'deposit_refund' ? '-' : '') + money(l.amount), R - 4, y + f(9), { size: f(7.2), align: 'right' }); y += rh;
     });
     y += f(8);
     doc.setFillColor(31, 42, 68); doc.rect(L, y, R - L, f(24), 'F');
@@ -781,7 +808,7 @@ function billingRows(a, o) {
   if (ri && ri.status === 'issued') rows.push(invLine(ri, `Rental renewal · ${ren ? ren.days + ' days · ' : ''}${ren ? `${d8(ren.from_at)} - ${d8(ren.to_at)}` : (ri.period_from ? `${d8(ri.period_from)} - ${d8(ri.period_to)}` : '')}`));
   (L ? L.invs : []).filter(i => i.status === 'issued' && (!ri || i.id !== ri.id)).forEach(i => {
     const pd = L.paidInv(i.id); if (Math.abs(Number(i.total) - pd) <= 0.005) return;      // credit notes not used yet count too (negative)
-    const labels = (i.lines || []).map(l => l.label).filter(Boolean), what = labels.slice(0, 2).join(', ') + (labels.length > 2 ? ` +${labels.length - 2} more` : '');
+    const labels = freeLines(i).map(l => l.label).filter(Boolean), what = labels.slice(0, 2).join(', ') + (labels.length > 2 ? ` +${labels.length - 2} more` : '');
     rows.push(invLine(i, `${Number(i.total) < 0 ? 'Credit note · ' : ''}${what || 'Invoice'}${i.period_from && !(i.period_to < i.period_from) ? ` · ${d8(i.period_from)} - ${d8(i.period_to)}` : ''}`));
   });
   const open = l => (l || []).filter(x => !['paid', 'waived', 'cancelled'].includes(x.status) && Number(x.total) - Number(x.paid || 0) > 0.005);
@@ -1001,5 +1028,5 @@ function quotationPdf(J, q, o = {}) {
   doc.setProperties({ title: `Quotation ${q.quote_no}`, author: CO.name });
   return doc;
 }
-root.RaDocs = { quotationPdf, hasCdw, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+root.RaDocs = { freeLines, quotationPdf, hasCdw, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

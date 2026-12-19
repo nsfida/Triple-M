@@ -621,7 +621,7 @@ export function mergeByCustomer(entries) {
   const out = [];
   const order = [];
   entries.forEach(entry => {
-    if (entry.channel === 'unknown') { order.push(entry); return; }
+    if (entry.channel === 'unknown' || entry.twin) { order.push(entry); return; }   // v106: a suspected double posting stays its own row
     const key = `${entry.date}|${entry.channel}|${customerKey(entry.name) || entry.contract}`;
     if (!buckets.has(key)) { buckets.set(key, []); order.push(key); }
     buckets.get(key).push(entry);
@@ -959,7 +959,19 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
     const asLink = viaLink || (!(link && bank) && leftoverAs === 'link');
     const entry = makeEntry(asLink ? 'link' : 'card', group, { status: (link || bank) ? 'unmatched' : 'unverified' });
     entry.leftover = true;   // not matched with any report: the channel can be switched in the review
-    if (asLink && !viaLink && !(link && bank)) {
+    // v106: the same customer, card and amount already matched to the ONE bank / link payment → most likely posted
+    // twice in Caryaati (e.g. on an old contract and on the current one): a red check, not a quiet "payment link"
+    const twin = entry.last4 && (link || bank) ? result.entries.find(other => other !== entry && other.status === 'matched' && other.last4 === entry.last4
+      && other.cents === entry.cents && String(other.name || '').toUpperCase() === String(entry.name || '').toUpperCase()) : null;
+    if (twin) {
+      entry.notes.push(`Possibly posted twice in Caryaati: the ${bank ? 'bank' : 'link'} report has one payment of AED ${(entry.cents / 100).toFixed(2)} from card ****${entry.last4}, already matched to CN ${twin.contract} (${(twin.vouchers || []).join(', ')}).`);
+      result.exceptions.push({ key: `car2:${entry.vouchers.join('+')}`, kind: 'caryaati-twice', severity: 'error', entry, cents: entry.cents,
+        title: 'Posted twice in Caryaati? Only one payment in the report',
+        detail: `${entry.name} · AED ${(entry.cents / 100).toFixed(2)} · card ****${entry.last4} · CN ${entry.contract} (${entry.vouchers.join(', ')}) and CN ${twin.contract} (${(twin.vouchers || []).join(', ')}) — the report has one payment` });
+    }
+    if (twin) {
+      entry.status = 'unmatched'; entry.channel = twin.channel; entry.twin = true;   // shown in red, same channel as its twin
+    } else if (asLink && !viaLink && !(link && bank)) {
       entry.status = 'unverified';
       entry.notes.push(bank
         ? 'Not in the bank POS report (so not a card-machine sale) and no payment-link report was added → entered as Payment link.'
@@ -999,6 +1011,19 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
 
   // One Received row per customer, per day, payment channel and card / transfer: deposit, rent, VAT… paid with the
   // same card through the same channel are combined into the matching columns of one row.
+  // v106: one payment posted in Caryaati over SEVERAL contracts / customers (e.g. one swipe for three contracts) is one
+  // Received row per contract — each with its own name and amount, all pointing to the same payment.
+  result.entries = result.entries.flatMap(entry => {
+    if (entry.vouchers.length < 2) return [entry];
+    const vs = entry.vouchers.flatMap(no => vouchers.filter(v => v.voucher === no && (!entry.parts[no] || v.part === entry.parts[no]))).filter((v, i, all) => all.indexOf(v) === i);
+    if (vs.length !== entry.vouchers.length) return [entry];
+    const by = new Map(); vs.forEach(v => { const k = v.contract || customerKey(v.customer); if (!by.has(k)) by.set(k, []); by.get(k).push(v); });
+    if (by.size < 2) return [entry];
+    const keep = Object.fromEntries(Object.entries(entry).filter(([k]) => !['key', 'name', 'contract', 'vehicle', 'vouchers', 'parts', 'columns', 'cents', 'others', 'notes', 'date', 'brand', 'ref'].includes(k)));
+    const note = `One payment of AED ${(entry.cents / 100).toFixed(2)} posted in Caryaati over ${by.size} contracts (${[...by.values()].map(g => g[0].contract || g[0].customer).join(', ')}).`;
+    return [...by.values()].map(group => { const e = makeEntry(entry.channel, group, Object.assign({}, keep, { split: true }));
+      if (!e.last4 && entry.last4) e.last4 = entry.last4; e.notes = entry.notes.concat([note]); return e; });
+  });
   result.entries = mergeByCustomer(result.entries);
 
   // Sort entries like the Caryaati report (by first voucher).

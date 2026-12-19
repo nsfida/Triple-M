@@ -785,11 +785,12 @@ Views.fleet = {
         <label>${icon('filter')}Filter</label>
         <select class="select input-sm" id="flMake"><option value="">Any make / model</option></select>
         <select class="select input-sm" id="flReg"><option value="">Registration: any</option><option value="expired">Expired</option><option value="due">Due ≤ ${gen().reg_alert_days} days</option><option value="ok">Valid</option><option value="none">No expiry date</option></select>
+        <select class="select input-sm" id="flCard"><option value="">Card: any</option><option value="with">With card</option><option value="without">Without card</option><option value="old">Card older than the registration</option></select>
         <select class="select input-sm" id="flExtra"><option value="">More: any</option><option value="nosalik">No Salik tag</option><option value="norate">No daily rate</option><option value="fines">Has traffic fines</option><option value="mortgaged">Mortgaged</option><option value="wo">Has open work order</option></select>
         <select class="select input-sm" id="flLoc"><option value="">Any location</option></select>
       </div><div id="flTable"></div>`;
     $('#flChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.fleet.chip = c.dataset.chip; this.update(el); } });
-    [['#flMake', 'make'], ['#flReg', 'reg'], ['#flExtra', 'extra'], ['#flLoc', 'loc']].forEach(([s, k]) => $(s, el).addEventListener('change', e => { State.ui.fleet[k] = e.target.value; this.update(el); }));
+    [['#flMake', 'make'], ['#flReg', 'reg'], ['#flCard', 'card'], ['#flExtra', 'extra'], ['#flLoc', 'loc']].forEach(([s, k]) => $(s, el).addEventListener('change', e => { State.ui.fleet[k] = e.target.value; this.update(el); }));
     const C = FleetCols;
     State.tables.fleet = new DataTable($('#flTable', el), {
       selectable: canEdit(), title: 'Vehicles', exportName: 'vehicles', rowKey: v => v.id, sort: { key: 'plate', dir: 'asc' },
@@ -819,6 +820,10 @@ Views.fleet = {
     if (f.make) rows = rows.filter(v => V.name(v) === f.make);
     if (f.reg) rows = rows.filter(v => (f.reg === 'none' ? !v.reg_expiry_date : v.reg_state === f.reg));
     if (f.loc) rows = rows.filter(v => (v.location || '') === f.loc);
+    // v106: registration card uploaded or not; a stored card that expires before the registration (the newer card is missing)
+    if (f.card === 'with') rows = rows.filter(v => v.card);
+    if (f.card === 'without') rows = rows.filter(v => !v.card);
+    if (f.card === 'old') rows = rows.filter(v => v.card && v.card.expiry_date && v.reg_expiry_date && U.isoDate(v.card.expiry_date) < U.isoDate(v.reg_expiry_date));
     if (f.extra === 'nosalik') rows = rows.filter(v => !v.salik_tag_id);
     if (f.extra === 'norate') rows = rows.filter(v => !v.rate_daily);
     if (f.extra === 'fines') rows = rows.filter(v => +v.fines_amount > 0);
@@ -833,7 +838,7 @@ Views.fleet = {
     const ms = $('#flMake', el); ms.innerHTML = '<option value="">Any make / model</option>' + models.map(m => `<option ${m === f.make ? 'selected' : ''}>${U.esc(m)}</option>`).join('');
     const locs = [...new Set(State.vehicles.map(v => v.location).filter(Boolean))].sort();
     const ls = $('#flLoc', el); ls.innerHTML = '<option value="">Any location</option>' + locs.map(m => `<option ${m === f.loc ? 'selected' : ''}>${U.esc(m)}</option>`).join(''); ls.hidden = !locs.length;
-    $('#flReg', el).value = f.reg || ''; $('#flExtra', el).value = f.extra || '';
+    $('#flReg', el).value = f.reg || ''; $('#flExtra', el).value = f.extra || ''; $('#flCard', el).value = f.card || '';
     const t = State.tables.fleet;
     if (f.q) { const s = t.el.querySelector('.dt-search input'); s.value = f.q; t.q = f.q.toLowerCase(); f.q = ''; }
     const chip = this.chips().find(c => c[0] === f.chip);
@@ -2196,7 +2201,7 @@ Views.import = {
     await Libs.load('pdflib');
     const pages = await Cards.readPdf(buf);
     const byCh = new Map(State.vehicles.map(v => [v.chassis_no, v]));
-    const plan = { mode: 'cards', file: file.name, bytes: buf, pages, regExpiry: true, insurance: true, lists: { renew: [], add: [], already: [], notfleet: [], unread: [] } };
+    const plan = { mode: 'cards', file: file.name, bytes: buf, pages, regExpiry: true, insurance: true, lists: { renew: [], add: [], older: [], already: [], notfleet: [], unread: [] } };
     for (const p of pages) {
       if (!p.ok) { plan.lists.unread.push({ p }); continue; }
       const f = p.fields;
@@ -2206,22 +2211,29 @@ Views.import = {
       p.v = v;
       if (Cards.list(v.id).some(c => c.fingerprint === p.fingerprint)) { plan.lists.already.push({ p, v }); continue; }
       const later = f.expiry_date && (!v.reg_expiry_date || f.expiry_date > U.isoDate(v.reg_expiry_date));
+      // v106: a card that expires BEFORE the vehicle's current registration expiry is an old card: not uploaded
+      if (f.expiry_date && v.reg_expiry_date && f.expiry_date < U.isoDate(v.reg_expiry_date)) { plan.lists.older.push({ p, v }); continue; }
       (later ? plan.lists.renew : plan.lists.add).push({ p, v });
     }
-    plan.tab = plan.lists.renew.length ? 'renew' : plan.lists.add.length ? 'add' : plan.lists.notfleet.length ? 'notfleet' : 'already';
+    plan.tab = plan.lists.renew.length ? 'renew' : plan.lists.add.length ? 'add' : plan.lists.older.length ? 'older' : plan.lists.notfleet.length ? 'notfleet' : 'already';
     this.plan = plan;
+    if (plan.lists.older.length && !plan.lists.renew.length && !plan.lists.add.length) {
+      const o = plan.lists.older[0];
+      Toast.warn(plan.lists.older.length === 1 ? 'This is an expired card — upload the newer card' : `${plan.lists.older.length} cards are older than the current registration`,
+        plan.lists.older.length === 1 ? `The card expires ${U.fmtDate(o.p.fields.expiry_date)}, the registration of ${V.title(o.v)} already runs to ${U.fmtDate(o.v.reg_expiry_date)}. Nothing was uploaded.` : 'They were not uploaded. Upload the newer cards.');
+    }
     this.show();
   },
   showCards() {
     const p = this.plan, L = p.lists, box = $('#imPlan');
-    const tabs = [['renew', 'Renews the registration', L.renew.length, 'teal'], ['add', 'Card added', L.add.length, 'green'], ['already', 'Already stored', L.already.length, 'slate'],
+    const tabs = [['renew', 'Renews the registration', L.renew.length, 'teal'], ['add', 'Card added', L.add.length, 'green'], ['older', 'Older card (not uploaded)', L.older.length, 'amber'], ['already', 'Already stored', L.already.length, 'slate'],
       ['notfleet', 'Not in the fleet (skipped)', L.notfleet.length, 'violet'], ['unread', 'Could not be read', L.unread.length, 'rose']];
     const n = L.renew.length + L.add.length;
     const pl = f => `<span class="plate"><i>${U.esc(f.plate_code || '')}</i>${U.esc(f.plate_no || f.traffic_plate || '—')}</span>`;
     const rows = (L[p.tab] || []).slice(0, 400).map(({ p: pg, v }) => {
       const f = pg.fields || {};
       return `<tr ${v ? `class="click" data-open-vehicle="${v.id}"` : ''}><td class="muted">${pg.page_no}</td><td>${pl(f)}</td><td>${v ? U.esc(V.title(v)) : U.esc(f.vehicle_type || '—')}</td><td class="mono small">${U.esc(f.chassis_no || '—')}</td>
-        <td>${v && p.tab === 'renew' ? `<span class="chg-old">${U.fmtDate(v.reg_expiry_date) || '—'}</span> → ` : ''}<span class="${p.tab === 'renew' ? 'chg-new' : ''}">${U.fmtDate(f.expiry_date) || '—'}</span></td>
+        <td>${v && p.tab === 'renew' ? `<span class="chg-old">${U.fmtDate(v.reg_expiry_date) || '—'}</span> → ` : ''}<span class="${p.tab === 'renew' ? 'chg-new' : ''}">${U.fmtDate(f.expiry_date) || '—'}</span>${v && p.tab === 'older' ? `<span class="cell-sub" style="color:var(--rose)">Expired card — registration already runs to ${U.fmtDate(v.reg_expiry_date)}. Upload the newer card.</span>` : ''}</td>
         <td>${U.fmtDate(f.insurance_expiry) || '—'}${f.policy_no ? `<span class="cell-sub mono">${U.esc(f.policy_no)}</span>` : ''}</td>
         <td class="small">${U.esc([f.color, f.model_year, f.vehicle_class].filter(Boolean).join(' · '))}${pg.error ? `<span class="cell-sub" style="color:var(--rose)">${U.esc(pg.error)}</span>` : ''}</td></tr>`;
     });
