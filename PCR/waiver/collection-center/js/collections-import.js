@@ -8,7 +8,7 @@
  * and can be downloaded as Excel.
  */
 
-import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-17';
+import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-18';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -98,8 +98,24 @@ export function createCollectionsImport(app, { section, footer }) {
     refreshStatuses();
     if (phase === 'done' && snapshot) { snapshot = buildSnapshot(snapshot.added); saveLast(snapshot); }
     // Keep the saved reconciliation (Reports) in step.
-    if (storedAdded != null) storeReconciliation(buildSnapshot(storedAdded), storedAdded);
+    if (storedAdded != null && !(result.blockers || []).length) storeReconciliation(buildSnapshot(storedAdded), storedAdded);
     render();
+  }
+
+  // v108: delete the Received rows this day's vouchers already have (imported rows only; a CSV of them is downloaded
+  // first), so the day is added again from the correct reports
+  async function replaceDay() {
+    if (!result || busy || (result.blockers || []).length) return;
+    const rows = app.importedReceivedRows(result.date, result.entries.flatMap(entry => entry.vouchers));
+    if (!rows.length) return;
+    const sum = rows.reduce((t, row) => t + Math.round(Number(row.total || 0) * 100), 0);
+    if (!window.confirm(`Replace the ${dmy(result.date)} entries?\n\n${rows.length} imported row${rows.length === 1 ? '' : 's'} (AED ${money(sum)}) with this Caryaati report's vouchers will be deleted from Received, then you add them again from these reports.\n\nRows entered by hand and rows of other vouchers are kept. A CSV copy of the deleted rows is downloaded first.`)) return;
+    busy = true; render();
+    try {
+      const out = await app.deleteImportedReceived(rows, `received-${result.date}-replaced`);
+      refreshStatuses(true);
+      app.showToast(out.failure ? out.failure : `${out.removed} row${out.removed === 1 ? '' : 's'} removed. Check the entries and add them again.`, Boolean(out.failure));
+    } finally { busy = false; render(); }
   }
 
   // Duplicate / edit-window checks against the Received sheet as it is now.
@@ -486,11 +502,19 @@ export function createCollectionsImport(app, { section, footer }) {
     const re = reimport();
     const existing = result.entries.filter(entry => entry.uiStatus === 'imported').length;
     summary.textContent = `${chosen.length} new of ${result.entries.length} · AED ${money(total)}${existing ? ` · ${existing} already in Received: ${re.enriched.length} to complete, ${re.unchanged} unchanged${re.conflicts.length ? `, ${re.conflicts.length} conflict${re.conflicts.length === 1 ? '' : 's'}` : ''}` : ''}`;
-    const problems = typeProblems();
+    const blockers = result.blockers || [];
+    const problems = blockers.length ? blockers : typeProblems();
     message.textContent = busy ? 'Adding entries…' : (!app.canAddReceived() ? 'Your access does not include editing Received.' : problems[0] || '');
     const disabled = busy || !chosen.length || problems.length || !app.canAddReceived();
     const authMissing = re.enriched.length;
-    actions.innerHTML = `${re.conflicts.length ? `<button class="sp-btn" type="button" data-action="conflicts" title="Saved values that differ from this report — nothing was changed">⚠ Conflicts (${re.conflicts.length})</button>` : ''}${authMissing && !busy && app.canAddReceived() ? `<button class="sp-btn" type="button" data-action="add-auth" title="Entries already in Received: add the auth code / ARN / RRN this report has and they do not (no new rows)">Complete ${authMissing} existing entr${authMissing === 1 ? 'y' : 'ies'}</button>` : ''}<button class="sp-btn" type="button" data-action="download">⬇ Excel</button><button class="sp-btn" type="button" data-action="save-recon" title="Save this reconciliation for Reports without adding entries">Save</button><button class="sp-btn sp-btn-primary" type="button" data-action="add" ${disabled ? 'disabled' : ''}>Add ${chosen.length} entr${chosen.length === 1 ? 'y' : 'ies'} to Received</button>`;
+    if (blockers.length) {
+      summary.textContent = 'Reports of different dates — nothing was processed';
+      actions.innerHTML = '<button class="sp-btn sp-btn-primary" type="button" disabled>Add to Received</button>';
+      return;
+    }
+    // v108: entries of this day imported before (e.g. with a wrong report): remove them, then add them again from these reports
+    const oldRows = app.importedReceivedRows ? app.importedReceivedRows(result.date, result.entries.flatMap(entry => entry.vouchers)) : [];
+    actions.innerHTML = `${oldRows.length && app.canAddReceived() && !busy ? `<button class="sp-btn" type="button" data-action="replace-day" title="Delete the ${oldRows.length} rows this day's Caryaati vouchers already have in Received (imported rows only), then add them again from these reports">↻ Replace ${oldRows.length} imported row${oldRows.length === 1 ? '' : 's'}</button>` : ''}${re.conflicts.length ? `<button class="sp-btn" type="button" data-action="conflicts" title="Saved values that differ from this report — nothing was changed">⚠ Conflicts (${re.conflicts.length})</button>` : ''}${authMissing && !busy && app.canAddReceived() ? `<button class="sp-btn" type="button" data-action="add-auth" title="Entries already in Received: add the auth code / ARN / RRN this report has and they do not (no new rows)">Complete ${authMissing} existing entr${authMissing === 1 ? 'y' : 'ies'}</button>` : ''}<button class="sp-btn" type="button" data-action="download">⬇ Excel</button><button class="sp-btn" type="button" data-action="save-recon" title="Save this reconciliation for Reports without adding entries">Save</button><button class="sp-btn sp-btn-primary" type="button" data-action="add" ${disabled ? 'disabled' : ''}>Add ${chosen.length} entr${chosen.length === 1 ? 'y' : 'ies'} to Received</button>`;
   }
 
   // ---- Actions --------------------------------------------------------------------
@@ -626,7 +650,9 @@ export function createCollectionsImport(app, { section, footer }) {
       app.showConflicts?.(list);
     }
     else if (action === 'download') download();
+    else if (action === 'replace-day') replaceDay();
     else if (action === 'save-recon') {
+      if (result && result.blockers && result.blockers.length) return;
       const snap = buildSnapshot(0);
       saveLast(snap);
       storedAdded = storedAdded ?? 0;

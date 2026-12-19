@@ -211,10 +211,16 @@ function agreementLayout(J, a, o, S, TS = 1) {
   // the insurance excess is only shown — it is charged only after an accident, so it is not in the total
   const totAll = p ? Number(p.total || total) : total, vatAmt = Math.round((totAll - taxable) * 100) / 100;
   const dep = Number(a.deposit || 0), cdw = hasCdw(a) || !!o.cdw, excess = cdw ? 0 : excessOf(a, o);
+  // v108: old balance of the customer's earlier rentals (live) — its own row, added to the total; the parts below it
+  const ob = !p && o.oldBalance && Number(o.oldBalance.amount) > 0.005 ? o.oldBalance : null, obAmt = ob ? Number(ob.amount) : 0;
   rows.concat([['VAT 5%', 'ضريبة القيمة المضافة 5%', '', vatAmt],
-    p ? ['Deposit (held, refundable)', 'تأمين مسترد', '', dep] : ['Deposit (refundable)', 'تأمين مسترد', '', dep],
-    [p ? 'Total (Inc. VAT)' : 'Total (Inc. VAT & Deposit)', 'المجموع', '', p ? totAll : totAll + dep, 'tot'],
+    p ? ['Deposit (held, refundable)', 'تأمين مسترد', '', dep] : ['Deposit (refundable)', 'تأمين مسترد', '', dep]],
+    ob ? [['Old Balance', 'الرصيد السابق', '', obAmt], [`${ob.parts} · ${(ob.contracts || []).join(', ')}`, '', '', '', 'note']] : [], [
+    [p ? 'Total (Inc. VAT)' : ob ? 'Total (Inc. VAT, Deposit & Old Bal.)' : 'Total (Inc. VAT & Deposit)', 'المجموع', '', p ? totAll : totAll + dep + obAmt, 'tot'],
     ['Insurance Excess', 'قيمة التحمل التأميني', '', cdw ? '0.00 (CDW)' : `${money(excess)} + VAT`]]).forEach(r => {
+    if (r[4] === 'note') {   // v108: one line of small text across the row (what the old balance is made of)
+      const nl = wrap(String(r[0] || ''), chw - 6, fs(5.4)).slice(0, 3), nh = Math.max(rh * 0.8, nl.length * fs(6.4) + fs(3));
+      rect(cx0, yc, chw, nh, [253, 246, 235]); nl.forEach((t, i) => T(t, cx0 + 3, yc + fs(6) + i * fs(6.4), { size: fs(5.4), color: LABEL })); yc += nh; return; }
     const last = r[4] === 'tot'; rect(cx0, yc, chw, rh, last ? [236, 241, 248] : null);
     T(r[0], cx0 + 3, yc + rh - fs(3.4), { size: fs(6.3), bold: last }); AR(r[1], cx0 + chw * 0.62, yc + rh - fs(3.3), { size: fs(5.4), color: LABEL });
     if (r[2]) T(r[2], cx0 + chw * 0.64, yc + rh - fs(3.4), { size: fs(5.4), color: LABEL });
@@ -376,12 +382,14 @@ function invoicePdf(J, inv, a, o = {}) {
     const held = withDep ? Math.max(Number(dep.held || 0), 0) : 0;
     // right: totals of this invoice
     const TX = 372, paid = o.paid != null ? Number(o.paid) : null;
-    const grand = Number(inv.total) + (withDep ? agreed : 0), got = paid != null ? paid + held : null, bal = got != null ? grand - got : null;
+    // v108: old balance of the customer's earlier rentals (live, still open there) added to the rental invoice
+    const ob = o.oldBalance && Number(o.oldBalance.amount) > 0.005 && !credit && inv.kind === 'rental' && inv.status !== 'void' ? o.oldBalance : null, obAmt = ob ? Number(ob.amount) : 0;
+    const grand = Number(inv.total) + (withDep ? agreed : 0) + obAmt, got = paid != null ? paid + held : null, bal = got != null ? grand - got : null;
     let yr = y;
-    [['Subtotal (excl. VAT)', inv.subtotal], ['VAT 5%', inv.vat]].concat(withDep ? [['Total incl. VAT', inv.total], ['Security deposit (refundable)', agreed]] : [])
+    [['Subtotal (excl. VAT)', inv.subtotal], ['VAT 5%', inv.vat]].concat(withDep || ob ? [['Total incl. VAT', inv.total]] : []).concat(withDep ? [['Security deposit (refundable)', agreed]] : []).concat(ob ? [['Old balance (earlier rentals)', obAmt]] : [])
       .forEach(r => { T(r[0], TX + 6, yr, { size: f(7.4), color: SOFT }); T(money(r[1]), R - 4, yr, { size: f(7.4), align: 'right' }); yr += f(11); });
     doc.setFillColor(31, 42, 68); doc.rect(TX, yr - f(4), R - TX, f(17), 'F');
-    T(withDep ? 'TOTAL incl. deposit (AED)' : 'TOTAL incl. VAT (AED)', TX + 6, yr + f(7.5), { bold: true, size: f(7.4), color: [255, 255, 255] }); T(money(grand), R - 4, yr + f(7.5), { bold: true, size: f(8.6), align: 'right', color: [255, 255, 255] });
+    T(withDep && ob ? 'TOTAL incl. deposit & old bal.' : ob ? 'TOTAL incl. old balance (AED)' : withDep ? 'TOTAL incl. deposit (AED)' : 'TOTAL incl. VAT (AED)', TX + 6, yr + f(7.5), { bold: true, size: f(7.4), color: [255, 255, 255] }); T(money(grand), R - 4, yr + f(7.5), { bold: true, size: f(8.6), align: 'right', color: [255, 255, 255] });
     yr += f(24);
     if (got != null) [['Amount received', got], ['Balance due', bal]].forEach(r => { T(r[0], TX + 6, yr, { size: f(7.4), color: SOFT }); T(money(r[1]), R - 4, yr, { size: f(7.4), align: 'right', bold: r[0] === 'Balance due' }); yr += f(11); });
     // left: what the security deposit is (refundable, no VAT)
@@ -393,6 +401,16 @@ function invoicePdf(J, inv, a, o = {}) {
       T('SECURITY DEPOSIT (refundable)', L + 6, yl + f(8), { bold: true, size: f(7.6), color: BRAND }); T(`AED ${money(agreed)}`, L + LW - 6, yl + f(8), { bold: true, size: f(8.4), align: 'right', color: BRAND });
       // no "received / not received" line: the invoice is usually printed at delivery, before the deposit is taken
       note.forEach((t, i) => T(t, L + 6, yl + f(18) + i * f(7.4), { size: f(6.2), color: SOFT }));
+      yl += bh + f(6);
+    }
+    if (ob) {   // what the old balance is made of, per earlier contract
+      const lines = (ob.rentals || []).map(r => `${r.agreement_no}: ${r.parts}  =  AED ${money(r.amount)}`);
+      const wr = lines.flatMap(t => K.wrap(t, LW - 12, f(6.4))), note = K.wrap('Still open on the earlier rental(s) — paid there; the amounts are as on the print date.', LW - 12, f(6));
+      const bh = f(16) + wr.length * f(7.6) + note.length * f(7);
+      doc.setDrawColor(190, 120, 30); doc.setFillColor(253, 246, 235); doc.setLineWidth(0.6); doc.rect(L, yl - f(2), LW, bh, 'FD');
+      T('OLD BALANCE · earlier rentals', L + 6, yl + f(8), { bold: true, size: f(7.6), color: [150, 90, 10] }); T(`AED ${money(obAmt)}`, L + LW - 6, yl + f(8), { bold: true, size: f(8.4), align: 'right', color: [150, 90, 10] });
+      wr.forEach((t, i) => T(t, L + 6, yl + f(18) + i * f(7.6), { size: f(6.4) }));
+      note.forEach((t, i) => T(t, L + 6, yl + f(18) + wr.length * f(7.6) + i * f(7), { size: f(6), color: SOFT }));
       yl += bh + f(6);
     }
     y = Math.max(yl, yr) + f(2);
@@ -450,7 +468,10 @@ function receiptPdf(J, pay, a, o = {}) {
       const det = detailOf(l), rh = f(13) + det.length * f(9);
       if (i % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, rh, 'F'); }
       det.forEach((t, k) => T(t, L + 10, y + f(18) + k * f(9), { size: f(6.4), color: SOFT, max: R - L - 70 }));
-      const what = l.item || ({ rent: l.invoice_no ? `${HEAD_NAME[l.head] || 'Rent'} invoice` : 'Advance / on account', deposit: 'Security deposit (refundable 30 days after the vehicle is returned)', deposit_refund: 'Security deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[l.kind] || l.kind;
+      let what = l.item || ({ rent: l.invoice_no ? `${HEAD_NAME[l.head] || 'Rent'} invoice` : 'Advance / on account', deposit: 'Security deposit (refundable 30 days after the vehicle is returned)', deposit_refund: 'Security deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[l.kind] || l.kind;
+      // v108: a line paid on an EARLIER rental of the customer (old balance) says which one
+      const oldNo = l.agreement_no && l.agreement_no !== a.agreement_no ? l.agreement_no : '';
+      if (oldNo) what = `Old balance ${oldNo} · ${what}`;
       T(what, L + 4, y + f(9), { size: f(7.2), max: 300 }); T(l.invoice_no || '', 330, y + f(9), { size: f(7.2) }); T((l.kind === 'deposit_refund' ? '-' : '') + money(l.amount), R - 4, y + f(9), { size: f(7.2), align: 'right' }); y += rh;
     });
     y += f(8);

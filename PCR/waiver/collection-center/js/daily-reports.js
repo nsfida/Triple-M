@@ -722,6 +722,7 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
     link: { report: Boolean(link), matched: [], unmatched: [] },
     pos: { report: Boolean(bank), matched: [], unmatched: [], voided: [] },
     warnings: [],
+    blockers: [],   // v108: reports of different days — nothing may be added or saved
     refunds: bank ? bank.refunds || bank.txns.filter(txn => txn.refund) : [],
     // v105: refunds of the payment-link report (the provider takes their NET out of the link payout)
     linkRefunds: link ? link.refunds || [] : []
@@ -1108,6 +1109,17 @@ export function reconcile({ caryaati = null, link = null, bank = null, tolerance
     result.warnings.push(`${other.length} payment-link payment${other.length === 1 ? ' is' : 's are'} dated ${[...new Set(other.map(txn => iso(txn.date)))].join(', ')} (Caryaati report: ${iso(caryaati.date)}).`);
   }
   if (bank && caryaati.date && bank.date && bank.date !== caryaati.date) result.warnings.push(`The bank report is for ${iso(bank.date)} but the Caryaati report is for ${iso(caryaati.date)}.`);
+  // v108: a report of another day is not processed (it would add / change the wrong entries and the saved day)
+  if (caryaati && caryaati.date) {
+    if (bank && bank.date && !(caryaati.date >= bank.date && caryaati.date <= (bank.dateTo || bank.date)))
+      result.blockers.push(`The bank POS report is from ${iso(bank.date)}${bank.dateTo && bank.dateTo !== bank.date ? ` – ${iso(bank.dateTo)}` : ''}, the Caryaati report from ${iso(caryaati.date)}. Remove it and add the bank report of ${iso(caryaati.date)}.`);
+    // the link report lists the payments of the day before as well (paid at night, posted next morning): its
+    // payments must be of the Caryaati day or the day before; a report with none of those is of another day
+    const prev = (() => { const d = new Date(`${caryaati.date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })();
+    const linkDays = link ? [...new Set(link.txns.filter(txn => !txn.refund && txn.date).map(txn => txn.date))].sort() : [];
+    if (link && linkDays.length && !linkDays.some(day => day === caryaati.date || day === prev))
+      result.blockers.push(`The payment-link report has payments of ${linkDays.map(iso).join(', ')}, the Caryaati report is for ${iso(caryaati.date)}. Remove it and add the payment-link report of ${iso(caryaati.date)}.`);
+  }
   if (caryaati.dates.length > 1) result.warnings.push(`The Caryaati report contains several dates: ${caryaati.dates.map(iso).join(', ')}.`);
   if (!link && !bank) result.warnings.push(`No payment-link or bank POS report: card payments are entered as ${leftoverAs === 'link' ? 'Payment link' : 'Card machine'} without verification.`);
   else if (!link) result.warnings.push('No payment-link report: card payments that are not in the bank POS report are entered as Payment link.');

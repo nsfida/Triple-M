@@ -363,7 +363,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=107', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=108', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -419,7 +419,8 @@ async function showInvoice(inv, x, paid, payments) {
   const J = await pdfLib(), lg = await logo();
   const ref = [x.agreement_no, x.res_no].filter(Boolean).join(' / ');
   const pays = payments || (x.payments || []).filter(p => p.invoice_id === inv.id && p.status === 'posted');
-  pdfModal(`${Number(inv.total) < 0 ? 'Credit note' : 'Invoice'} ${esc(inv.invoice_no)}`, 'Top half of an A4 page', () => D().invoicePdf(J, inv, x, { logo: lg, paid, ref, payments: pays, deposit: depOf(x) }), `${inv.invoice_no} ${x.agreement_no || x.res_no}.pdf`);
+  const oldBalance = inv.kind === 'rental' ? await oldBalanceOf(x) : null;   // v108
+  pdfModal(`${Number(inv.total) < 0 ? 'Credit note' : 'Invoice'} ${esc(inv.invoice_no)}`, 'Top half of an A4 page', () => D().invoicePdf(J, inv, x, { logo: lg, paid, ref, payments: pays, deposit: depOf(x), oldBalance }), `${inv.invoice_no} ${x.agreement_no || x.res_no}.pdf`);
 }
 async function showReceipt(p, x, balance) {
   const J = await pdfLib(), lg = await logo(), doc = await receiptDoc(J, lg, p, x, balance);
@@ -820,7 +821,7 @@ function ledgerPanel(x, kind, opts = {}) {
       <small>${i.period_from ? `${dmyhm(i.period_from)} – ${dmyhm(i.period_to)} · ` : ''}${esc((D().freeLines ? D().freeLines(i) : i.lines || []).map(l => l.label).join(', '))} · net ${money(i.subtotal)} + VAT ${money(i.vat)}${i.status === 'void' ? ' · VOID: ' + esc(i.void_reason) : i.status === 'deleted' ? ' · DELETED: ' + esc(i.delete_reason || '') : ` · paid ${money(L.paidInv(i.id))}`}</small></div>
     <b>${money(i.total)}</b>${st(i)}${dots([['Open / download PDF', `data-inv="${i.id}"`], i.status === 'issued' && canPay && Number(i.total) - L.paidInv(i.id) > 0.005 && ['Pay with customer credit', `data-lg="credituse" data-ci="${i.id}"`], i.status === 'issued' && edit && ['Edit', `data-invedit="${i.id}"`], i.rev && ['History', `data-invhist="${i.id}"`],
       i.status === 'issued' && edit && !i.renewal_id && kind === 'agreement' && ['Void', `data-invvoid="${i.id}"`, true], i.status !== 'deleted' && can(areaOf(kind), 'delete') && kind === 'agreement' && ['Delete', `data-invdel="${i.id}"`, true]], 'Invoice actions')}</div>`;
-  const payName = p => /^CYDEP-/.test(p.idem_key || '') ? 'Deposit held in Caryaati' : /^DEPXFER-IN-/.test(p.idem_key || '') ? 'Deposit transferred from the previous rental'
+  const payName = p => /^DEPMOVE-/.test(p.idem_key || '') ? depPayName(p) : /^CYDEP-/.test(p.idem_key || '') ? 'Deposit held in Caryaati' : /^DEPXFER-IN-/.test(p.idem_key || '') ? 'Deposit transferred from the previous rental'
     : /^DEPXFER-OUT-/.test(p.idem_key || '') ? 'Deposit transferred to the next rental' : p.method === 'credit' ? ({ rent: Number(p.amount) < 0 ? 'Moved to customer credit' : 'Paid from customer credit', deposit: 'Deposit carried over (kept on file)', deposit_refund: 'Deposit kept on customer account' })[p.kind] || p.kind
     : ({ rent: 'Payment', deposit: 'Deposit received', deposit_refund: 'Deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[p.kind] || p.kind;
   const payRow = p => `<div class="ra-li ${p.status !== 'posted' ? 'ra-void' : ''}"><div class="grow"><b>${esc(payName(p))}</b>${p.receipt_no ? ` · <span class="mono">${esc(p.receipt_no)}</span>` : ''} · ${dmy(p.paid_at)}${p.invoice_id ? ' · ' + esc(((x.invoices || []).find(i => i.id === p.invoice_id) || {}).invoice_no || '') : ''}${p.item_id ? ' · ' + esc((L.items.find(r => r.item.id === p.item_id && r.ik === p.item_kind) || { label: '' }).label) : ''}
@@ -844,10 +845,10 @@ function ledgerPanel(x, kind, opts = {}) {
             return `<div class="ra-invgrp">${invRow(i)}${ip.length ? `<div class="ra-invpays">${ip.map(payRow).join('')}</div>` : (i.status === 'issued' && Number(i.total) > 0.005 ? '<div class="ra-invpays ra-invnone"><small>No payment yet</small></div>' : '')}</div>`; }).join(''))}</div></details>`;
   });
   const depPays = pays.filter(p => p.kind === 'deposit' || p.kind === 'deposit_refund'), advPays = pays.filter(p => p.kind === 'rent' && !p.invoice_id);
-  if (depPays.length || Number(x.deposit)) sections.push(`<details class="ra-lh" data-lh="deposit"><summary><b>Security deposit</b><small>agreed ${money(x.deposit)} · received ${money(depPays.filter(p => p.kind === 'deposit' && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0))}</small><span class="spacer"></span><b>Held ${money(L.deposit)}</b></summary><div class="ra-lbody">${kind === 'agreement' && canPay && L.deposit > 0.005 ? `<div class="ra-depbar"><button class="btn btn-xs" data-lg="deprefund">${icon('out')}Refund deposit</button>${L.balance > 0.005 ? `<button class="btn btn-xs" data-lg="depapply">${icon('swap')}Deduct outstanding (AED ${money(Math.min(L.balance, L.deposit))})</button>` : ''}<button class="btn btn-xs" data-lg="depkeep">Keep for the next rental</button><small class="muted">Held AED ${money(L.deposit)}${L.balance > 0.005 ? ` · open on the rental AED ${money(L.balance)}` : ''}</small></div>` : ''}${kind === 'agreement' && edit && ['open', 'closed'].includes(x.status) && !hasWaiver(x) ? `<div class="ra-depbar"><button class="btn btn-xs" data-lg="depmode">Change to deposit waiver</button><small class="muted">when the customer took a deposit waiver instead of a deposit</small></div>` : ''}${sub('Payments', depPays.map(payRow).join('')) || '<p class="muted">No deposit received yet.</p>'}</div></details>`);
+  if (kind !== 'agreement' && (depPays.length || Number(x.deposit))) sections.push(`<details class="ra-lh" data-lh="deposit"><summary><b>Security deposit</b><small>agreed ${money(x.deposit)} · received ${money(depPays.filter(p => p.kind === 'deposit' && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0))}</small><span class="spacer"></span><b>Held ${money(L.deposit)}</b></summary><div class="ra-lbody">${kind === 'agreement' && canPay && L.deposit > 0.005 ? `<div class="ra-depbar"><button class="btn btn-xs" data-lg="deprefund">${icon('out')}Refund deposit</button>${L.balance > 0.005 ? `<button class="btn btn-xs" data-lg="depapply">${icon('swap')}Deduct outstanding (AED ${money(Math.min(L.balance, L.deposit))})</button>` : ''}<button class="btn btn-xs" data-lg="depkeep">Keep for the next rental</button><small class="muted">Held AED ${money(L.deposit)}${L.balance > 0.005 ? ` · open on the rental AED ${money(L.balance)}` : ''}</small></div>` : ''}${kind === 'agreement' && edit && ['open', 'closed'].includes(x.status) && !hasWaiver(x) ? `<div class="ra-depbar"><button class="btn btn-xs" data-lg="depmode">Change to deposit waiver</button><small class="muted">when the customer took a deposit waiver instead of a deposit</small></div>` : ''}${sub('Payments', depPays.map(payRow).join('')) || '<p class="muted">No deposit received yet.</p>'}</div></details>`);
   if (advPays.length) sections.push(`<details class="ra-lh" data-lh="advance"><summary><b>Advance / on account</b><small>not linked to an invoice</small><span class="spacer"></span><b>${money(L.onAccount)}</b></summary><div class="ra-lbody">${sub('Payments', advPays.map(payRow).join(''))}</div></details>`);
   return `<div class="money-grid ra-money"><div class="money"><small>Total charged (incl. VAT)</small><b>${money(L.total)}</b></div><div class="money ok"><small>Received</small><b>${money(L.paid)}</b></div>
-      <div class="money ${L.balance > 0.005 ? 'hl' : 'ok'}"><small>${L.balance < -0.005 ? 'Overpaid' : 'Balance'}</small><b>${money(Math.abs(L.balance))}</b></div><div class="money"><small>Deposit held</small><b>${money(L.deposit)}</b></div>
+      <div class="money ${L.balance > 0.005 ? 'hl' : 'ok'}"><small>${L.balance < -0.005 ? 'Overpaid' : 'Balance'}</small><b>${money(Math.abs(L.balance))}</b></div>${kind === 'agreement' ? `<div class="money ra-cc-card" data-tab="deposit" role="button" tabindex="0" title="Deposit tab: receive, refund, move"><small>Deposit held</small><b>${money(L.deposit)}</b><small class="ra-cc-sub">Deposit tab ›</small></div>` : `<div class="money"><small>Deposit held</small><b>${money(L.deposit)}</b></div>`}
       ${x.customer_id ? `<div class="money ra-cc-card" data-lg="credit" data-credit-cust="${x.customer_id}" role="button" tabindex="0" title="Customer credit: use it on an invoice, add it, history"><small>Customer credit</small><b data-cc-amt>…</b><small class="ra-cc-sub" data-cc-sub></small></div>` : ''}</div>
     ${kind === 'agreement' && L.balance < -0.005 && canPay ? `<div class="ra-warnbox ra-overpaid">${icon('info')}<span>AED <b>${money(-L.balance)}</b> was paid in excess on this rental.</span><button class="btn btn-xs btn-primary" data-lg="overcredit">Move to customer credit</button></div>` : ''}
     <div class="ra-ledger-bar">${canPay ? `<button class="btn btn-sm btn-primary" data-lg="receive">${icon('cash')}Receive payment</button>` : ''}${edit && x.status !== 'cancelled' ? `<button class="btn btn-sm" data-lg="charge">${icon('plus')}Create invoice</button>` : ''}${edit && freeEditable(x, kind) ? `<button class="btn btn-sm" data-lg="free">${icon('calendar')}Free days${Number(x.free_days) ? ` · ${x.free_days}` : ''}</button>` : ''}
@@ -1042,15 +1043,28 @@ async function depositApply(x, L) {
 const PAY_METHODS = [['card', 'Card (POS)'], ['cash', 'Cash'], ['bank', 'Bank transfer'], ['link', 'Payment link (paid)'], ['other', 'Other']];
 async function receiveDialog(x, kind, after, opts = {}) {
   const L = ledgerOf(x, kind), me = (S.me && (S.me.full_name || S.me.username)) || '';
-  const rows = [];
-  L.invs.filter(i => i.status === 'issued').forEach(i => { const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal > 0.005) { const hs = [...new Set((i.lines || []).map(l => headName(lineHead(l, i))))]; rows.push({ g: 'inv', kind: 'rent', invoice_id: i.id, renewal_id: (x.pending_renewal && x.pending_renewal.id === i.renewal_id) ? i.renewal_id : null,   // v104: a confirmed renewal is paid as a normal invoice
+  const rows = [], depOnly = opts.mode === 'deposit';
+  // v108: what is still open on the customer's EARLIER rentals — paid on those rentals, on this same receipt
+  const prev = !depOnly && x.customer_id && x.status !== 'cancelled' ? await prevRentals(x.customer_id, kind === 'agreement' ? x.id : (x.agreement_id || null), true).catch(() => null) : null;
+  if (!depOnly) L.invs.filter(i => i.status === 'issued').forEach(i => { const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal > 0.005) { const hs = [...new Set((i.lines || []).map(l => headName(lineHead(l, i))))]; rows.push({ g: 'inv', kind: 'rent', invoice_id: i.id, renewal_id: (x.pending_renewal && x.pending_renewal.id === i.renewal_id) ? i.renewal_id : null,   // v104: a confirmed renewal is paid as a normal invoice
  head: Number(i.total) < 0 ? 'Credit note' : hs.join(' + ') || 'Invoice', desc: `${i.period_from ? `${dmy(i.period_from)} – ${dmy(i.period_to)} · ` : ''}${(D().freeLines ? D().freeLines(i) : i.lines || []).map(l => l.label).slice(0, 2).join(', ')}`, doc: i.invoice_no, bal }); } });
-  L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ g: r.ik === 'fine' ? 'fine' : svcOfRef(r.item.ref), kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : SVC_WORD[svcOfRef(r.item.ref)], desc: `${r.label} · ${r.detail}`, doc: r.item.ref || '', bal,
+  if (!depOnly) L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ g: r.ik === 'fine' ? 'fine' : svcOfRef(r.item.ref), kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : SVC_WORD[svcOfRef(r.item.ref)], desc: `${r.label} · ${r.detail}`, doc: r.item.ref || '', bal,
       at: r.item.at || '', place: r.ik === 'fine' ? (r.item.offense || r.label) : (r.item.gate || r.label) }); });
-  rows.push({ g: 'other', kind: 'deposit', head: 'Security deposit', desc: 'Deposit received', doc: '', bal: null });
-  if (kind === 'agreement' && L.deposit > 0.005) rows.push({ g: 'other', kind: 'deposit_refund', head: 'Deposit refund', desc: `Refund of the deposit held (AED ${money(L.deposit)}) — money going out`, doc: '', bal: L.deposit });
-  rows.push({ g: 'other', kind: 'advance', head: 'Advance / on account', desc: 'Not for a specific invoice yet', doc: '', bal: null });
-  const GROUPS = [['inv', 'Invoices'], ['salik', 'Salik trips'], ['parking', 'Parking'], ['darb', 'DARB trips (Abu Dhabi)'], ['fine', 'Traffic fines'], ['other', 'Deposit & advance']];
+  // v108: on a rental the deposit is received / refunded / moved only in its Deposit tab (opts.mode 'deposit');
+  // a reservation still takes the deposit together with the rent (one payment at the counter)
+  if (depOnly || kind !== 'agreement') {
+    const dueDep = Math.max(r2(Number(x.deposit || 0) - L.deposit), 0);
+    rows.push({ g: 'other', kind: 'deposit', head: 'Security deposit', desc: dueDep > 0.005 ? `Agreed AED ${money(x.deposit)} · held AED ${money(L.deposit)}` : 'Deposit received', doc: '', bal: depOnly && dueDep > 0.005 ? dueDep : null });
+  }
+  if (!depOnly) rows.push({ g: 'other', kind: 'advance', head: 'Advance / on account', desc: 'Not for a specific invoice yet', doc: '', bal: null });
+  (prev ? prev.rentals : []).filter(o => Number(o.balance) > 0.005).forEach(o => {
+    (o.invoices || []).forEach(i => rows.push({ g: 'old', kind: 'rent', invoice_id: i.id, agreement_id: o.id, head: `${o.agreement_no} · ${i.kind === 'closing' ? 'Closing invoice' : i.kind === 'renewal' ? 'Renewal invoice' : 'Invoice'}`,
+      desc: `${i.period_from ? `${dmy(i.period_from)} – ${dmy(i.period_to)} · ` : ''}${i.labels || ''}`, doc: i.invoice_no, bal: r2(i.balance) }));
+    (o.items || []).forEach(t => rows.push({ g: 'old', kind: t.kind, item_id: t.id, agreement_id: o.id, head: `${o.agreement_no} · ${t.kind === 'fine' ? 'Traffic fine' : SVC_WORD[t.svc] || 'Salik'}`,
+      desc: `${dmyhm(t.at)}${t.place ? ' · ' + t.place : ''}`, doc: t.ref || '', bal: r2(t.balance) }));
+  });
+  const GROUPS = [['inv', 'Invoices'], ['salik', 'Salik trips'], ['parking', 'Parking'], ['darb', 'DARB trips (Abu Dhabi)'], ['fine', 'Traffic fines'], ['other', depOnly ? 'Security deposit' : kind === 'agreement' ? 'Advance' : 'Deposit & advance'],
+    ['old', `Old balance — earlier rentals${prev && prev.due ? ` (AED ${money(prev.due.total)})` : ''}`]];
   const ITEM_GROUPS = ['salik', 'parking', 'darb', 'fine'];
   const parts = [{ method: 'card', amount: '', auto: true }];
   const partHtml = (p, k) => `<div class="ra-part" data-part="${k}">
@@ -1073,7 +1087,7 @@ async function receiveDialog(x, kind, after, opts = {}) {
   };
   return new Promise(resolve => {
     let done = false;
-    Modal.open({ title: `Receive payment · ${esc(x.agreement_no || x.res_no)}`, sub: `${esc(x.customer.name)} · tick what is paid, then how it was paid`, size: 'wide',
+    Modal.open({ title: `${depOnly ? 'Receive deposit' : 'Receive payment'} · ${esc(x.agreement_no || x.res_no)}`, sub: `${esc(x.customer.name)} · ${depOnly ? 'the security deposit taken from the customer' : 'tick what is paid, then how it was paid'}`, size: 'wide',
       body: `<div class="ra-form ra-payf">
         <div class="ra-pay-top"><label class="field"><span>Date</span><input class="input" type="date" name="paid_at" value="${today()}"></label><label class="field grow"><span>Notes</span><input class="input" name="note" placeholder="optional"></label></div>
         <div class="ra-rt-wrap"><table class="ra-rt"><thead><tr><th class="cb"></th><th>Payment head</th><th>Description</th><th>Invoice / ref.</th><th class="r">Balance</th><th class="r">Amount</th><th class="r">Final balance</th></tr></thead>
@@ -1161,6 +1175,9 @@ async function receiveDialog(x, kind, after, opts = {}) {
         };
         paintParts();
         // v104: opened for one invoice (e.g. the renewal): that invoice is ticked; everything else can still be added
+        // v108: the old balance is on this rental's invoice → its lines start ticked; deposit mode: the deposit due
+        if (x.old_balance_on && !opts.invoiceId) { rows.forEach((r, i) => { if (r.g === 'old') setRow(i, true); }); sum(); }
+        if (depOnly) { rows.forEach((r, i) => { if (r.kind === 'deposit') { $(`[data-ra="${i}"]`, m).value = r.bal ? r.bal.toFixed(2) : ''; } }); sum(); }
         if (opts.invoiceId) { rows.forEach((r, i) => { if (r.invoice_id === opts.invoiceId) { setRow(i, true); const tr = $(`tr[data-row="${i}"]`, m); if (tr) { tr.classList.add('ra-focus'); setTimeout(() => tr.scrollIntoView({ block: 'nearest' }), 60); } } }); sum(); }
         m.addEventListener('input', e => { const t = e.target;
           if (t.dataset.ra != null) sum();
@@ -1181,7 +1198,7 @@ async function receiveDialog(x, kind, after, opts = {}) {
         const post = () => {
           const items = []; let bad = '';
           rows.forEach((r, i) => { const v = r2($(`[data-ra="${i}"]`, m).value || 0); if (v <= 0) return; if (r.bal != null && v > r.bal + 0.005) bad = `${r.head} ${r.doc}: more than the balance (${money(r.bal)}).`;
-            const it = { kind: r.kind === 'advance' ? 'rent' : r.kind, amount: v }; if (r.invoice_id) it.invoice_id = r.invoice_id; if (r.renewal_id) it.renewal_id = r.renewal_id; if (r.item_id) it.item_id = r.item_id; items.push(it); });
+            const it = { kind: r.kind === 'advance' ? 'rent' : r.kind, amount: v }; if (r.invoice_id) it.invoice_id = r.invoice_id; if (r.agreement_id) it.agreement_id = r.agreement_id; if (r.renewal_id) it.renewal_id = r.renewal_id; if (r.item_id) it.item_id = r.item_id; items.push(it); });
           if (bad) return Toast.err(bad); if (!items.length) return Toast.err('Tick or enter at least one amount.');
           const t = r2(items.filter(it => it.kind !== 'deposit_refund').reduce((s2, it) => s2 + it.amount, 0));
           const ps = parts.map(p => ({ ...p, amount: r2(p.amount || 0) })).filter(p => p.amount > 0 || parts.length === 1);
@@ -1539,7 +1556,8 @@ async function messageFiles(x, kind, atts, acc) {
   const [J, lg, ar] = await Promise.all([pdfLib(), logo(), arabicFont()]);
   const L = ledgerOf(x, kind), out = [], ref = x.agreement_no || x.res_no, pdf = (name, doc) => out.push({ name, mime: 'application/pdf', bytes: new Uint8Array(doc.output('arraybuffer')) });
   if (atts.includes('statement') && kind === 'agreement') pdf(`${ref} statement of account.pdf`, D().settlementPdf(J, x, { logo: lg, ledger: L, account: acc, pay: readyLink(acc) ? { url: readyLink(acc).link_url } : null }));
-  if (atts.includes('invoices')) L.invs.filter(i => i.status === 'issued' && (kind === 'reservation' || Number(i.total) - L.paidInv(i.id) > 0.005)).forEach(i => pdf(`${i.invoice_no}.pdf`, D().invoicePdf(J, i, x, { logo: lg, deposit: depOf(x), paid: L.paidInv(i.id), ref, payments: L.pays.filter(p => p.invoice_id === i.id && p.status === 'posted') })));
+  const oldBalance = atts.includes('invoices') ? await oldBalanceOf(x) : null;   // v108
+  if (atts.includes('invoices')) L.invs.filter(i => i.status === 'issued' && (kind === 'reservation' || Number(i.total) - L.paidInv(i.id) > 0.005)).forEach(i => pdf(`${i.invoice_no}.pdf`, D().invoicePdf(J, i, x, { logo: lg, oldBalance, deposit: depOf(x), paid: L.paidInv(i.id), ref, payments: L.pays.filter(p => p.invoice_id === i.id && p.status === 'posted') })));
   if (atts.includes('agreement')) pdf(`${ref} rental agreement.pdf`, D().agreementPdf(J, x, Object.assign(await agrOpts(x), { brand: true, logo: lg, arabic: ar, officer: settings().officer || '' })).doc);
   if (atts.includes('receipt')) { const p = L.pays.filter(q => q.status === 'posted').slice(-1)[0]; if (p) { const doc = await receiptDoc(J, lg, p, x, L.balance); pdf(`${p.receipt_no || 'receipt'}.pdf`, doc); } }
   return out;
@@ -1708,6 +1726,7 @@ async function resForm(id, preset = {}) {
   // v93: where the deposit comes from — already held in Caryaati, or the deposit still held on one of the customer's
   // closed rentals (transfer). Saved with the reservation (ra_reservation_deposit); a cancelled reservation reverses both.
   const DS = { opts: null, cid: null, cy: { on: false, amount: null, ref: '' }, tr: { on: false, from: null, amount: null }, had: false };
+  const OB = { cid: null, pr: null, on: !!(r && r.old_balance_on) };   // v108: earlier rentals (old balance, deposit)
   async function loadDepSrc() {
     const box = q('#raDepSrc'); if (!box) return;
     if (!F.customer || !can('ra.payments', 'add')) { box.innerHTML = ''; DS.opts = null; return; }
@@ -1743,6 +1762,39 @@ async function resForm(id, preset = {}) {
       : DS.tr.on ? '<small class="muted">A transfer is on this reservation; it is removed when you save.</small>' : ''}
       ${Number(o.on_file) > 0.005 ? `<small class="muted">AED ${money(o.on_file)} kept on the customer account moves to this reservation by itself when it is saved.</small>` : ''}
       <small class="${covered >= dep - 0.005 ? 'ra-okc' : ''}">Deposit AED ${money(dep)}${covered > 0.005 ? ` · held / covered AED ${money(Math.min(covered, dep))}` : ''} · to collect <b>AED ${money(Math.max(dep - covered, 0))}</b></small></div>`;
+    if (OB.pr) paintPrevBox();
+  }
+  // v108: the customer's earlier rentals — old balance (option: on this rental's invoice) and a deposit still held
+  async function loadPrevBox() {
+    const box = q('#raPrevBox'), c = F.customer; if (!box || !c) return;
+    if (OB.cid !== c.id) { OB.cid = c.id; OB.pr = null; OB.on = !!(r && r.customer_id === c.id && r.old_balance_on);
+      try { OB.pr = await prevRentals(c.id, r && r.agreement_id ? r.agreement_id : null, false, true); } catch (e) { box.innerHTML = ''; return; } }
+    if (!OB.pr || !F.customer || F.customer.id !== c.id) return;
+    paintPrevBox();
+  }
+  function paintPrevBox() {
+    const box = q('#raPrevBox'), pr = OB.pr; if (!box || !pr) return;
+    const owe = pr.rentals.filter(o => Number(o.balance) > 0.005), tot = r2(owe.reduce((t, o) => t + Number(o.balance), 0));
+    const closedDep = pr.rentals.filter(o => o.status === 'closed' && Number(o.deposit_held) > 0.005), openDep = pr.rentals.filter(o => o.status === 'open' && Number(o.deposit_held) > 0.005);
+    if (!owe.length && !closedDep.length && !openDep.length && !(Number(pr.on_file) > 0.005)) { box.innerHTML = pr.rentals.length ? `<small class="muted">${pr.rentals.length} earlier rental${pr.rentals.length === 1 ? '' : 's'} · nothing outstanding</small>` : ''; return; }
+    const act = pr.active || [], dep = Number(F.deposit || 0);
+    const useDep = closedDep.find(o => DS.tr.on && DS.tr.from === o.id);
+    box.innerHTML = `<div class="ra-prevcard"><b>${icon('history')}Earlier rentals of this customer</b>
+      ${owe.length ? `<div class="ra-prevline ra-due-l"><span>Outstanding <b>AED ${money(tot)}</b> on ${owe.map(o => `<b class="mono">${esc(o.agreement_no)}</b>`).join(', ')}</span>
+        <small>${owe.map(o => `${esc(o.agreement_no)}: ${esc(obParts(o))} = ${money(o.balance)}`).join(' · ')}</small>
+        <label class="ra-chk"><input type="checkbox" data-obon ${OB.on ? 'checked' : ''}>Add the old balance to this rental's invoice <small class="muted">printed as “Old balance (${esc(obParts({ charges: owe.reduce((t, o) => t + Number(o.charges), 0), salik: owe.reduce((t, o) => t + Number(o.salik), 0), darb: owe.reduce((t, o) => t + Number(o.darb), 0), parking: owe.reduce((t, o) => t + Number(o.parking), 0), fines: owe.reduce((t, o) => t + Number(o.fines), 0) }))})” and added to the total · paid on the earlier rentals, on the same receipt</small></label></div>` : ''}
+      ${closedDep.map(o => `<div class="ra-prevline"><span>Deposit <b>AED ${money(o.deposit_held)}</b> is still held on <b class="mono">${esc(o.agreement_no)}</b> (closed ${dmy(o.returned_at || o.close_at)})</span>
+        ${act.length ? `<small class="muted">The customer has an active rental (${esc(act.map(a => a.agreement_no).join(', '))}) — it can be moved later from ${esc(o.agreement_no)}'s Deposit tab.</small>`
+          : dep > 0 && !hasWaiver() ? `<label class="ra-chk"><input type="checkbox" data-obdep="${o.id}" ${useDep && useDep.id === o.id ? 'checked' : ''}>Use this deposit for the new rental <small class="muted">moved from ${esc(o.agreement_no)} when you save — not collected again</small></label>`
+          : '<small class="muted">No security deposit on this reservation (deposit waiver).</small>'}</div>`).join('')}
+      ${openDep.map(o => `<div class="ra-prevline"><span>Deposit <b>AED ${money(o.deposit_held)}</b> is held on the active rental <b class="mono">${esc(o.agreement_no)}</b></span><small class="muted">It stays there; to use it here, move it from that rental's Deposit tab.</small></div>`).join('')}
+      ${Number(pr.on_file) > 0.005 ? `<div class="ra-prevline"><span>Deposit <b>AED ${money(pr.on_file)}</b> on the customer account</span><small class="muted">It moves to this reservation by itself when you save it.</small></div>` : ''}</div>`;
+    const ob = $('[data-obon]', box); if (ob) ob.onchange = () => { OB.on = ob.checked; };
+    $$('[data-obdep]', box).forEach(cb => { cb.onchange = () => {
+      const o = closedDep.find(z => String(z.id) === cb.dataset.obdep);
+      $$('[data-obdep]', box).forEach(x => { if (x !== cb) x.checked = false; });
+      if (cb.checked) { DS.tr.on = true; DS.tr.from = o.id; DS.tr.amount = null; DS.cy.on = false; } else if (DS.tr.from === o.id) DS.tr.on = false;
+      paintDepSrc(); summary(); }; });
   }
   function depositRule() {
     const box = nm('deposit'), hint = q('#raDepHint');
@@ -1775,7 +1827,8 @@ async function resForm(id, preset = {}) {
     const was = id && r && r.vehicle, changed = was && (!v || v.id !== r.vehicle.id);
     q('#raVehSel').insertAdjacentHTML('beforeend', changed ? `<div class="ra-vehswap">${icon('info')}<span>Reserved now: <span class="ra-plate">${esc(r.vehicle.plate)}</span> ${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))} — ${v ? 'it becomes <b>available again</b> when you save.' : 'search the vehicle to give instead. It becomes available again when you save.'}</span><button type="button" class="btn btn-xs ghost" data-keepveh="1">Keep ${esc(r.vehicle.plate)}</button></div>` : '');
     q('#raVehBox').hidden = !!v; if (v) q('#raVehList').innerHTML = '';
-    q('#raCustSel').innerHTML = c ? custCard(c) + genderAsk(c) : '';
+    q('#raCustSel').innerHTML = c ? custCard(c) + genderAsk(c) + '<div id="raPrevBox" class="ra-prevbox"></div>' : '';
+    if (c) loadPrevBox();
     q('#raCustBox').hidden = !!c; if (c) q('#raCustList').innerHTML = '';
     q('#raCompSel').innerHTML = F.company ? `<div class="ra-selected"><b>${icon('building')} ${esc(F.company.name)}</b><span class="muted">${esc([F.company.trn ? 'TRN ' + F.company.trn : '', F.company.trade_licence ? 'licence ' + F.company.trade_licence : '', F.company.email].filter(Boolean).join(' · '))}</span>
       ${c && F.companiesOfCustomer && !F.companiesOfCustomer.some(co => co.id === F.company.id) ? `<button type="button" class="btn btn-xs" data-linkco="1" title="Add the customer to this company in the Customers Base">Link ${esc(c.name.split(' ')[0])} to this company</button>` : c ? '<span class="chip sm t-green">customer belongs to it</span>' : ''}
@@ -1977,6 +2030,11 @@ async function resForm(id, preset = {}) {
       try { await API.call('ra_reservation_deposit', { p_res: saved.id, p_data: body }); }
       catch (e) { Toast.err(`${saved.res_no} is saved, but the deposit source could not be set`, e.message); }
     }
+    // v108: old balance of earlier rentals on this reservation's invoice (and the rental made from it)
+    if (OB.cid === (F.customer && F.customer.id) && OB.on !== !!(r && r.old_balance_on && r.customer_id === F.customer.id) && (OB.on || (r && r.old_balance_on))) {
+      try { await API.call('ra_old_balance_set', { p_kind: 'reservation', p_id: saved.id, p_on: OB.on }); saved.old_balance_on = OB.on; prevDrop(); }
+      catch (e) { Toast.err(`${saved.res_no} is saved, but the old balance could not be set`, e.message); }
+    }
     S.res = null;
     Toast.ok(`${saved.res_no} saved`, id && r && r.vehicle && r.vehicle.id !== saved.vehicle_id ? `Vehicle changed to ${saved.vehicle.plate} · ${r.vehicle.plate} is available again` : '');
     if (finalize) return finalizeRes(saved);
@@ -2052,7 +2110,7 @@ async function openRes(id, tab = 'overview') {
   const extras = (r.extras || []).filter(x => Number(x.amount));
   const sub = Number(c.rent) + extras.reduce((s, x) => s + Number(x.amount), 0), v = vat(c.rent) + extras.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
   const resTabs = [['overview', 'Overview'], ['money', 'Ledger', mo.payments.filter(p => p.status === 'posted').length], ['handover', 'Handover', hoDone(r.handover) ? `${hoDone(r.handover)}/${HO_CHECKS.length}` : 0],
-    ['payments', 'Payments'], ['files', 'Files', Number(r.att_count) || 0], ['notes', 'Notes', (r.notes_list || []).length], ['customer', 'Customer'], ['history', 'History', (r.events || []).length]];
+    ['payments', 'Payments'], ['previous', 'Previous rentals'], ['files', 'Files', Number(r.att_count) || 0], ['notes', 'Notes', (r.notes_list || []).length], ['customer', 'Customer'], ['history', 'History', (r.events || []).length]];
   const overview = () => `      <div class="money-grid ra-money"><div class="money"><small>Period</small><b>${c.days} day(s)${Number(r.free_days) ? ` <span class="chip sm t-green">+ ${r.free_days} free</span>` : ''}</b></div><div class="money"><small>Rent</small><b>${money(c.rent)}</b></div><div class="money"><small>Total incl. VAT</small><b>${money(sub + v)}</b></div><div class="money"><small>Deposit</small><b>${money(r.deposit)}</b></div></div>
       ${r.conflicts.length && active ? r.conflicts.map(x => `<div class="${x.block ? 'ra-err' : 'ra-warnbox'}">${x.kind === 'caryaati' ? `Caryaati contract ${esc(x.no)} (${esc(x.customer)}) is still open on this vehicle.` : x.kind === 'status' ? `Vehicle status: ${esc(x.status)}` : `Overlaps ${esc(x.no)} ${esc(x.customer)}`}</div>`).join('') : ''}
       ${active ? `<div class="panel"><h4>${icon('flag')}Stage <span class="spacer"></span><small class="muted">${r.stage_at ? 'since ' + when(r.stage_at) : ''}</small></h4><div class="ra-stages">${Object.entries(RES_STAGE).map(([k, [tone, label]]) => `<button type="button" class="ra-stage ${(r.stage || r.status) === k ? 'on' : ''}" data-stage="${k}" ${can('ra.reservations', 'edit') ? '' : 'disabled'}>${label}</button>`).join('')}</div></div>` : ''}
@@ -2062,7 +2120,7 @@ async function openRes(id, tab = 'overview') {
         <dt>Opening</dt><dd>${r.km_out != null ? Number(r.km_out).toLocaleString() + ' km' : '—'} · fuel ${r.fuel_out != null ? r.fuel_out + '%' : '—'}</dd>
         <dt>Allowance</dt><dd>${allowedKm(r, r.open_at, r.close_at).toLocaleString()} km for this period · ${Number(r.km_limit_daily || 200)} km / 24 h · ${Number(r.km_limit_month || 4500).toLocaleString()} km / 30 days · excess AED ${money(r.extra_km_rate ?? 0.5)}/km · fuel AED ${money(r.fuel_rate ?? 18.25)} per 5 %</dd>${r.notes ? `<dt>Notes</dt><dd>${esc(r.notes)}</dd>` : ''}</dl></div>
 `;
-  const resBody = k => k === 'overview' ? overview() : k === 'payments' ? '<div data-async data-paybox></div>' : k === 'money' ? (r.invoices.some(i => i.status === 'issued') || r.payments.length ? '' : `<div class="ra-warnbox">No invoice yet — it is made when you print the invoice or receive the first payment.</div>`) + ledgerPanel(r, 'reservation')
+  const resBody = k => k === 'overview' ? overview() : k === 'payments' ? '<div data-async data-paybox></div>' : k === 'previous' ? '<div data-async data-prevbox></div>' : k === 'money' ? '<div data-oldbal></div>' + (r.invoices.some(i => i.status === 'issued') || r.payments.length ? '' : `<div class="ra-warnbox">No invoice yet — it is made when you print the invoice or receive the first payment.</div>`) + ledgerPanel(r, 'reservation')
     : k === 'handover' ? handoverPanel(r, active && can('ra.reservations', 'edit'))
     : k === 'history' ? `<div class="panel"><h4>${icon('history')}History</h4>${timeline(r.events)}</div>` : '<div data-async></div>';
   let cur = tab;
@@ -2081,7 +2139,8 @@ async function openRes(id, tab = 'overview') {
      ${r.agreement_id ? `<button class="btn btn-sm btn-primary" data-a="agr">Open ${esc(r.agreement_no)}</button>` : ''}`);
   const rb = $('#resBody', dr);
   const paint = k => { cur = k; $$('.dr-tabs button', dr).forEach(b => b.classList.toggle('on', b.dataset.tab === k)); rb.innerHTML = resBody(k); const box = $('[data-async]', rb);
-    if (k === 'payments') paymentsTab(box, r, 'reservation'); if (k === 'files') filesTab(box, 'reservation', r.id); if (k === 'notes') notesTab(box, 'reservation', r.id, r.notes_list); if (k === 'customer') customerTab(box, r); };
+    if (k === 'payments') paymentsTab(box, r, 'reservation'); if (k === 'files') filesTab(box, 'reservation', r.id); if (k === 'notes') notesTab(box, 'reservation', r.id, r.notes_list); if (k === 'customer') customerTab(box, r);
+    if (k === 'previous') prevTab(box, r, 'reservation'); if (k === 'money') oldBalanceBanner($('[data-oldbal]', rb), r, 'reservation', () => openRes(r.id, 'money')); };
   paint(tab);
   // receiving money on a reservation: its invoice is made first, so every payment is posted against it
   const receive = async () => { if (active && !r.invoices.some(i => i.status === 'issued')) { await API.call('ra_res_invoice', { p_id: r.id }); const m2 = await API.call('ra_res_money', { p_id: r.id }); r.invoices = m2.invoices; r.payments = m2.payments; }
@@ -2089,6 +2148,10 @@ async function openRes(id, tab = 'overview') {
   dr.onclick = async e => {
     const tb = e.target.closest('.dr-tabs [data-tab]'); if (tb) return paint(tb.dataset.tab);
     const pg = e.target.closest('[data-paygrp]'); if (pg) { const bx = pg.closest('[data-paybox]'); return paymentDetail(bx._groups[+pg.dataset.paygrp], r, 'reservation'); }
+    // v108: Previous rentals — open one here (Back returns to this reservation); collect the old balance
+    const pv = e.target.closest('[data-prevagr]'); if (pv) return openAgr(Number(pv.dataset.prevagr), 'money', { from: Number(pv.dataset.prevagr), to: r.id, kind: 'reservation', no: r.contract_no || r.res_no, tab: 'previous' });
+    if (e.target.closest('[data-a="prevtab"]')) return paint('previous');
+    if (e.target.closest('#resBody [data-a="pay"]')) { try { await receive(); } catch (err) { Toast.err(err.message); } return; }
     if (e.target.closest('#resBody')) { const lg = e.target.closest('[data-lg="receive"]'); if (lg) { e.stopPropagation(); try { await receive(); } catch (err) { Toast.err(err.message); } return; }
       if (await ledgerClick(e, r, 'reservation', () => openRes(r.id, 'money'), rb)) return; }
     const d = { stage: e.target.closest('[data-stage]')?.dataset.stage, rcpt: e.target.closest('[data-rcpt]')?.dataset.rcpt, rev: e.target.closest('[data-resrev]')?.dataset.resrev,
@@ -2309,10 +2372,10 @@ async function finalizeRes(r) {
 
 /* =============================== agreements =============================== */
 async function openDeep(dp) {
-  await openAgr(dp.id, dp.act ? 'money' : 'overview');
-  if (!dp.act || dp.act === 'money') return;
+  await openAgr(dp.id, dp.act === 'deprefund' || dp.act === 'deposit' ? 'deposit' : dp.act ? 'money' : 'overview');
+  if (!dp.act || dp.act === 'money' || dp.act === 'deposit') return;
   const x = await API.call('ra_get', { p_kind: 'agreement', p_id: dp.id }), reopen = () => openAgr(dp.id, 'money');
-  if (dp.act === 'deprefund') { if (await depositRefund(x, ledgerOf(x, 'agreement'))) reopen(); }
+  if (dp.act === 'deprefund') { if (await depositRefund(x, ledgerOf(x, 'agreement'))) openAgr(dp.id, 'deposit'); }
   if (dp.act === 'credit') await creditDialog(x, 'agreement', reopen);
 }
 async function loadAgr() {
@@ -2620,8 +2683,177 @@ async function payCount(notify) {
     lastPayN = n; } catch (e) { /* no payment permission */ }
 }
 
+/* =============================== v108: earlier rentals (old balance) and the deposit =============================== */
+// the customer's OTHER rentals: what is open on each (charges / Salik / DARB / parking / fines) and the deposit held
+const PREV = new Map();
+async function prevRentals(cust, skip, items = false, fresh = false) {
+  const k = `${cust}:${skip || ''}:${items ? 1 : 0}`, hit = PREV.get(k);
+  if (!fresh && hit && Date.now() - hit.at < 20000) return hit.v;
+  const v = await API.call('ra_prev_rentals', { p_customer: Number(cust), p_skip: skip ? Number(skip) : null, p_items: !!items });
+  PREV.set(k, { at: Date.now(), v }); return v;
+}
+const prevDrop = () => PREV.clear();
+// "Salik 47.25 + Parking 7.35 + Fines 685.10" — what one rental (or all) still owes
+function obParts(o) {
+  const p = [['Rent/charges', o.charges], ['Salik', o.salik], ['DARB', o.darb], ['Parking', o.parking], ['Fines', o.fines]].filter(([, v]) => Math.abs(Number(v || 0)) > 0.005);
+  return p.map(([l, v]) => Number(v) < 0 ? `less credit ${money(-Number(v))}` : `${l} ${money(v)}`).join(' + ');
+}
+// the old balance printed on this rental's invoice / agreement (live: what is open on the other rentals now)
+async function oldBalanceOf(x) {
+  if (!x || !x.old_balance_on || !x.customer_id) return null;
+  try {
+    const pr = await prevRentals(x.customer_id, 'version' in x ? x.id : (x.agreement_id || null), false, true);
+    const list = pr.rentals.filter(o => Number(o.balance) > 0.005);
+    if (!list.length) return null;
+    const sum = k => r2(list.reduce((t, o) => t + Number(o[k] || 0), 0));
+    return { amount: r2(list.reduce((t, o) => t + Number(o.balance), 0)), contracts: list.map(o => o.agreement_no),
+      parts: obParts({ charges: sum('charges'), salik: sum('salik'), darb: sum('darb'), parking: sum('parking'), fines: sum('fines') }),
+      rentals: list.map(o => ({ agreement_no: o.agreement_no, amount: Number(o.balance), parts: obParts(o) })) };
+  } catch (e) { return null; }
+}
+// a banner on the Ledger: the old balance, on / off the invoice, collect it
+async function oldBalanceBanner(box, x, kind, reload) {
+  if (!box || !x.customer_id) return;
+  let pr; try { pr = await prevRentals(x.customer_id, kind === 'agreement' ? x.id : (x.agreement_id || null)); } catch (e) { return; }
+  const list = pr.rentals.filter(o => Number(o.balance) > 0.005), tot = r2(list.reduce((t, o) => t + Number(o.balance), 0));
+  if (!list.length) { box.innerHTML = ''; return; }
+  const canSet = kind === 'agreement' ? can('ra.agreements', 'edit') && x.status !== 'cancelled' : can('ra.reservations', 'edit') && ['pending', 'confirmed'].includes(x.status);
+  box.innerHTML = `<div class="ra-warnbox ra-oldbal">${icon('info')}<div class="grow"><b>Old balance AED ${money(tot)}</b> on ${list.length} earlier rental${list.length === 1 ? '' : 's'} of this customer
+      <small>${list.map(o => `${esc(o.agreement_no)}: ${esc(obParts(o))}`).join(' · ')}</small></div>
+    ${canSet ? `<label class="ra-chk"><input type="checkbox" data-obset ${x.old_balance_on ? 'checked' : ''}>On this invoice</label>` : x.old_balance_on ? '<span class="chip sm t-amber">on the invoice</span>' : ''}
+    <button class="btn btn-xs" data-a="prevtab">Previous rentals</button></div>`;
+  const cb = $('[data-obset]', box);
+  if (cb) cb.onchange = async () => {
+    try { await API.call('ra_old_balance_set', { p_kind: kind, p_id: x.id, p_on: cb.checked }); x.old_balance_on = cb.checked;
+      Toast.ok(cb.checked ? 'Old balance added to the invoice' : 'Old balance taken off the invoice', cb.checked ? `AED ${money(tot)} — printed on the invoice and the agreement; Receive payment ticks it` : ''); if (reload) reload(); }
+    catch (e) { cb.checked = !cb.checked; Toast.err(e.message); }
+  };
+}
+
+// ---- Previous rentals tab: every other rental of the customer; a click opens it here (Back returns) ----
+async function prevTab(box, x, kind) {
+  if (!box) return;
+  if (!x.customer_id) { box.innerHTML = '<p class="muted">No customer on this record.</p>'; return; }
+  box.innerHTML = '<p class="muted">Loading…</p>';
+  let pr; try { pr = await prevRentals(x.customer_id, kind === 'agreement' ? x.id : (x.agreement_id || null), false, true); } catch (e) { box.innerHTML = `<p class="ra-err">${esc(e.message)}</p>`; return; }
+  const list = pr.rentals, due = pr.due || {};
+  if (!list.length) { box.innerHTML = `<div class="empty-state"><div class="empty-ic">${icon('history')}</div><h3>No earlier rentals</h3><p>${esc(x.customer.name)} has no other rental in PRS.</p></div>`; return; }
+  const open = list.filter(o => Number(o.balance) > 0.005);
+  const chip = st => `<span class="chip sm ${({ open: 't-teal', closed: 't-slate' })[st] || 't-slate'}">${esc(st)}</span>`;
+  box.innerHTML = `<div class="money-grid ra-money"><div class="money"><small>Earlier rentals</small><b>${list.length}</b></div>
+      <div class="money ${Number(due.total) > 0.005 ? 'hl' : 'ok'}"><small>Outstanding</small><b>${money(due.total)}</b>${Number(due.total) > 0.005 ? `<small>${esc(obParts(due))}</small>` : ''}</div>
+      <div class="money"><small>Deposit held on them</small><b>${money(due.held)}</b></div>
+      ${Number(pr.on_file) > 0.005 || Number(pr.credit) > 0.005 ? `<div class="money"><small>Customer account</small><b>${money(Number(pr.credit) + Number(pr.on_file))}</b><small>${Number(pr.credit) > 0.005 ? `credit ${money(pr.credit)}` : ''}${Number(pr.on_file) > 0.005 ? ` deposit on file ${money(pr.on_file)}` : ''}</small></div>` : ''}</div>
+    ${open.length && pr.can.pay && x.status !== 'cancelled' ? `<div class="ra-ledger-bar"><button class="btn btn-sm btn-primary" data-a="pay">${icon('cash')}Collect the old balance here</button><small class="muted">One receipt; each line is paid on its own rental.</small></div>` : ''}
+    <div class="ra-rt-wrap"><table class="ra-rt ra-prevt"><thead><tr><th>Contract</th><th>Period</th><th>Vehicle (last)</th><th>Status</th><th class="r">Outstanding</th><th class="r">Deposit held</th><th></th></tr></thead><tbody>
+      ${list.map(o => `<tr class="ra-prevrow" data-prevagr="${o.id}" tabindex="0" title="Open ${esc(o.agreement_no)} here">
+        <td><b class="mono">${esc(o.agreement_no)}</b>${o.res_no ? `<small class="muted">${esc(o.res_no)}</small>` : ''}</td>
+        <td>${dmy(o.open_at)} – ${dmy(o.returned_at || o.close_at)}</td>
+        <td><span class="ra-plate">${esc(o.plate || '')}</span> <small>${esc(o.vehicle || '')}</small></td><td>${chip(o.status)}</td>
+        <td class="r">${Number(o.balance) > 0.005 ? `<b class="ra-due">${money(o.balance)}</b><small>${esc(obParts(o))}</small>` : Number(o.balance) < -0.005 ? `<span class="ra-okc">overpaid ${money(-o.balance)}</span>` : '<span class="ra-okc">paid</span>'}</td>
+        <td class="r">${Number(o.deposit_held) > 0.005 ? money(o.deposit_held) : '—'}</td><td class="r">${icon('chevron')}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted ra-note">Click a rental to open it in this panel — post its payments, refund its deposit… “Back” returns to ${esc(x.agreement_no || x.res_no)}.</p>`;
+}
+
+// ---- Deposit tab: everything about the security deposit of a rental ----
+async function depositTab(box, a) {
+  if (!box) return;
+  const L = ledgerOf(a, 'agreement');
+  let info = null; try { info = await API.call('ra_deposit_info', { p_agr: a.id }); } catch (e) { /* the tab still shows the payments */ }
+  const pays = (a.payments || []).filter(p => (p.kind === 'deposit' || p.kind === 'deposit_refund') && p.status !== 'deleted');
+  const got = r2(pays.filter(p => p.kind === 'deposit' && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0));
+  const out = r2(pays.filter(p => p.kind === 'deposit_refund' && p.status === 'posted').reduce((t, p) => t + Number(p.amount), 0));
+  const agreed = Number(a.deposit || 0), held = L.deposit, toTake = Math.max(r2(agreed - held), 0), canPay = can('ra.payments', 'add') && a.status !== 'cancelled';
+  const waiver = (a.invoices || []).some(i => i.status === 'issued' && (i.lines || []).some(l => /w(?:ai|ie|ia)ver/i.test(l.label || '') && Number(l.amount) > 0));
+  const what = p => depPayName(p);
+  const moves = (info && info.moves) || [];
+  const btn = (k, ic, l, primary) => `<button class="btn btn-sm ${primary ? 'btn-primary' : ''}" data-dep="${k}">${icon(ic)}${l}</button>`;
+  box.innerHTML = `<div class="money-grid ra-money"><div class="money"><small>Agreed</small><b>${money(agreed)}</b>${waiver ? '<small>deposit waiver</small>' : ''}</div><div class="money ok"><small>Received</small><b>${money(got)}</b></div>
+      <div class="money"><small>Refunded / moved out</small><b>${money(out)}</b></div><div class="money ${held > 0.005 ? 'hl' : ''}"><small>Held now</small><b>${money(held)}</b>${toTake > 0.005 && a.status !== 'cancelled' ? `<small class="ra-due">AED ${money(toTake)} still to take</small>` : ''}</div>
+      ${info && Number(info.on_file) > 0.005 ? `<div class="money"><small>On the customer account</small><b>${money(info.on_file)}</b><small>moves to the next reservation</small></div>` : ''}</div>
+    ${canPay ? `<div class="ra-ledger-bar ra-depbar">${btn('receive', 'cash', toTake > 0.005 ? `Receive deposit · ${money(toTake)}` : 'Receive deposit', toTake > 0.005)}
+      ${held > 0.005 ? `${btn('refund', 'out', 'Refund to customer')}${L.balance > 0.005 ? btn('apply', 'swap', `Deduct outstanding (${money(Math.min(L.balance, held))})`) : ''}${btn('move', 'refresh', 'Move to another rental')}${btn('other', 'user', 'Move to another customer')}${btn('keep', 'archive', 'Keep on customer account')}` : ''}
+      ${a.status !== 'cancelled' && can('ra.agreements', 'edit') ? btn('mode', 'shield', waiver || agreed <= 0 ? 'Change to security deposit' : 'Change to deposit waiver') : ''}</div>` : ''}
+    ${held > 0.005 && L.balance > 0.005 ? `<div class="ra-warnbox">${icon('info')}<span>AED <b>${money(L.balance)}</b> is still open on this rental — deduct it from the deposit before refunding, or collect it.</span></div>` : ''}
+    <div class="panel"><h4>${icon('history')}Deposit movements</h4>
+      ${pays.length ? pays.map(p => `<div class="ra-li ${p.status !== 'posted' ? 'ra-void' : ''}"><div class="grow"><b>${esc(what(p))}</b>${p.receipt_no ? ` · <span class="mono">${esc(p.receipt_no)}</span>` : ''} · ${dmy(p.paid_at)}
+          <small>${esc(payLine(p))} · ${esc(p.created_by || '')} ${when(p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}${p.status === 'reversed' ? ' · REVERSED: ' + esc(p.reverse_reason || '') : ''}</small></div>
+          <b class="${p.kind === 'deposit_refund' ? 'ra-due' : 'ra-okc'}">${p.kind === 'deposit_refund' ? '−' : '+'}${money(p.amount)}</b>${dots([['Receipt (PDF)', `data-rcpt="${p.id}"`],
+            p.status === 'posted' && p.method !== 'credit' && can('ra.payments', 'edit') && ['Edit', `data-payedit="${p.id}"`], p.status === 'posted' && p.method !== 'credit' && can('ra.payments', 'edit') && ['Reverse', `data-payrev="${p.id}"`, true]], 'Deposit actions')}</div>`).join('') : '<p class="muted">No deposit received yet.</p>'}
+    </div>
+    ${moves.length ? `<div class="panel"><h4>${icon('refresh')}Moves</h4>${moves.map(m => `<div class="ra-li ${m.status !== 'active' ? 'ra-void' : ''}"><div class="grow"><b>${m.dir === 'out' ? `To ${esc(m.to_kind === 'file' ? 'customer account' : m.to_no)}` : `From ${esc(m.from_no)}`}</b>${m.other_customer ? ` <span class="chip sm t-amber">${esc(m.dir === 'out' ? m.to_customer : m.from_customer)}</span>` : ''}
+        <small>${esc(m.created_by || '')} ${when(m.created_at)}${m.reason ? ' · ' + esc(m.reason) : ''}${m.status !== 'active' ? ` · UNDONE by ${esc(m.reversed_by || '')}: ${esc(m.reverse_reason || '')}` : ''}</small></div>
+        <b>${money(m.amount)}</b>${m.status === 'active' && m.dir === 'out' && info.can.edit ? `<button class="btn btn-xs ghost" data-depundo="${m.id}">Undo</button>` : ''}</div>`).join('')}</div>` : ''}
+    <p class="muted ra-note">The deposit is received, refunded and moved only here — not in Receive payment or the Ledger. Every refund or move makes a receipt and stays in this list; an undo needs a reason.</p>`;
+}
+function depPayName(p) {
+  const k = p.idem_key || '';
+  if (/^DEPMOVE-OUT-/.test(k)) return String(p.reference || 'Deposit moved out');
+  if (/^DEPMOVE-IN-/.test(k)) return String(p.reference || 'Deposit moved in');
+  if (/^CYDEP-/.test(k)) return 'Deposit held in Caryaati';
+  if (/^DEPXFER-IN-/.test(k)) return 'Deposit transferred from the previous rental';
+  if (/^DEPXFER-OUT-/.test(k)) return 'Deposit transferred to the next rental';
+  if (p.method === 'credit') return p.kind === 'deposit' ? 'Deposit carried over (kept on file)' : 'Deposit kept on customer account';
+  if (p.kind === 'deposit_refund' && /Deducted from the deposit/i.test(p.reference || '')) return 'Deducted for what was open';
+  return p.kind === 'deposit' ? 'Deposit received' : 'Deposit refunded';
+}
+// move the deposit held on a rental: to another rental / reservation (this or another customer) or a customer account
+async function depositMoveDialog(a, L, other) {
+  let t; try { t = await API.call('ra_deposit_targets', { p_agr: a.id, p_q: '' }); } catch (e) { Toast.err(e.message); return false; }
+  const held = L.deposit;
+  return new Promise(resolve => {
+    let done = false, pick = null, cust = null, list = other ? [] : t.own, custs = [];
+    const room = o => Math.max(r2(Number(o.deposit || 0) - Number(o.held || 0)), 0);
+    const opt = (o, i) => `<label class="ra-pick ${pick === i ? 'on' : ''}"><input type="radio" name="dmt" value="${i}" ${pick === i ? 'checked' : ''}><b class="mono">${esc(o.no)}</b> <span class="chip sm t-slate">${o.kind === 'reservation' ? 'reservation' : 'rental'} · ${esc(o.status)}</span>
+        <small>${esc(o.customer || '')} · <span class="ra-plate">${esc(o.plate || '')}</span> · from ${dmy(o.open_at)} · deposit ${money(o.deposit)} · held ${money(o.held)} · <b>room ${money(room(o))}</b></small></label>`;
+    const paint = m => {
+      $('[data-dml]', m).innerHTML = list.length ? list.map(opt).join('') : `<p class="muted">${other ? 'Search a rental, reservation or customer of another customer.' : 'This customer has no other active rental or pending reservation — keep it on the customer account instead.'}</p>`;
+      $('[data-dmc]', m).innerHTML = other && custs.length ? `<h6 class="ra-lsub">Or onto a customer account (deposit on file)</h6>${custs.map(c => `<label class="ra-pick ${cust === c.id ? 'on' : ''}"><input type="radio" name="dmc" value="${c.id}" ${cust === c.id ? 'checked' : ''}><b>${esc(c.name)}</b> <small>${esc(c.mobile || '')}</small></label>`).join('')}` : '';
+      const o = pick != null ? list[pick] : null, amt = $('[name="amount"]', m);
+      if (o && !amt.dataset.touched) amt.value = Math.min(held, room(o) || held).toFixed(2);
+    };
+    Modal.open({ title: `${other ? 'Move the deposit to another customer' : 'Move the deposit to another rental'} · ${esc(a.agreement_no)}`, sub: `Held AED ${money(held)} · ${esc(a.customer.name)}`, size: 'wide',
+      body: `<div class="ra-form">${other ? '<label class="field"><span>Search (contract / reservation no., name, plate, mobile)</span><input class="input" name="q" placeholder="at least 2 letters" autocomplete="off"></label>' : ''}
+        <div data-dml class="ra-picks"></div><div data-dmc class="ra-picks"></div>
+        <div class="ra-grid2"><label class="field"><span>Amount (AED)</span><input class="input mono" type="number" step="0.01" min="0" name="amount" value="${held.toFixed(2)}"></label>
+          <label class="field"><span>Reason ${other ? '*' : '<small>optional</small>'}</span><input class="input" name="reason" placeholder="${other ? 'e.g. Paid by the company for its driver' : 'e.g. Customer took a new car'}"></label></div>
+        <small class="muted">A receipt is made on both sides; this rental keeps a "moved to …" line. It can be undone from the Deposit tab while the deposit is still there.</small></div>`,
+      foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="dmOk">Move deposit</button>',
+      onOpen: m => {
+        paint(m);
+        let timer = null; const q = $('[name="q"]', m);
+        if (q) q.oninput = () => { clearTimeout(timer); timer = setTimeout(async () => { try { const r = await API.call('ra_deposit_targets', { p_agr: a.id, p_q: q.value.trim() }); list = r.other; custs = r.customers; pick = null; cust = null; paint(m); } catch (e) { Toast.err(e.message); } }, 300); };
+        $('[name="amount"]', m).oninput = e => { e.target.dataset.touched = '1'; };
+        m.addEventListener('change', e => { if (e.target.name === 'dmt') { pick = Number(e.target.value); cust = null; paint(m); } if (e.target.name === 'dmc') { cust = Number(e.target.value); pick = null; paint(m); } });
+        $('#dmOk', m).onclick = async () => {
+          const o = pick != null ? list[pick] : null, amt = r2($('[name="amount"]', m).value || 0), reason = $('[name="reason"]', m).value.trim();
+          if (!o && !cust) return Toast.err('Choose where the deposit goes.');
+          if (amt <= 0 || amt > held + 0.005) return Toast.err(`Enter an amount up to AED ${money(held)}.`);
+          if (other && !reason) return Toast.err('Enter the reason.');
+          const data = o ? { to_kind: o.kind, to_id: o.id, amount: amt, reason, idem_key: uid() } : { to_kind: 'file', to_customer_id: cust, amount: amt, reason, idem_key: uid() };
+          const b = $('#dmOk', m); b.disabled = true;
+          try { const r = await API.call('ra_deposit_move', { p_agr: a.id, p_data: data }); done = true; Modal.close(); Toast.ok(`Deposit AED ${money(r.amount)} moved`, `to ${r.to_no}`); resolve(true); }
+          catch (e) { b.disabled = false; Toast.err(e.message); }
+        };
+      } });
+    const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(false); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
+  });
+}
+async function depositAction(act, a, after) {
+  const L = ledgerOf(a, 'agreement');
+  let ok = false;
+  if (act === 'receive') { await receiveDialog(a, 'agreement', after, { mode: 'deposit' }); return; }
+  if (act === 'refund') ok = await depositRefund(a, L);
+  if (act === 'apply') ok = await depositApply(a, L);
+  if (act === 'move') ok = await depositMoveDialog(a, L, false);
+  if (act === 'other') ok = await depositMoveDialog(a, L, true);
+  if (act === 'keep') ok = await creditKeepDeposit(a, L);
+  if (act === 'mode') ok = await depositModeDialog(a);
+  if (ok && after) await after();
+}
+
 /* =============================== agreement panel =============================== */
-async function openAgr(id, tab = 'overview') {
+async function openAgr(id, tab = 'overview', back) {
   const dr0 = $('#raDrawer'); if (S.openId !== id || !dr0 || !dr0.classList.contains('open')) Panel.loading('key');
   S.openId = id;
   const pre = S.can.edit === undefined ? loadAgr().catch(() => { /* the panel still opens */ }) : null;   // side by side with the record
@@ -2630,9 +2862,13 @@ async function openAgr(id, tab = 'overview') {
   const bal = balOf(a), open = a.status === 'open', ren = a.pending_renewal;
   if (['handover', 'customer', 'notes'].includes(tab)) tab = 'overview';
   const tabs = [['overview', 'Overview'], ['files', 'Files', Number(a.att_count) || 0], ['renewals', 'Renewal', (a.renewals || []).filter(x => x.status === 'pending').length], ['vehicle', 'Vehicle', (a.exchanges || []).length], ['fines', 'Tolls, Parking & Fines', (a.fines || []).length + (a.salik || []).length],
-    ['money', 'Ledger', (a.invoices || []).filter(i => i.status === 'issued').length], ['payments', 'Payments'], ['condition', 'Condition'], ['history', 'History', (a.versions || []).length]];
+    ['money', 'Ledger', (a.invoices || []).filter(i => i.status === 'issued').length], ['payments', 'Payments'],
+    ['deposit', 'Deposit', Number(a.deposit_held ?? ledgerOf(a, 'agreement').deposit) > 0.005 ? '✓' : 0], ['previous', 'Previous rentals'], ['condition', 'Condition'], ['history', 'History', (a.versions || []).length]];
+  // v108: opened from another rental's "Previous rentals" tab → a Back button returns there
+  if (back !== undefined) S.back = back; else if (S.back && S.back.from !== id) S.back = null;
+  const backBtn = S.back && S.back.from === id ? `<button class="btn btn-xs" data-a="back" title="Back to ${esc(S.back.no)}">← Back to ${esc(S.back.no)}</button>` : '';
   const dr = Panel.open(Panel.head(`${esc(a.agreement_no)} <small class="muted">v${a.version}</small>`, `${esc(a.customer.name)}${a.company ? ' · ' + esc(a.company.name) : ''} · <span class="ra-plate">${esc(a.vehicle.plate)}</span>${esc([a.vehicle.make, a.vehicle.model, a.vehicle.model_year].filter(Boolean).join(' '))}`,
-    `<span class="chip ${({ open: 't-teal', closed: 't-slate', cancelled: 't-rose' })[a.status]}">${a.status}</span>${catChip(a.category)}${open && parseTs(a.close_at) < new Date() ? '<span class="chip t-rose">overdue</span>' : ''}${ren ? '<span class="chip t-amber">renewal waiting for payment</span>' : ''}${bal > 0.005 ? `<span class="chip t-rose">balance AED ${money(bal)}</span>` : '<span class="chip t-green">settled</span>'}`) +
+    `${backBtn}<span class="chip ${({ open: 't-teal', closed: 't-slate', cancelled: 't-rose' })[a.status]}">${a.status}</span>${catChip(a.category)}${open && parseTs(a.close_at) < new Date() ? '<span class="chip t-rose">overdue</span>' : ''}${ren ? '<span class="chip t-amber">renewal waiting for payment</span>' : ''}${bal > 0.005 ? `<span class="chip t-rose">balance AED ${money(bal)}</span>` : '<span class="chip t-green">settled</span>'}`) +
     `<div class="dr-tabs">${tabs.map(([k, l, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<i>${n}</i>` : ''}</button>`).join('')}</div><div class="dr-body" id="agBody"></div>`,
     `${open && S.can.delete ? '<button class="btn btn-sm ghost" data-a="cancel">Cancel</button>' : ''}<span class="spacer"></span>
      <button class="btn btn-sm" data-a="print">${icon('print')}Agreement</button>
@@ -2644,11 +2880,22 @@ async function openAgr(id, tab = 'overview') {
   const body = $('#agBody', dr);
   const paint = k => { $$('.dr-tabs button', dr).forEach(b => b.classList.toggle('on', b.dataset.tab === k)); body.innerHTML = agTab(a, k); const box = $('[data-async]', body);
     if (k === 'files') filesTab(box, 'agreement', a.id); if (k === 'condition') conditionTab(box, a); if (k === 'payments') paymentsTab(box, a, 'agreement'); if (k === 'renewals') renewalLinkState(body, a).catch(() => {});
-    if (k === 'overview') { const nb = $('[data-notes]', body); if (nb) notesTab(nb, 'agreement', a.id, a.notes_list); } };
+    if (k === 'overview') { const nb = $('[data-notes]', body); if (nb) notesTab(nb, 'agreement', a.id, a.notes_list); }
+    if (k === 'money') oldBalanceBanner($('[data-oldbal]', body), a, 'agreement', () => reopen(id, 'money'));
+    if (k === 'deposit') depositTab($('[data-depbox]', body), a);
+    if (k === 'previous') prevTab($('[data-prevbox]', body), a, 'agreement'); };
   paint(tab);
   dr.onclick = async e => {
     const tb = e.target.closest('[data-tab]'); if (tb) return paint(tb.dataset.tab);
     const pg = e.target.closest('[data-paygrp]'); if (pg) { const bx = pg.closest('[data-paybox]'); return paymentDetail(bx._groups[+pg.dataset.paygrp], a, 'agreement'); }
+    // v108: Deposit tab, Previous rentals tab, Back
+    const dp = e.target.closest('[data-dep]'); if (dp) { try { await depositAction(dp.dataset.dep, a, async () => { prevDrop(); await reopen(id, 'deposit'); }); } catch (err) { Toast.err(err.message); } return; }
+    const du = e.target.closest('[data-depundo]'); if (du) { const v = await ask('Undo the deposit move', '<p class="muted" style="margin:0 0 8px">The deposit comes back to this rental (only while it is still held where it went).</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>', 'Undo move');
+      if (!v) return; if (!String(v.reason || '').trim()) return Toast.err('Enter the reason.');
+      try { await API.call('ra_deposit_move_reverse', { p_move: Number(du.dataset.depundo), p_reason: v.reason }); Toast.ok('Move undone'); prevDrop(); return reopen(id, 'deposit'); } catch (err) { return Toast.err(err.message); } }
+    const pv = e.target.closest('[data-prevagr]'); if (pv) return openAgr(Number(pv.dataset.prevagr), 'money', { from: Number(pv.dataset.prevagr), to: id, kind: 'agreement', no: a.agreement_no, tab: 'previous' });
+    if (e.target.closest('[data-a="back"]')) { const b = S.back; S.back = null; return b.kind === 'reservation' ? openRes(b.to, b.tab) : openAgr(b.to, b.tab, null); }
+    if (e.target.closest('[data-a="prevtab"]')) return paint('previous');
     if (e.target.closest('#agBody') && await ledgerClick(e, a, 'agreement', () => reopen(id, 'money'), body)) return;
     const el = e.target.closest('[data-a],[data-trpdf],[data-inv],[data-invvoid],[data-payrev],[data-ver],[data-renmail],[data-rencancel],[data-renpay],[data-renconf],[data-renundo],[data-rcpt],[data-hosave],[data-colsave]'); if (!el) return;
     try {
@@ -2697,7 +2944,7 @@ async function openAgr(id, tab = 'overview') {
         Toast.ok(`${r.updated} taken off — back in Review`, (r.invoices || []).map(i => i.new ? `${i.voided} → ${i.new}` : `${i.voided} voided`).join(', '));
         return reopen(id, 'fines');
       }
-      if (act === 'depmode') { if (await depositModeDialog(a)) reopen(id, 'money'); return; }
+      if (act === 'depmode') { if (await depositModeDialog(a)) reopen(id, 'deposit'); return; }
       if (act === 'cylink') { if (await cyLinkDialog(a)) reopen(id, 'overview'); return; }
       if (act === 'policy') {
         const v = await ask(`Mileage & fuel terms · ${a.agreement_no}`, `<div class="ra-grid2"><label class="field"><span>KM per 24 h</span><input class="input" type="number" name="km_limit_daily" value="${a.km_limit_daily ?? ''}"></label><label class="field"><span>KM per 30 days</span><input class="input" type="number" name="km_limit_month" value="${a.km_limit_month ?? ''}"></label>
@@ -2791,7 +3038,9 @@ function agTab(a, k) {
   if (k === 'handover') return handoverPanel(a, a.status !== 'cancelled' && S.can.edit) + collectionPanel(a);
   if (k === 'vehicle') return vehicleTab(a);
   if (['files', 'notes', 'customer', 'condition'].includes(k)) return '<div data-async></div>';
-  if (k === 'money') return ledgerPanel(a, 'agreement');
+  if (k === 'money') return '<div data-oldbal></div>' + ledgerPanel(a, 'agreement');
+  if (k === 'deposit') return '<div data-async data-depbox></div>';
+  if (k === 'previous') return '<div data-async data-prevbox></div>';
   if (k === 'payments') return '<div data-async data-paybox></div>';
   if (k === 'renewals') return renewalFlow(a) + renewalsHtml(a, false);
   if (k === 'fines') {
@@ -3364,6 +3613,7 @@ async function downloadInvoice(inv, a) {
 // customer's documents and the vehicle's insurance excess (live, for agreements saved before they were kept)
 async function agrOpts(a) {
   const st = settings(), o = { terms: Array.isArray(st.terms) ? st.terms : null, excessDefault: Number(st.excess_default) || 1500 };
+  o.oldBalance = await oldBalanceOf(a);   // v108: old balance of earlier rentals, when it is on this rental
   const cid = (a.customer || {}).id || a.customer_id, vid = (a.vehicle || {}).id || a.vehicle_id;
   if (cid || vid) { try { const x = await API.call('ra_print_extra', { p_customer: cid ? Number(cid) : null, p_vehicle: vid ? Number(vid) : null }); if (x) { o.customerExtra = x.customer || {}; if (x.insurance_excess != null) o.excess = Number(x.insurance_excess); } } catch (e) { /* SQL_037 not run yet */ } }
   // issue dates still missing (SQL_037 not run, or an older saved copy): read them from the Customers Base record

@@ -1,7 +1,7 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=107';
+import { createDepositRefunds } from './deposit-refunds.js?v=108';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=107';
+import { setupReceiptImport } from './receipt-import.js?v=108';
 import { createRefundMessenger } from './refunds.js?v=39';
 import { createReports } from './reports.js?v=36';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
@@ -3042,6 +3042,42 @@ async function deleteSelectedRows(kind) {
   else showToast(`${removed.length} ${target.noun} row${removed.length === 1 ? '' : 's'} deleted.${locked.length ? ` ${locked.length} locked row${locked.length === 1 ? '' : 's'} skipped.` : ''}`);
 }
 
+// v108: Received rows of one day that an earlier import created for these vouchers (rows entered by hand are never included)
+function importedReceivedRows(date, vouchers) {
+  const set = new Set(vouchers || []);
+  return receivedRows.filter(row => row.id && !row._deleted && row.entry_date === date && row.is_imported
+    && [...String(row.merchant ?? '').matchAll(/\b[A-Z]{2,5}-\d{3,}\b/g)].some(m => set.has(m[0])));
+}
+async function deleteImportedReceived(list, fileName) {
+  if (!canDelete('received')) return { removed: 0, failure: 'Your access does not include deleting Received rows.' };
+  const target = DELETE_TARGETS.received;
+  // a copy first: every column of the rows that are removed
+  try {
+    const cols = Object.keys(list[0] || {}).filter(k => !k.startsWith('_') && k !== 'clientId');
+    const cell = v => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    const csv = [cols.join(','), ...list.map(row => cols.map(c => cell(row[c])).join(','))].join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = `${fileName}.csv`;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  } catch (_) { /* the copy is a convenience */ }
+  const failure = await runLedgerTask(async () => {
+    for (let i = 0; i < list.length; i += 200) {
+      const chunk = list.slice(i, i + 200);
+      const { data, error } = await supabase.from(target.dbTable).delete().in('id', chunk.map(row => row.id)).select('id');
+      if (error) return error.message || 'The rows could not be deleted. Check your access permission.';
+      const gone = new Set((data || []).map(item => item.id));
+      chunk.forEach(row => { if (!gone.has(row.id)) return; row._deleted = true; if (target.commit) recordLedgerCommit(target.commit, row._base ?? null, null); });
+      if (gone.size < chunk.length) return 'Some rows could not be deleted. Check your access permission.';
+    }
+    return null;
+  });
+  const removed = list.filter(row => row._deleted);
+  const removedSet = new Set(removed);
+  target.set(target.list().filter(row => !removedSet.has(row)));
+  persistPendingLocally();
+  renderReceivedTable(); scheduleCashPositionRender(); updateSyncIndicatorSoon();
+  return { removed: removed.length, failure };
+}
+
 const deleteSelectedCashCount = () => deleteSelectedRows('cash');
 const deleteSelectedReceivedRow = () => deleteSelectedRows('received');
 const deleteSelectedRow = () => deleteSelectedRows('expenses');
@@ -4592,6 +4628,8 @@ setupReceiptImport({
     canAdd: () => canEdit('received') && permissions.import,
     ensureReceivedLoaded,
     existingReceivedVouchers,
+    importedReceivedRows,
+    deleteImportedReceived,
     receivedHasPart,
     addAuthToReceived,
     enrichReceived,
