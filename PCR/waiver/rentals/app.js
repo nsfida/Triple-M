@@ -363,7 +363,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=109', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=110', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -1045,91 +1045,160 @@ async function receiveDialog(x, kind, after, opts = {}) {
   const L = ledgerOf(x, kind), me = (S.me && (S.me.full_name || S.me.username)) || '';
   const rows = [], depOnly = opts.mode === 'deposit';
   // v108: what is still open on the customer's EARLIER rentals — paid on those rentals, on this same receipt
-  const prev = !depOnly && x.customer_id && x.status !== 'cancelled' ? await prevRentals(x.customer_id, kind === 'agreement' ? x.id : (x.agreement_id || null), true).catch(() => null) : null;
-  if (!depOnly) L.invs.filter(i => i.status === 'issued').forEach(i => { const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal > 0.005) { const hs = [...new Set((i.lines || []).map(l => headName(lineHead(l, i))))]; rows.push({ g: 'inv', kind: 'rent', invoice_id: i.id, renewal_id: (x.pending_renewal && x.pending_renewal.id === i.renewal_id) ? i.renewal_id : null,   // v104: a confirmed renewal is paid as a normal invoice
- head: Number(i.total) < 0 ? 'Credit note' : hs.join(' + ') || 'Invoice', desc: `${i.period_from ? `${dmy(i.period_from)} – ${dmy(i.period_to)} · ` : ''}${(D().freeLines ? D().freeLines(i) : i.lines || []).map(l => l.label).slice(0, 2).join(', ')}`, doc: i.invoice_no, bal }); } });
+  const prev = x.customer_id && x.status !== 'cancelled' ? await prevRentals(x.customer_id, kind === 'agreement' ? x.id : (x.agreement_id || null), !depOnly).catch(() => null) : null;
+  // v110: one line per PART of each open invoice (rent, deposit waiver, CDW, delivery …) — each with its own amount and
+  // method; the balance of a part is its share of what is still open on the invoice
+  if (!depOnly) L.invs.filter(i => i.status === 'issued').forEach(i => {
+    const bal = r2(Number(i.total) - L.paidInv(i.id)); if (bal <= 0.005) return;
+    const per = `${i.period_from ? `${dmy(i.period_from)} – ${dmy(i.period_to)}` : ''}`;
+    const base = { g: 'inv', kind: 'rent', invoice_id: i.id, renewal_id: (x.pending_renewal && x.pending_renewal.id === i.renewal_id) ? i.renewal_id : null, doc: i.invoice_no };   // v104: a confirmed renewal is paid as a normal invoice
+    const ls = (D().freeLines ? D().freeLines(i) : i.lines || []).filter(l => Math.abs(Number(l.amount || 0)) > 0.005);
+    const parts = new Map();
+    ls.forEach(l => { const h = headName(lineHead(l, i)); const p = parts.get(h) || { head: h, gross: 0, labels: [] }; const a = Number(l.amount || 0);
+      p.gross += a + (l.vat === false || !Number(i.vat) ? 0 : a * 0.05); if (!p.labels.includes(l.label)) p.labels.push(l.label); parts.set(h, p); });
+    let list = [...parts.values()];
+    // a part that is only a discount goes with the first part
+    const neg = list.filter(p => p.gross <= 0.005); list = list.filter(p => p.gross > 0.005);
+    if (list.length && neg.length) neg.forEach(n => { list[0].gross += n.gross; list[0].labels.push(...n.labels); });
+    const tot = Number(i.total);
+    if (tot <= 0 || list.length <= 1) {
+      rows.push({ ...base, head: tot < 0 ? 'Credit note' : (list[0] && list[0].head) || 'Invoice', note: list[0] ? list[0].head : '', desc: [per, ls.map(l => l.label).slice(0, 2).join(', ')].filter(Boolean).join(' · '), bal });
+      return;
+    }
+    const g = list.reduce((t, p) => t + p.gross, 0), f = bal / g; let left = bal;
+    list.forEach((p, k) => { const b = k === list.length - 1 ? r2(left) : r2(p.gross * f); left = r2(left - b);
+      if (b > 0.005) rows.push({ ...base, head: p.head, note: p.head, desc: [per, p.labels.slice(0, 2).join(', ')].filter(Boolean).join(' · '), bal: b, part: true }); });
+  });
   if (!depOnly) L.items.forEach(r => { const bal = r2(r.net - r.paid); if (bal > 0.005 && !r.outside) rows.push({ g: r.ik === 'fine' ? 'fine' : svcOfRef(r.item.ref), kind: r.ik, item_id: r.item.id, head: r.ik === 'fine' ? 'Traffic fine' : SVC_WORD[svcOfRef(r.item.ref)], desc: `${r.label} · ${r.detail}`, doc: r.item.ref || '', bal,
       at: r.item.at || '', place: r.ik === 'fine' ? (r.item.offense || r.label) : (r.item.gate || r.label) }); });
-  // v108: on a rental the deposit is received / refunded / moved only in its Deposit tab (opts.mode 'deposit');
-  // a reservation still takes the deposit together with the rent (one payment at the counter)
-  if (depOnly || kind !== 'agreement') {
-    const dueDep = Math.max(r2(Number(x.deposit || 0) - L.deposit), 0);
-    rows.push({ g: 'other', kind: 'deposit', head: 'Security deposit', desc: dueDep > 0.005 ? `Agreed AED ${money(x.deposit)} · held AED ${money(L.deposit)}` : 'Deposit received', doc: '', bal: depOnly && dueDep > 0.005 ? dueDep : null });
-  }
-  if (!depOnly) rows.push({ g: 'other', kind: 'advance', head: 'Advance / on account', desc: 'Not for a specific invoice yet', doc: '', bal: null });
-  (prev ? prev.rentals : []).filter(o => Number(o.balance) > 0.005).forEach(o => {
-    (o.invoices || []).forEach(i => rows.push({ g: 'old', kind: 'rent', invoice_id: i.id, agreement_id: o.id, head: `${o.agreement_no} · ${i.kind === 'closing' ? 'Closing invoice' : i.kind === 'renewal' ? 'Renewal invoice' : 'Invoice'}`,
+  (!depOnly && prev ? prev.rentals : []).filter(o => Number(o.balance) > 0.005).forEach(o => {
+    (o.invoices || []).forEach(i => rows.push({ g: 'old', kind: 'rent', invoice_id: i.id, agreement_id: o.id, head: `${o.agreement_no} · ${i.kind === 'closing' ? 'Closing invoice' : i.kind === 'renewal' ? 'Renewal invoice' : 'Invoice'}`, note: `Old balance ${o.agreement_no}`,
       desc: `${i.period_from ? `${dmy(i.period_from)} – ${dmy(i.period_to)} · ` : ''}${i.labels || ''}`, doc: i.invoice_no, bal: r2(i.balance) }));
     (o.items || []).forEach(t => rows.push({ g: 'old', kind: t.kind, item_id: t.id, agreement_id: o.id, head: `${o.agreement_no} · ${t.kind === 'fine' ? 'Traffic fine' : SVC_WORD[t.svc] || 'Salik'}`,
       desc: `${dmyhm(t.at)}${t.place ? ' · ' + t.place : ''}`, doc: t.ref || '', bal: r2(t.balance) }));
   });
-  const GROUPS = [['inv', 'Invoices'], ['salik', 'Salik trips'], ['parking', 'Parking'], ['darb', 'DARB trips (Abu Dhabi)'], ['fine', 'Traffic fines'], ['other', depOnly ? 'Security deposit' : kind === 'agreement' ? 'Advance' : 'Deposit & advance'],
+  // v110: deposit & credit — at the bottom, behind a switch (off by default)
+  const dueDep = Math.max(r2(Number(x.deposit || 0) - L.deposit), 0);
+  rows.push({ g: 'dep', kind: 'deposit', head: 'Security deposit', desc: `Agreed AED ${money(x.deposit || 0)} · held AED ${money(L.deposit)}`, doc: '', bal: dueDep > 0.005 ? dueDep : null, open: true });
+  if (!depOnly) rows.push({ g: 'dep', kind: 'advance', head: 'Credit / advance on account', desc: 'Kept on account — not for a specific invoice yet', doc: '', bal: null, open: true });
+  const GROUPS = [['inv', 'Invoices'], ['salik', 'Salik trips'], ['parking', 'Parking'], ['darb', 'DARB trips (Abu Dhabi)'], ['fine', 'Traffic fines'],
     ['old', `Old balance — earlier rentals${prev && prev.due ? ` (AED ${money(prev.due.total)})` : ''}`]];
   const ITEM_GROUPS = ['salik', 'parking', 'darb', 'fine'];
-  const parts = [{ method: 'card', amount: '', auto: true }];
-  const partHtml = (p, k) => `<div class="ra-part" data-part="${k}">
-      <label class="field"><span>${parts.length > 1 ? `Method ${k + 1}` : 'Payment method'}</span><select class="select" data-pm="${k}">${PAY_METHODS.map(([v, l]) => `<option value="${v}" ${p.method === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="field"><span>Amount (AED)</span><input class="input mono" type="number" step="0.01" min="0" data-pa="${k}" value="${p.amount}"></label>
-      ${p.method === 'card' || p.method === 'link' ? `<label class="field"><span>Card</span><select class="select" data-pf="${k}:card_network">${CARD_NETS.map(n => `<option ${p.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-        <label class="field"><span>Last 4 digits</span><input class="input mono" data-pf="${k}:card_last4" maxlength="4" inputmode="numeric" autocomplete="off" value="${esc(p.card_last4 || '')}"></label>` : ''}
-      ${p.method === 'card' ? `<label class="field"><span>Auth code / POS ref.</span><input class="input" data-pf="${k}:reference" autocomplete="off" value="${esc(p.reference || '')}"></label>` : ''}
-      ${p.method === 'link' ? `<label class="field"><span>Gateway reference</span><input class="input" data-pf="${k}:gateway_ref" value="${esc(p.gateway_ref || '')}"></label><label class="field"><span>Link reference</span><input class="input" data-pf="${k}:link_ref" value="${esc(p.link_ref || '')}"></label>` : ''}
-      ${p.method === 'cash' ? `<label class="field"><span>Received by</span><input class="input" data-pf="${k}:received_by" value="${esc(p.received_by ?? me)}"></label>` : ''}
-      ${['cash', 'bank', 'other'].includes(p.method) ? `<label class="field"><span>Reference / confirmation</span><input class="input" data-pf="${k}:reference" value="${esc(p.reference || '')}"></label>` : ''}
-      ${parts.length > 1 ? `<button type="button" class="icon-btn sm ghost ra-part-x" data-prm="${k}" title="Remove this method">${icon('x')}</button>` : ''}</div>`;
+  const held = r2(L.deposit), credit = r2(Number((prev && prev.credit) || 0));
+  // ---- payment methods: one at the top for every line; a line can have its own (click its method) ----
+  const METHODS = PAY_METHODS.concat([['deposit', 'Adjust from deposit'], ['credit', 'Adjust from credit']]);
+  const top = { method: 'card', card_network: CARD_NETS[0], card_last4: '', reference: '', gateway_ref: '', link_ref: '', received_by: me };
+  const own = {};   // row index (or "g:<group>" for Salik / parking / DARB / fines) → its own method
+  const keyOf = i => (ITEM_GROUPS.includes(rows[i].g) ? 'g:' + rows[i].g : String(i));
+  const mOf = i => own[keyOf(i)] || top;
+  const FIELDS = { card: ['card_network', 'card_last4', 'reference'], link: ['card_network', 'card_last4', 'gateway_ref', 'link_ref'], cash: ['received_by', 'reference'], bank: ['reference'], other: ['reference'], deposit: [], credit: [] };
+  const sig = p => JSON.stringify([p.method, ...(FIELDS[p.method] || []).map(k => String(p[k] || '').trim())]);
+  const short = p => p.method === 'card' ? `Card${p.card_last4 ? ' ****' + p.card_last4 : ''}` : p.method === 'link' ? `Link${p.card_last4 ? ' ****' + p.card_last4 : ''}` : p.method === 'deposit' ? 'From deposit' : p.method === 'credit' ? 'From credit'
+    : ({ cash: 'Cash', bank: 'Bank transfer', other: 'Other' })[p.method] || p.method;
+  const longTxt = p => [((METHODS.find(z => z[0] === p.method) || [])[1] || p.method), p.method === 'card' || p.method === 'link' ? [p.card_network, p.card_last4 && '****' + p.card_last4].filter(Boolean).join(' ') : '',
+    p.method === 'card' && p.reference ? `auth ${p.reference}` : '', p.method === 'link' && p.gateway_ref ? `ref ${p.gateway_ref}` : '', ['cash', 'bank', 'other'].includes(p.method) && p.reference ? p.reference : '',
+    p.method === 'cash' && p.received_by ? `by ${p.received_by}` : '', p.method === 'deposit' ? `held AED ${money(held)}` : '', p.method === 'credit' ? `available AED ${money(credit)}` : ''].filter(Boolean).join(' · ');
   const postKeys = { sig: '', keys: [] };
   const transient = e => /timeout|canceling statement|reach the database|Failed to fetch|NetworkError|network|503|502|504/i.test(String(e && e.message || e));
-  const sendPayments = async list => {
+  const call = async (fn, args) => {
     for (let k = 0; ; k += 1) {
-      try { return list.length === 1 ? await API.call('ra_receipt_post', { p_kind: kind, p_id: x.id, p_data: list[0] }) : await API.call('ra_receipt_post_split', { p_kind: kind, p_id: x.id, p_parts: list }); }
+      try { return await API.call(fn, args); }
       catch (e) { if (k < 2 && transient(e)) { await new Promise(res => setTimeout(res, 900 * (k + 1))); continue; } throw e; }
     }
   };
+  const rowHtml = (r, i) => `<tr data-row="${i}"><td class="cb">${r.bal != null || r.open ? `<input type="checkbox" data-rc="${i}">` : ''}</td><td><b>${esc(r.head)}</b></td><td><small>${esc(r.desc)}</small></td><td class="mono">${esc(r.doc)}</td><td class="r">${r.bal != null ? money(r.bal) : '—'}</td>
+      <td class="r"><input class="input input-sm mono" type="number" step="0.01" min="0" ${r.bal != null ? `max="${r.bal}"` : ''} data-ra="${i}" placeholder="0.00"></td>
+      <td><button type="button" class="ra-mchip" data-lm="${i}" title="How this line is paid — click to change"></button></td><td class="r" data-rf="${i}">${r.bal != null ? money(r.bal) : '—'}</td></tr>`;
   return new Promise(resolve => {
     let done = false;
-    Modal.open({ title: `${depOnly ? 'Receive deposit' : 'Receive payment'} · ${esc(x.agreement_no || x.res_no)}`, sub: `${esc(x.customer.name)} · ${depOnly ? 'the security deposit taken from the customer' : 'tick what is paid, then how it was paid'}`, size: 'wide',
+    Modal.open({ title: `${depOnly ? 'Receive deposit' : 'Receive payment'} · ${esc(x.agreement_no || x.contract_no || x.res_no)}`, sub: `${esc(x.customer.name)} · ${depOnly ? 'the security deposit taken from the customer' : 'enter what is received on each line — the method applies to every line, a line can have its own'}`, size: 'wide',
       body: `<div class="ra-form ra-payf">
-        <div class="ra-pay-top"><label class="field"><span>Date</span><input class="input" type="date" name="paid_at" value="${today()}"></label><label class="field grow"><span>Notes</span><input class="input" name="note" placeholder="optional"></label></div>
-        <div class="ra-rt-wrap"><table class="ra-rt"><thead><tr><th class="cb"></th><th>Payment head</th><th>Description</th><th>Invoice / ref.</th><th class="r">Balance</th><th class="r">Amount</th><th class="r">Final balance</th></tr></thead>
-          ${GROUPS.map(([g, label]) => { const gr = rows.map((r, i) => [r, i]).filter(([r]) => r.g === g); if (!gr.length) return ''; const tick = gr.filter(([r]) => r.bal && r.kind !== 'deposit_refund');
+        <div class="ra-pay-top"><label class="field"><span>Date</span><input class="input" type="date" name="paid_at" value="${today()}"></label>
+          <div class="field ra-pm-field"><span>Payment method</span><button type="button" class="btn ra-pm-btn" data-topm></button></div>
+          <label class="field grow"><span>Notes</span><input class="input" name="note" placeholder="optional"></label></div>
+        <div class="ra-avail">${held > 0.005 ? `<span>${icon('shield')}Deposit held <b>AED ${money(held)}</b></span>` : ''}${credit > 0.005 ? `<span>${icon('cash')}Customer credit <b>AED ${money(credit)}</b></span>` : ''}</div>
+        <div class="ra-rt-wrap"><table class="ra-rt ra-rt-m"><thead><tr><th class="cb"></th><th>Payment head</th><th>Description</th><th>Invoice / ref.</th><th class="r">Balance</th><th class="r">Amount</th><th>Method</th><th class="r">Final balance</th></tr></thead>
+          ${depOnly ? '' : GROUPS.map(([g, label]) => { const gr = rows.map((r, i) => [r, i]).filter(([r]) => r.g === g); if (!gr.length) return ''; const tick = gr.filter(([r]) => r.bal);
             // v103: Salik / parking / DARB / fines — one line per group: "Choose trips", the amount follows the trips chosen
             if (ITEM_GROUPS.includes(g)) return `<tbody data-grp="${g}" class="ra-rt-items"><tr class="ra-rt-g ra-rt-one"><td class="cb"><input type="checkbox" data-gall="${g}" title="All ${esc(label.toLowerCase())}"></td>
                 <td><b>${label}</b><small class="muted ra-rt-cnt">${gr.length} open</small></td><td><small data-gsel="${g}" class="muted">None chosen</small></td>
                 <td><button type="button" class="btn btn-xs" data-choose="${g}">${icon('check')}Choose ${g === 'fine' ? 'fines' : 'trips'}</button></td>
                 <td class="r">${money(gr.reduce((t, [r]) => t + r.bal, 0))}</td><td class="r"><input class="input input-sm mono ra-ro" readonly tabindex="-1" data-gamt="${g}" placeholder="0.00" title="The total of the ${g === 'fine' ? 'fines' : 'trips'} chosen"></td>
+                <td><button type="button" class="ra-mchip" data-gm="${g}" title="How these are paid — click to change"></button></td>
                 <td class="r" data-gfin="${g}">${money(gr.reduce((t, [r]) => t + r.bal, 0))}</td></tr>
-              ${gr.map(([r, i]) => `<tr data-row="${i}" hidden><td class="cb"><input type="checkbox" data-rc="${i}"></td><td></td><td></td><td></td><td></td><td><input type="number" data-ra="${i}" readonly></td><td data-rf="${i}"></td></tr>`).join('')}</tbody>`;
-            return `<tbody data-grp="${g}"><tr class="ra-rt-g"><td class="cb">${tick.length ? `<input type="checkbox" data-gall="${g}" title="Tick all">` : ''}</td><td colspan="3"><b>${label}</b>${tick.length ? ` <small class="muted">${tick.length} open · AED ${money(tick.reduce((t, [r]) => t + r.bal, 0))}</small>` : ''}</td><td colspan="3" class="r">${tick.length > 1 ? `<button type="button" class="btn btn-xs ghost" data-gall-btn="${g}">Pay all ${label.toLowerCase()}</button>` : ''}</td></tr>
-              ${gr.map(([r, i]) => `<tr data-row="${i}"><td class="cb">${r.bal != null && r.kind !== 'deposit_refund' ? `<input type="checkbox" data-rc="${i}">` : ''}</td><td><b>${esc(r.head)}</b></td><td><small>${esc(r.desc)}</small></td><td class="mono">${esc(r.doc)}</td><td class="r">${r.bal != null ? money(r.bal) : '—'}</td>
-                <td class="r"><input class="input input-sm mono" type="number" step="0.01" min="0" ${r.bal != null && r.kind !== 'deposit_refund' ? `max="${r.bal}"` : ''} data-ra="${i}" placeholder="0.00"></td><td class="r" data-rf="${i}">${r.bal != null ? money(r.bal) : '—'}</td></tr>`).join('')}</tbody>`; }).join('')}
-          <tfoot><tr><td></td><td colspan="3">${rows.some(r => r.bal && r.kind !== 'deposit_refund') ? '<button type="button" class="btn btn-xs" data-payall>Pay all balances</button>' : ''}</td><td class="r"><b>${money(rows.filter(r => r.bal && r.kind !== 'deposit_refund').reduce((s, r) => s + r.bal, 0))}</b></td><td class="r"><b data-rtot>0.00</b></td><td></td></tr></tfoot></table></div>
-        <div class="ra-paybox"><div class="ra-paybox-h"><b>How it was paid</b><span class="spacer"></span><span data-pstat class="ra-pstat"></span><button type="button" class="btn btn-xs" data-padd>${icon('plus')}Add another method</button></div><div data-parts></div></div>
-        <small class="muted">One method by default. Received part by card and part in cash (or bank)? Add another method and enter each amount — one receipt per method. Never enter a full card number or CVV; a payment link counts only once it is paid.</small></div>`,
+              ${gr.map(([r, i]) => `<tr data-row="${i}" hidden><td class="cb"><input type="checkbox" data-rc="${i}"></td><td></td><td></td><td></td><td></td><td><input type="number" data-ra="${i}" readonly></td><td></td><td data-rf="${i}"></td></tr>`).join('')}</tbody>`;
+            return `<tbody data-grp="${g}"><tr class="ra-rt-g"><td class="cb">${tick.length ? `<input type="checkbox" data-gall="${g}" title="Tick all">` : ''}</td><td colspan="4"><b>${label}</b>${tick.length ? ` <small class="muted">${tick.length} open · AED ${money(tick.reduce((t, [r]) => t + r.bal, 0))}</small>` : ''}</td><td></td><td></td><td></td></tr>
+              ${gr.map(([r, i]) => rowHtml(r, i)).join('')}</tbody>`; }).join('')}
+          <tbody data-grp="dep" class="ra-depgrp"><tr class="ra-rt-g ra-dep-sw"><td class="cb"></td><td colspan="7"><label class="ra-switch"><input type="checkbox" data-depsw ${depOnly ? 'checked disabled' : ''}><i></i><b>Deposit &amp; credit</b></label>
+              <small class="muted">${depOnly ? 'the security deposit' : 'switch on to take a security deposit or a credit / advance with this payment'}</small></td></tr>
+            ${rows.map((r, i) => [r, i]).filter(([r]) => r.g === 'dep').map(([r, i]) => rowHtml(r, i).replace('<tr data-row', `<tr ${depOnly ? '' : 'hidden'} data-dep data-row`)).join('')}</tbody>
+          <tfoot><tr><td></td><td colspan="3">${!depOnly && rows.some(r => r.bal && r.g !== 'dep') ? '<button type="button" class="btn btn-xs" data-payall>Pay all balances</button>' : ''}</td><td class="r"><b>${money(rows.filter(r => r.bal && r.g !== 'dep').reduce((s, r) => s + r.bal, 0))}</b></td><td class="r"><b data-rtot>0.00</b></td><td colspan="2"><small data-msum class="muted"></small></td></tr></tfoot></table></div>
+        <small class="muted">Each method makes its own receipt. Never enter a full card number or CVV; a payment link counts only once it is paid. “Adjust from deposit / credit” takes the amount from the deposit held / the customer credit.</small></div>`,
       foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rcOk">Post &amp; make receipt</button>',
       onOpen: m => {
         const nm = n => m.querySelector(`[name="${n}"]`);
-        const total = () => rows.reduce((t, r, i) => t + (r.kind === 'deposit_refund' ? 0 : Number($(`[data-ra="${i}"]`, m).value || 0)), 0);
-        const paintParts = () => { $('[data-parts]', m).innerHTML = parts.map(partHtml).join(''); status(); };
-        const status = () => {
-          const t = r2(total()), pt = r2(parts.reduce((s2, p) => s2 + Number(p.amount || 0), 0)), d = r2(t - pt), el = $('[data-pstat]', m);
-          el.className = 'ra-pstat ' + (Math.abs(d) < 0.005 ? 'ok' : 'bad');
-          el.textContent = parts.length === 1 && Math.abs(d) < 0.005 ? '' : Math.abs(d) < 0.005 ? `AED ${money(pt)} — matches` : d > 0 ? `AED ${money(d)} still to split` : `AED ${money(-d)} too much`;
+        const amtOf = i => Number(($(`[data-ra="${i}"]`, m) || {}).value || 0);
+        const total = () => rows.reduce((t, r, i) => t + amtOf(i), 0);
+        const paintMethods = () => {
+          $('[data-topm]', m).innerHTML = `${icon(top.method === 'cash' ? 'cash' : top.method === 'deposit' ? 'shield' : 'card')}<span>${esc(longTxt(top))}</span>${icon('chevron')}`;
+          rows.forEach((r, i) => { const c = $(`[data-lm="${i}"]`, m); if (!c) return; const p = mOf(i); c.textContent = short(p); c.classList.toggle('own', !!own[keyOf(i)]); c.classList.toggle('adj', p.method === 'deposit' || p.method === 'credit'); });
+          ITEM_GROUPS.forEach(g => { const c = $(`[data-gm="${g}"]`, m); if (!c) return; const p = own['g:' + g] || top; c.textContent = short(p); c.classList.toggle('own', !!own['g:' + g]); c.classList.toggle('adj', p.method === 'deposit' || p.method === 'credit'); });
+          // what goes on each method
+          const by = new Map(); rows.forEach((r, i) => { const v = amtOf(i); if (v <= 0.005) return; const p = mOf(i), k = sig(p); const e = by.get(k) || { p, t: 0 }; e.t = r2(e.t + v); by.set(k, e); });
+          $('[data-msum]', m).innerHTML = by.size > 1 ? [...by.values()].map(e => `${esc(short(e.p))} <b>${money(e.t)}</b>`).join(' · ') : '';
         };
         const sum = () => {
-          let t = 0; rows.forEach((r, i) => { const v = Number($(`[data-ra="${i}"]`, m).value || 0); t += r.kind === 'deposit_refund' ? 0 : v; if (r.bal != null) $(`[data-rf="${i}"]`, m).textContent = money(r.bal - v); const cb = $(`[data-rc="${i}"]`, m); if (cb) cb.checked = v > 0.005; });
+          let t = 0; rows.forEach((r, i) => { const v = amtOf(i); t += v; const rf = $(`[data-rf="${i}"]`, m); if (rf && r.bal != null) rf.textContent = money(r.bal - v); const cb = $(`[data-rc="${i}"]`, m); if (cb) cb.checked = v > 0.005; });
           GROUPS.forEach(([g]) => { const ga = $(`[data-gall="${g}"]`, m); if (!ga) return; const cbs = $$(`[data-grp="${g}"] [data-rc]`, m); ga.checked = cbs.length && cbs.every(c => c.checked); ga.indeterminate = !ga.checked && cbs.some(c => c.checked); });
           ITEM_GROUPS.forEach(g => { const amt = $(`[data-gamt="${g}"]`, m); if (!amt) return;
-            const its = rows.map((r, i) => [r, i]).filter(([r]) => r.g === g), on = its.filter(([, i]) => Number($(`[data-ra="${i}"]`, m).value || 0) > 0.005);
-            const tot = r2(on.reduce((t2, [, i]) => t2 + Number($(`[data-ra="${i}"]`, m).value || 0), 0)), open = r2(its.reduce((t2, [r]) => t2 + r.bal, 0));
+            const its = rows.map((r, i) => [r, i]).filter(([r]) => r.g === g), on = its.filter(([, i]) => amtOf(i) > 0.005);
+            const tot = r2(on.reduce((t2, [, i]) => t2 + amtOf(i), 0)), open = r2(its.reduce((t2, [r]) => t2 + r.bal, 0));
             amt.value = tot ? tot.toFixed(2) : ''; $(`[data-gfin="${g}"]`, m).textContent = money(open - tot);
             $(`[data-gsel="${g}"]`, m).innerHTML = on.length ? `<b>${on.length}</b> of ${its.length} chosen` : 'None chosen'; });
           $('[data-rtot]', m).textContent = money(t);
-          // one method: its amount follows the total; several: the last one takes what is left
-          if (parts.length === 1 && parts[0].auto) { parts[0].amount = t ? r2(t).toFixed(2) : ''; const pa = $('[data-pa="0"]', m); if (pa) pa.value = parts[0].amount; }
-          else if (parts.length > 1 && parts[parts.length - 1].auto) { const k = parts.length - 1, rest = r2(t - parts.slice(0, k).reduce((s2, p) => s2 + Number(p.amount || 0), 0)); parts[k].amount = rest > 0 ? rest.toFixed(2) : ''; const pa = $(`[data-pa="${k}"]`, m); if (pa) pa.value = parts[k].amount; }
-          status();
+          paintMethods();
         };
-        const setRow = (i, on) => { const r = rows[i]; $(`[data-ra="${i}"]`, m).value = on && r.bal ? r.bal.toFixed(2) : ''; };
+        const setRow = (i, on) => { const r = rows[i]; const el = $(`[data-ra="${i}"]`, m); if (el) el.value = on && r.bal ? r.bal.toFixed(2) : ''; };
+        // ---- the method sheet (over the dialog): method + its details ----
+        const methodSheet = (start, title, forLine) => new Promise(res => {
+          const p = { ...start };
+          const sh = document.createElement('div'); sh.className = 'ra-ch-sheet'; sh.setAttribute('role', 'dialog');
+          const field = (k, label, extra = '') => `<label class="field"><span>${label}</span><input class="input ${k === 'card_last4' ? 'mono' : ''}" data-mf="${k}" value="${esc(p[k] || '')}" autocomplete="off" ${extra}></label>`;
+          const paint = () => {
+            const f = FIELDS[p.method] || [];
+            $('[data-mfs]', sh).innerHTML = `${f.includes('card_network') ? `<label class="field"><span>Card</span><select class="select" data-mf="card_network">${CARD_NETS.map(n => `<option ${p.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
+              ${f.includes('card_last4') ? field('card_last4', 'Card ending (last 4 digits)', 'maxlength="4" inputmode="numeric"') : ''}
+              ${p.method === 'card' ? field('reference', 'Auth code / POS ref.') : ''}
+              ${p.method === 'link' ? field('gateway_ref', 'Gateway reference') + field('link_ref', 'Link reference') : ''}
+              ${p.method === 'cash' ? field('received_by', 'Received by') + field('reference', 'Reference (optional)') : ''}
+              ${p.method === 'bank' ? field('reference', 'Bank / transfer reference') : ''}
+              ${p.method === 'other' ? field('reference', 'Reference / details') : ''}
+              ${p.method === 'deposit' ? `<p class="ra-mnote">${held > 0.005 ? `Paid from the security deposit held — <b>AED ${money(held)}</b> available. The deposit goes down by the amount.` : '<b>No deposit is held on this record.</b>'}</p>` : ''}
+              ${p.method === 'credit' ? `<p class="ra-mnote">${credit > 0.005 ? `Paid from the customer credit — <b>AED ${money(credit)}</b> available.` : '<b>The customer has no credit.</b>'}</p>` : ''}`;
+            $$('[data-mm]', sh).forEach(b => b.classList.toggle('on', b.dataset.mm === p.method));
+          };
+          sh.innerHTML = `<div class="ra-ch-card ra-m-card"><div class="ra-ch-h"><div><h4>${esc(title)}</h4><small>${forLine ? 'only this line changes' : 'applies to every line that has no method of its own'}</small></div><button type="button" class="icon-btn sm ghost" data-mx title="Back">${icon('x')}</button></div>
+            <div class="ra-mgrid">${METHODS.map(([v, l]) => `<button type="button" class="ra-mopt" data-mm="${v}" ${(v === 'deposit' && held <= 0.005) || (v === 'credit' && credit <= 0.005) ? 'disabled title="Nothing available"' : ''}>${esc(l)}</button>`).join('')}</div>
+            <div class="ra-grid2" data-mfs></div>
+            <div class="ra-ch-f">${forLine ? '<button type="button" class="btn" data-msame>Same as the top method</button>' : ''}<span class="spacer"></span><button type="button" class="btn" data-mx>Cancel</button><button type="button" class="btn btn-primary" data-mok>Use this method</button></div></div>`;
+          m.appendChild(sh);
+          const finish = v => { sh.remove(); document.removeEventListener('keydown', esc2, true); res(v); };
+          const esc2 = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); finish(null); } };
+          document.addEventListener('keydown', esc2, true);
+          sh.addEventListener('input', e => { e.stopPropagation(); const k = e.target.dataset.mf; if (!k) return; if (k === 'card_last4') e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); p[k] = e.target.value; });
+          sh.addEventListener('change', e => { e.stopPropagation(); const k = e.target.dataset.mf; if (k) p[k] = e.target.value; });
+          sh.addEventListener('click', e => { e.stopPropagation(); const o = e.target.closest('[data-mm]'); if (o && !o.disabled) { if (o.dataset.mm !== p.method) p.reference = ''; p.method = o.dataset.mm; paint(); return; }   // the auth code of a card is not a cash / bank reference
+            if (e.target.closest('[data-mx]')) return finish(null);
+            if (e.target.closest('[data-msame]')) return finish('same');
+            if (e.target.closest('[data-mok]')) { if ((p.method === 'card' || p.method === 'link') && p.card_last4 && !/^\d{4}$/.test(p.card_last4)) return Toast.err('Enter only the last 4 digits of the card.'); return finish(p); } });
+          paint(); setTimeout(() => { const f = $('[data-mok]', sh); if (f) f.focus(); }, 40);
+        });
+        const lineMethod = async key => {
+          const label = key.startsWith('g:') ? (GROUPS.find(z => z[0] === key.slice(2)) || [])[1] : rows[+key].head + (rows[+key].doc ? ' · ' + rows[+key].doc : '');
+          const out = await methodSheet(own[key] || top, `Method for ${label}`, true);
+          if (out === 'same') delete own[key]; else if (out) own[key] = out;
+          paintMethods();
+        };
         // v103: choose the trips / fines that are paid (e.g. the ones in the bill sent to the customer) — the amount follows
         let billed = null;
         const chooseItems = async g => {
@@ -1137,10 +1206,9 @@ async function receiveDialog(x, kind, after, opts = {}) {
           if (!billed && kind === 'agreement') billed = await API.call('ra_items_billed', { p_id: x.id }).catch(() => ({ salik: [], fines: [] }));
           const bi = new Map([...((billed || {}).salik || []).map(b2 => ['salik:' + b2.id, b2]), ...((billed || {}).fines || []).map(b2 => ['fine:' + b2.id, b2])]);
           const info = ([r]) => bi.get((r.kind === 'fine' ? 'fine:' : 'salik:') + r.item_id) || {};
-          const picked = new Set(its.filter(([, i]) => Number($(`[data-ra="${i}"]`, m).value || 0) > 0.005).map(([, i]) => i));
+          const picked = new Set(its.filter(([, i]) => amtOf(i) > 0.005).map(([, i]) => i));
           const bills = {}; its.forEach(it => { const e2 = info(it).emailed_at; if (e2) { const d = String(e2).slice(0, 10); (bills[d] = bills[d] || []).push(it[1]); } });
           const word = g === 'fine' ? 'fines' : 'trips', lbl = (GROUPS.find(z => z[0] === g) || [])[1] || word;
-          // a sheet over the payment dialog (one modal at a time): Cancel / Use these brings the dialog back
           const out = await new Promise(res => {
             const sh = document.createElement('div'); sh.className = 'ra-ch-sheet'; sh.setAttribute('role', 'dialog');
             sh.innerHTML = `<div class="ra-ch-card"><div class="ra-ch-h"><div><h4>Choose the ${esc(g === 'fine' ? 'traffic fines' : lbl.replace(/^(Parking)$/, 'parking fees'))} paid</h4><small>${its.length} open · tick the ${word} the customer is paying — the amount follows</small></div>
@@ -1173,70 +1241,73 @@ async function receiveDialog(x, kind, after, opts = {}) {
           });
           if (out) { its.forEach(([, i]) => setRow(i, out.has(i))); sum(); }
         };
-        paintParts();
-        // v104: opened for one invoice (e.g. the renewal): that invoice is ticked; everything else can still be added
-        // v108: the old balance is on this rental's invoice → its lines start ticked; deposit mode: the deposit due
+        sum();
+        // v104: opened for one invoice (e.g. the renewal): that invoice is ticked; v108: old balance on the invoice → ticked;
+        // deposit mode: the deposit due
         if (x.old_balance_on && !opts.invoiceId) { rows.forEach((r, i) => { if (r.g === 'old') setRow(i, true); }); sum(); }
-        if (depOnly) { rows.forEach((r, i) => { if (r.kind === 'deposit') { $(`[data-ra="${i}"]`, m).value = r.bal ? r.bal.toFixed(2) : ''; } }); sum(); }
+        if (depOnly) { rows.forEach((r, i) => { if (r.kind === 'deposit') setRow(i, true); }); sum(); }
         if (opts.invoiceId) { rows.forEach((r, i) => { if (r.invoice_id === opts.invoiceId) { setRow(i, true); const tr = $(`tr[data-row="${i}"]`, m); if (tr) { tr.classList.add('ra-focus'); setTimeout(() => tr.scrollIntoView({ block: 'nearest' }), 60); } } }); sum(); }
-        m.addEventListener('input', e => { const t = e.target;
-          if (t.dataset.ra != null) sum();
-          if (t.dataset.pa != null) { const k = +t.dataset.pa; parts[k].amount = t.value; parts[k].auto = false; if (parts.length > 1 && k < parts.length - 1) parts[parts.length - 1].auto = true; sum(); }
-          if (t.dataset.pf) { const [k, f] = t.dataset.pf.split(':'); if (f === 'card_last4') t.value = t.value.replace(/\D/g, '').slice(0, 4); parts[+k][f] = t.value; } });
+        m.addEventListener('input', e => { if (e.target.dataset.ra != null) sum(); });
         m.addEventListener('change', e => { const t = e.target;
           if (t.dataset.rc != null) { setRow(+t.dataset.rc, t.checked); sum(); }
           if (t.dataset.gall) { $$(`[data-grp="${t.dataset.gall}"] [data-rc]`, m).forEach(c => setRow(+c.dataset.rc, t.checked)); sum(); }
-          if (t.dataset.pm != null) { parts[+t.dataset.pm].method = t.value; paintParts(); }
-          if (t.dataset.pf) { const [k, f] = t.dataset.pf.split(':'); parts[+k][f] = t.value; } });
-        m.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+          if (t.dataset.depsw != null) { $$('tr[data-dep]', m).forEach(tr => { tr.hidden = !t.checked; }); if (!t.checked) { rows.forEach((r, i) => { if (r.g === 'dep') setRow(i, false); }); sum(); } } });
+        m.addEventListener('click', async e => { const b = e.target.closest('button'); if (!b) return;
           if (b.dataset.choose) { chooseItems(b.dataset.choose); return; }
-          if (b.dataset.gallBtn) { $$(`[data-grp="${b.dataset.gallBtn}"] [data-rc]`, m).forEach(c => setRow(+c.dataset.rc, true)); sum(); }
-          if (b.dataset.payall != null) { rows.forEach((r, i) => { if (r.bal && r.kind !== 'deposit_refund') setRow(i, true); }); sum(); }
-          if (b.dataset.padd != null) { if (parts.length >= 4) return Toast.warn('At most 4 methods.'); parts.forEach(p => { p.auto = false; }); parts.push({ method: parts[0].method === 'cash' ? 'card' : 'cash', amount: '', auto: true }); paintParts(); sum(); }
-          if (b.dataset.prm != null) { parts.splice(+b.dataset.prm, 1); parts[parts.length - 1].auto = true; paintParts(); sum(); }
+          if (b.dataset.topm != null) { const out = await methodSheet(top, 'Payment method', false); if (out && out !== 'same') { Object.assign(top, out); paintMethods(); } return; }
+          if (b.dataset.lm != null) return lineMethod(String(+b.dataset.lm));
+          if (b.dataset.gm) return lineMethod('g:' + b.dataset.gm);
+          if (b.dataset.payall != null) { rows.forEach((r, i) => { if (r.bal && r.g !== 'dep') setRow(i, true); }); sum(); }
           if (b.id === 'rcOk') post(); });
-        const post = () => {
-          const items = []; let bad = '';
-          rows.forEach((r, i) => { const v = r2($(`[data-ra="${i}"]`, m).value || 0); if (v <= 0) return; if (r.bal != null && v > r.bal + 0.005) bad = `${r.head} ${r.doc}: more than the balance (${money(r.bal)}).`;
-            const it = { kind: r.kind === 'advance' ? 'rent' : r.kind, amount: v }; if (r.invoice_id) it.invoice_id = r.invoice_id; if (r.agreement_id) it.agreement_id = r.agreement_id; if (r.renewal_id) it.renewal_id = r.renewal_id; if (r.item_id) it.item_id = r.item_id; items.push(it); });
-          if (bad) return Toast.err(bad); if (!items.length) return Toast.err('Tick or enter at least one amount.');
-          const t = r2(items.filter(it => it.kind !== 'deposit_refund').reduce((s2, it) => s2 + it.amount, 0));
-          const ps = parts.map(p => ({ ...p, amount: r2(p.amount || 0) })).filter(p => p.amount > 0 || parts.length === 1);
-          for (const p of ps) if ((p.method === 'card' || p.method === 'link') && p.card_last4 && !/^\d{4}$/.test(p.card_last4)) return Toast.err('Enter only the last 4 digits of the card.');
-          const pt = r2(ps.reduce((s2, p) => s2 + p.amount, 0));
-          if (t > 0 && Math.abs(pt - t) > 0.005) return Toast.err(`The methods add up to AED ${money(pt)} but the amounts ticked are AED ${money(t)}.`);
-          if (ps.length > 1 && new Set(ps.map(p => p.method + (p.card_last4 || ''))).size < ps.length && !confirm('Two parts have the same method — post them as separate receipts anyway?')) return;
-          // share the items over the methods, in order (an item can be split between two methods)
-          const left = items.filter(it => it.kind !== 'deposit_refund').map(it => ({ ...it, rest: Math.round(it.amount * 100) }));
+        const post = async () => {
+          const lines = []; let bad = '';
+          rows.forEach((r, i) => { const v = r2(amtOf(i)); if (v <= 0) return; if (r.bal != null && v > r.bal + 0.005) bad = `${r.head} ${r.doc}: more than the balance (${money(r.bal)}).`;
+            const it = { kind: r.kind === 'advance' ? 'rent' : r.kind, amount: v }; if (r.invoice_id) it.invoice_id = r.invoice_id; if (r.agreement_id) it.agreement_id = r.agreement_id; if (r.renewal_id) it.renewal_id = r.renewal_id; if (r.item_id) it.item_id = r.item_id;
+            if (r.note) it.note = r.note; if (r.kind === 'advance') it.note = 'Credit / advance on account';
+            const p = mOf(i);
+            if ((p.method === 'deposit' || p.method === 'credit') && r.g === 'dep') bad = `${r.head} can not be paid ${p.method === 'deposit' ? 'from the deposit' : 'from the credit'}.`;
+            lines.push({ it, p }); });
+          if (bad) return Toast.err(bad); if (!lines.length) return Toast.err('Enter at least one amount.');
+          // one receipt per method (with its details)
+          const by = new Map(); lines.forEach(({ it, p }) => { const k = sig(p); const e = by.get(k) || { p, items: [] }; e.items.push(it); by.set(k, e); });
+          const groups = [...by.values()].map(e => ({ ...e, t: r2(e.items.reduce((s2, it) => s2 + it.amount, 0)) }));
+          const dep = groups.filter(g => g.p.method === 'deposit').reduce((s2, g) => s2 + g.t, 0), cr = groups.filter(g => g.p.method === 'credit').reduce((s2, g) => s2 + g.t, 0);
+          if (dep > held + 0.005) return Toast.err(`Only AED ${money(held)} of the deposit is held — AED ${money(dep)} is set to “Adjust from deposit”.`);
+          if (cr > credit + 0.005) return Toast.err(`Only AED ${money(credit)} of customer credit is available — AED ${money(cr)} is set to “Adjust from credit”.`);
           // v104: all receipts of this one payment share a batch key ("B<batch>~<n>") → one entry in the Payments tab
           const batch = 'B' + String(uid()).replace(/[^A-Za-z0-9]/g, '').slice(0, 24);
-          const out = ps.map((p, k) => {
-            let need = Math.round(p.amount * 100); const its = [];
-            for (const it of left) { if (need <= 0) break; if (it.rest <= 0) continue; const take = Math.min(need, it.rest); it.rest -= take; need -= take; const { rest, ...base } = it; its.push({ ...base, amount: take / 100 }); }
-            if (k === 0) items.filter(it => it.kind === 'deposit_refund').forEach(it => its.push(it));
-            const d = { idem_key: `${batch}~${k}`, paid_at: nm('paid_at').value, method: p.method, note: nm('note').value.trim(), items: its };
+          const out = groups.map((g, k) => {
+            const p = g.p, d = { idem_key: `${batch}~${k}`, paid_at: nm('paid_at').value, method: p.method, note: nm('note').value.trim(), items: g.items };
+            if (p.method === 'deposit' || p.method === 'credit') { d.source = p.method; return d; }
             if (p.method === 'card' || p.method === 'link') Object.assign(d, { card_network: p.card_network || CARD_NETS[0], card_last4: (p.card_last4 || '').trim() });
             if (['card', 'bank', 'other', 'cash'].includes(p.method)) d.reference = (p.reference || '').trim();
             if (p.method === 'link') Object.assign(d, { gateway_ref: (p.gateway_ref || '').trim(), link_ref: (p.link_ref || '').trim() });
             if (p.method === 'cash') d.received_by = (p.received_by ?? me).trim();
             return d;
-          }).filter(d => d.items.length);
-          if (!out.length) return Toast.err('Nothing to post: tick or enter an amount, and how it was paid.');
-          // v94: the dialog stays open until the database has the payment (it used to close first: a slow / timed-out
-          // call then looked "done" with nothing posted). The same payment keys are used for every try, so a retry or a
-          // second click never posts twice (the database answers "already posted").
-          const sig = JSON.stringify(out.map(({ idem_key, ...rest }) => rest));
-          if (postKeys.sig === sig) out.forEach((d, k) => { d.idem_key = postKeys.keys[k] || d.idem_key; }); else { postKeys.sig = sig; postKeys.keys = out.map(d => d.idem_key); }
+          });
+          // the same payment keys for every try: a retry or a second click never posts twice
+          const sg = JSON.stringify(out.map(({ idem_key, ...rest }) => rest));
+          if (postKeys.sig === sg) out.forEach((d, k) => { d.idem_key = postKeys.keys[k] || d.idem_key; }); else { postKeys.sig = sg; postKeys.keys = out.map(d => d.idem_key); }
           const btn = $('#rcOk', m); btn.disabled = true; const label = btn.innerHTML; btn.textContent = 'Posting…';
-          sendPayments(out).then(r => { done = true; Modal.close(); resolve(r); })
-            .catch(err => { btn.disabled = false; btn.innerHTML = label; Toast.err('The payment was not posted', `${err.message} — press “Post & make receipt” again (it is never posted twice).`); });
+          try {
+            const res = [];
+            for (const d of out.filter(d => d.source)) { const r = await call('ra_receipt_adjust', { p_kind: kind, p_id: x.id, p_data: d }); res.push({ receipt: r.receipt, total: r.total, activated: r.activated }); }
+            const norm = out.filter(d => !d.source);
+            if (norm.length === 1) { const r = await call('ra_receipt_post', { p_kind: kind, p_id: x.id, p_data: norm[0] }); res.push({ receipt: r.receipt, total: r.total, activated: r.activated, duplicate: r.duplicate, count: r.count }); }
+            else if (norm.length > 1) { const r = await call('ra_receipt_post_split', { p_kind: kind, p_id: x.id, p_parts: norm }); (r.receipts || []).forEach(z => res.push(z)); if (r.activated) res[res.length - 1].activated = true; }
+            done = true; Modal.close();
+            resolve(res.length === 1 ? { receipt: res[0].receipt, total: res[0].total, count: res[0].count || out[0].items.length, duplicate: res[0].duplicate, activated: res[0].activated }
+              : { receipts: res, total: r2(res.reduce((s2, z) => s2 + Number(z.total || 0), 0)), activated: res.some(z => z.activated) });
+          } catch (err) { btn.disabled = false; btn.innerHTML = label; Toast.err('The payment was not posted (completely)', `${err.message} — press “Post & make receipt” again: what is already posted is never posted twice.`); }
         };
       } });
     const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(null); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
   }).then(async r => {
     if (!r) return;
-    if (r.receipts) Toast.ok(`${r.receipts.length} receipts · AED ${money(r.total)}`, `${r.receipts.map(z => `${z.receipt.receipt_no} ${METHOD[z.receipt.method] || z.receipt.method} AED ${money(z.total)}`).join(' · ')}${r.activated ? ' · the renewal is now active.' : ''}`);
-    else Toast.ok(r.duplicate ? 'This receipt was already posted' : `Receipt ${r.receipt.receipt_no} · AED ${money(r.total)}`, r.activated ? 'The renewal is now active.' : `${r.count} payment(s) posted.`);
+    const mlabel = rc => rc.source === 'deposit' ? 'from deposit' : rc.source === 'credit' ? 'from credit' : (METHOD[rc.method] || rc.method);
+    if (r.receipts) Toast.ok(`${r.receipts.length} receipts · AED ${money(r.total)}`, `${r.receipts.map(z => `${z.receipt.receipt_no} ${mlabel(z.receipt)} AED ${money(z.total)}`).join(' · ')}${r.activated ? ' · the renewal is now active.' : ''}`);
+    else Toast.ok(r.duplicate ? 'This receipt was already posted' : `Receipt ${r.receipt.receipt_no} · AED ${money(r.total)}`, r.activated ? 'The renewal is now active.' : `${mlabel(r.receipt)}`);
+    prevDrop();
     // the panel is opened again with the new payment; if that read fails (slow connection) it is tried once more
     if (after) { try { await after(r); } catch (e) { await new Promise(res => setTimeout(res, 1200)); try { await after(r); } catch (e2) { Toast.warn('The payment is posted', 'Refresh to see it in the ledger.'); } } }
   });
@@ -2553,7 +2624,11 @@ async function renderRenewals(el) {
 // The Receive payment dialog sends its parts (one receipt per method) with the keys "B<batch>~<n>" → ra.receipts.batch_key.
 // Older receipts are one entry each; payments with no receipt (older card / link postings, credit moves) are one entry each.
 const PAY_ICON = { card: 'idcard', link: 'link', cash: 'cash', bank: 'building', other: 'wallet', credit: 'coins' };
-const payTxt = p => [METHOD[p.method] || p.method, p.card_last4 ? `${p.card_network || 'Card'} •••• ${p.card_last4}` : '', p.reference || '', p.gateway_ref ? 'gateway ' + p.gateway_ref : ''].filter(Boolean).join(' · ');
+// v110: a receipt / payment paid from the deposit or the customer credit
+const adjName = p => (p && (p.source === 'deposit' || (p.method === 'other' && p.reference === 'Adjusted from the security deposit'))) ? 'Adjusted from deposit'
+  : (p && (p.source === 'credit' || (p.method === 'other' && p.reference === 'Adjusted from customer credit'))) ? 'Adjusted from credit' : '';
+const methodName = p => adjName(p) || METHOD[p.method] || p.method;
+const payTxt = p => adjName(p) ? adjName(p) : [METHOD[p.method] || p.method, p.card_last4 ? `${p.card_network || 'Card'} •••• ${p.card_last4}` : '', p.reference || '', p.gateway_ref ? 'gateway ' + p.gateway_ref : ''].filter(Boolean).join(' · ');
 function payGroups(x, rcs) {
   const inv = id => (x.invoices || []).find(i => i.id === id);
   const groups = new Map();
@@ -2595,7 +2670,7 @@ async function paymentsTab(box, x, kind) {
     : `<div class="ra-pays-head"><div><b>${G.filter(g => g.state !== 'reversed').length} payment${G.filter(g => g.state !== 'reversed').length === 1 ? '' : 's'}</b><small class="muted">AED ${money(got)} received${G.some(g => g.refunded) ? ` · AED ${money(G.reduce((t, g) => t + g.refunded, 0))} refunded` : ''}</small></div><span class="spacer"></span>${S.can.pay && x.status !== 'cancelled' ? `<button class="btn btn-xs btn-primary" data-a="pay">${icon('cash')}Receive payment</button>` : ''}</div>
     <div class="ra-pays">${G.map((g, i) => `<button type="button" class="ra-pay ${g.state === 'reversed' ? 'rev' : ''}" data-paygrp="${i}">
         <span class="ra-pay-ic t-${g.state === 'reversed' ? 'slate' : g.refunded && !g.total ? 'rose' : 'green'}">${icon(PAY_ICON[g.parts[0].method] || 'wallet')}</span>
-        <span class="grow"><b>${g.nos.length ? esc(g.nos.join(' + ')) : 'Payment'}</b><small>${dmy(g.paid_at)} · ${g.parts.map(pt => esc(METHOD[pt.method] || pt.method) + (pt.rc && pt.rc.card_last4 ? ' ••' + esc(pt.rc.card_last4) : '')).join(' + ')}${g.by ? ' · ' + esc(g.by) : ''}</small>
+        <span class="grow"><b>${g.nos.length ? esc(g.nos.join(' + ')) : 'Payment'}</b><small>${dmy(g.paid_at)} · ${g.parts.map(pt => esc(methodName(pt.rc || pt)) + (pt.rc && pt.rc.card_last4 ? ' ••' + esc(pt.rc.card_last4) : '')).join(' + ')}${g.by ? ' · ' + esc(g.by) : ''}</small>
           <span class="ra-pay-for">${payFor(g.posted.length ? g.posted : g.lines).map(t => `<i>${esc(t)}</i>`).join('')}</span></span>
         <span class="ra-pay-amt">${g.state !== 'posted' ? `<span class="chip sm ${g.state === 'reversed' ? 't-slate' : 't-amber'}">${g.state}</span>` : ''}<b>${g.refunded && !g.total ? '− ' + money(g.refunded) : money(g.total)}</b><small>AED</small></span>
         ${icon('chevron')}</button>`).join('')}</div>`;
@@ -2611,7 +2686,7 @@ async function paymentDetail(g, x, kind) {
     body: `<div class="ra-payd">
       <div class="money-grid ra-money"><div class="money ok"><small>Received</small><b>AED ${money(g.total)}</b></div>${g.refunded ? `<div class="money"><small>Refunded</small><b>AED ${money(g.refunded)}</b></div>` : ''}<div class="money"><small>Date</small><b>${dmy(g.paid_at)}</b></div><div class="money"><small>Posted by</small><b>${esc(g.by || '—')}</b></div></div>
       <h4 class="ra-payd-h">${icon('wallet')}How it was paid</h4>
-      <div class="ra-payd-parts">${g.parts.map(pt => `<div class="ra-payd-part"><span class="ra-pay-ic t-sky">${icon(PAY_ICON[pt.method] || 'wallet')}</span><span class="grow"><b>${esc(METHOD[pt.method] || pt.method)}</b><small>${esc(pt.text)}${pt.rc ? ` · receipt <span class="mono">${esc(pt.rc.receipt_no)}</span>${pt.rc.legacy_no ? ` (prev. ${esc(pt.rc.legacy_no)})` : ''}` : ''}${pt.rc && pt.rc.received_by ? ' · received by ' + esc(pt.rc.received_by) : ''}</small></span><b class="mono">${money(pt.amount)}</b></div>`).join('')}</div>
+      <div class="ra-payd-parts">${g.parts.map(pt => `<div class="ra-payd-part"><span class="ra-pay-ic t-sky">${icon(PAY_ICON[pt.method] || 'wallet')}</span><span class="grow"><b>${esc(methodName(pt.rc || pt))}</b><small>${esc(pt.text)}${pt.rc ? ` · receipt <span class="mono">${esc(pt.rc.receipt_no)}</span>${pt.rc.legacy_no ? ` (prev. ${esc(pt.rc.legacy_no)})` : ''}` : ''}${pt.rc && pt.rc.received_by ? ' · received by ' + esc(pt.rc.received_by) : ''}</small></span><b class="mono">${money(pt.amount)}</b></div>`).join('')}</div>
       <h4 class="ra-payd-h">${icon('receipt')}What it paid</h4>
       <div class="ra-rt-wrap"><table class="ra-rt ra-payd-t"><thead><tr><th>For</th><th>Invoice</th><th class="r">AED</th></tr></thead><tbody>${rows}</tbody>
         <tfoot><tr><td colspan="2"><b>Total</b></td><td class="r mono"><b>${money(g.total)}</b></td></tr></tfoot></table></div>

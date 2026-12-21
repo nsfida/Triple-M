@@ -92,7 +92,28 @@ function drawLogo(doc, src, x, y, maxW, maxH) {
 // v104: "YYYY-MM-DDTHH:MM" minus whole days (local time, as the rental dates are kept)
 function minusDays(s, n) { const d = new Date(String(s).slice(0, 19).replace(' ', 'T')); d.setDate(d.getDate() - n); const z = x => String(x).padStart(2, '0');
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; }
+// v110: black & white printing — every text and line in black (white text on dark bars stays white), dark fills
+// (navy headers) black, light fills kept. Applied to each document as it is made.
+// v110: "GB" → "United Kingdom" (full names on the prints; a name or an unknown code stays as it is)
+function cname(v) {
+  const s = String(v || '').trim(); if (!/^[A-Za-z]{2}$/.test(s)) return s;
+  const C = (typeof window !== 'undefined' && window.PCRCountries) || null;
+  const c = C && (C.byCode ? C.byCode(s.toUpperCase()) : C.get ? C.get(s.toUpperCase()) : null);
+  return (c && (c.name || c[1])) || s;
+}
+function mono(doc) {
+  if (!doc || doc.__mono) return doc;
+  doc.__mono = true;
+  const lum = (r, g, b) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const args = a => (a.length >= 3 ? [Number(a[0]), Number(a[1]), Number(a[2])] : typeof a[0] === 'string' && /^#/.test(a[0]) ? [1, 3, 5].map(i => parseInt(a[0].slice(i, i + 2), 16)) : [Number(a[0]), Number(a[0]), Number(a[0])]);
+  const st = doc.setTextColor.bind(doc), sd = doc.setDrawColor.bind(doc), sf = doc.setFillColor.bind(doc);
+  doc.setTextColor = (...a) => { const [r, g, b] = args(a); return lum(r, g, b) > 0.92 ? st(255, 255, 255) : st(0, 0, 0); };
+  doc.setDrawColor = (...a) => { const [r, g, b] = args(a); return lum(r, g, b) > 0.97 ? sd(255, 255, 255) : sd(0, 0, 0); };
+  doc.setFillColor = (...a) => { const [r, g, b] = args(a); return lum(r, g, b) < 0.6 ? sf(0, 0, 0) : sf(r, g, b); };
+  return doc;
+}
 function kit(doc, o) {
+  mono(doc);
   const INK = [22, 28, 45], SOFT = [100, 108, 124], LINE = [196, 202, 212], BRAND = [31, 73, 125];
   let ar = false;
   if (o.arabic) { try { doc.addFileToVFS('pcr-ar.ttf', o.arabic); doc.addFont('pcr-ar.ttf', 'PCRAr', 'normal'); ar = true; } catch (e) { ar = false; } }
@@ -118,6 +139,8 @@ function agreementPdf(J, a, o = {}) {
 }
 function agreementLayout(J, a, o, S, TS = 1) {
   const doc = new J({ unit: 'pt', format: 'a4', compress: true });
+  // v110: printed from a reservation (no rental yet) → Departure Km and Fuel stay empty until the rental is finalised
+  const resPrint = !('version' in a) && !!a.res_no && !a.returned_at;   // a reservation (a rental always has a version)
   const W = 595.28, H = 841.89, L = 20, R = W - 20, CW = R - L;
   const brand = !!o.brand;
   const TOP = brand ? 16 : 100, BOTTOM = brand ? H - 26 : H - 58;    // letterhead: room for its printed header and footer
@@ -145,7 +168,7 @@ function agreementLayout(J, a, o, S, TS = 1) {
   const cy = lh ? y + 2 + lh + fs(9) : y + fs(14);
   T(CO.name, L, cy, { bold: true, size: fs(lh ? 7.6 : 8.4) }); T(`TRN ${CO.trn}`, L, cy + fs(lh ? 9 : 11), { size: fs(lh ? 6.6 : 7) });
   T('RENTAL AGREEMENT', W / 2, y + fs(14), { bold: true, size: fs(12), align: 'center', color: BRAND }); AR('عقد إيجار سيارة', W / 2, y + fs(26), { size: fs(9), align: 'center', color: BRAND });
-  T('Contract No.', R, y + fs(9), { size: fs(6.2), align: 'right', color: LABEL }); T(a.agreement_no || a.res_no || '', R, y + fs(19), { size: fs(8.6), align: 'right' });
+  T('Contract No.', R, y + fs(9), { size: fs(6.2), align: 'right', color: LABEL }); T(a.agreement_no || a.contract_no || a.res_no || '', R, y + fs(19), { size: fs(8.6), align: 'right' });
   if (p) T(`Renewal to ${dt(p.to_at)}`, R, y + fs(31), { size: fs(6.5), align: 'right', color: [180, 83, 9] });
   y = Math.max(y + (brand ? fs(52) : fs(36)), cy + fs(lh ? 15 : 0));
   // hirer + billing
@@ -153,11 +176,11 @@ function agreementLayout(J, a, o, S, TS = 1) {
   const tourist = c.category === 'tourist' || (!c.eid_no && c.passport_no);
   let yh = bar('Hirer Information', 'معلومات المستأجر', L, y, hw);
   yh = grid(L, yh, hw, 4, [
-    [['Name', 'الاسم', c.name, 2], ['Nationality', 'الجنسية', c.nationality], ['Date of Birth', 'تاريخ الولادة', d8(c.dob)]],
+    [['Name', 'الاسم', c.name, 2], ['Nationality', 'الجنسية', cname(c.nationality)], ['Date of Birth', 'تاريخ الولادة', d8(c.dob)]],
     [[tourist ? 'Passport No.' : 'Emirates ID', tourist ? 'رقم جواز السفر' : 'رقم الهوية الإماراتية', tourist ? c.passport_no : (c.eid_no || c.passport_no)], ['Issue Date', 'تاريخ الإصدار', d8(tourist ? c.passport_issue : (c.eid_no ? c.eid_issue : c.passport_issue))], ['Expiry Date', 'تاريخ الانتهاء', d8(tourist ? c.passport_expiry : c.eid_expiry)], ['Mobile No.', 'رقم الهاتف', phone(c.mobile)]],
     [['WhatsApp No.', 'رقم الواتساب', phone(c.whatsapp)], ['Gender', 'الجنس', ({ male: 'Male', female: 'Female' })[c.gender] || ''], ['E-Mail', 'البريد الإلكتروني', c.email, 2]],
     [['Address', 'عنوان السكن', c.address, 4]],
-    [[c.dl_no ? 'UAE Driving License No.' : 'Driving License No.', 'رقم رخصة القيادة', c.dl_no || c.idl_no], ['Place of Issue', 'مكان الصدور', c.dl_no ? 'UAE' : (c.idl_country || '')], ['Date of Issue', 'تاريخ الإصدار', d8(c.dl_no ? c.dl_issue : c.idl_issue)], ['Date of Expiry', 'تاريخ الانتهاء', d8(c.dl_no ? c.dl_expiry : c.idl_expiry)]]
+    [[c.dl_no ? 'UAE Driving License No.' : 'Driving License No.', 'رقم رخصة القيادة', c.dl_no || c.idl_no], ['Place of Issue', 'مكان الصدور', c.dl_no ? 'UAE' : cname(c.idl_country || '')], ['Date of Issue', 'تاريخ الإصدار', d8(c.dl_no ? c.dl_issue : c.idl_issue)], ['Date of Expiry', 'تاريخ الانتهاء', d8(c.dl_no ? c.dl_expiry : c.idl_expiry)]]
   ]);
   const bill = co || {};
   let yb = bar('Billing Information', 'معلومات الفوترة', bx, y, bw);
@@ -165,7 +188,7 @@ function agreementLayout(J, a, o, S, TS = 1) {
     [['Name', 'الاسم', co ? co.name : c.name, 2]],
     [['E-mail', 'البريد الإلكتروني', bill.email || c.email, 2]],
     [['TRN No.', 'رقم التسجيل الضريبي', bill.trn || ''], ['Trade License No.', 'رقم الرخصة التجارية', bill.trade_licence || '']],
-    [['Phone', 'هاتف', phone(bill.mobile || c.mobile)], ['Contract', 'العقد', a.res_no ? `${a.agreement_no || ''} ${a.agreement_no ? '/' : ''} ${a.res_no}` : a.agreement_no]],
+    [['Phone', 'هاتف', phone(bill.mobile || c.mobile)], ['Contract', 'العقد', a.agreement_no || a.contract_no || a.res_no]],
     [['Address', 'العنوان', bill.address || c.address, 2]]
   ]);
   y = Math.max(yh, yb) + fs(5);
@@ -176,8 +199,8 @@ function agreementLayout(J, a, o, S, TS = 1) {
     y = grid(L, y, CW, 6, drivers.slice(0, 3).flatMap(d => [
       [['Name', 'الاسم', d.name, 2], ['D/L No.', 'رقم الرخصة', d.dl_no || d.idl_no], ['Exp. Date', 'تاريخ الانتهاء', d8(d.dl_expiry || d.idl_expiry)],
         ['Emirates ID / Passport', 'الهوية / الجواز', d.eid_no || d.passport_no], ['DOB', 'تاريخ الولادة', d8(d.dob)]],
-      [['Nationality', 'الجنسية', d.nationality], ['Mobile No.', 'رقم الهاتف', phone(d.mobile || d.whatsapp)], ['ID / Passport Expiry', 'انتهاء الهوية / الجواز', d8(d.eid_no ? d.eid_expiry : d.passport_expiry)],
-        ['D/L Issue · Place', 'إصدار الرخصة', [d8(d.dl_no ? d.dl_issue : d.idl_issue), d.dl_no ? 'UAE' : (d.idl_country || d.dl_country || '')].filter(Boolean).join(' · ')], ['E-Mail', 'البريد الإلكتروني', d.email, 2]]]));
+      [['Nationality', 'الجنسية', cname(d.nationality)], ['Mobile No.', 'رقم الهاتف', phone(d.mobile || d.whatsapp)], ['ID / Passport Expiry', 'انتهاء الهوية / الجواز', d8(d.eid_no ? d.eid_expiry : d.passport_expiry)],
+        ['D/L Issue · Place', 'إصدار الرخصة', [d8(d.dl_no ? d.dl_issue : d.idl_issue), d.dl_no ? 'UAE' : cname(d.idl_country || d.dl_country || '')].filter(Boolean).join(' · ')], ['E-Mail', 'البريد الإلكتروني', d.email, 2]]]));
     y += fs(5);
   }
   // vehicle + charges
@@ -187,8 +210,8 @@ function agreementLayout(J, a, o, S, TS = 1) {
   yv = grid(L, yv, vw, 3, [
     [['Car', 'سيارة', [v.make, v.model, v.model_year].filter(Boolean).join(' '), 2], ['Type', 'النوع', v.body_type]],
     [['Plate Number', 'رقم السيارة', v.plate], ['Color', 'اللون', v.color], ['Location', 'بلد المنشأ', v.emirate || 'Dubai']],
-    [['On Hire Date & Time', 'تاريخ ووقت الاستئجار', dt(a.open_at)], ['Off Hire Date & Time', 'تاريخ ووقت الإرجاع', dt(closeAt)], ['Departure Km', 'كم عند المغادرة', a.km_out != null ? Number(a.km_out).toLocaleString('en-US') : '']],
-    [['Fuel', 'الوقود', a.fuel_out != null ? a.fuel_out + '%' : ''], [monthly ? 'Km Limit / 30 Days' : 'Daily Km Limit', monthly ? 'حد الكيلومترات / 30 يوماً' : 'حد الكيلومتر اليومي', monthly ? Number(a.km_limit_month || 4500).toLocaleString('en-US') : String(a.km_limit_daily || 200)], ['No. of Days', 'عدد الأيام', String(days)]]
+    [['On Hire Date & Time', 'تاريخ ووقت الاستئجار', dt(a.open_at)], ['Off Hire Date & Time', 'تاريخ ووقت الإرجاع', dt(closeAt)], ['Departure Km', 'كم عند المغادرة', !resPrint && a.km_out != null ? Number(a.km_out).toLocaleString('en-US') : '']],
+    [['Fuel', 'الوقود', !resPrint && a.fuel_out != null ? a.fuel_out + '%' : ''], [monthly ? 'Km Limit / 30 Days' : 'Daily Km Limit', monthly ? 'حد الكيلومترات / 30 يوماً' : 'حد الكيلومتر اليومي', monthly ? Number(a.km_limit_month || 4500).toLocaleString('en-US') : String(a.km_limit_daily || 200)], ['No. of Days', 'عدد الأيام', String(days)]]
   ]);
   // charges
   const basis = p ? p.rate_basis : a.rate_basis, rate = p ? p.rate : a.rate;
@@ -237,7 +260,7 @@ function agreementLayout(J, a, o, S, TS = 1) {
   // remarks
   if (a.notes) { y = bar('Additional Remarks', 'ملاحظات إضافية', L, y, CW); const nl = wrap(a.notes, CW - 8, fs(6.6)); rect(L, y, CW, nl.length * fs(8) + fs(5)); nl.forEach((l, i) => T(l, L + 4, y + fs(8) + i * fs(8), { size: fs(6.6) })); y += nl.length * fs(8) + fs(10); }
   // card authorisation (filled in)
-  const idno = c.eid_no || c.passport_no || '________', cno = a.agreement_no || a.res_no || '________';
+  const idno = c.eid_no || c.passport_no || '________', cno = a.agreement_no || a.contract_no || a.res_no || '________';
   const auth = `I am ${c.name || '________'} holder of Emirates ID / Passport No. ${idno}, I authorize Premium Car Rentals to debit from my credit/debit card No. ____________________ to pay all dues related to Contract No. ${cno}.`;
   const authAr = `أنا ${c.name || '________'} حامل الهوية الإماراتية / جواز السفر رقم ${idno}، أفوض Premium Car Rentals بالخصم من بطاقة الائتمان / الخصم الخاصة بي رقم ____________________ لدفع جميع المستحقات المتعلقة بالعقد رقم ${cno}.`;
   y = bar('Card Authorization', 'تفويض البطاقة', L, y, CW);
@@ -284,13 +307,14 @@ function agreementLayout(J, a, o, S, TS = 1) {
     doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(L, H - 22, R, H - 22);
     T(`${CO.name} · TRN ${CO.trn} · ${CO.address} · Tel ${CO.phone} · ${CO.web}`, W / 2, H - 12, { size: 6.4, align: 'center', color: SOFT });
   }
-  doc.setProperties({ title: `Rental Agreement ${a.agreement_no || a.res_no || ''}`, author: CO.name });
+  doc.setProperties({ title: `Rental Agreement ${a.agreement_no || a.contract_no || a.res_no || ''}`, author: CO.name });
   return { doc, overflow: y > BOTTOM, scale: S, arabic: K.ar };
 }
 
 const HEAD_NAME = { rent: 'Rent', delivery: 'Delivery', pickup: 'Pick-up / collection', insurance: 'CDW & waivers', extras: 'Extras', fuel: 'Fuel', mileage: 'Excess mileage', damages: 'Damages', other: 'Other charges', salik: 'Salik', fines: 'Traffic fines', vat: 'VAT 5%' };
 const METHOD_NAME = { card: 'Card (POS)', link: 'Payment link', cash: 'Cash', bank: 'Bank transfer', other: 'Other', credit: 'Customer credit' };
-const payText = p => [METHOD_NAME[p.method] || p.method, p.card_last4 ? `${p.card_network || 'Card'} ****${p.card_last4}` : '', p.reference, p.gateway_ref ? 'gateway ' + p.gateway_ref : '', p.link_ref ? 'link ' + p.link_ref : ''].filter(Boolean).join(' · ');
+// v110: a receipt paid from the security deposit / the customer credit says so
+const payText = p => p.source === 'deposit' || (!p.source && p.method === 'other' && p.reference === 'Adjusted from the security deposit') ? 'Adjusted from the security deposit' : p.source === 'credit' || (!p.source && p.method === 'other' && p.reference === 'Adjusted from customer credit') ? 'Adjusted from customer credit' : [METHOD_NAME[p.method] || p.method, p.card_last4 ? `${p.card_network || 'Card'} ****${p.card_last4}` : '', p.reference, p.gateway_ref ? 'gateway ' + p.gateway_ref : '', p.link_ref ? 'link ' + p.link_ref : ''].filter(Boolean).join(' · ');
 /* ------------------------------ invoice and receipt: top half of an A4 page ------------------------------ */
 // Printed on A4: the whole document, footer included, stays in the TOP HALF of the sheet (148.5 mm).
 // It is drawn at full size, made a little smaller when needed; only a very long document (many lines) uses the
@@ -321,7 +345,7 @@ function halfFoot(doc, K, H, text) {
 }
 // "CNo-000003" (contract) and "RS-000010" (reservation), each with its own label
 const refLines = (a, o) => {
-  const cno = o.contract || a.agreement_no || a.contract_no || '', rs = a.res_no && a.res_no !== cno ? a.res_no : '';
+  const cno = o.contract || a.agreement_no || a.contract_no || a.res_no || '', rs = '';   // v110: the contract no. only (no RS / RI numbers)
   return [cno ? `Contract No. ${cno}` : '', rs ? `Reservation ${rs}` : ''].filter(Boolean);
 };
 // invoice of a reservation or rental. o: {logo, arabic, paid (received against it), payments, contract,
@@ -334,7 +358,7 @@ function invoicePdf(J, inv, a, o = {}) {
     const title = inv.status === 'void' ? 'VOID' : credit ? 'TAX CREDIT NOTE' : 'TAX INVOICE';
     drawLogo(doc, o.logo, L, f(14), f(86), f(30));
     T(title, R, f(25), { bold: true, size: f(13), align: 'right', color: title === 'VOID' ? [200, 30, 30] : BRAND }); K.AR(credit ? 'إشعار دائن ضريبي' : 'فاتورة ضريبية', R, f(37), { size: f(8.4), color: BRAND });
-    T(inv.invoice_no, R, f(50), { bold: true, size: f(10), align: 'right' }); T(`Date ${inv.created_at ? ldt(inv.created_at) : d8(inv.invoice_date)}${inv.legacy_no ? ` · prev. no. ${inv.legacy_no}` : ''}`, R, f(60), { size: f(7), align: 'right', color: SOFT });
+    T(inv.invoice_no, R, f(50), { bold: true, size: f(10), align: 'right' }); T(`${inv.created_at ? ldt(inv.created_at) : d8(inv.invoice_date)}`, R, f(60), { size: f(7.4), align: 'right', color: [0, 0, 0] });
     let y = f(68);
     const c = a.customer || {}, co = a.company, v = a.vehicle || {};
     const kindTxt = ({ rental: 'Rental', renewal: 'Renewal / extension', closing: 'Closing / final settlement', adjustment: 'Adjustment', free: 'Free days (no charge)' })[inv.kind] || '';
@@ -342,7 +366,7 @@ function invoicePdf(J, inv, a, o = {}) {
     const addr = co ? (co.address || c.address) : c.address, mail = co ? (co.email || c.email) : c.email;
     const fromL = [[CO.name, 1], [`TRN ${CO.trn}`], ...K.wrap(CO.address, bw - 16, f(7)).map(t => [t]), [`Tel ${CO.phone} · ${CO.email}`], [CO.web]];
     const toL = [[co ? co.name : (c.name || ''), 1], co ? [`TRN ${co.trn || '-'} · Attn. ${c.name || ''}`] : null,
-      [`Contract No. ${[o.contract || a.agreement_no || a.contract_no, a.res_no && a.res_no !== (o.contract || a.agreement_no) ? a.res_no : ''].filter(Boolean).join(' / ')}`, 2],
+      [`Contract No. ${o.contract || a.agreement_no || a.contract_no || a.res_no || ''}`, 2],
       c.mobile ? [`Mobile ${phone(c.mobile)}`] : null, mail ? [`E-mail ${mail}`] : null,
       ...(addr ? K.wrap(`Address ${addr}`, bw - 16, f(7)).map(t => [t]) : [])].filter(Boolean);
     const bh = Math.max(fromL.length, toL.length) * lh + f(20);
@@ -439,11 +463,15 @@ function receiptPdf(J, pay, a, o = {}) {
     const { T, SOFT, BRAND } = K, L = 28, R = HALF.W - 28, f = n => n * S;
     // v104: one payment received with several methods → one receipt (rc.parts: the receipts of each method)
     const parts = rc && rc.parts && rc.parts.length > 1 ? rc.parts : null;
-    let y = halfHead(doc, K, o, S, allVoid ? 'VOID' : 'PAYMENT RECEIPT', 'إيصال دفع', parts ? parts.map(r => r.receipt_no).join(' + ') : (src.receipt_no || pay.receipt_no || `P-${pay.id}`), `${d8(src.paid_at)}${(src.legacy_no || pay.legacy_receipt_no) ? ` · prev. no. ${src.legacy_no || pay.legacy_receipt_no}` : ''}`);
+    let y = halfHead(doc, K, o, S, allVoid ? 'VOID' : 'PAYMENT RECEIPT', 'إيصال دفع', parts ? parts.map(r => r.receipt_no).join(' + ') : (src.receipt_no || pay.receipt_no || `P-${pay.id}`), `${d8(src.paid_at)}`);
     const c = a.customer || {}, co = a.company, refs = refLines(a, o).join(' · ');
     const rows = [['Received from', co ? `${co.name} (${c.name})` : c.name], ['Rental', `${refs} · ${[a.vehicle && a.vehicle.plate, a.vehicle && a.vehicle.make, a.vehicle && a.vehicle.model].filter(Boolean).join(' ')}`],
       ...(a.open_at && a.close_at ? [['Rental period', `${dt(a.open_at)} - ${dt(a.close_at)}${Number(a.free_days) ? ` (incl. ${a.free_days} free day${Number(a.free_days) === 1 ? '' : 's'})` : ''}`]] : []),
-      ['Payment method', parts ? parts.map(r => `${payText(r)}: AED ${money(r.total)}`).join(' + ') : payText(src)], ['Received by', parts ? [...new Set(parts.map(r => r.received_by || r.created_by).filter(Boolean))].join(', ') : (src.received_by || src.created_by || '')], ['Notes', src.note || '']].filter(r => r[1]);
+      ['Payment method', parts ? parts.map(r => `${payText(r)}: AED ${money(r.total)}`).join(' + ') : payText(src)], ['Received by', parts ? [...new Set(parts.map(r => r.received_by || r.created_by).filter(Boolean))].join(', ') : (src.received_by || src.created_by || '')],
+      // v110: paid from the deposit / the credit — what was used and what the deposit is now
+      ...((parts || [src]).some(r => r.source === 'deposit') ? [['Security deposit', `AED ${money((parts || [src]).filter(r => r.source === 'deposit').reduce((t, r) => t + Number(r.total ?? lines.reduce((t2, l) => t2 + Number(l.amount), 0)), 0))} used from the deposit · AED ${money((a.payments || []).filter(p => p.status === 'posted' && (p.kind === 'deposit' || p.kind === 'deposit_refund')).reduce((t, p) => t + (p.kind === 'deposit' ? 1 : -1) * Number(p.amount), 0))} still held`]] : []),
+      ...((parts || [src]).some(r => r.source === 'credit') ? [['Customer credit', `AED ${money((parts || [src]).filter(r => r.source === 'credit').reduce((t, r) => t + Number(r.total ?? lines.reduce((t2, l) => t2 + Number(l.amount), 0)), 0))} used from the customer credit`]] : []),
+      ['Notes', src.note || '']].filter(r => r[1]);
     rows.forEach(r => { T(r[0], L, y, { size: f(7.2), color: SOFT }); T(r[1], 120, y, { size: f(7.6), max: R - 120 }); y += f(12.5); });
     y += f(4);
     doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, f(14), 'F');
@@ -468,8 +496,9 @@ function receiptPdf(J, pay, a, o = {}) {
       const det = detailOf(l), rh = f(13) + det.length * f(9);
       if (i % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, rh, 'F'); }
       det.forEach((t, k) => T(t, L + 10, y + f(18) + k * f(9), { size: f(6.4), color: SOFT, max: R - L - 70 }));
-      let what = l.item || ({ rent: l.invoice_no ? `${HEAD_NAME[l.head] || 'Rent'} invoice` : 'Advance / on account', deposit: 'Security deposit (refundable 30 days after the vehicle is returned)', deposit_refund: 'Security deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[l.kind] || l.kind;
+      let what = l.item || ({ rent: l.invoice_no ? (l.note && !/^Old balance/.test(l.note) ? l.note : `${HEAD_NAME[l.head] || 'Rent'} invoice`) : 'Advance / on account', deposit: 'Security deposit (refundable 30 days after the vehicle is returned)', deposit_refund: 'Security deposit refunded', fine: 'Traffic fine', salik: 'Salik' })[l.kind] || l.kind;
       // v108: a line paid on an EARLIER rental of the customer (old balance) says which one
+      if (l.kind === 'rent' && !l.invoice_no && /credit \/ advance/i.test(l.note || '')) what = 'Credit / advance on account';
       const oldNo = l.agreement_no && l.agreement_no !== a.agreement_no ? l.agreement_no : '';
       if (oldNo) what = `Old balance ${oldNo} · ${what}`;
       T(what, L + 4, y + f(9), { size: f(7.2), max: 300 }); T(l.invoice_no || '', 330, y + f(9), { size: f(7.2) }); T((l.kind === 'deposit_refund' ? '-' : '') + money(l.amount), R - 4, y + f(9), { size: f(7.2), align: 'right' }); y += rh;
@@ -537,10 +566,9 @@ function settlementPdf(J, a, o = {}) {
     const cut = (t, w) => { let x = asc(String(t || '')); doc.setFontSize(7.4); if (doc.getTextWidth(x) > w) { while (x.length > 1 && doc.getTextWidth(x + '...') > w) x = x.slice(0, -1); x = x.trimEnd() + '...'; } return x; };
     invs.forEach(i => {
       const ip = allPays.filter(p => p.invoice_id === i.id), iss = i.status === 'issued', pd = iss ? pI(i.id) : 0;
-      const hh = i.legacy_no ? 21 : 14;   // the previous number on its own small line: the period is never cut
+      const hh = 14;   // the previous number on its own small line: the period is never cut
       const need = hh + 1 + ip.length * 12 + 4; if (y + need > 780) { doc.addPage(); y = 40; }
       doc.setFillColor(240, 242, 248); doc.rect(L, y, R - L, hh, 'F');
-      if (i.legacy_no) T(`prev. no. ${i.legacy_no}`, cols[0], y + 17.4, { size: 6.4, color: SOFT });
       T(i.invoice_no, cols[0], y + 9.6, { bold: true, size: 7.6 }); T(d8(i.invoice_date), cols[1], y + 9.6, { size: 7.4 });
       T(cut(`${HEAD_NAME[i.head] || i.kind}${i.period_from ? ` · ${dts(i.period_from)} – ${dts(i.period_to)}` : ''}${!iss ? ` · ${i.status}` : ''}`, 178), cols[2], y + 9.6, { size: 7.4 });
       T(money(i.total), rx[0], y + 9.6, { size: 7.6, bold: true, align: 'right' }); T(iss ? money(pd) : '-', rx[1], y + 9.6, { size: 7.4, align: 'right' });
@@ -622,7 +650,7 @@ function partyBoxes(doc, K, a, y, L, R) {
   const gap = 14, w = (R - L - gap) / 2, xs = [L, L + w + gap];
   const from = [[CO.name, true], [`TRN ${CO.trn}`], ...wrap(CO.address, w - 16, 7.6).map(t => [t]), [`Tel ${CO.phone}`], [`${CO.email} · ${CO.web}`]];
   const to = [[co ? co.name : (c.name || ''), true], co ? [`Attn. ${c.name || ''}${co.trn ? ' · TRN ' + co.trn : ''}`] : null,
-    [`Contract No. ${[a.agreement_no, a.res_no && a.res_no !== a.agreement_no ? a.res_no : ''].filter(Boolean).join(' / ')}`],
+    [`Contract No. ${a.agreement_no || a.contract_no || a.res_no || ''}`],
     c.mobile ? [`Mobile ${phone(c.mobile)}`] : null, (co ? co.email || c.email : c.email) ? [`E-mail ${co ? co.email || c.email : c.email}`] : null,
     ...((co ? co.address || c.address : c.address) ? wrap(`Address ${co ? co.address || c.address : c.address}`, w - 16, 7.6).map(t => [t]) : []),
     [`Vehicle ${[v.plate, v.make, v.model, v.model_year].filter(Boolean).join(' ')}`]].filter(Boolean);
