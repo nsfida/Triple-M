@@ -30,8 +30,9 @@ const WO_STATUS = {
   completed:     { label: 'Completed',         tone: 'green', active: false },
   cancelled:     { label: 'Cancelled',         tone: 'slate', active: false }
 };
-const WO_TYPES = { service: 'Service', repair: 'Repair', accident: 'Accident repair', tyres: 'Tyres', battery: 'Battery', inspection: 'Inspection',
-  registration: 'Registration / passing', cleaning: 'Cleaning', bodywork: 'Body work', other: 'Other' };
+// v116: the maintenance categories first; the older ones stay for the orders that have them
+const WO_TYPES = { service: 'Oil and filter service', general: 'General maintenance', mechanical: 'Mechanical repair', electrical: 'Electrical repair', tyres: 'Tyres', brakes: 'Brakes', battery: 'Battery',
+  ac: 'Air conditioning', accident: 'Accident-related', repair: 'Repair', bodywork: 'Body work', inspection: 'Inspection', registration: 'Registration / passing', cleaning: 'Cleaning', other: 'Other' };
 const PRIORITY = { low: { label: 'Low', tone: 'slate' }, normal: { label: 'Normal', tone: 'sky' }, high: { label: 'High', tone: 'amber' }, urgent: { label: 'Urgent', tone: 'rose' } };
 const EMIRATES = ['Dubai', 'Abu Dhabi', 'Sharjah', 'Ajman', 'Umm Al Quwain', 'Ras Al Khaimah', 'Fujairah'];
 
@@ -113,10 +114,10 @@ const can = (area, action) => PCR.Perms.can(State.user, area, action || 'view');
 /** Which permission area a vehicle field belongs to */
 const fieldArea = k => /^salik/.test(k) ? 'vc.salik' : (/^rate/.test(k) || ['deposit_amount', 'km_limit_daily', 'km_limit_monthly', 'extra_km_rate', 'insurance_excess'].includes(k)) ? 'vc.rates' : /^reg/.test(k) ? 'vc.registrations' : 'vc.fleet';
 const canField = k => can(fieldArea(k), 'edit');
-const VIEW_AREA = { dashboard: 'vc.dashboard', fleet: 'vc.fleet', summary: 'vc.fleet', registrations: 'vc.registrations', salik: 'vc.salik', rates: 'vc.rates',
+const VIEW_AREA = { dashboard: 'vc.dashboard', fleet: 'vc.fleet', summary: 'vc.fleet', registrations: 'vc.registrations', salik: 'vc.salik', rates: 'vc.rates', maintenance: 'vc.maintenance',
   workorders: 'vc.workorders', import: 'vc.import', reports: 'vc.reports', activity: 'vc.activity', settings: 'vc.settings' };
 const viewAllowed = v => v === 'import' ? (can('vc.import', 'import') || can('vc.salik', 'import') || can('vc.registrations', 'import')) : can(VIEW_AREA[v]);
-const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1000, currency: 'AED', vat_rate: 5, passing_free_renewals: 2, passing_every_year_brands: 'KAIYI' }, State.settings.general || {});
+const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1500, currency: 'AED', vat_rate: 5, passing_free_renewals: 2, passing_every_year_brands: 'KAIYI' }, State.settings.general || {});
 
 /* ------------------------------ helpers ------------------------------ */
 const V = {
@@ -162,9 +163,11 @@ const V = {
       : `${ord(n)} renewal (${renewYear}) · first registered ${first ? U.fmtDate(first) : firstYear + ' (model year)'} · ${k === 'required' ? `passing from the ${ord(free + 1)} renewal` : `the first ${free} renewals need no passing`}`;
     return { k, n, first, firstYear, renewYear, est, why };
   },
+  /** v116: the one service status (PCR.Service in core.js = vc.service_calc in the database) */
+  service(v) { return PCR.Service.calc(v.odometer, v.next_service_km, gen().service_alert_km); },
   serviceDue(v) {
     if (!STATUS[v.status] || !STATUS[v.status].active) return false;
-    if (v.next_service_km && v.odometer && v.odometer >= v.next_service_km - (+gen().service_alert_km || 0)) return true;
+    if (PCR.Service.isDue(V.service(v))) return true;
     const d = V.daysTo(v.next_service_date); return d != null && d <= 7;
   },
   bookingText(b, short) {
@@ -179,6 +182,7 @@ const V = {
     v.reg_days = V.daysTo(v.reg_expiry_date);
     v.reg_state = V.regState(v);
     v.active = !!(STATUS[v.status] && STATUS[v.status].active);
+    v.svc = V.service(v);
     v.service_due = V.serviceDue(v);
     v.pass_info = V.passingInfo(v);
     v.passing_auto = v.pass_info.k;
@@ -521,6 +525,7 @@ const VIEW_META = {
   registrations: ['Registrations', 'RTA registration expiry, insurance, mortgage and traffic fines'],
   salik:         ['Salik tags', 'Salik tag ID for every vehicle'],
   rates:         ['Rental rates', 'Daily, weekly and monthly rates — per model or per vehicle'],
+  maintenance:   ['Maintenance', 'Service status of every car, customer mileage, work orders and reports'],
   workorders:    ['Work orders', 'Service, repairs and maintenance jobs · create, track and print'],
   import:        ['Import & update', 'RTA vehicles file, Salik tag list and the quick-update CSV · nothing is deleted'],
   reports:       ['Reports', 'Fleet, status, registration, fines, work-order and single-vehicle reports'],
@@ -562,7 +567,7 @@ const App = {
     try {
       // the dashboard's "recent changes" is asked for at the same time (it used to wait for the fleet first)
       if (initial) { State.feedP = API.call('vc_recent_events', { p_limit: 12 }); State.feedP.catch(() => { /* shown by the feed */ }); }
-      const [b, w] = await Promise.all([API.call('vc_bootstrap'), API.call('vc_work_orders', { p_vehicle: null }), Cards.load()]);
+      const [b, w] = await Promise.all([API.call('vc_bootstrap'), API.call('vc_work_orders', { p_vehicle: null }), Cards.load(), global.VCMaint ? global.VCMaint.load() : null]);
       State.user = b.user;
       State.level = b.user.role === 'admin' ? 'edit' : (b.user.vc_access || 'none');
       State.settings = b.settings || {};
@@ -575,6 +580,7 @@ const App = {
   /** Replace one vehicle after a save, refresh what shows it */
   vehicleChanged(v) {
     V.upsert(v);
+    if (global.VCMaint) global.VCMaint.stale(v.id);   // its service / customer / follow-up line is read again
     this.badges();
     if (Drawer.id === v.id) Drawer.render();
     this.refreshView();
@@ -590,7 +596,7 @@ const App = {
     PCR.Shell.nav(VIEW_AREA);
     const imp = $('#nav a[data-view="import"]'); if (imp) imp.hidden = !viewAllowed('import');
     PCR.Shell.nav({});
-    PCR.DataTable.canExport = () => can(State.view === 'workorders' ? 'vc.workorders' : State.view === 'reports' ? 'vc.reports' : 'vc.fleet', 'export');
+    PCR.DataTable.canExport = () => can(State.view === 'maintenance' ? 'vc.maintenance' : State.view === 'workorders' ? 'vc.workorders' : State.view === 'reports' ? 'vc.reports' : 'vc.fleet', 'export');
     $('#addVehicleBtn').hidden = !can('vc.fleet', 'add');
     try { if (localStorage.getItem('dw_side') === 'collapsed') $('#app').classList.add('collapsed'); } catch (e) { /* */ }
     this.bindShell();
@@ -651,6 +657,7 @@ const App = {
     set('fleet', act.length);
     set('registrations', act.filter(v => v.reg_state === 'expired' || v.reg_state === 'due').length);
     set('salik', act.filter(v => !v.salik_tag_id).length);
+    set('maintenance', act.filter(v => v.svc.state === 'over' || v.svc.state === 'due').length);
     set('workorders', (State.wos || []).filter(w => WO_STATUS[w.status] && WO_STATUS[w.status].active).length);
   },
   route() {
@@ -658,6 +665,10 @@ const App = {
     // v103: #/vehicle/<id> — one vehicle (home page global search)
     const one = /^vehicle\/(\d+)$/.exec(v);
     if (one) { history.replaceState(null, '', '#/fleet'); v = 'fleet'; let n = 0; const go = () => (State.byId.has(+one[1]) ? Drawer.open(+one[1]) : ++n < 75 ? setTimeout(go, 200) : Toast.warn('Vehicle not found')); setTimeout(go, 0); }
+    // v116: #/service/<vehicle>?km= — a new service order for this car (closing of a rental, exchange) · #/maintenance/<vehicle>
+    const svo = /^(service|maintenance)\/(\d+)$/.exec(v);
+    if (svo) { const q = new URLSearchParams(location.hash.split('?')[1] || ''); history.replaceState(null, '', '#/maintenance'); v = 'maintenance'; const vid = +svo[2]; let n = 0;
+      const go = () => (State.byId.has(vid) ? (svo[1] === 'service' ? WO.edit(null, vid, { wo_type: 'service', odometer: q.get('km') || undefined }) : Drawer.open(vid, 'service')) : ++n < 75 ? setTimeout(go, 200) : Toast.warn('Vehicle not found')); setTimeout(go, 0); }
     if (!VIEW_META[v]) v = 'dashboard';
     if (!viewAllowed(v)) { const first = Object.keys(VIEW_META).find(viewAllowed); if (first && first !== v) { location.replace('#/' + first); return; } }
     State.view = v;
@@ -721,7 +732,7 @@ Views.dashboard = {
         ${this.kpi('t-amber', 'wrench', 'Off the road', U.int(by('maintenance') + by('accident') + by('confiscated')), `${by('maintenance')} maintenance · ${by('accident')} accident · ${by('confiscated')} confiscated`, '#/fleet', 'offroad')}
         ${this.kpi('t-rose', 'calendar', 'Registration', U.int(expired.length + due.length), `<span class="chip sm t-rose">${expired.length} expired</span><span class="chip sm t-amber">${due.length} within ${g.reg_alert_days}d</span>`, '#/registrations')}
         ${this.kpi('t-orange', 'receipt', 'Traffic fines', `<small>${g.currency}</small>${U.compact(fines)}`, `${U.plural(finesV.length, 'vehicle')} · ${U.int(U.sum(finesV, v => +v.fines_count))} fines`, '#/registrations', null, 'fines')}
-        ${this.kpi('t-violet', 'wrench', 'Open work orders', U.int(woOpen.length), `${woOpen.filter(w => w.priority === 'urgent' || w.priority === 'high').length} high / urgent · ${svc} service due`, '#/workorders')}
+        ${this.kpi('t-violet', 'wrench', 'Service &amp; work orders', U.int(svc), `<span class="chip sm t-rose">${act.filter(v => v.svc.state === 'over').length} overdue</span><span class="chip sm t-amber">${act.filter(v => ['due', 'soon'].includes(v.svc.state)).length} due / soon</span><span class="chip sm t-sky">${woOpen.length} open order${woOpen.length === 1 ? '' : 's'}</span>`, can('vc.maintenance') ? '#/maintenance' : '#/workorders')}
         ${this.kpi('t-teal', 'tag', 'Data gaps', U.int(noSalik + noRate), `${noSalik} without Salik tag · ${noRate} without daily rate`, noSalik ? '#/salik' : '#/rates')}
       </div>
       <div class="grid g-12">
@@ -767,7 +778,7 @@ Views.dashboard = {
       ['rose', 'calendar', 'Registration expired', 'Renew with RTA, then re-import the file', expired.length, () => { State.ui.reg.chip = 'expired'; location.hash = '#/registrations'; }],
       ['amber', 'clock', `Registration due ≤ ${gen().reg_alert_days} days`, 'Plan the renewal / passing', due.length, () => { State.ui.reg.chip = 'due'; location.hash = '#/registrations'; }],
       ['orange', 'receipt', 'Vehicles with traffic fines', `${gen().currency} ${U.money(U.sum(finesV, v => +v.fines_amount))}`, finesV.length, () => { State.ui.reg.chip = 'fines'; location.hash = '#/registrations'; }],
-      ['violet', 'wrench', 'Service due', 'Odometer near the next service', act.filter(v => v.service_due).length, () => { State.ui.fleet.chip = 'service'; location.hash = '#/fleet'; }],
+      ['violet', 'wrench', 'Service due', 'Overdue, due now or within ' + U.int(gen().service_alert_km) + ' km', act.filter(v => v.service_due).length, () => { if (can('vc.maintenance')) { State.ui.maint = Object.assign(State.ui.maint || {}, { tab: 'cars', chip: 'attention' }); location.hash = '#/maintenance'; } else { State.ui.fleet.chip = 'service'; location.hash = '#/fleet'; } }],
       ['amber', 'wrench', 'Open work orders', `${woOpen.filter(w => w.due_on && V.daysTo(w.due_on) < 0).length} past due date`, woOpen.length, () => { State.ui.wo.chip = 'active'; location.hash = '#/workorders'; }],
       ['sky', 'tag', 'No Salik tag', 'Add the tag ID', act.filter(v => !v.salik_tag_id).length, () => { State.ui.salik.chip = 'missing'; location.hash = '#/salik'; }],
       ['teal', 'coins', 'No rental rates', 'Set daily / weekly / monthly rates', act.filter(v => !v.rate_daily && !v.rate_weekly && !v.rate_monthly).length, () => { location.hash = '#/rates'; }],
@@ -820,7 +831,9 @@ const FleetCols = {
   daily: { key: 'rate_daily', label: 'Daily', align: 'right', type: 'num', numeric: true, html: v => R.money(v.rate_daily) },
   weekly: { key: 'rate_weekly', label: 'Weekly', align: 'right', type: 'num', numeric: true, html: v => R.money(v.rate_weekly) },
   monthly: { key: 'rate_monthly', label: 'Monthly', align: 'right', type: 'num', numeric: true, html: v => R.money(v.rate_monthly) },
-  odo: { key: 'odometer', label: 'Odometer', align: 'right', numeric: true, html: v => v.odometer ? `<span class="amt">${U.int(v.odometer)}</span>${v.service_due ? '<span class="cell-sub" style="color:var(--amber)">service due</span>' : ''}` : '<span class="muted">—</span>', hidden: true },
+  odo: { key: 'odometer', label: 'Odometer', align: 'right', numeric: true, html: v => v.odometer ? `<span class="amt">${U.int(v.odometer)}</span>` : '<span class="muted">—</span>', hidden: true },
+  service: { key: 'svc', label: 'Service', get: v => v.active ? PCR.Service.text(v.svc) : '', sortGet: v => !v.active || v.svc.left == null ? 9e9 : v.svc.left,
+    html: v => !v.active ? '<span class="muted">—</span>' : `${PCR.Service.chip(v.svc)}${v.svc.left != null ? `<span class="cell-sub">${v.svc.left < 0 ? U.int(-v.svc.left) + ' km over' : U.int(v.svc.left) + ' km left'}</span>` : ''}` },
   fines: { key: 'fines_amount', label: 'Fines', align: 'right', type: 'num', numeric: true, sum: true, html: v => +v.fines_amount ? `<span class="amt" style="color:var(--rose)">${U.money(v.fines_amount)}</span><span class="cell-sub">${v.fines_count} fine${v.fines_count === 1 ? '' : 's'}</span>` : '<span class="muted">—</span>' },
   location: { key: 'location', label: 'Location', hidden: true },
   mortgage: { key: 'mortgaged_by', label: 'Mortgaged by', hidden: true },
@@ -857,7 +870,7 @@ Views.fleet = {
     const C = FleetCols;
     State.tables.fleet = new DataTable($('#flTable', el), {
       selectable: canEdit(), title: 'Vehicles', exportName: 'vehicles', rowKey: v => v.id, sort: { key: 'plate', dir: 'asc' },
-      columns: [C.plate, C.vehicle, C.chassis, C.make, C.model, C.year, C.status, C.reg, C.cards, C.fleetNo, C.salik, C.daily, C.weekly, C.monthly, C.odo, C.fines, C.location, C.mortgage, C.insurance, C.wo],
+      columns: [C.plate, C.vehicle, C.chassis, C.make, C.model, C.year, C.status, C.reg, C.service, C.cards, C.fleetNo, C.salik, C.daily, C.weekly, C.monthly, C.odo, C.fines, C.location, C.mortgage, C.insurance, C.wo],
       toolbar: `<div class="dd" data-dd><button class="btn btn-sm">${icon('csv')}Update CSV</button><div class="dd-menu">
           <button data-act="csv-filtered">${icon('download')}These vehicles → quick-update CSV</button><button data-act="csv-blank">${icon('doc')}Blank template (new cars)</button>
           ${canEdit() ? `<hr><button data-act="go-import">${icon('upload')}Upload a filled CSV…</button>` : ''}</div></div>`,
@@ -1010,12 +1023,42 @@ const Hist = {
   }
 };
 
+/* v116: side panel for work orders, mileage and messages — the drawer of the other modules (head, chips, tabs, sections, foot).
+   It opens over the vehicle panel, which is still there when it is closed. */
+const Side = {
+  open({ title, sub = '', chips = '', ico = 'wrench', tone = '', tabs = null, tab = null, body = '', foot = '', wide = false, onOpen, onClose }) {
+    let sc = $('#vcSideScrim'), dr = $('#vcSide');
+    if (!dr) {
+      sc = document.createElement('div'); sc.className = 'scrim vc-side-scrim'; sc.id = 'vcSideScrim'; sc.hidden = true;
+      dr = document.createElement('aside'); dr.className = 'drawer vc-side'; dr.id = 'vcSide'; document.body.append(sc, dr);
+      sc.addEventListener('mousedown', () => Side.leave());
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && Side.isOpen() && $('#modalWrap').hidden) { e.preventDefault(); e.stopImmediatePropagation(); Side.leave(); } }, true);
+    } else { const fresh = dr.cloneNode(false); dr.replaceWith(fresh); dr = fresh; }   // a clean panel each time: no listeners of the one before
+    Side.dirty = false; Side._onClose = onClose || null;
+    dr.classList.toggle('wide', !!wide); dr.setAttribute('role', 'dialog'); dr.setAttribute('aria-label', String(title).replace(/<[^>]+>/g, ''));
+    dr.innerHTML = `<div class="dr-head"><button class="icon-btn ghost close" data-close title="Close">${icon('x')}</button><div class="dr-id"><span class="avatar vc-av ${tone ? 't-' + tone : ''}">${icon(ico)}</span><div style="min-width:0"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div></div>${chips ? `<div class="dr-chips">${chips}</div>` : ''}</div>
+      ${tabs ? `<div class="dr-tabs">${tabs.map(([k, l, n]) => `<button type="button" data-side="${k}">${l}${n ? `<i>${n}</i>` : ''}</button>`).join('')}</div>` : ''}<div class="dr-body">${body}</div>${foot ? `<div class="vc-foot">${foot}</div>` : ''}`;
+    sc.hidden = false; requestAnimationFrame(() => dr.classList.add('open'));
+    dr.addEventListener('click', e => { if (e.target.closest('[data-close]')) return Side.leave(); const t = e.target.closest('[data-side]'); if (t) Side.tab(t.dataset.side); });
+    dr.addEventListener('input', () => { Side.dirty = true; });
+    if (tabs) Side.tab(tab && tabs.some(t => t[0] === tab) ? tab : tabs[0][0]);
+    if (onOpen) onOpen(dr);
+    return dr;
+  },
+  tab(k) { const d = $('#vcSide'); $$('[data-side]', d).forEach(b => b.classList.toggle('on', b.dataset.side === k)); $$('[data-pane]', d).forEach(x => { x.hidden = x.dataset.pane !== k; }); $('.dr-body', d).scrollTop = 0; },
+  isOpen() { const d = $('#vcSide'); return !!d && d.classList.contains('open'); },
+  /** closed by the user: typed text is not thrown away without asking */
+  async leave() { if (Side.dirty && !(await Modal.confirm('Close without saving?', 'What you typed is not saved yet.', 'Close', true))) return; Side.close(); },
+  close() { const d = $('#vcSide'); if (!d) return; d.classList.remove('open'); $('#vcSideScrim').hidden = true; Side.dirty = false; const f = Side._onClose; Side._onClose = null; if (f) f(); }
+};
+
 const Drawer = {
   id: null, tab: 'overview', events: null,
-  open(id) {
+  open(id, tab) {
     const v = State.byId.get(+id);
     if (!v) return Toast.warn('Vehicle not found');
     if (this.id !== v.id) { this.tab = 'overview'; this.events = null; }
+    if (tab) this.tab = tab;
     this.id = v.id;
     this.render();
     $('#scrim').hidden = false;
@@ -1023,7 +1066,7 @@ const Drawer = {
     $('#drawer').setAttribute('aria-hidden', 'false');
     this.loadEvents();
   },
-  close() { $('#drawer').classList.remove('open'); $('#drawer').setAttribute('aria-hidden', 'true'); $('#scrim').hidden = true; this.id = null; },
+  close() { if (Side.isOpen()) return; $('#drawer').classList.remove('open'); $('#drawer').setAttribute('aria-hidden', 'true'); $('#scrim').hidden = true; this.id = null; },
   async loadEvents() {
     const id = this.id;
     try { const ev = await API.call('vc_history', { p_id: id }); if (id === this.id) { this.events = ev || []; if (this.tab === 'history' || this.tab === 'overview') this.render(); } }
@@ -1040,13 +1083,13 @@ const Drawer = {
         <button class="icon-btn ghost close" id="drClose">${icon('x')}</button>
         <div class="dr-id"><span class="avatar vc-av t-${st.tone}">${icon('car')}</span>
           <div><h2>${U.esc(V.title(v))}</h2><p>${R.plate(v)}<span class="mono">${U.esc(v.chassis_no)}</span>${v.fleet_no ? `<span class="tag">Fleet ${U.esc(v.fleet_no)}</span>` : ''}</p></div></div>
-        <div class="dr-chips">${R.status(v.status)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.service_due ? '<span class="chip t-violet">Service due</span>' : ''}</div>
+        <div class="dr-chips">${R.status(v.status)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.active && v.svc.state !== 'ok' ? PCR.Service.chip(v.svc, true).replace('chip sm', 'chip') : ''}</div>
         <div class="dr-actions">
           ${can('ra.reservations', 'add') ? ((v.status_db || v.status) === 'available'
             ? `<a class="btn btn-sm btn-primary" id="drReserve" href="../rentals/#/reservations/new/vehicle/${v.id}" title="Open a new reservation with this vehicle chosen">${icon('calendar')}Create reservation</a>`
             : `<button class="btn btn-sm" disabled title="Only Available vehicles can be reserved — this one is ${U.esc((STATUS[v.status] || {}).label || v.status)}">${icon('calendar')}Create reservation</button>`) : ''}
           ${can('vc.fleet', 'edit') ? `<button class="btn btn-sm ${can('ra.reservations', 'add') ? '' : 'btn-primary'}" id="drStatus">${icon('flag')}Change status</button>
-          <button class="btn btn-sm" id="drWo">${icon('wrench')}New work order</button>
+          ${can('vc.workorders', 'add') ? '' : '<!-- -->'}<button class="btn btn-sm" id="drWo" ${can('vc.workorders', 'add') ? '' : 'hidden'}>${icon('wrench')}New work order</button>
           <button class="btn btn-sm" id="drEdit">${icon('edit')}Edit</button>
           <button class="btn btn-sm" id="drNote">${icon('note')}Note</button>` : ''}
           <div class="dd" data-dd><button class="btn btn-sm">${icon('download')}Report</button><div class="dd-menu">
@@ -1111,7 +1154,7 @@ const Drawer = {
           <dt>Insurance</dt><dd>${U.esc(v.insurance_company || '—')}${v.insurance_expiry ? ` · to ${U.fmtDate(v.insurance_expiry)}` : ''}</dd>
           ${v.mortgaged_by ? `<dt>Mortgaged by</dt><dd>${U.esc(v.mortgaged_by)}</dd>` : ''}
           <dt>Salik tag</dt><dd>${v.salik_tag_id ? `<span class="copy-line"><span class="mono">${U.esc(v.salik_tag_id)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(v.salik_tag_id)}" title="Copy Salik tag">${icon('copy')}</button></span>` : '<span class="muted">not set</span>'}</dd>
-          <dt>Next service</dt><dd>${v.next_service_km ? U.int(v.next_service_km) + ' km' : '—'}${v.next_service_date ? ' · ' + U.fmtDate(v.next_service_date) : ''}${v.service_due ? ' <span class="chip sm t-violet">due</span>' : ''}</dd>
+          <dt>Next service</dt><dd>${v.next_service_km ? U.int(v.next_service_km) + ' km' : '—'}${v.next_service_date ? ' · ' + U.fmtDate(v.next_service_date) : ''} ${v.active ? PCR.Service.chip(v.svc, true) : ''}</dd>
           <dt>Source</dt><dd class="small muted">${U.esc(v.source || 'manual')} · added ${U.fmtTS(v.created_at)}${v.created_by ? ' by ' + U.esc(v.created_by) : ''} · updated ${U.fmtTS(v.updated_at)}${v.updated_by ? ' by ' + U.esc(v.updated_by) : ''}</dd>
         </dl></div>
       ${v.notes ? `<div class="rm-item"><div class="meta"><span class="tag">Notes</span></div>${U.esc(v.notes)}</div>` : ''}
@@ -1174,14 +1217,9 @@ const Drawer = {
     return this.form(v, ['salik_tag_id', 'salik_account_no', 'salik_tag_date', 'salik_notes'], 'fSalik', 'Each Salik tag ID can belong to one vehicle only.');
   },
   tab_service(v) {
-    const next = v.next_service_km && v.odometer ? v.next_service_km - v.odometer : null;
-    return `<div class="stat-row vc-stats">
-        <div class="stat"><small>Odometer</small><b>${v.odometer ? U.int(v.odometer) : '—'}</b><span>${v.odometer_date ? U.fmtDate(v.odometer_date) : ''}</span></div>
-        <div class="stat"><small>Last service</small><b>${v.last_service_km ? U.int(v.last_service_km) : '—'}</b><span>${U.fmtDate(v.last_service_date)}</span></div>
-        <div class="stat"><small>Next service in</small><b style="color:${next != null && next <= (+gen().service_alert_km || 0) ? 'var(--amber)' : 'inherit'}">${next == null ? '—' : U.int(next) + ' km'}</b><span>${v.next_service_km ? 'at ' + U.int(v.next_service_km) + ' km' : ''}</span></div>
-      </div>
-      ${this.form(v, ['odometer', 'odometer_date', 'last_service_date', 'last_service_km', 'service_interval_km', 'next_service_km', 'next_service_date'], 'fSvc', 'Completing a “Service” work order records the service and moves the next service by the interval automatically.')}
-      ${this.form(v, ['purchase_date', 'purchase_price', 'supplier', 'sale_date', 'sale_price', 'buyer'], 'fOwn')}`;
+    const own = this.form(v, ['purchase_date', 'purchase_price', 'supplier', 'sale_date', 'sale_price', 'buyer'], 'fOwn');
+    if (global.VCMaint && can('vc.maintenance')) { setTimeout(() => global.VCMaint.profile(v.id), 0); return `<div id="mtProfile">${global.VCMaint.head(v)}${Skel ? Skel.table(4) : ''}</div>${own}`; }
+    return `${this.form(v, ['odometer', 'odometer_date', 'last_service_date', 'last_service_km', 'service_interval_km', 'next_service_km', 'next_service_date'], 'fSvc')}${own}`;
   },
   tab_workorders(v, wos) {
     return `${can('vc.workorders', 'add') ? `<div><button class="btn btn-sm btn-primary" data-newwo>${icon('plus')}New work order</button></div>` : ''}
@@ -1395,7 +1433,7 @@ const WO = {
     w.vehicle = [w.make, w.model].filter(Boolean).join(' ');
     w.active = !!(WO_STATUS[w.status] && WO_STATUS[w.status].active);
     w.overdue = w.active && w.due_on && V.daysTo(w.due_on) < 0;
-    w.search = [w.wo_no, w.plate, w.plate_no, w.vehicle, w.chassis_no, w.title, w.vendor, w.assigned_to, w.invoice_ref, WO_TYPES[w.wo_type]].filter(Boolean).join(' ').toLowerCase();
+    w.search = [w.customer_name, w.contract_ref, w.wo_no, w.plate, w.plate_no, w.vehicle, w.chassis_no, w.title, w.vendor, w.assigned_to, w.invoice_ref, WO_TYPES[w.wo_type]].filter(Boolean).join(' ').toLowerCase();
     return w;
   },
   mini(list) {
@@ -1408,62 +1446,79 @@ const WO = {
     if (i >= 0) State.wos[i] = w; else State.wos.unshift(w);
   },
 
-  /* --------------------------- editor --------------------------- */
-  edit(id, vehicleId) {
+  /* --------------------------- editor (v116: customer, handling, reason; Complete / Cancel / Open again are their own steps) --------------------------- */
+  edit(id, vehicleId, preset) {
     const w = id ? State.wos.find(x => x.id === id) : null;
-    const ro = !canEdit();
-    const v = w ? State.byId.get(w.vehicle_id) : vehicleId ? State.byId.get(vehicleId) : null;
-    const g = gen();
-    const d = w || { wo_type: 'service', priority: 'normal', status: 'open', opened_on: U.todayISO(), vat_rate: g.vat_rate, discount: 0, items: [], set_maintenance: true, odometer: v && v.odometer || '' };
+    if (id && !w) return Toast.warn('Work order not found');
+    const ro = !canEdit() || !can('vc.workorders', w ? 'edit' : 'add'), S = PCR.Service, M = global.VCMaint;
+    let v = w ? State.byId.get(w.vehicle_id) : vehicleId ? State.byId.get(vehicleId) : null;
+    const g = gen(), act = !w || w.active;
+    const d = w || Object.assign({ wo_type: 'service', priority: 'normal', status: 'open', opened_on: U.todayISO(), vat_rate: g.vat_rate, discount: 0, items: [], set_maintenance: true, handling: 'company', odometer: v && v.odometer || '' }, Object.fromEntries(Object.entries(preset || {}).filter(([, x]) => x !== undefined)));
     const items = (d.items && d.items.length ? d.items : [{ kind: 'part', desc: '', qty: 1, price: '' }]);
-    const sel = (id2, obj, val) => `<select class="select" id="${id2}" ${ro ? 'disabled' : ''}>${Object.entries(obj).map(([k, x]) => `<option value="${k}" ${k === val ? 'selected' : ''}>${typeof x === 'string' ? x : x.label}</option>`).join('')}</select>`;
+    const dis = ro ? 'disabled' : '';
+    const sel = (id2, obj, val) => `<select class="select" id="${id2}" ${dis}>${Object.entries(obj).map(([k, x]) => `<option value="${k}" ${k === val ? 'selected' : ''}>${typeof x === 'string' ? x : x.label}</option>`).join('')}</select>`;
     const vOpt = x => `${x.plate} · ${V.title(x)} · ${x.chassis_no}`;
-    Modal.open({
-      title: w ? `Work order ${U.esc(w.wo_no)}` : 'New work order',
-      sub: w ? `${U.esc(w.plate)} · ${U.esc(w.vehicle)} · created ${U.fmtTS(w.created_at)}${w.created_by ? ' by ' + U.esc(w.created_by) : ''}` : 'Opens a job for a vehicle — print it for the workshop.',
-      size: 'wide',
-      body: `<div class="vc-wo">
-        <div class="form-grid" style="grid-template-columns:2fr 1fr 1fr 1fr">
-          <label class="field"><span>Vehicle *</span>${w ? `<input class="input" value="${U.esc(v ? vOpt(v) : w.plate)}" disabled>` : `<input class="input" id="woVehicle" list="woVehList" placeholder="Type plate, model or chassis…" value="${v ? U.esc(vOpt(v)) : ''}" ${ro ? 'disabled' : ''}><datalist id="woVehList">${State.vehicles.filter(x => x.active).map(x => `<option value="${U.esc(vOpt(x))}">`).join('')}</datalist>`}</label>
-          <label class="field"><span>Type</span>${sel('woType', WO_TYPES, d.wo_type)}</label>
-          <label class="field"><span>Priority</span>${sel('woPrio', PRIORITY, d.priority)}</label>
-          <label class="field"><span>Status</span>${sel('woStatus', WO_STATUS, d.status)}</label>
-        </div>
-        <div class="form-grid mt-sm" style="grid-template-columns:2fr 1fr 1fr 1fr">
-          <label class="field"><span>Title / job *</span><input class="input" id="woTitle" value="${U.esc(d.title || '')}" placeholder="E.g. 20,000 km service, front bumper repair…" ${ro ? 'disabled' : ''}></label>
-          <label class="field"><span>Opened on</span><input class="input" type="date" id="woOpened" value="${U.esc(d.opened_on || '')}" ${ro ? 'disabled' : ''}></label>
-          <label class="field"><span>Due on</span><input class="input" type="date" id="woDue" value="${U.esc(d.due_on || '')}" ${ro ? 'disabled' : ''}></label>
-          <label class="field"><span>Odometer (km)</span><input class="input" type="number" id="woOdo" value="${U.esc(d.odometer || '')}" ${ro ? 'disabled' : ''}></label>
-        </div>
-        <label class="field mt-sm"><span>Description of work</span><textarea class="input" id="woDesc" rows="3" placeholder="What needs to be done, what the customer / driver reported…" ${ro ? 'disabled' : ''}>${U.esc(d.description || '')}</textarea></label>
-        <div class="form-grid mt-sm" style="grid-template-columns:repeat(4,1fr)">
-          <label class="field"><span>Workshop / vendor</span><input class="input" id="woVendor" list="woVendors" value="${U.esc(d.vendor || '')}" ${ro ? 'disabled' : ''}><datalist id="woVendors">${[...new Set(State.wos.map(x => x.vendor).filter(Boolean))].map(x => `<option value="${U.esc(x)}">`).join('')}</datalist></label>
-          <label class="field"><span>Vendor contact</span><input class="input" id="woVContact" value="${U.esc(d.vendor_contact || '')}" ${ro ? 'disabled' : ''}></label>
-          <label class="field"><span>Reported by</span><input class="input" id="woReported" value="${U.esc(d.reported_by || (w ? '' : (State.user.full_name || State.user.username)))}" ${ro ? 'disabled' : ''}></label>
-          <label class="field"><span>Assigned to</span><input class="input" id="woAssigned" value="${U.esc(d.assigned_to || '')}" ${ro ? 'disabled' : ''}></label>
-        </div>
-        <div class="panel mt">
-          <h4>${icon('list')}Parts &amp; labour<span class="spacer"></span>${ro ? '' : `<button class="btn btn-xs" id="woAdd">${icon('plus')}Line</button>`}</h4>
-          <table class="tbl vc-items"><thead><tr><th style="width:110px">Kind</th><th>Description</th><th class="right" style="width:80px">Qty</th><th class="right" style="width:110px">Unit price</th><th class="right" style="width:110px">Amount</th><th style="width:34px"></th></tr></thead>
-            <tbody id="woItems">${items.map(it => this.itemRow(it, ro)).join('')}</tbody></table>
-          <div class="vc-totals" id="woTotals"></div>
-        </div>
-        <div class="form-grid mt-sm" style="grid-template-columns:1fr 1fr 1fr 1fr">
-          <label class="field"><span>Discount</span><input class="input" type="number" step="0.01" id="woDisc" value="${U.esc(d.discount || 0)}" ${ro ? 'disabled' : ''}></label>
-          <label class="field"><span>VAT %</span><input class="input" type="number" step="0.01" id="woVat" value="${U.esc(d.vat_rate == null ? g.vat_rate : d.vat_rate)}" ${ro ? 'disabled' : ''}></label>
-          <label class="field"><span>Completed on</span><input class="input" type="date" id="woDone" value="${U.esc(d.completed_on || '')}" ${ro ? 'disabled' : ''}></label>
-          <label class="field"><span>Invoice ref.</span><input class="input" id="woInv" value="${U.esc(d.invoice_ref || '')}" ${ro ? 'disabled' : ''}></label>
-        </div>
-        <label class="field mt-sm"><span>Internal notes</span><textarea class="input" id="woNotes" rows="2" ${ro ? 'disabled' : ''}>${U.esc(d.notes || '')}</textarea></label>
-        <div class="vc-switches mt-sm">
-          <label class="switch"><input type="checkbox" id="woMaint" ${d.set_maintenance ? 'checked' : ''} ${ro ? 'disabled' : ''}><i></i><span>Vehicle is off the road — set status to <b>Under maintenance</b> while this work order is open</span></label>
-          <label class="switch"><input type="checkbox" id="woRelease" checked ${ro ? 'disabled' : ''}><i></i><span>When completed or cancelled, set the vehicle back to <b>Available</b></span></label>
-        </div>
-      </div>`,
-      foot: `${w && can('vc.workorders', 'delete') ? `<button class="btn btn-danger btn-sm" id="woDel" style="margin-right:auto">${icon('trash')}Delete</button>` : ''}
-        ${w ? `<button class="btn" id="woPrint">${icon('print')}Print</button>` : ''}<button class="btn" data-close>${ro ? 'Close' : 'Cancel'}</button>
-        ${ro ? '' : `<button class="btn btn-primary" id="woSave">${icon('check')}${w ? 'Save' : 'Create'}</button><button class="btn btn-primary" id="woSavePrint">${icon('print')}${w ? 'Save & print' : 'Create & print'}</button>`}`,
+    const stOpts = act ? Object.fromEntries(Object.entries(WO_STATUS).filter(([, x]) => x.active)) : { [w.status]: WO_STATUS[w.status] };
+    const seg = (a, b) => `<button type="button" data-h="${a}" class="${(d.handling || 'company') === a ? 'on' : ''}" ${dis}>${b}</button>`;
+    let ackSecond = '', other = null;
+    const hd = act ? '' : w.status === 'completed'
+      ? `<div class="notice green mt-0">${icon('check')}<span><b>Completed</b> ${U.fmtDT(w.completed_at) || U.fmtDate(w.completed_on)}${w.completed_km ? ` at <b>${U.int(w.completed_km)} km</b>` : ''}${w.completed_by ? ' · by ' + U.esc(w.completed_by) : ''} · cost ${g.currency} <b>${U.money(w.total)}</b>${w.advanced ? ` · next service at <b>${U.int(w.next_due_km)} km</b>` : ''}${w.completion_notes ? `<br>${U.esc(w.completion_notes)}` : ''}</span></div>`
+      : `<div class="notice mt-0">${icon('x')}<span><b>Cancelled</b> ${w.cancelled_at ? U.fmtTS(w.cancelled_at) : ''}${w.cancelled_by ? ' · by ' + U.esc(w.cancelled_by) : ''}${w.cancel_reason ? ' — ' + U.esc(w.cancel_reason) : ''}</span></div>`;
+    const n = (w && w.items || []).length, plate = v ? `<span class="plate"><i>${U.esc(v.plate_code || '')}</i>${U.esc(v.plate_no || '')}</span>${U.esc(V.title(v))}` : 'Choose the vehicle';
+    const inp = (id2, l, val, x = '') => `<label class="field"><span>${l}</span><input class="input" id="${id2}" value="${U.esc(val == null ? '' : val)}" ${x} ${dis}></label>`;
+    Side.open({
+      title: w ? `Work order ${U.esc(w.wo_no)}` : 'New work order', sub: w ? plate : `<span id="woSub">${plate}</span>`, ico: 'wrench', tone: w ? WO_STATUS[w.status].tone : 'indigo', wide: true, tab: preset && preset.tab,
+      chips: w ? `${R.wo(w.status).replace('chip sm', 'chip')}<span class="chip t-violet">${U.esc(WO_TYPES[w.wo_type] || w.wo_type)}</span>${w.handling === 'customer' ? '<span class="chip t-sky">Customer self-service</span>' : ''}${w.need_replacement ? '<span class="chip t-amber">Replacement car needed</span>' : ''}${w.overdue ? '<span class="chip t-rose">Past due</span>' : ''}` : '',
+      tabs: [['details', 'Details'], ['cost', 'Parts &amp; cost', n || '']].concat(w ? [['customer', 'Customer &amp; messages'], ['history', 'History']] : []),
+      body: `<div data-pane="details" class="wo-pane">${hd}
+        <div class="panel"><h4>${icon('car')}Vehicle &amp; service</h4>
+          <div class="wo-g3"><label class="field wo-2"><span>Vehicle *</span>${w ? `<input class="input" value="${U.esc(v ? vOpt(v) : w.plate)}" disabled>` : `<input class="input" id="woVehicle" list="woVehList" placeholder="Type plate, model or chassis…" value="${v ? U.esc(vOpt(v)) : ''}" ${dis}><datalist id="woVehList">${State.vehicles.filter(x => x.active).map(x => `<option value="${U.esc(vOpt(x))}">`).join('')}</datalist>`}</label>
+            ${inp('woOdo', 'Odometer (km)', d.odometer || '', `type="number" ${act ? '' : 'disabled'}`)}</div>
+          <div id="woInfo"></div></div>
+        <div class="panel"><h4>${icon('wrench')}Job</h4>
+          <div class="wo-g3"><label class="field"><span>Service type</span>${sel('woType', WO_TYPES, d.wo_type)}</label><label class="field"><span>Priority</span>${sel('woPrio', PRIORITY, d.priority)}</label><label class="field"><span>Status</span>${sel('woStatus', stOpts, d.status)}</label></div>
+          <div class="wo-g3 mt-sm"><label class="field"><span>Title / job *</span><input class="input" id="woTitle" value="${U.esc(d.title || '')}" placeholder="E.g. 20,000 km service" ${dis}></label>${inp('woOpened', 'Opened on', d.opened_on, 'type="date"')}${inp('woDue', 'Planned / due on', d.due_on, 'type="date"')}</div>
+          <div class="wo-g2 mt-sm"><label class="field"><span>Reason</span><textarea class="input" id="woReason" rows="3" placeholder="Why: service due, noise from the brakes, warning light…" ${dis}>${U.esc(d.reason || '')}</textarea></label>
+            <label class="field"><span>Description of work</span><textarea class="input" id="woDesc" rows="3" placeholder="What the workshop has to do…" ${dis}>${U.esc(d.description || '')}</textarea></label></div></div>
+        <div class="panel"><h4>${icon('key')}Who takes the car to the workshop</h4>
+          <div class="wo-handle"><div class="rr-seg wo-seg" id="woHandle">${seg('company', 'We arrange it')}${seg('customer', 'Customer goes himself')}</div>
+            <label class="switch" id="woReplBox"><input type="checkbox" id="woRepl" ${d.need_replacement ? 'checked' : ''} ${dis}><i></i><span>Customer needs a <b>replacement car</b></span></label></div>
+          <label class="field mt-sm" id="woReplNote"><span>Replacement note</span><input class="input" id="woReplTxt" value="${U.esc(d.replacement_note || '')}" placeholder="Exchange it from the rental when the car is ready" ${dis}></label>
+          ${act ? `<label class="switch mt-sm"><input type="checkbox" id="woMaint" ${d.set_maintenance ? 'checked' : ''} ${dis}><i></i><span>Car is off the road: <b>Under maintenance</b> while this order is open (a rented car stays Rented)</span></label>` : ''}</div>
+        <div class="panel"><h4>${icon('building')}Workshop &amp; staff</h4>
+          <div class="wo-g2">${inp('woVendor', 'Workshop / vendor', d.vendor, 'list="woVendors"')}${inp('woVContact', 'Workshop contact', d.vendor_contact)}${inp('woReported', 'Reported by', d.reported_by || (w ? '' : (State.user.full_name || State.user.username)))}${inp('woAssigned', 'Assigned to', d.assigned_to)}</div>
+          <datalist id="woVendors">${[...new Set(State.wos.map(x => x.vendor).filter(Boolean))].map(x => `<option value="${U.esc(x)}">`).join('')}</datalist>
+          <label class="field mt-sm"><span>Internal notes</span><input class="input" id="woNotes" value="${U.esc(d.notes || '')}" placeholder="Not printed" ${dis}></label></div></div>
+      <div data-pane="cost" class="wo-pane" hidden>
+        <div class="panel"><h4>${icon('list')}Parts &amp; labour<span class="spacer"></span>${ro ? '' : `<button type="button" class="btn btn-xs" id="woAdd">${icon('plus')}Line</button>`}</h4>
+          <div class="mt-tbl"><table class="tbl vc-items"><thead><tr><th style="width:100px">Kind</th><th>Description</th><th class="right" style="width:76px">Qty</th><th class="right" style="width:104px">Unit price</th><th class="right" style="width:96px">Amount</th><th style="width:34px"></th></tr></thead>
+            <tbody id="woItems">${items.map(it => this.itemRow(it, ro)).join('')}</tbody></table></div>
+          <div class="vc-totals" id="woTotals"></div><p class="small muted mt-sm">Optional. The total cost is entered when the order is completed.</p></div>
+        <div class="panel"><h4>${icon('coins')}Cost &amp; invoice</h4><div class="wo-g3">${inp('woDisc', 'Discount', d.discount || 0, 'type="number" step="0.01"')}${inp('woVat', 'VAT %', d.vat_rate == null ? g.vat_rate : d.vat_rate, 'type="number" step="0.01"')}${inp('woInv', 'Invoice ref.', d.invoice_ref)}
+          ${w && w.status === 'completed' ? inp('woFinal', `Total service cost (${g.currency})`, w.total, 'type="number" step="0.01" min="0"') : ''}</div></div></div>
+      ${w ? `<div data-pane="customer" class="wo-pane" hidden><div class="panel"><h4>${icon('user')}Customer at the opening</h4>${w.customer_name ? `<dl class="kv"><dt>Name</dt><dd>${U.esc(w.customer_name)}</dd><dt>Contract</dt><dd>${w.contract_ref ? 'CNo ' + U.esc(String(w.contract_ref).replace(/^CNo-?/i, '')) : '—'}</dd><dt>Contact</dt><dd>${U.esc([w.customer_mobile ? '+' + w.customer_mobile : '', w.customer_email].filter(Boolean).join(' · ') || '—')}</dd></dl>` : '<p class="muted small">Nobody had the car when this order was opened.</p>'}</div><div id="woMsgs">${Skel ? Skel.table(2) : ''}</div></div>
+      <div data-pane="history" class="wo-pane" hidden><div class="panel"><h4>${icon('gauge')}Service schedule</h4><dl class="kv"><dt>Before this order</dt><dd>${w.last_service_km ? `last service ${U.int(w.last_service_km)} km${w.last_service_date ? ' · ' + U.fmtDate(w.last_service_date) : ''}` : 'no service recorded'}${w.next_service_km ? ` · next at ${U.int(w.next_service_km)} km` : ''}</dd>
+          ${w.completed_km ? `<dt>At completion</dt><dd>${U.int(w.completed_km)} km · ${w.advanced ? `next service moved to <b>${U.int(w.next_due_km)} km</b>` : 'the schedule did not change'}</dd>` : ''}${w.second_reason ? `<dt>Second order</dt><dd>${U.esc(w.second_reason)}</dd>` : ''}</dl></div>
+        <div class="panel"><h4>${icon('history')}What happened</h4><div id="woHist">${Skel ? Skel.table(3) : ''}</div></div></div>` : ''}`,
+      foot: `${w && can('vc.workorders', 'delete') ? `<button class="btn btn-sm btn-danger" id="woDel" title="Delete the order">${icon('trash')}</button>` : ''}
+        ${w && act && !ro ? `<button class="btn" id="woCancel">Cancel order</button>` : ''}${w && !act && can('vc.maintenance', 'delete') ? `<button class="btn" id="woReopen">${icon('refresh')}Open again</button>` : ''}<span class="spacer"></span>
+        <button class="btn" data-close>Close</button>${w ? `<button class="btn" id="woPrint">${icon('print')}Print</button>` : ''}
+        ${ro ? '' : `<button class="btn ${w ? (act ? '' : 'btn-primary') : ''}" id="woSave">${icon('check')}${w ? 'Save' : 'Create'}</button>${w ? '' : `<button class="btn btn-primary" id="woSavePrint">${icon('print')}Create &amp; print</button>`}${w && act ? `<button class="btn btn-primary" id="woDoneBtn">${icon('check')}Complete…</button>` : ''}`}`,
       onOpen: m => {
+        let handling = d.handling || 'company';
+        const findV = () => { const txt = ($('#woVehicle', m) || {}).value; if (!txt) return null; const t = txt.trim();
+          return State.vehicles.find(x => vOpt(x) === t) || State.vehicles.find(x => x.active && (x.chassis_no === t.toUpperCase() || x.plate.replace(/\s/g, '').toLowerCase() === t.replace(/\s/g, '').toLowerCase())); };
+        // the car's service status and its customer, live with the odometer typed
+        const info = () => {
+          if (!w) { v = findV() || null; $('#woSub', m).innerHTML = v ? `<span class="plate"><i>${U.esc(v.plate_code || '')}</i>${U.esc(v.plate_no || '')}</span>${U.esc(V.title(v))}` : 'Choose the vehicle'; }
+          const box = $('#woInfo', m); if (!v) { box.innerHTML = ''; return; }
+          const km = +$('#woOdo', m).value || v.odometer, s = act ? S.calc(km, v.next_service_km, g.service_alert_km) : null, h = w ? null : M && M.holder(v);
+          other = w ? null : State.wos.find(x => x.vehicle_id === v.id && x.active);
+          const who = w ? (w.customer_name ? { name: w.customer_name, ref: w.contract_ref, mobile: w.customer_mobile, email: w.customer_email, state: 'ok' } : null) : h && h.state !== 'none' ? h : null;
+          box.innerHTML = `<div class="wo-info"><div>${icon('gauge')}<span><b>${s ? S.text(s) : 'At opening'}</b><small>${v.last_service_km || (w && w.last_service_km) ? `Last service ${U.int((w || v).last_service_km || v.last_service_km)} km` : 'No service recorded'}${(w ? w.next_service_km : v.next_service_km) ? ` · next at ${U.int(w ? w.next_service_km : v.next_service_km)} km` : ''}</small></span>${s ? S.chip(s) : ''}</div>
+            <div>${icon('user')}<span><b>${who ? U.esc(who.name) : 'No customer has the car'}</b><small>${who ? [who.ref ? 'CNo ' + U.esc(String(who.ref).replace(/^CNo-?/i, '')) : '', who.mobile ? '+' + U.esc(who.mobile) : '', U.esc(who.email || '')].filter(Boolean).join(' · ') : 'Nobody to inform'}</small></span>${who && who.state !== 'ok' && who.state !== 'old' ? '<span class="chip sm t-amber">To check</span>' : ''}</div></div>
+            ${other ? `<div class="notice amber">${icon('alert')}<span><b>${U.esc(other.wo_no)}</b> (${U.esc(other.title)}) is already open for this car. Use it — or give the reason for a second order.<br><button type="button" class="btn btn-xs mt-sm" data-other="${other.id}">Open ${U.esc(other.wo_no)}</button></span><label class="field grow"><span>Reason for a second order</span><input class="input input-sm" id="woSecond" value="${U.esc(ackSecond)}"></label></div>` : ''}`;
+        };
         const recalc = () => {
           let p = 0, l = 0, o = 0;
           $$('#woItems tr', m).forEach(tr => {
@@ -1474,48 +1529,57 @@ const WO = {
           const disc = +$('#woDisc', m).value || 0, vat = +$('#woVat', m).value || 0, sub = Math.max(0, p + l + o - disc), va = Math.round(sub * vat) / 100;
           $('#woTotals', m).innerHTML = `<span>Parts <b>${U.money(p)}</b></span><span>Labour <b>${U.money(l)}</b></span>${o ? `<span>Other <b>${U.money(o)}</b></span>` : ''}${disc ? `<span>Discount <b>−${U.money(disc)}</b></span>` : ''}<span>VAT ${vat}% <b>${U.money(va)}</b></span><span class="tot">Total ${g.currency} <b>${U.money(sub + va)}</b></span>`;
         };
-        m.addEventListener('input', e => { if (e.target.closest('#woItems') || e.target.id === 'woDisc' || e.target.id === 'woVat') recalc(); });
-        m.addEventListener('change', e => { if (e.target.matches('.wi-kind')) recalc(); if (e.target.id === 'woStatus' && e.target.value === 'completed' && !$('#woDone', m).value) $('#woDone', m).value = U.todayISO(); });
-        m.addEventListener('click', e => { const x = e.target.closest('.wi-del'); if (x) { x.closest('tr').remove(); recalc(); } });
+        const paintH = () => { $$('#woHandle [data-h]', m).forEach(b => b.classList.toggle('on', b.dataset.h === handling)); const own = handling === 'customer'; $('#woReplBox', m).hidden = own; $('#woReplNote', m).hidden = own || !$('#woRepl', m).checked; };
+        const autoTitle = () => { const t = $('#woTitle', m); if (!w && (!t.value.trim() || t.dataset.auto === t.value)) { t.value = t.dataset.auto = $('#woType', m).value === 'other' ? '' : WO_TYPES[$('#woType', m).value]; } };
+        m.addEventListener('input', e => { if (e.target.closest('#woItems') || e.target.id === 'woDisc' || e.target.id === 'woVat') recalc(); if (e.target.id === 'woSecond') ackSecond = e.target.value; if (e.target.id === 'woOdo') { clearTimeout(m._t); m._t = setTimeout(info, 250); } });
+        m.addEventListener('change', e => { if (e.target.matches('.wi-kind')) recalc(); if (e.target.id === 'woRepl') paintH(); if (e.target.id === 'woType') autoTitle();
+          if (e.target.id === 'woVehicle') { const x = findV(); if (x) $('#woOdo', m).value = x.odometer || ''; info(); } });
+        m.addEventListener('click', e => { const x = e.target.closest('.wi-del'); if (x) { x.closest('tr').remove(); recalc(); } const h = e.target.closest('[data-h]'); if (h && !ro) { handling = h.dataset.h; paintH(); }
+          const o = e.target.closest('[data-other]'); if (o) { Side.close(); WO.edit(+o.dataset.other); } });
         const add = $('#woAdd', m); if (add) add.addEventListener('click', () => { $('#woItems', m).insertAdjacentHTML('beforeend', this.itemRow({ kind: 'part', qty: 1 })); recalc(); const r = $$('#woItems tr', m).pop(); $('.wi-desc', r).focus(); });
-        recalc();
-        const pr = $('#woPrint', m); if (pr) pr.addEventListener('click', () => WO.print(w));
-        const del = $('#woDel', m);
-        if (del) del.addEventListener('click', async () => {
-          Modal.close();
+        recalc(); info(); paintH(); autoTitle();
+        if (w && M) M.woMessages(w, $('#woMsgs', m), $('#woHist', m));
+        const on = (q, f) => { const b = $(q, m); if (b) b.addEventListener('click', f); };
+        on('#woPrint', () => WO.print(w));
+        on('#woDoneBtn', async () => { if (Side.dirty && !(await save(false, null, true))) return; M.complete(w.id); });
+        on('#woCancel', () => M.cancel(w.id));
+        on('#woReopen', () => M.reopen(w.id));
+        on('#woDel', async () => {
           if (!(await Modal.confirm(`Delete work order ${U.esc(w.wo_no)}?`, 'It will be removed from the vehicle and from reports. Cancelling keeps the record instead.', 'Delete', true))) return;
-          try { const r = await API.call('vc_delete_work_order', { p_id: w.id }); State.wos = State.wos.filter(x => x.id !== w.id); App.vehicleChanged(r.vehicle); Toast.ok('Work order deleted'); }
+          try { const r = await API.call('vc_delete_work_order', { p_id: w.id }); Side.close(); State.wos = State.wos.filter(x => x.id !== w.id); App.vehicleChanged(r.vehicle); Toast.ok('Work order deleted'); }
           catch (e) { Toast.err('Could not delete', e.message); }
         });
-        const save = async (print) => {
-          let vid = w ? w.vehicle_id : null;
-          if (!w) {
-            const txt = $('#woVehicle', m).value.trim();
-            const hit = State.vehicles.find(x => vOpt(x) === txt) || State.vehicles.find(x => txt && (x.chassis_no === txt.toUpperCase() || x.plate.replace(/\s/g, '').toLowerCase() === txt.replace(/\s/g, '').toLowerCase()));
-            if (!hit) return Toast.warn('Choose the vehicle from the list');
-            vid = hit.id;
-          }
-          const title = $('#woTitle', m).value.trim(); if (!title) return Toast.warn('Give the work order a title');
-          const data = {
-            vehicle_id: vid, wo_type: $('#woType', m).value, priority: $('#woPrio', m).value, status: $('#woStatus', m).value, title,
-            opened_on: $('#woOpened', m).value, due_on: $('#woDue', m).value, odometer: $('#woOdo', m).value, description: $('#woDesc', m).value,
+        const save = async (print, extra, stay) => {
+          if (!w) { const hit = findV(); if (!hit) { Side.tab('details'); $('#woVehicle', m).focus(); return Toast.warn('Choose the vehicle from the list'); } v = hit; }
+          const title = $('#woTitle', m).value.trim(); if (!title) { Side.tab('details'); $('#woTitle', m).focus(); return Toast.warn('Give the work order a title'); }
+          if (other && !ackSecond.trim()) { Side.tab('details'); const f = $('#woSecond', m); if (f) f.focus(); return Toast.warn(`${other.wo_no} is already open for this car`, 'Open it, or enter the reason for a second order.'); }
+          const data = Object.assign({
+            vehicle_id: v ? v.id : w.vehicle_id, wo_type: $('#woType', m).value, priority: $('#woPrio', m).value, status: $('#woStatus', m).value, title,
+            opened_on: $('#woOpened', m).value, due_on: $('#woDue', m).value, odometer: $('#woOdo', m).value, reason: $('#woReason', m).value, description: $('#woDesc', m).value,
             vendor: $('#woVendor', m).value, vendor_contact: $('#woVContact', m).value, reported_by: $('#woReported', m).value, assigned_to: $('#woAssigned', m).value,
-            discount: $('#woDisc', m).value, vat_rate: $('#woVat', m).value, completed_on: $('#woDone', m).value, invoice_ref: $('#woInv', m).value, notes: $('#woNotes', m).value,
-            set_maintenance: $('#woMaint', m).checked, release_vehicle: $('#woRelease', m).checked,
+            handling, need_replacement: handling === 'company' && $('#woRepl', m).checked, replacement_note: $('#woReplTxt', m).value, second_reason: ackSecond.trim(),
+            discount: $('#woDisc', m).value, vat_rate: $('#woVat', m).value, invoice_ref: $('#woInv', m).value, notes: $('#woNotes', m).value,
+            set_maintenance: $('#woMaint', m) ? $('#woMaint', m).checked : !!d.set_maintenance,
             items: $$('#woItems tr', m).map(tr => ({ kind: $('.wi-kind', tr).value, desc: $('.wi-desc', tr).value.trim(), qty: $('.wi-qty', tr).value, price: $('.wi-price', tr).value })).filter(x => x.desc)
-          };
+          }, $('#woFinal', m) ? { final_cost: $('#woFinal', m).value } : {}, extra || {});
           const bs = $$('#woSave,#woSavePrint', m); bs.forEach(b => { b.disabled = true; });
           try {
             const r = await API.call('vc_save_work_order', { p_id: w ? w.id : null, p_data: data });
             WO.replace(r.work_order); App.vehicleChanged(r.vehicle);
-            Modal.close();
+            Side.dirty = false; if (!stay) { if (w) WO.edit(w.id, null, { tab: ($('[data-side].on', m) || {}).dataset.side }); else Side.close(); }
             Toast.ok(w ? `Work order ${r.work_order.wo_no} saved` : `Work order ${r.work_order.wo_no} created`, `${r.work_order.plate || ''} · ${title}`);
             if (Drawer.id === r.vehicle.id) Drawer.loadEvents();
             if (print) WO.print(State.wos.find(x => x.id === r.work_order.id));
-          } catch (e) { Toast.err('Could not save the work order', e.message); bs.forEach(b => { b.disabled = false; }); }
+            return true;
+          } catch (e) {
+            bs.forEach(b => { b.disabled = false; });
+            if (/CHECK_KM/.test(e.message)) { if (await M.ask(m, e.message.replace(/^.*CHECK_KM: /, ''))) return save(print, { confirm: true }); return; }
+            if (/OPEN_ORDER/.test(e.message)) { await App.load(false).catch(() => {}); info(); return Toast.warn('Another work order was opened for this car', e.message.replace(/^.*OPEN_ORDER: /, '')); }
+            Toast.err('Could not save the work order', e.message);
+          }
         };
-        const s1 = $('#woSave', m); if (s1) s1.addEventListener('click', () => save(false));
-        const s2 = $('#woSavePrint', m); if (s2) s2.addEventListener('click', () => save(true));
+        on('#woSave', () => save(false));
+        on('#woSavePrint', () => save(true));
       }
     });
   },
@@ -1528,61 +1592,8 @@ const WO = {
       <td class="right amt wi-amt"></td><td>${ro ? '' : `<button class="icon-btn sm ghost wi-del" title="Remove line">${icon('x')}</button>`}</td></tr>`;
   },
 
-  /* --------------------------- print --------------------------- */
-  print(w) {
-    if (!w) return;
-    const v = State.byId.get(w.vehicle_id) || {};
-    const s = Object.assign({ terms: '', show_prices: true, company_name: 'Premium Car Rentals', company_address: '', company_phone: '', company_trn: '' }, State.settings.work_order || {});
-    const g = gen(), e = U.esc, prices = s.show_prices !== false;
-    const items = (w.items || []).length ? w.items : [];
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${e(w.wo_no)}</title><style>
-      @page { size: A4; margin: 14mm; }
-      * { box-sizing: border-box; } body { font: 11px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #111827; margin: 0; }
-      h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; } h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #6b7280; margin: 16px 0 6px; font-weight: 600; }
-      .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 10px; }
-      .co b { font-size: 14px; display: block; } .co small { color: #4b5563; display: block; }
-      .co-logo { display: flex; gap: 12px; align-items: center; }
-      .co-logo .logo { position: relative; display: block; width: 84px; aspect-ratio: 841 / 356; overflow: hidden; flex: none; }
-      .co-logo .logo img { position: absolute; width: 121.7598%; max-width: none; left: -9.6314%; top: -93.2584%; }
-      .wo { text-align: right; } .wo .no { font: 600 16px/1.2 ui-monospace, Menlo, monospace; } .wo small { display: block; color: #4b5563; }
-      .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 14px; } .grid div small { display: block; color: #6b7280; font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; } .grid div b { font-weight: 600; }
-      .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; } .desc { white-space: pre-wrap; min-height: 54px; }
-      table { width: 100%; border-collapse: collapse; } th, td { border-bottom: 1px solid #e5e7eb; padding: 6px 6px; text-align: left; } th { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; background: #f9fafb; }
-      .r { text-align: right; } .mono { font-family: ui-monospace, Menlo, monospace; } .blank td { height: 24px; }
-      .tot { margin-left: auto; width: 260px; margin-top: 8px; } .tot div { display: flex; justify-content: space-between; padding: 3px 0; } .tot .g { border-top: 2px solid #111827; font-weight: 700; font-size: 13px; padding-top: 6px; }
-      .sig { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 40px; } .sig div { border-top: 1px solid #111827; padding-top: 4px; color: #4b5563; font-size: 10px; }
-      .terms { margin-top: 18px; color: #4b5563; font-size: 10px; white-space: pre-wrap; } .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid #9ca3af; font-size: 10px; }
-      .foot { position: fixed; bottom: 0; left: 0; right: 0; font-size: 9px; color: #9ca3af; display: flex; justify-content: space-between; }
-    </style></head><body>
-      <div class="top"><div class="co co-logo"><span class="logo"><img src="${PCR.Brand.pcr}" alt="Premium Car Rentals"></span><div><b>${e(s.company_name || 'Premium Car Rentals')}</b>${s.company_address ? `<small>${e(s.company_address)}</small>` : ''}<small>${e([s.company_phone, s.company_trn ? 'TRN ' + s.company_trn : ''].filter(Boolean).join(' · '))}</small></div></div>
-        <div class="wo"><h1>WORK ORDER</h1><div class="no">${e(w.wo_no)}</div><small>Opened ${e(U.fmtDate(w.opened_on))}${w.due_on ? ' · due ' + e(U.fmtDate(w.due_on)) : ''}</small><small><span class="chip">${e(WO_STATUS[w.status] ? WO_STATUS[w.status].label : w.status)}</span> <span class="chip">${e(PRIORITY[w.priority] ? PRIORITY[w.priority].label : w.priority)} priority</span></small></div></div>
-      <h2>Vehicle</h2>
-      <div class="box grid">
-        <div><small>Plate</small><b>${e(w.plate)}</b></div><div><small>Make / model</small><b>${e(V.title(v.id ? v : { make: w.make, model: w.model }))}</b></div>
-        <div><small>Chassis No</small><b class="mono">${e(w.chassis_no || '')}</b></div><div><small>Odometer</small><b>${w.odometer ? e(U.int(w.odometer)) + ' km' : '—'}</b></div>
-        <div><small>Colour</small><b>${e(v.color || '—')}</b></div><div><small>Fleet No</small><b>${e(v.fleet_no || '—')}</b></div>
-        <div><small>Registration expiry</small><b>${e(U.fmtDate(v.reg_expiry_date) || '—')}</b></div><div><small>Salik tag</small><b>${e(v.salik_tag_id || '—')}</b></div>
-      </div>
-      <h2>Job</h2>
-      <div class="box"><div class="grid" style="margin-bottom:8px"><div><small>Type</small><b>${e(WO_TYPES[w.wo_type] || w.wo_type)}</b></div><div><small>Workshop / vendor</small><b>${e(w.vendor || '—')}</b></div><div><small>Contact</small><b>${e(w.vendor_contact || '—')}</b></div><div><small>Assigned to</small><b>${e(w.assigned_to || '—')}</b></div></div>
-        <b style="font-size:12.5px">${e(w.title)}</b><div class="desc">${e(w.description || '')}</div></div>
-      <h2>Parts &amp; labour</h2>
-      <table><thead><tr><th style="width:70px">Kind</th><th>Description</th><th class="r" style="width:60px">Qty</th>${prices ? '<th class="r" style="width:90px">Unit price</th><th class="r" style="width:100px">Amount</th>' : ''}</tr></thead><tbody>
-        ${items.map(it => `<tr><td>${e(it.kind === 'labour' ? 'Labour' : it.kind === 'other' ? 'Other' : 'Part')}</td><td>${e(it.desc)}</td><td class="r">${e(it.qty)}</td>${prices ? `<td class="r">${U.money(it.price)}</td><td class="r">${U.money(it.amount)}</td>` : ''}</tr>`).join('')}
-        ${Array.from({ length: Math.max(0, 6 - items.length) }).map(() => `<tr class="blank"><td></td><td></td><td></td>${prices ? '<td></td><td></td>' : ''}</tr>`).join('')}
-      </tbody></table>
-      ${prices ? `<div class="tot"><div><span>Parts</span><b>${U.money(w.parts_total)}</b></div><div><span>Labour</span><b>${U.money(w.labour_total)}</b></div>${+w.other_total ? `<div><span>Other</span><b>${U.money(w.other_total)}</b></div>` : ''}${+w.discount ? `<div><span>Discount</span><b>−${U.money(w.discount)}</b></div>` : ''}<div><span>VAT ${+w.vat_rate}%</span><b>${U.money(w.vat_amount)}</b></div><div class="g"><span>Total ${e(g.currency)}</span><span>${U.money(w.total)}</span></div></div>` : ''}
-      ${s.terms ? `<div class="terms">${e(s.terms)}</div>` : ''}
-      <div class="sig"><div>Requested by${w.reported_by ? ': ' + e(w.reported_by) : ''}</div><div>Approved by</div><div>Workshop signature &amp; stamp</div></div>
-      <div class="foot"><span>${e(w.wo_no)} · ${e(w.plate)} · printed ${e(U.fmtDT(new Date()))} by ${e(State.user.username)}</span><span>Vehicles Center · Premium Car Rentals</span></div>
-    </body></html>`;
-    let f = $('#vcPrintFrame'); if (f) f.remove();
-    f = document.createElement('iframe'); f.id = 'vcPrintFrame'; f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-    document.body.appendChild(f);
-    const doc = f.contentWindow.document; doc.open(); doc.write(html); doc.close();
-    setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { Toast.err('Could not open the print dialog', e.message); } }, 250);
-    WO.lastPrinted = html;
-  }
+  /* --------------------------- print (v116: the half-page of the invoices, shown first) --------------------------- */
+  print(w) { return w && global.VCMaint ? global.VCMaint.woPdf(w) : null; }
 };
 
 Views.workorders = {
@@ -1606,6 +1617,9 @@ Views.workorders = {
         { key: 'vehicle', label: 'Model', hidden: true },
         { key: 'chassis_no', label: 'Chassis No', hidden: true },
         { key: 'wo_type', label: 'Type', get: w => WO_TYPES[w.wo_type] || w.wo_type },
+        { key: 'customer_name', label: 'Customer', get: w => [w.customer_name, w.contract_ref].filter(Boolean).join(' '), html: w => w.customer_name ? `<div class="cell-main vc-ell">${U.esc(w.customer_name)}</div><span class="cell-sub">${w.contract_ref ? 'CNo ' + U.esc(String(w.contract_ref).replace(/^CNo-?/i, '')) : ''}${w.handling === 'customer' ? ' · self-service' : ''}</span>` : `<span class="muted">${w.handling === 'customer' ? 'Self-service' : '—'}</span>` },
+        { key: 'handling', label: 'Handling', hidden: true, get: w => w.handling === 'customer' ? 'Customer self-service' : 'Company' },
+        { key: 'completed_km', label: 'Service km', hidden: true },
         { key: 'title', label: 'Job', html: w => `<div class="cell-main">${U.esc(w.title)}</div>${w.vendor ? `<span class="cell-sub">${U.esc(w.vendor)}</span>` : ''}` },
         { key: 'vendor', label: 'Vendor', hidden: true },
         { key: 'priority', label: 'Priority', get: w => PRIORITY[w.priority] ? PRIORITY[w.priority].label : w.priority, html: w => R.prio(w.priority), sortGet: w => ['low', 'normal', 'high', 'urgent'].indexOf(w.priority) },
@@ -1618,11 +1632,11 @@ Views.workorders = {
         { key: 'vat_amount', label: 'VAT', type: 'num', align: 'right', numeric: true, sum: true, hidden: true },
         { key: 'total', label: 'Total', type: 'num', align: 'right', numeric: true, sum: true, html: w => `<span class="amt">${U.money(w.total)}</span>` },
         { key: 'invoice_ref', label: 'Invoice', hidden: true },
-        { key: 'act', label: '', sortable: false, export: false, html: w => `<button class="icon-btn sm ghost" data-print="${w.id}" title="Print">${icon('print')}</button>` }
+        { key: 'act', label: '', sortable: false, export: false, html: w => `<button class="icon-btn sm ghost" data-print="${w.id}" title="Print / PDF">${icon('print')}</button>${w.active && can('vc.workorders', 'edit') ? `<button class="btn btn-xs" data-done="${w.id}" title="Mileage, date and cost — closes the order">${icon('check')}Complete</button>` : ''}` }
       ],
       onRowClick: w => WO.edit(w.id)
     });
-    el.addEventListener('click', e => { const p = e.target.closest('[data-print]'); if (p) { e.stopPropagation(); WO.print(State.wos.find(x => x.id === +p.dataset.print)); } });
+    el.addEventListener('click', e => { const p = e.target.closest('[data-print]'); if (p) { e.stopPropagation(); WO.print(State.wos.find(x => x.id === +p.dataset.print)); } const q = e.target.closest('[data-done]'); if (q) { e.stopPropagation(); global.VCMaint.complete(+q.dataset.done); } }, true);
   },
   update(el) {
     const ws = State.wos || [], c = State.ui.wo.chip || 'active';
@@ -3082,8 +3096,8 @@ Views.settings = {
 /* =====================================================================
    Boot
    ===================================================================== */
-global.VC = { App, State, V, Views, Drawer, WO, Forms, Reports, Rta, Csv, Cards, Reg };
+global.VC = { App, State, V, Views, Drawer, WO, Forms, Reports, Rta, Csv, Cards, Reg, Side, R, Pop, RegRent, Hist, can, canEdit, gen, chipsHtml, STATUS, WO_STATUS, WO_TYPES, PRIORITY, VIEW_META };
 global.VCCards = Cards;
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => App.boot());
+if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', () => App.boot());   // after maintenance.js (deferred)
 else App.boot();
 })(window);

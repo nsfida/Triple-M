@@ -676,3 +676,15 @@ details.ra-tr-paid[open] .ra-tr-caret { transform: rotate(45deg); }
 .ra-pe-foot { font-size: 11px; }
 @media (max-width: 520px) { .ra-pe .ra-mgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ra-pe .ra-pe-top, .ra-pe .ra-pe-bottom { grid-template-columns: 1fr; } }
 .ra-pe .ra-mopt span { white-space: normal; }
+
+/* v116: service line of a car (closing, exchange) */
+.ra-svc { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 11px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); font-size: 12px; }
+.ra-svc > svg { width: 16px; height: 16px; flex: none; color: var(--green); }
+.ra-svc b { display: block; font-weight: 600; } .ra-svc small { color: var(--muted); font-size: 11px; }
+.ra-svc .grow { flex: 1; min-width: 0; } .ra-svc .btn { flex: none; }
+.ra-svc.soon { background: var(--amber-bg); border-color: color-mix(in srgb, var(--amber) 35%, var(--border)); } .ra-svc.soon > svg, .ra-svc.soon b { color: var(--amber); }
+.ra-svc.due { background: var(--orange-bg); border-color: color-mix(in srgb, var(--orange) 35%, var(--border)); } .ra-svc.due > svg, .ra-svc.due b { color: var(--orange); }
+.ra-svc.over { background: var(--rose-bg); border-color: color-mix(in srgb, var(--rose) 35%, var(--border)); } .ra-svc.over > svg, .ra-svc.over b { color: var(--rose); }
+.ra-svc.setup > svg, .ra-svc.nokm > svg { color: var(--muted); }
+.ra-svcack { margin-top: 7px; } .ra-svcack.need { color: var(--rose); }
+.ra-selsvc { flex-basis: 100%; }

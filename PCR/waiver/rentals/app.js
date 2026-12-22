@@ -363,7 +363,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=115', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=116', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -630,35 +630,46 @@ async function exchangeForm(a) {
     <div class="panel"><h4>${icon('lock')}Returned vehicle · <span class="ra-plate">${esc(a.vehicle.plate)}</span></h4><div class="ra-grid3">
       <label class="field"><span>Closing km</span><input class="input" type="number" name="old_km_in" placeholder="opened at ${a.km_out ?? ''}"></label><label class="field"><span>Closing fuel</span><select class="select" name="old_fuel_in">${fuelOpts(a.fuel_out ?? 100)}</select></label>
       <label class="field"><span>Status after the exchange</span><select class="select" name="old_status">${OLD_ST.map(s => `<option value="${s[0]}">${s[1]}</option>`).join('')}</select></label></div>
-      <div class="ra-grid2"><label class="field"><span>Status note (Vehicles Center)</span><input class="input" name="old_status_note" placeholder="e.g. AC repair at workshop"></label><label class="field"><span>Condition / damage notes</span><input class="input" name="damage_notes"></label></div></div>
+      <div class="ra-grid2"><label class="field"><span>Status note (Vehicles Center)</span><input class="input" name="old_status_note" placeholder="e.g. AC repair at workshop"></label><label class="field"><span>Condition / damage notes</span><input class="input" name="damage_notes"></label></div><div id="exSvcOld"></div></div>
     <div class="panel"><h4>${icon('unlock')}New vehicle</h4><div class="ra-search">${icon('search')}<input id="exQ" type="search" placeholder="Plate number of the new vehicle"></div><div id="exList" class="ra-vlist"></div><div id="exSel"></div>
-      <div class="ra-grid2"><label class="field"><span>Opening km of the new vehicle</span><input class="input" type="number" name="new_km_out"></label><label class="field"><span>Opening fuel</span><select class="select" name="new_fuel_out">${fuelOpts(100)}</select></label></div><small class="muted" id="exSrc"></small></div>
+      <div class="ra-grid2"><label class="field"><span>Opening km of the new vehicle</span><input class="input" type="number" name="new_km_out"></label><label class="field"><span>Opening fuel</span><select class="select" name="new_fuel_out">${fuelOpts(100)}</select></label></div><small class="muted" id="exSrc"></small><div id="exSvcNew"></div></div>
     <p class="muted ra-note">Same contract, same invoices and payments — no new contract or payment. The mileage allowance covers the whole contract; km on every vehicle are added up at closing.</p></div>`,
     `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="exOk">Exchange vehicle</button>`, true);
   const nm = n => dr.querySelector(`[name="${n}"]`);
-  let seq = 0, list = [];
+  let seq = 0, list = [], ack = false;
+  // v116: both cars, each with its own mileage and schedule
+  const svcPaint = () => {
+    $('#exSvcOld', dr).innerHTML = Svc.line(a.vehicle_id, nm('old_km_in').value, true);
+    const s = nv && Svc.of(nv.id, nm('new_km_out').value), hard = s && ['due', 'over'].includes(s.state);
+    $('#exSvcNew', dr).innerHTML = nv ? Svc.line(nv.id, nm('new_km_out').value, false) + (hard ? `<label class="ra-chk ra-svcack"><input type="checkbox" id="exAck" ${ack ? 'checked' : ''}>The service of this car is ${s.state === 'due' ? 'due now' : 'overdue'}. <b>Give it anyway.</b></label>` : '') : '';
+  };
+  Svc.load(true).then(svcPaint);
+  dr.addEventListener('input', e => { if (['old_km_in', 'new_km_out'].includes(e.target.name)) svcPaint(); if (e.target.id === 'exAck') ack = e.target.checked; });
   const search = async () => {
     const t = $('#exQ', dr).value.trim(), s = ++seq; if (!t) { $('#exList', dr).innerHTML = ''; return; }
     list = await API.call('ra_vehicle_search', { p_q: t, p_open: nm('at').value || null, p_close: String(a.close_at).slice(0, 16) });
     if (s !== seq) return;
     list = list.filter(v => v.id !== a.vehicle_id);
-    $('#exList', dr).innerHTML = list.map(v => `<button type="button" class="ra-item ${v.selectable ? '' : 'busy'}" data-exv="${v.id}" ${v.selectable ? '' : 'aria-disabled="true"'}><span class="ra-plate">${esc(v.plate)}</span><span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b>${v.reason ? `<small class="ra-why">${esc(v.reason)}</small>` : ''}</span>${vehStatusChip(v.status)}${v.selectable ? '<span class="chip t-green">free</span>' : ''}</button>`).join('') || '<div class="ra-empty">No vehicle found.</div>';
+    $('#exList', dr).innerHTML = list.map(v => `<button type="button" class="ra-item ${v.selectable ? '' : 'busy'}" data-exv="${v.id}" ${v.selectable ? '' : 'aria-disabled="true"'}><span class="ra-plate">${esc(v.plate)}</span><span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b>${v.reason ? `<small class="ra-why">${esc(v.reason)}</small>` : ''}</span>${Svc.chip(v.id)}${vehStatusChip(v.status)}${v.selectable ? '<span class="chip t-green">free</span>' : ''}</button>`).join('') || '<div class="ra-empty">No vehicle found.</div>';
   };
   $('#exQ', dr).oninput = () => { clearTimeout(dr._t); dr._t = setTimeout(() => search().catch(e => Toast.err(e.message)), 300); };
   dr.onclick = async e => {
     const v = e.target.closest('[data-exv]');
     if (v) { const x = list.find(y => String(y.id) === v.dataset.exv); if (!x.selectable) return Toast.warn('Not available', x.reason || ''); nv = x; $('#exList', dr).innerHTML = '';
       $('#exSel', dr).innerHTML = `<div class="ra-chosen"><span class="ra-plate">${esc(x.plate)}</span> <b>${esc([x.make, x.model, x.model_year].filter(Boolean).join(' '))}</b></div>`;
-      if (x.last && x.last.km != null) { nm('new_km_out').value = x.last.km; if (x.last.fuel != null) nm('new_fuel_out').value = String(Math.round(x.last.fuel / 5) * 5); $('#exSrc', dr).textContent = 'From ' + (x.last.source || 'the last reading'); } return; }
+      if (x.last && x.last.km != null) { nm('new_km_out').value = x.last.km; if (x.last.fuel != null) nm('new_fuel_out').value = String(Math.round(x.last.fuel / 5) * 5); $('#exSrc', dr).textContent = 'From ' + (x.last.source || 'the last reading'); } ack = false; svcPaint(); return; }
     if (e.target.closest('#exOk')) {
       if (!nv) return Toast.err('Choose the new vehicle.');
       const d = { at: nm('at').value, reason: nm('reason').value.trim(), new_vehicle_id: nv.id, old_km_in: nm('old_km_in').value === '' ? null : Number(nm('old_km_in').value), old_fuel_in: Number(nm('old_fuel_in').value),
         new_km_out: nm('new_km_out').value === '' ? null : Number(nm('new_km_out').value), new_fuel_out: Number(nm('new_fuel_out').value), old_status: nm('old_status').value, old_status_note: nm('old_status_note').value.trim(), damage_notes: nm('damage_notes').value.trim() };
       if (d.old_km_in == null) return Toast.err('Enter the closing km of the returned vehicle.');
       if (d.new_km_out == null) return Toast.err('Enter the opening km of the new vehicle.');
+      const ns = Svc.of(nv.id, d.new_km_out);
+      if (ns && ['due', 'over'].includes(ns.state) && !ack) { const c = $('#exAck', dr); if (c) { c.focus(); c.closest('label').classList.add('need'); } return Toast.warn('The new vehicle is due for service', `${global.PCR.Service.text(ns)}. Tick “Give it anyway” or choose another vehicle.`); }
+      d.ack_service = ack;
       const drv = d.old_km_in - Number(a.km_out || 0);
       if ((drv < 0 || drv > 15000) && !(await Modal.confirm('Check the closing km', `${drv.toLocaleString()} km driven on ${esc(a.vehicle.plate)}. Is it right?`, 'Yes, it is right'))) return;
-      try { await API.call('ra_exchange', { p_id: a.id, p_data: d }); Toast.ok('Vehicle exchanged', `${a.vehicle.plate} → ${nv.plate}. Print the updated agreement for the customer.`); S.agr = null; reopen(a.id, 'vehicle'); } catch (err) { Toast.err(err.message); }
+      try { await API.call('ra_exchange', { p_id: a.id, p_data: d }); Toast.ok('Vehicle exchanged', `${a.vehicle.plate} → ${nv.plate}. Print the updated agreement for the customer.`); S.agr = null; Svc.at = 0; reopen(a.id, 'vehicle'); } catch (err) { Toast.err(err.message); }
     }
   };
 }
@@ -1979,7 +1990,8 @@ async function resForm(id, preset = {}) {
     const v = F.vehicle, c = F.customer;
     q('#raVehSel').innerHTML = v ? `<div class="ra-selected ${F.vehicleBad ? 'bad' : ''}"><span class="ra-plate">${esc(v.plate)}</span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b>${vehStatusChip(v.status)}<span class="muted">${esc([v.color, v.body_type].filter(Boolean).join(' · '))}</span>
       <span class="muted">Day ${money(v.rate_daily)} · Week ${money(v.rate_weekly)} · Month ${money(v.rate_monthly)}</span><span class="spacer"></span><button type="button" class="btn btn-xs" data-unset="vehicle" title="Choose another vehicle">${icon('refresh')}Change vehicle</button>
-      ${F.vehicleBad ? `<span class="ra-selnote">${esc(F.vehicleBad)}</span>` : ''}</div>` : '';
+      ${F.vehicleBad ? `<span class="ra-selnote">${esc(F.vehicleBad)}</span>` : ''}${Svc.chip(v.id) ? `<span class="ra-selsvc">${global.PCR.Service.chip(Svc.of(v.id), true)}</span>` : ''}</div>` : '';
+    if (v && !Svc.at) Svc.load().then(() => { if (F.vehicle === v && Svc.chip(v.id) && q('#raVehSel')) paintSel(); });
     const was = id && r && r.vehicle, changed = was && (!v || v.id !== r.vehicle.id);
     q('#raVehSel').insertAdjacentHTML('beforeend', changed ? `<div class="ra-vehswap">${icon('info')}<span>Reserved now: <span class="ra-plate">${esc(r.vehicle.plate)}</span> ${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))} — ${v ? 'it becomes <b>available again</b> when you save.' : 'search the vehicle to give instead. It becomes available again when you save.'}</span><button type="button" class="btn btn-xs ghost" data-keepveh="1">Keep ${esc(r.vehicle.plate)}</button></div>` : '');
     q('#raVehBox').hidden = !!v; if (v) q('#raVehList').innerHTML = '';
@@ -2027,10 +2039,10 @@ async function resForm(id, preset = {}) {
     if (!text) { box.innerHTML = ''; return; }
     const seq = ++vehSeq;
     box.innerHTML = Skel.lines([34, 34, 34]);
-    const list = await vehSearch({ p_q: text, p_open: F.open_at || null, p_close: endAt() || null }, id);
+    const [list] = await Promise.all([vehSearch({ p_q: text, p_open: F.open_at || null, p_close: endAt() || null }, id), Svc.load()]);
     if (seq !== vehSeq || !q('#raVehList')) return;
     box.innerHTML = list.map(v => `<button type="button" class="ra-item ${v.selectable ? '' : 'busy'}" data-veh="${v.id}" ${v.selectable ? '' : 'aria-disabled="true"'}><span class="ra-plate">${esc(v.plate)}</span><span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b><small>${esc([v.color, v.fleet_no ? 'fleet ' + v.fleet_no : ''].filter(Boolean).join(' · '))}${v.rate_daily ? ` · day ${money(v.rate_daily)}` : ''}${v.rate_monthly ? ` · month ${money(v.rate_monthly)}` : ''}</small>${v.reason ? `<small class="ra-why">${esc(v.reason)}</small>` : ''}</span>
-      ${vehStatusChip(v.status)}${v.selectable ? '<span class="chip t-green">free for these dates</span>' : v.status === 'available' ? '<span class="chip t-rose">booked</span>' : ''}</button>${swapRow(v)}`).join('')
+      ${Svc.chip(v.id)}${vehStatusChip(v.status)}${v.selectable ? '<span class="chip t-green">free for these dates</span>' : v.status === 'available' ? '<span class="chip t-rose">booked</span>' : ''}</button>${swapRow(v)}`).join('')
       || `<div class="ra-empty">No vehicle with “${esc(text)}” in the plate. Sold, stolen, written-off and inactive vehicles are not listed.</div>`;
     box._list = list;
   }
@@ -2214,6 +2226,26 @@ async function resForm(id, preset = {}) {
 }
 const cuForm = () => global.PCRCustomerForm || null;
 const VEH_ST = { available: 't-green', rented: 't-indigo', reserved: 't-violet', maintenance: 't-amber', accident: 't-rose', confiscated: 't-rose' };
+// v116: service status of the cars (the same rule as Vehicles Center → Maintenance: PCR.Service), read once a minute
+const Svc = {
+  alert: 1500, map: {}, at: 0, p: null,
+  load(fresh) {
+    if (!fresh && Date.now() - this.at < 60000) return this.p || Promise.resolve();
+    this.at = Date.now();
+    return (this.p = API.call('ra_service_info', { p_ids: null }).then(d => { this.alert = d.alert_km; this.map = d.cars || {}; }).catch(() => { this.map = {}; }));
+  },
+  of(id, km) { const c = this.map[id]; return c ? global.PCR.Service.calc(Math.max(Number(km) || 0, Number(c.km) || 0), c.next, this.alert) : null; },
+  /** small chip for lists: only when it matters (due, nearly due) */
+  chip(id) { const s = this.of(id); return s && global.PCR.Service.isDue(s) ? global.PCR.Service.chip(s) : ''; },
+  /** the line with the reading typed: status, last / next service, open work order, link to open one */
+  line(id, km, link) {
+    const c = this.map[id], s = this.of(id, km), P = global.PCR.Service; if (!c) return '';
+    const n = x => Number(x).toLocaleString('en-US'), due = P.isDue(s), can = global.PCR.can('vc.workorders', 'add');
+    const low = Number(km) > 0 && Number(c.km) > Number(km);
+    return `<div class="ra-svc ${s.state}">${icon('gauge')}<div class="grow"><b>${P.text(s)}</b><small>${[c.last_km ? `last service ${n(c.last_km)} km` : '', c.next ? `next at ${n(c.next)} km` : 'no service schedule in Vehicles Center', c.wo ? `work order ${esc(c.wo.no)} is open` : ''].filter(Boolean).join(' · ')}${low ? ` · <span class="ra-warn-t">PRS has a higher reading (${n(c.km)} km${c.km_date ? ', ' + dmy(c.km_date) : ''}) — it stays</span>` : ''}</small></div>${P.chip(s)}
+      ${link && due && !c.wo && can ? `<a class="btn btn-xs" target="_blank" rel="noopener" href="../vehicles/#/service/${id}${Number(km) > 0 ? '?km=' + Number(km) : ''}">${icon('wrench')}Work order</a>` : ''}</div>`;
+  }
+};
 const vehStatusChip = st => st ? `<span class="chip sm ${VEH_ST[st] || 't-slate'}">${esc(String(st).replace(/_/g, ' ').replace(/^./, x => x.toUpperCase()))}</span>` : '';
 const CU_CAT = { resident: ['t-teal', 'UAE Resident'], tourist: ['t-sky', 'Tourist'] };
 const MISS_LABEL = { licence: 'driving licence (UAE, foreign or international)', licence_country: 'licence: issued in the UAE or another country?', name: 'name', mobile: 'mobile', nationality: 'nationality', email_invalid: 'valid e-mail', documents: 'category / documents', eid_no: 'Emirates ID no.', eid_invalid: 'valid Emirates ID',
@@ -3619,7 +3651,7 @@ async function closeForm(a) {
       <label class="field"><span>Actual return date &amp; time</span><input class="input" type="datetime-local" name="returned_at" value="${now}"></label>
       <label class="field"><span>Closing mileage (km)</span><input class="input" type="number" name="km_in" placeholder="${a.km_out ?? ''}"></label>
       <label class="field"><span>Closing fuel</span><select class="select" name="fuel_in">${fuelOpts(a.fuel_out ?? 100)}</select></label></div>
-      <small class="muted" id="clKm"></small>
+      <small class="muted" id="clKm"></small><div id="clSvc"></div>
       <label class="field"><span>Vehicle condition / damage notes</span><textarea class="input" name="damage_notes" rows="2" placeholder="Scratches, dents, interior, missing items…"></textarea></label></div>
     <div class="panel"><h4>${icon('receipt')}Closing charges <span class="spacer"></span><small class="muted">suggested from the agreement terms — check and change</small></h4><div id="clLines"></div>
       <div class="ra-presets">${['Damage', 'Cleaning', 'Smoking (min. AED 500)', 'Lost key', 'Early termination', 'Other'].map(p => `<button type="button" class="ra-preset" data-add="${p}">+ ${p}</button>`).join('')}</div></div>
@@ -3629,6 +3661,8 @@ async function closeForm(a) {
   const nm = n => dr.querySelector(`[name="${n}"]`);
   let lines = [], manual = [], removed = [], lastKey = '';
   const opt = { toCredit: true, dep: 'refund' };
+  const svcPaint = () => { $('#clSvc', dr).innerHTML = Svc.line(a.vehicle_id, nm('km_in').value, true); };   // v116: live with the km typed
+  Svc.load(true).then(svcPaint);
   const suggest = () => {
     const ret = nm('returned_at').value, kmIn = nm('km_in').value === '' ? null : Number(nm('km_in').value), fuelIn = Number(nm('fuel_in').value);
     const key = [ret, kmIn, fuelIn].join('|'); if (key === lastKey) return; lastKey = key;   // readings unchanged: keep the edited charges
@@ -3674,7 +3708,7 @@ async function closeForm(a) {
   };
   const all = () => [...lines, ...manual];
   dr.addEventListener('change', e => { if (e.target.name === 'to_credit') opt.toCredit = e.target.checked; if (e.target.name === 'dep_opt') opt.dep = e.target.value; if (['returned_at', 'km_in', 'fuel_in'].includes(e.target.name)) suggest(); if (e.target.dataset.cv != null) { all()[+e.target.dataset.cv].vat = e.target.checked; paint(); } });
-  dr.addEventListener('input', e => { const t = e.target; if (t.dataset.cl != null) all()[+t.dataset.cl].label = t.value; if (t.dataset.ca != null) { all()[+t.dataset.ca].amount = Number(t.value); } if (t.name === 'km_in') { clearTimeout(t._t); t._t = setTimeout(suggest, 400); } });
+  dr.addEventListener('input', e => { const t = e.target; if (t.dataset.cl != null) all()[+t.dataset.cl].label = t.value; if (t.dataset.ca != null) { all()[+t.dataset.ca].amount = Number(t.value); } if (t.name === 'km_in') { svcPaint(); clearTimeout(t._t); t._t = setTimeout(suggest, 400); } });
   dr.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.clren) {

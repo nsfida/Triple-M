@@ -558,6 +558,52 @@ function receiptPdf(J, pay, a, o = {}) {
   doc.setProperties({ title: `Receipt ${src.receipt_no || pay.id}`, author: CO.name });
   return doc;
 }
+// v116: service work order — the invoice's page (top half of A4, same header, logo, footer and signature lines; a long one
+// takes the full page). o: {logo, sign, officer, terms, prices, typeLabel, statusLabel, vehicle, interval}
+function workOrderPdf(J, w, o = {}) {
+  const v = o.vehicle || {}, n = x => Number(x).toLocaleString('en-US'), km = x => (x ? `${n(x)} km` : ''), done = w.status === 'completed', dead = w.status === 'cancelled';
+  const doc = halfDoc(J, o, (doc, K, S, H) => {
+    const { T, SOFT, BRAND } = K, L = 28, R = HALF.W - 28, f = q => q * S, MID = HALF.W / 2 + 8;
+    let y = halfHead(doc, K, o, S, 'SERVICE WORK ORDER', '', w.wo_no, d8(w.opened_on));
+    const brk = need => { if (H !== HALF.FULL || y + need <= H - 34) return; halfFoot(doc, K, H, `${w.wo_no} · continued on the next page`); doc.addPage(); y = 36; };
+    const rows = (list, x, wd) => { let yy = y; list.filter(r => r[1]).forEach(r => { T(r[0], x, yy, { size: f(6.8), color: SOFT }); const ls = K.wrap(r[1], wd - f(82), f(7.4)).slice(0, 3); ls.forEach((t, i) => T(t, x + f(82), yy + i * f(8.6), { size: f(7.4), bold: !!r[2] })); yy += f(11) + (ls.length - 1) * f(8.6); }); return yy; };
+    const y1 = rows([['Vehicle', [v.make || w.make, v.model || w.model, v.model_year].filter(Boolean).join(' '), 1], ['Registration', [w.plate_code, w.plate_no].filter(Boolean).join(' '), 1], ['Chassis no.', w.chassis_no],
+      ['Mileage at opening', km(w.odometer)], ['Previous service', [km(w.last_service_km), w.last_service_date ? d8(w.last_service_date) : ''].filter(Boolean).join(' · ')], ['Service due at', km(w.next_service_km)]], L, MID - L - 14);
+    const y2 = rows([['Status', o.statusLabel || w.status, 1], ['Service type', o.typeLabel || w.wo_type], ['Handling', w.handling === 'customer' ? 'Customer self-service' : 'Arranged by the company'],
+      ['Customer', w.customer_name], ['Contract', w.contract_ref ? 'CNo ' + String(w.contract_ref).replace(/^CNo-?/i, '') : ''], ['Contact', [w.customer_mobile ? '+' + w.customer_mobile : '', w.customer_email].filter(Boolean).join(' · ')],
+      ['Workshop', [w.vendor, w.vendor_contact].filter(Boolean).join(' · ')], ['Replacement car', w.need_replacement ? 'Required' + (w.replacement_note ? ' · ' + w.replacement_note : '') : '']], MID, R - MID);
+    y = Math.max(y1, y2) + f(4);
+    const bar = (t, r) => { brk(f(30)); doc.setFillColor(BRAND[0], BRAND[1], BRAND[2]); doc.rect(L, y, R - L, f(14), 'F'); T(t, L + 4, y + f(9.8), { bold: true, size: f(7), color: [255, 255, 255] }); (r || []).forEach(c => T(c[0], c[1], y + f(9.8), { bold: true, size: f(7), color: [255, 255, 255], align: 'right' })); y += f(14); };
+    bar('Work to be done');
+    T(w.title || '', L + 4, y + f(10), { bold: true, size: f(8), max: R - L - 8 }); y += f(14);
+    [w.reason ? 'Reason: ' + w.reason : '', w.description].filter(Boolean).forEach(t => String(t).split('\n').forEach(p => K.wrap(p, R - L - 8, f(7.2)).forEach(l => { brk(f(9)); T(l, L + 4, y + f(6), { size: f(7.2) }); y += f(8.8); })));
+    y += f(5);
+    const items = w.items || [], prices = o.prices !== false;
+    if (items.length) {
+      const cQ = 400, cR = 470; bar('Parts and labour', [['Qty', cQ]].concat(prices ? [['Rate', cR], ['Amount (AED)', R - 4]] : []));
+      items.forEach((it, i) => { const ls = K.wrap(`${it.kind === 'labour' ? 'Labour: ' : ''}${it.desc}`, cQ - L - 40, f(7.2)), h = f(4) + ls.length * f(8.6); brk(h);
+        if (i % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, h, 'F'); }
+        ls.forEach((t, j) => T(t, L + 4, y + f(8.4) + j * f(8.6), { size: f(7.2) })); T(String(it.qty ?? 1), cQ, y + f(8.4), { size: f(7.2), align: 'right' });
+        if (prices) { T(money(it.price), cR, y + f(8.4), { size: f(7.2), align: 'right' }); T(money(it.amount), R - 4, y + f(8.4), { size: f(7.2), align: 'right' }); } y += h; });
+      y += f(6);
+    }
+    if (done) {
+      bar('Service completed');
+      const yy = y + f(10); y = yy; const a = rows([['Mileage at service', km(w.completed_km || w.odometer), 1], ['Completed on', w.completed_at ? dt(w.completed_at) : d8(w.completed_on), 1], ['Recorded by', w.completed_by || '']], L + 4, MID - L - 18);
+      const b = rows([['Next service at', km(w.next_due_km), 1], ['Invoice ref.', w.invoice_ref || ''], ['Notes', w.completion_notes || '']], MID, R - MID); y = Math.max(a, b);
+      if (prices) { brk(f(24)); doc.setFillColor(31, 42, 68); doc.rect(L, y, R - L, f(17), 'F'); T('TOTAL SERVICE COST (AED)', L + 6, y + f(11.5), { bold: true, size: f(7.6), color: [255, 255, 255] }); T(money(w.total), R - 6, y + f(12), { bold: true, size: f(9.4), align: 'right', color: [255, 255, 255] }); y += f(24); }
+    } else {
+      brk(f(20)); T(dead ? `Cancelled${w.cancel_reason ? ': ' + w.cancel_reason : ''}` : `This work order is ${String(o.statusLabel || w.status).toLowerCase()} - completion mileage, date and cost are not recorded yet.`, L, y + f(8), { size: f(7.2), bold: true, max: R - L }); y += f(16);
+      if (!dead) { brk(f(18)); ['Mileage at service', 'Date and time', 'Cost (AED)'].forEach((t, i) => { const x = L + i * (R - L) / 3; T(t, x, y + f(8), { size: f(6.8), color: SOFT }); doc.setDrawColor(150, 155, 165); doc.line(x + f(66), y + f(9), x + (R - L) / 3 - 12, y + f(9)); }); y += f(18); }
+    }
+    if (o.terms) K.wrap(o.terms, R - L, f(6.4)).forEach(l => { brk(f(8)); T(l, L, y + f(6), { size: f(6.4), color: SOFT }); y += f(7.6); });
+    if (o.sign) { brk(f(52)); y = halfSign(doc, K, y - f(4), f, o, w.handling === 'customer' ? w.customer_name || '' : ''); }
+    halfFoot(doc, K, H, `Service work order - not a tax invoice · ${CO.name} · TRN ${CO.trn}${o.sign ? '' : ' · ' + NOSIGN}`);
+    return y;
+  });
+  doc.setProperties({ title: `Service work order ${w.wo_no}`, author: CO.name });
+  return doc;
+}
 // final settlement statement of a rental, A4: every invoice and payment, the closing calculation, the balance
 function settlementPdf(J, a, o = {}) {
   const doc = new J({ unit: 'pt', format: 'a4', compress: true });
@@ -1157,5 +1203,5 @@ function quotationPdf(J, q, o = {}) {
   doc.setProperties({ title: `Quotation ${q.quote_no}`, author: CO.name });
   return doc;
 }
-root.RaDocs = { freeLines, quotationPdf, hasCdw, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, letterHtml, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+root.RaDocs = { freeLines, quotationPdf, hasCdw, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, workOrderPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, letterHtml, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

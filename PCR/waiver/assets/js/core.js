@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '115';   // set by the build (cache-busting)
+const ASSET_V = '116';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -461,6 +461,31 @@ const Prefs = {
 };
 
 /* =====================================================================
+   Service (v116) — the ONE service rule of PRS (the database has the same one: vc.service_calc).
+   Next service − mileage = km left:  more than the alert → not due · 1…alert → due soon · 0 → due now · below 0 → overdue.
+   No next service → "Set schedule"; no mileage → "No mileage" (never shown as "not due").
+   ===================================================================== */
+const Service = {
+  ALERT: 1500, INTERVAL: 10000,
+  META: { ok: ['Not due', 'green'], soon: ['Due soon', 'amber'], due: ['Due now', 'orange'], over: ['Overdue', 'rose'], setup: ['Set schedule', 'slate'], nokm: ['No mileage', 'slate'] },
+  calc(km, next, alert) {
+    const n = v => (v === '' || v == null || !Number.isFinite(+v) ? null : Math.round(+v)), k = n(km), x = n(next), al = n(alert) == null ? Service.ALERT : n(alert);
+    if (!x || x <= 0) return { state: 'setup', left: null };
+    if (!k || k <= 0) return { state: 'nokm', left: null };
+    const left = x - k;
+    return { left, state: left < 0 ? 'over' : left === 0 ? 'due' : left <= al ? 'soon' : 'ok' };
+  },
+  isDue: s => !!s && ['soon', 'due', 'over'].includes(s.state),
+  /** "1,200 km left" · "service due now" · "overdue by 850 km" */
+  text(s) {
+    const k = n => Number(n).toLocaleString('en-US');
+    return s.state === 'over' ? `Overdue by ${k(-s.left)} km` : s.state === 'due' ? 'Service due now' : s.state === 'soon' ? `Nearly due · ${k(s.left)} km left` : s.state === 'ok' ? `Not due · ${k(s.left)} km left`
+      : s.state === 'nokm' ? 'No mileage recorded' : 'Service schedule not set';
+  },
+  chip(s, long) { const m = Service.META[s.state]; return `<span class="chip sm t-${m[1]} svc-chip" title="${Service.text(s)}">${long ? Service.text(s) : m[0]}</span>`; }
+};
+
+/* =====================================================================
    LinkBatch (v95) — the payment-link provider's batch file (eInvoice batch upload): the same columns, expiry format,
    mobile format, CSV and file name wherever a batch file is made (Deposit Waiver, Tools Box → Create Link).
    ===================================================================== */
@@ -729,7 +754,8 @@ const Exporter = {
   },
   /** jsPDF core fonts are WinAnsi only — map common unicode to safe characters */
   ascii(s) { return String(s == null ? '' : s).replace(/[–—]/g, '-').replace(/[·•]/g, '|').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/…/g, '...').replace(/→/g, '->').replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, ''); },
-  pdfTable(title, cols, rows, name, sub) {
+  /** v116: opts.blob = give the PDF back (print window) instead of downloading it */
+  pdfTable(title, cols, rows, name, sub, opts) {
     const doc = Exporter.pdfDoc('landscape'); if (!doc) return;
     const y = Exporter.pdfHeader(doc, title, sub || `${U.int(rows.length)} rows`);
     const head = [cols.map(c => Exporter.ascii(c.plain || U.clean(c.label.replace(/<[^>]+>/g, ''))))];
@@ -746,6 +772,7 @@ const Exporter = {
       margin: { left: 28, right: 28, bottom: 34 }
     });
     Exporter.pdfFooter(doc);
+    if (opts && opts.blob) return doc.output('blob');
     doc.save(name + '.pdf');
     Toast.ok('PDF downloaded', name + '.pdf');
   }
@@ -834,6 +861,8 @@ const PERM_MODULES = [
     ['vc.salik', 'Salik tags', 'Tags and accounts (import = Salik list)', ['view', 'edit', 'import']],
     ['vc.rates', 'Rental rates', 'Daily / weekly / monthly rates, deposits, km limits', ['view', 'edit']],
     ['vc.workorders', 'Work orders', 'Maintenance work orders (export = print)', ['view', 'add', 'edit', 'delete', 'export']],
+    ['vc.maintenance', 'Maintenance', 'Service status, mileage and schedule (import = Caryaati files, delete = correct a mileage / open a finished order again)', ['view', 'edit', 'import', 'delete', 'export']],
+    ['vc.maint_contact', 'Maintenance: customer contact', 'Customer mobile and e-mail in Maintenance (edit = send WhatsApp / e-mail)', ['view', 'edit']],
     ['vc.import', 'Import & update', 'RTA vehicles file and quick-update CSV', ['import']],
     ['vc.reports', 'Reports', 'Fleet and maintenance reports', ['view', 'export']],
     ['vc.activity', 'Activity', 'History of every change', ['view']],
@@ -876,6 +905,7 @@ function legacyPerms(u) {
       'vc.salik': e ? ['view', 'edit', 'import'] : ['view'], 'vc.rates': e ? ['view', 'edit'] : ['view'], 'vc.workorders': e ? ['view', 'add', 'edit', 'export'] : ['view', 'export'],
       'vc.reports': ['view', 'export'], 'vc.activity': ['view'], 'vc.settings': e ? ['view', 'edit'] : ['view'] });
     if (e) o['vc.import'] = ['import'];
+    o['vc.maintenance'] = e ? ['view', 'edit', 'import', 'export'] : ['view']; if (e) o['vc.maint_contact'] = ['view', 'edit'];   // SQL_081
   }
   // Customers Base (SQL_012): anyone who can work in a module may look up / maintain customers
   // Traffic Fines & Salik (SQL_016): from the Received level
@@ -1208,5 +1238,5 @@ const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen
   } catch (e) { /* the logo stays */ }
 })();
 
-global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, LinkBatch, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, LinkBatch, Service, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

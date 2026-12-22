@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vehicles Center · PRS</title>
   <meta name="theme-color" content="#0ea5e9">
-  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=115">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=116">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://vvkyhhnoezbafqsjdejp.supabase.co" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=115">
-  <link rel="stylesheet" href="vehicles.css?v=115">
+  <link rel="stylesheet" href="../assets/css/core.css?v=116">
+  <link rel="stylesheet" href="vehicles.css?v=116">
   <script>try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
 </head>
 <body>
   <div id="boot" class="boot">
-    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=115" alt="PRS"></div>
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=116" alt="PRS"></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -39,6 +39,7 @@
         <a href="#/salik" data-view="salik"><svg viewBox="0 0 24 24"><use href="#i-tag"/></svg><span>Salik tags</span><em class="badge amber" data-badge="salik"></em></a>
         <a href="#/rates" data-view="rates"><svg viewBox="0 0 24 24"><use href="#i-coins"/></svg><span>Rental rates</span></a>
         <div class="nav-group">Maintenance</div>
+        <a href="#/maintenance" data-view="maintenance"><svg viewBox="0 0 24 24"><use href="#i-gauge"/></svg><span>Maintenance</span><em class="badge rose" data-badge="maintenance"></em></a>
         <a href="#/workorders" data-view="workorders"><svg viewBox="0 0 24 24"><use href="#i-wrench"/></svg><span>Work orders</span><em class="badge amber" data-badge="workorders"></em></a>
         <div class="nav-group">Data</div>
         <a href="#/import" data-view="import"><svg viewBox="0 0 24 24"><use href="#i-upload"/></svg><span>Import &amp; update</span></a>
@@ -85,6 +86,7 @@
         <section class="view" id="view-registrations"></section>
         <section class="view" id="view-salik"></section>
         <section class="view" id="view-rates"></section>
+        <section class="view" id="view-maintenance"></section>
         <section class="view" id="view-workorders"></section>
         <section class="view" id="view-import"></section>
         <section class="view" id="view-reports"></section>
@@ -98,9 +100,11 @@
   <aside class="drawer vc-drawer" id="drawer" aria-hidden="true"></aside>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-  <script src="../assets/js/core.js?v=115" defer></script>
-  <script src="../assets/js/mail-signature.js?v=115" defer></script>
-  <script src="app.js?v=115" defer></script>
-  <script src="../rentals/docs.js?v=115" defer></script>
+  <script src="../assets/js/core.js?v=116" defer></script>
+  <script src="../assets/js/mail-signature.js?v=116" defer></script>
+  <script src="app.js?v=116" defer></script>
+  <script src="../rentals/docs.js?v=116" defer></script>
+  <script src="maintenance.js?v=116" defer></script>
+  <script src="maintenance-view.js?v=116" defer></script>
 </body>
 </html>
