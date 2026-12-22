@@ -149,6 +149,10 @@ const V = {
     const firstYear = first ? +first.slice(0, 4) : v.model_year ? +v.model_year : null;
     const n = firstYear ? renewYear - firstYear : null;
     const brand = brands.find(b => make === b || make.startsWith(b + ' '));
+    // v113: RTA allows a rental car for five years from its purchase date (else the first registration) — then it is de-fleeted
+    const start = U.isoDate(v.purchase_date) || first;
+    if (start) { const end = `${+start.slice(0, 4) + 5}${start.slice(4)}`;
+      if (end <= U.todayISO()) return { k: 'selling', n, first, firstYear, renewYear, sell: end, why: `5 years completed on ${U.fmtDate(end)} (${v.purchase_date ? 'purchased' : 'first registered'} ${U.fmtDate(start)}) — selling cycle, de-fleet as per RTA` }; }
     if (brand) return { k: 'required', n, first, firstYear, renewYear, brand, why: `${brand} — passing at every renewal` };
     if (firstYear == null) return { k: null, n: null, why: 'First registration date unknown' };
     const est = !first;
@@ -211,7 +215,8 @@ const REMARKS = {
 const PASSING = {
   required: { label: 'Passing required', short: 'Required', tone: 'rose' },
   not_required: { label: 'Not required', short: 'Not required', tone: 'slate' },
-  done: { label: 'Passing done', short: 'Done', tone: 'green' }
+  done: { label: 'Passing done', short: 'Done', tone: 'green' },
+  selling: { label: 'Selling cycle', short: 'Selling cycle', tone: 'rose' }   // v113: 5 years from purchase — de-fleet (RTA), automatic only
 };
 /** a quick remark also moves the passing state on (only when it says something new) */
 const REMARK_PASSING = { passing_required: 'required', passing_failed: 'required', passing_completed: 'done' };
@@ -1709,7 +1714,8 @@ const Reg = {
     const k = v.passing, p = PASSING[k], pi = v.pass_info || {};
     const auto = !v.reg_passing && k;
     const tip = U.esc((auto ? 'Automatic: ' : 'Set by hand · automatic would be: ' + (PASSING[v.passing_auto] ? PASSING[v.passing_auto].label : '—') + ' · ') + (pi.why || ''));
-    const inner = p ? `<span class="chip sm t-${p.tone}${auto ? ' plain' : ''}" title="${tip}">${p.short}${auto ? `<em>${pi.brand ? 'yearly' : 'auto'}</em>` : ''}</span>` : `<span class="muted small" title="${tip}">—</span>`;
+    const inner = k === 'selling' ? `<span class="chip sm t-rose vc-sell" title="${tip}">${p.short}</span>`
+      : p ? `<span class="chip sm t-${p.tone}${auto ? ' plain' : ''}" title="${tip}">${p.short}${auto ? `<em>${pi.brand ? 'yearly' : 'auto'}</em>` : ''}</span>` : `<span class="muted small" title="${tip}">—</span>`;
     return btn && Reg.canEdit() ? `<button type="button" class="rg-cellbtn" data-pass="${v.id}" title="${tip}">${inner}${icon('chevron')}</button>` : inner;
   },
   remarkChip(v, btn) {
@@ -1863,15 +1869,21 @@ const RegRent = {
   /** due for renewal: expired, or expiring within 40 days (the vehicle's own expiry; the file's when the car is unknown) */
   due(v, r) { const d = v && v.reg_expiry_date ? v.reg_expiry_date : r && r.reg_expiry; if (!d) return false; return (new Date(U.isoDate(d) + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5 <= this.DAYS; },
   text(v) { const r = this.of(v); return !r ? '' : this.rented(r) ? `CNo${r.contract_no || ''} ${r.customer || ''}`.trim() : (r.status || ''); },
+  KIND: { notice: 'Notice', reminder: 'Reminder', final: 'Final reminder' },
+  /** what to send next: the first notice, then reminders; the third and later is the final reminder */
+  nextKind(r) { const n = (r.notices || []).length; return n === 0 ? 'notice' : n === 1 ? 'reminder' : 'final'; },
+  agoDays(at) { return at ? Math.floor((Date.now() - new Date(at)) / 864e5) : null; },
   cell(v) {
     if (!this.loaded) return '<span class="skeleton" style="display:inline-block;width:120px;height:12px"></span>';
     const r = this.of(v);
     if (!r) return this.renewed(v) ? `<span class="muted small" title="${U.esc(`Caryaati still shows the registration expiring ${U.fmtDate(this.raw(v).reg_expiry) || '—'}; PRS has it renewed to ${U.fmtDate(v.reg_expiry_date) || '—'} — ignored`)}">Renewed in PRS</span>`
       : `<span class="muted small" title="${this.file ? (this.due(v, null) ? 'Not in the last rentals file' : 'Not due within ' + this.DAYS + ' days') : 'Upload the Caryaati rentals file'}">—</span>`;
     if (!this.rented(r)) return `<span class="chip sm t-${this.tone(r.status)} rr-st">${U.esc(r.status || '—')}</span>`;
-    const last = (r.notices || [])[0], due = this.due(v, r);
+    const hist = r.notices || [], last = hist[0], d = last ? this.agoDays(last.at) : null, follow = last && d >= 2;
+    const tip = last ? `${this.KIND[last.kind] || 'Notice'} sent ${U.fmtTS(last.at)} by ${last.by || ''} (${last.via === 'email' ? 'e-mail' : 'WhatsApp'}) · ${hist.length} message${hist.length === 1 ? '' : 's'} · click to send ${this.KIND[this.nextKind(r)].toLowerCase()}` : 'Tell the customer about the registration renewal';
+    const label = !last ? 'Notify' : follow ? 'Remind' : `${last.kind === 'notice' || !last.kind ? 'Sent' : last.kind === 'final' ? 'Final sent' : 'Reminded'}${hist.length > 1 ? ' ×' + hist.length : ''}`;
     return `<div class="rr-cell"><span class="rr-who" title="${U.esc(`Caryaati contract ${r.contract_no || '—'} · ${r.customer || ''}`)}"><b>CNo${U.esc(r.contract_no || '—')}</b> ${U.esc(r.customer || '')}</span>
-      ${due ? `<button type="button" class="rr-notify ${last ? 'done' : ''}" data-rrn="${v.id}" title="${last ? U.esc(`Told ${U.fmtTS(last.at)} by ${last.by} (${last.via === 'email' ? 'e-mail' : 'WhatsApp'}) — click to send again`) : 'Tell the customer: registration renewal'}">${icon(last ? 'check' : 'bell')}${last ? (last.via === 'email' ? 'E-mailed' : 'WhatsApp sent') : 'Notify'}</button>` : ''}</div>`;
+      <button type="button" class="rr-nb ${!last ? 'new' : follow ? 'due' : 'ok'}" data-rrn="${v.id}" title="${U.esc(tip)}">${icon(!last ? 'bell' : follow ? 'clock' : 'check')}<span>${label}</span></button></div>`;
   },
   /** read the Caryaati rentals Excel: S.no., Vehicle, V.Status, Contract no, Customer, Mobile, Email, Registration Expiry Date */
   async read(file) {
@@ -1917,28 +1929,40 @@ const RegRent = {
   },
   /* ----- the renewal notice ----- */
   info(v, r) {
-    const cu = r.cust || {}, name = cu.name || r.customer || '';
+    const cu = r.cust || {}, name = r.customer || cu.name || '';
     const plate = `${v.plate_code ? v.plate_code + '.' : ''}${v.plate_no || ''}` || r.plate;
     const make = `${(v.make || '').toUpperCase()} ${(v.model || '').toUpperCase()}`.trim() || r.vehicle;
     const exp = v.reg_expiry_date || r.reg_expiry;
     const d = exp ? new Date(U.isoDate(exp) + 'T00:00:00') : null;
+    // v113: the contact of the last uploaded rentals file comes first (it is the newest); the Customers Base fills gaps
+    const fileWa = String(r.mobile || '').replace(/\D/g, ''), fileMail = /@/.test(r.email || '') ? r.email.trim() : '';
     return { name, first: String(name).toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase()).split(' ').slice(0, 2).join(' '), plate, make, year: v.model_year || '',
-      due: d ? `${U.pad(d.getDate())}/${MONTHS_LONG[d.getMonth()].slice(0, 3)}/${d.getFullYear()}` : '—',
-      email: cu.email || r.email || '', wa: String(cu.whatsapp || cu.mobile || r.mobile || '').replace(/\D/g, ''), ref: `CNo${r.contract_no || ''} ${String(name).toUpperCase()}`.trim(), exp };
+      due: d ? `${U.pad(d.getDate())}/${MONTHS_LONG[d.getMonth()].slice(0, 3)}/${d.getFullYear()}` : '—', expired: d ? d < new Date(new Date().toDateString()) : false,
+      days: d ? Math.round((d - new Date(new Date().toDateString())) / 864e5) : null,
+      email: fileMail || cu.email || '', wa: fileWa.length >= 9 ? fileWa : String(cu.whatsapp || cu.mobile || '').replace(/\D/g, ''),
+      waFrom: fileWa.length >= 9 ? 'rentals file' : 'Customers Base', mailFrom: fileMail ? 'rentals file' : 'Customers Base',
+      ref: `CNo${r.contract_no || ''} ${String(name).toUpperCase()}`.trim(), exp };
   },
-  waText(v, r) {
-    const i = this.info(v, r), sg = global.PCRMailSig && global.PCRMailSig.cached && global.PCRMailSig.cached();
-    return ['*Greetings from Premium Car Rentals*', '',
-      `Dear ${i.first || 'Customer'}, your vehicle *${i.make} ${i.plate}* is due for its RTA registration renewal. Please let us know a convenient date and time so we can exchange the car for you.`, '',
+  /** the message for each step: notice, reminder, final reminder */
+  words(i, kind) {
+    const when = i.expired ? `expired on *${i.due}*` : `is due for renewal on *${i.due}*`;
+    if (kind === 'reminder') return { head: 'Reminder from Premium Car Rentals', title: 'Reminder: registration renewal', subj: 'Reminder: RTA registration renewal',
+      lines: [`This is a kind reminder that the RTA registration of your vehicle *${i.make} ${i.plate}* ${when}.`, 'We have not received your preferred date and time yet. Kindly let us know when we can exchange the car for you.'] };
+    if (kind === 'final') return { head: 'Final reminder from Premium Car Rentals', title: 'Final reminder: registration renewal', subj: 'Final reminder: RTA registration renewal',
+      lines: [`The RTA registration of your vehicle *${i.make} ${i.plate}* ${when}. A vehicle must not be driven without a valid registration.`, 'Please contact us *today* to arrange the exchange of the car.'] };
+    return { head: 'Greetings from Premium Car Rentals', title: 'Your vehicle is due for registration renewal', subj: 'RTA registration renewal',
+      lines: [`The RTA registration of your vehicle *${i.make} ${i.plate}* ${when}. To renew it we need to exchange the car for a short time — you will get another car in the meantime.`, 'Kindly let us know the *date and time* that suit you, and where you would like the exchange to take place.'] };
+  },
+  waText(v, r, kind = 'notice') {
+    const i = this.info(v, r), w = this.words(i, kind), sg = global.PCRMailSig && global.PCRMailSig.cached && global.PCRMailSig.cached();
+    return [`*${w.head}*`, '', `Dear ${i.first || 'Customer'},`, ...w.lines, '',
       `✦ Ref: ${i.ref}`, `✦ Vehicle: ${i.make} ${i.year} ${i.plate}`.replace(/\s+/g, ' '), `✦ Reg. due: ${i.due}`, '',
       'Thank you.', (sg && sg.full_name ? `${sg.full_name} – ` : '') + 'Premium Car Rentals'].join('\n');
   },
-  mail(v, r) {
-    const i = this.info(v, r), Sig = global.PCRMailSig, D = global.RaDocs;
-    return { subject: `RTA registration renewal – ${i.make} ${i.plate} (CNo${r.contract_no || ''})`,
-      html: D.mailCard({ first: i.first, title: 'Your vehicle is due for registration renewal', chip: `${i.make} ${i.plate}`,
-        intro: [`The RTA registration of the vehicle you are driving is due for renewal on *${i.due}*. To renew it we need to exchange the car for a short time — you will get another car in the meantime.`,
-          'Kindly let us know the *date and time* that suit you, and where you would like the exchange to take place.'],
+  mail(v, r, kind = 'notice') {
+    const i = this.info(v, r), w = this.words(i, kind), Sig = global.PCRMailSig, D = global.RaDocs;
+    return { subject: `${w.subj} – ${i.make} ${i.plate} (CNo${r.contract_no || ''})`,
+      html: D.mailCard({ first: i.first, title: w.title, chip: `${i.make} ${i.plate}`, intro: w.lines,
         cards: [{ title: 'Details', rows: [['Reference', i.ref], ['Vehicle', `${i.make} ${i.year} ${i.plate}`.replace(/\s+/g, ' ')], ['Registration due', i.due, 'color:#D7141A;font-weight:600;']] }],
         paras: ['You can simply reply to this e-mail, or call / WhatsApp us on +971 4 360 9991.'], sign: Sig && Sig.sign ? Sig.sign() : null }) };
   },
@@ -1952,36 +1976,49 @@ const RegRent = {
   notifyPop(anchor, v) {
     const r = this.of(v); if (!r) return;
     const i = this.info(v, r), hist = r.notices || [];
-    Pop.open(anchor, `<div class="pop-h">Registration renewal · ${U.esc(i.make)} ${U.esc(i.plate)}</div>
-      <div class="rr-pop"><div><b>${U.esc(i.ref)}</b><small>Registration due ${U.esc(i.due)}${r.cust ? ' · contact from the Customers Base' : ' · contact from the rentals file'}</small></div>
-        <div class="rr-pbtns"><button type="button" class="btn btn-sm btn-wa" data-rrv="whatsapp" ${i.wa.length >= 9 ? '' : 'disabled title="No mobile / WhatsApp number"'}>${icon('whatsapp')}WhatsApp${i.wa ? `<small>+${U.esc(i.wa)}</small>` : ''}</button>
-          <button type="button" class="btn btn-sm" data-rrv="email" ${/@/.test(i.email) ? '' : 'disabled title="No e-mail address"'}>${icon('mail')}E-mail${i.email ? `<small>${U.esc(i.email)}</small>` : ''}</button></div>
-        ${hist.length ? `<div class="rr-hist">${hist.slice(0, 4).map(h => `<span>${icon(h.via === 'email' ? 'mail' : 'whatsapp')}${U.esc(U.fmtTS(h.at))} · ${U.esc(h.by || '')}</span>`).join('')}</div>` : ''}</div>`, el => {
-      el.querySelectorAll('[data-rrv]').forEach(b => b.addEventListener('click', async () => { Pop.close(); await this.send(v, r, b.dataset.rrv); }));
+    let kind = this.nextKind(r);
+    const html = () => `<div class="pop-h">Registration renewal · ${U.esc(i.make)} ${U.esc(i.plate)}</div>
+      <div class="rr-pop">
+        <div class="rr-ph"><b>${U.esc(i.ref)}</b><span class="chip sm ${i.expired ? 't-rose' : 't-amber'}">${i.expired ? 'Expired' : 'Due'} ${U.esc(i.due)}${i.days != null && !i.expired ? ` · ${i.days}d` : ''}</span></div>
+        <div class="rr-seg" role="tablist">${Object.entries(this.KIND).map(([k, l]) => `<button type="button" data-rrk="${k}" class="${k === kind ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="rr-acts">
+          <button type="button" class="rr-act wa" data-rrv="whatsapp" ${i.wa.length >= 9 ? '' : 'disabled'}>${icon('whatsapp')}<span><b>WhatsApp</b><small>${i.wa ? '+' + U.esc(i.wa) + ' · ' + i.waFrom : 'No mobile number'}</small></span>${icon('send')}</button>
+          <button type="button" class="rr-act ml" data-rrv="email" ${/@/.test(i.email) ? '' : 'disabled'}>${icon('mail')}<span><b>E-mail</b><small>${i.email ? U.esc(i.email) + ' · ' + i.mailFrom : 'No e-mail address'}</small></span>${icon('send')}</button>
+        </div>
+        ${hist.length ? `<div class="rr-hist"><div class="rr-hh">Sent (${hist.length})</div>${hist.slice(0, 5).map(h => `<span>${icon(h.via === 'email' ? 'mail' : 'whatsapp')}<b>${this.KIND[h.kind] || 'Notice'}</b><em>${U.esc(U.fmtTS(h.at))} · ${U.esc(h.by || '')}</em></span>`).join('')}</div>` : ''}
+      </div>`;
+    Pop.open(anchor, html(), el => {
+      el.classList.add('rr-popw');
+      el.addEventListener('click', async e => {
+        const k = e.target.closest('[data-rrk]'); if (k) { kind = k.dataset.rrk; el.querySelectorAll('[data-rrk]').forEach(b => b.classList.toggle('on', b === k)); return; }
+        const b = e.target.closest('[data-rrv]'); if (b && !b.disabled) { Pop.close(); await this.send(v, r, b.dataset.rrv, kind); }
+      });
     });
   },
-  async send(v, r, via) {
+  async send(v, r, via, kind = 'notice') {
     const i = this.info(v, r);
-    if (via === 'whatsapp') window.open(`https://wa.me/${i.wa}?text=${encodeURIComponent(this.waText(v, r))}`, '_blank', 'noopener');
+    if (via === 'whatsapp') window.open(`https://wa.me/${i.wa}?text=${encodeURIComponent(this.waText(v, r, kind))}`, '_blank', 'noopener');
     else {
       try {
         if (global.PCRMailSig) await global.PCRMailSig.get();
-        const m = this.mail(v, r);
+        const m = this.mail(v, r, kind);
         const eml = global.RaDocs.eml({ to: i.email, subject: m.subject, html: m.html }, await this.logo(), []);
-        const opened = await this.openEml(`Registration renewal ${i.plate} CNo${r.contract_no || ''}`, eml);
+        const opened = await this.openEml(`${this.KIND[kind]} registration renewal ${i.plate} CNo${r.contract_no || ''}`, eml);
         Toast.ok(opened ? 'The e-mail is open in Outlook — check it and press Send.' : 'The e-mail was downloaded (.eml) — open it to send from Outlook.');
       } catch (e) { return Toast.err('The e-mail could not be prepared', e.message); }
     }
-    try { await API.call('vc_reg_notice_log', { p_items: [{ vehicle_id: v.id, plate: r.plate, contract_no: r.contract_no, customer: i.name, via, to: via === 'email' ? i.email : '+' + i.wa, reg_expiry: i.exp ? U.isoDate(i.exp) : '' }] }); } catch (e) { Toast.warn('Sent, but not logged', e.message); }
-    r.notices = [{ via, at: new Date().toISOString(), by: State.user && State.user.username || '' }, ...(r.notices || [])];
+    try { await API.call('vc_reg_notice_log', { p_items: [{ vehicle_id: v.id, plate: r.plate, contract_no: r.contract_no, customer: i.name, via, kind, to: via === 'email' ? i.email : '+' + i.wa, reg_expiry: i.exp ? U.isoDate(i.exp) : '' }] }); } catch (e) { Toast.warn('Sent, but not logged', e.message); }
+    r.notices = [{ via, kind, at: new Date().toISOString(), by: State.user && State.user.username || '' }, ...(r.notices || [])];
     if (Views.registrations.el) State.tables.reg.render();
   }
 };
 
 /* insurance update e-mail: chosen cars → table + their registration cards attached */
 const Ins = {
-  KEY: 'vc_ins_mail',
-  defaults() { let d = {}; try { d = JSON.parse(localStorage.getItem(this.KEY) || '{}'); } catch (e) { d = {}; } return { to: d.to || '', cc: d.cc != null ? d.cc : 'mo@pcr.ae; accounts@pcr.ae' }; },
+  KEY: 'vc_ins_mail2',   // v113: new defaults (BMS); a change made in the e-mail is remembered on this PC
+  TO: "'BMS Motor Fleet' <motorfleet@bmsmasaood.com>",
+  CC: "'Alisha Pancha' <alisha.pancha@bmsmasaood.com>; 'Mahesh Chittral' <mahesh.chittral@bmsmasaood.com>; 'Motor Department' <motordxb@bmsmasaood.com>; 'Jaxil Dsilva' <jaxil.dsilva@bmsmasaood.com>; 'BMS Motor Fleet' <motorfleet@bmsmasaood.com>",
+  defaults() { let d = {}; try { d = JSON.parse(localStorage.getItem(this.KEY) || '{}'); } catch (e) { d = {}; } return { to: d.to || this.TO, cc: d.cc != null ? d.cc : this.CC }; },
   subject() { const d = new Date(); return `Insurance Update for Registration Renewals ${MONTHS_LONG[d.getMonth()].slice(0, 3)} ${d.getDate()}, ${d.getFullYear()}`; },
   d8: x => { if (!x) return '—'; const d = new Date(U.isoDate(x) + 'T00:00:00'); return `${U.pad(d.getDate())}/${U.pad(d.getMonth() + 1)}/${d.getFullYear()}`; },
   plate: v => `${v.plate_code ? v.plate_code + '.' : ''}${v.plate_no || ''}`,
@@ -1993,8 +2030,8 @@ const Ins = {
     Modal.open({
       title: 'Insurance update e-mail', sub: `${U.plural(list.length, 'vehicle')} · the registration card of each car is attached`, size: 'wide',
       body: `<div class="ins-form">
-          <label class="field"><span>To</span><input class="input" id="insTo" value="${U.esc(d.to)}" placeholder="insurance company e-mail (e.g. BMS Motor Fleet)"></label>
-          <label class="field"><span>CC <small>separate with ;</small></span><input class="input" id="insCc" value="${U.esc(d.cc)}"></label>
+          <label class="field wide"><span>To</span><input class="input" id="insTo" value="${U.esc(d.to)}" placeholder="insurance company e-mail"></label>
+          <label class="field wide"><span>CC <small>separate with ;</small></span><textarea class="input" id="insCc" rows="2">${U.esc(d.cc)}</textarea></label>
           <label class="field wide"><span>Subject</span><input class="input" id="insSub" value="${U.esc(this.subject())}"></label></div>
         <div class="ins-list"><table class="ins-t"><thead><tr><th>Plate</th><th>Model</th><th>Reg</th><th>Expiry</th><th>Year</th><th>Chassis</th><th>Card</th></tr></thead><tbody>
           ${list.map(v => `<tr><td><b>${U.esc(this.plate(v))}</b></td><td>${U.esc(`${v.make || ''} ${v.model || ''}`.toUpperCase().trim())}</td><td>${this.d8(v.reg_issue_date)}</td><td>${this.d8(v.reg_expiry_date)}</td><td>${U.esc(v.model_year || '')}</td><td class="mono small">${U.esc(v.chassis_no || '')}</td>
@@ -2025,7 +2062,8 @@ const Ins = {
       table: { head: ['Plate', 'Model', 'Reg', 'Expiry', 'Year', 'Chassis'], mono: [5], rows: list.map(v => [this.plate(v), `${v.make || ''} ${v.model || ''}`.toUpperCase().trim(), this.d8(v.reg_issue_date), this.d8(v.reg_expiry_date), String(v.model_year || ''), v.chassis_no || '']) },
       after: ['Please let us know if you need anything else or have question.'],
       sign: { name: (p && p.full_name) || 'Premium Car Rentals', lines: [p && p.title, p && p.phone ? 'Mobile: ' + p.phone : '', 'Office: ' + D.CO.phone, p && p.email ? 'Email: ' + p.email : '', 'Website: ' + D.CO.web] } });
-    const split = s => s.split(/[;,]+/).map(x => x.trim()).filter(Boolean);
+    // addresses are separated by ";" ('Name' <a@b> → "Name" <a@b>, as Outlook writes it)
+    const split = s => s.split(/[;\n]+/).map(x => x.trim().replace(/^'([^']*)'\s*</, '"$1" <')).filter(Boolean);
     const eml = D.eml({ to: split(to).join(', '), cc: split(cc), subject, html }, await RegRent.logo(), files);
     const opened = await RegRent.openEml(subject, eml);
     Toast.ok(opened ? 'The e-mail is open in Outlook — check it and press Send.' : 'The e-mail was downloaded (.eml) — open it to send from Outlook.', `${U.plural(files.length, 'registration card')} attached`);
@@ -2058,7 +2096,7 @@ Views.registrations = {
         { key: 'rr', label: 'Rented to / status', get: v => RegRent.text(v), html: v => RegRent.cell(v), sortGet: v => { const r = RegRent.of(v); return r ? (RegRent.rented(r) ? '0' : '1' + (r.status || '')) + (r.customer || '') : '9'; }, xlabel: 'Caryaati: contract & customer / status' },
         FleetCols.reg,
         { key: 'reg_days', label: 'Days left', align: 'right', numeric: true, html: v => v.reg_days == null ? '—' : `<b style="color:${v.reg_days < 0 ? 'var(--rose)' : v.reg_days <= gen().reg_alert_days ? 'var(--amber)' : 'inherit'}">${v.reg_days}</b>` },
-        { key: 'passing', label: 'Passing', get: v => v.passing ? PASSING[v.passing].label + (v.reg_passing ? '' : ' (auto)') : '', html: v => Reg.passChip(v, true), sortGet: v => ({ required: 0, done: 2, not_required: 3 })[v.passing] ?? 4 },
+        { key: 'passing', label: 'Passing', get: v => v.passing ? PASSING[v.passing].label + (v.reg_passing ? '' : ' (auto)') : '', html: v => Reg.passChip(v, true), sortGet: v => ({ selling: -1, required: 0, done: 2, not_required: 3 })[v.passing] ?? 4 },
         { key: 'reg_remark', label: 'Remarks', get: v => [REMARKS[v.reg_remark_tag] && REMARKS[v.reg_remark_tag].label, v.reg_remark].filter(Boolean).join(' — '), html: v => Reg.remarkChip(v, true), sortGet: v => (v.reg_remark_tag ? Object.keys(REMARKS).indexOf(v.reg_remark_tag) : 9) + (v.reg_remark || '') },
         { key: 'card', label: 'Card', get: v => v.card ? 'Yes · exp ' + (U.fmtDate(v.card.expiry_date) || '') : 'No', html: v => Reg.cardCell(v), sortGet: v => v.card ? v.card.expiry_date || '1' : '' },
         { key: 'insurance_company', label: 'Insurance', html: v => `<span class="rg-ins" title="${U.esc(v.insurance_company || '')}">${U.esc(v.insurance_company || '—')}</span>${v.insurance_expiry ? `<span class="cell-sub">to ${U.fmtDate(v.insurance_expiry)}</span>` : ''}` },
@@ -2086,6 +2124,7 @@ Views.registrations = {
       ['due', `Due ≤ ${gen().reg_alert_days} days`, act.filter(v => v.reg_state === 'due').length, 'amber'], ['ok', 'Valid', act.filter(v => v.reg_state === 'ok').length, 'green'],
       ['none', 'No date', act.filter(v => v.reg_state === 'none').length, 'slate'],
       ['passing', 'Passing required', act.filter(v => attn(v) && v.passing === 'required').length, 'orange'],
+      ['selling', 'Selling cycle', act.filter(v => v.passing === 'selling').length, 'rose'],
       ['notify', `Rented · due ≤ ${RegRent.DAYS} days`, act.filter(v => RegRent.rented(RegRent.of(v)) && RegRent.due(v, RegRent.of(v))).length, 'blue'],
       ['remarks', 'With remarks', act.filter(v => v.reg_remark_tag || v.reg_remark).length, 'violet'],
       ['nocard', 'No card', act.filter(v => !v.card).length, 'slate'],
@@ -2118,6 +2157,7 @@ Views.registrations = {
       if (c === 'attention') rows = act.filter(attn);
       else if (['expired', 'due', 'ok', 'none'].includes(c)) rows = act.filter(v => v.reg_state === c);
       else if (c === 'passing') rows = act.filter(v => attn(v) && v.passing === 'required');
+      else if (c === 'selling') rows = act.filter(v => v.passing === 'selling');
       else if (c === 'notify') rows = act.filter(v => RegRent.rented(RegRent.of(v)) && RegRent.due(v, RegRent.of(v)));
       else if (c === 'remarks') rows = act.filter(v => v.reg_remark_tag || v.reg_remark);
       else if (c === 'nocard') rows = act.filter(v => !v.card);
