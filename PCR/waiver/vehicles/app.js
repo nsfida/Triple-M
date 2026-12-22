@@ -1838,10 +1838,198 @@ Views.summary = {
   }
 };
 
+/* ---------- v111: who has each car now (Caryaati rentals file) · renewal notices · insurance update e-mail ---------- */
+const RR_TONE = [[/^rented/i, 'blue'], [/^available/i, 'green'], [/maint/i, 'amber'], [/out of order/i, 'rose'], [/on ?hold|reserv/i, 'violet'], [/stolen/i, 'rose'], [/accident|repair/i, 'orange']];
+const RegRent = {
+  DAYS: 40, rows: [], byVeh: new Map(), byPlate: new Map(), file: null, loaded: false, p: null, missingSql: false,
+  async load(force) {
+    if (this.loaded && !force) return;
+    if (this.p && !force) return this.p;
+    this.p = API.call('vc_reg_rentals_get').then(r => {
+      this.rows = r.rows || []; this.file = r.file && r.file.rows ? r.file : null; this.missingSql = false;
+      this.byVeh = new Map(); this.byPlate = new Map();
+      this.rows.forEach(x => { if (x.vehicle_id) this.byVeh.set(x.vehicle_id, x); this.byPlate.set(String(x.plate || '').toUpperCase(), x); });
+    }).catch(e => { this.rows = []; this.missingSql = /vc_reg_rentals_get|schema cache|does not exist/i.test(e.message || ''); if (!this.missingSql) Toast.err('Rentals file could not be loaded', e.message); })
+      .finally(() => { this.loaded = true; this.p = null; });
+    return this.p;
+  },
+  of(v) { return this.byVeh.get(v.id) || this.byPlate.get(((v.plate_code || '') + (v.plate_no || '')).toUpperCase()) || null; },
+  rented: r => !!r && /^rented/i.test(r.status || '') && !!(r.customer || r.contract_no),
+  tone(st) { const t = RR_TONE.find(([re]) => re.test(st || '')); return t ? t[1] : 'slate'; },
+  /** due for renewal: expired, or expiring within 40 days (the vehicle's own expiry; the file's when the car is unknown) */
+  due(v, r) { const d = v && v.reg_expiry_date ? v.reg_expiry_date : r && r.reg_expiry; if (!d) return false; return (new Date(U.isoDate(d) + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5 <= this.DAYS; },
+  text(v) { const r = this.of(v); return !r ? '' : this.rented(r) ? `CNo${r.contract_no || ''} ${r.customer || ''}`.trim() : (r.status || ''); },
+  cell(v) {
+    if (!this.loaded) return '<span class="skeleton" style="display:inline-block;width:120px;height:12px"></span>';
+    const r = this.of(v);
+    if (!r) return `<span class="muted small" title="${this.file ? 'Not in the last rentals file' : 'Upload the Caryaati rentals file'}">—</span>`;
+    if (!this.rented(r)) return `<span class="chip sm t-${this.tone(r.status)} rr-st">${U.esc(r.status || '—')}</span>`;
+    const last = (r.notices || [])[0], due = this.due(v, r);
+    return `<div class="rr-cell"><span class="rr-who" title="${U.esc(`Caryaati contract ${r.contract_no || '—'} · ${r.customer || ''}`)}"><b>CNo${U.esc(r.contract_no || '—')}</b> ${U.esc(r.customer || '')}</span>
+      ${due ? `<button type="button" class="rr-notify ${last ? 'done' : ''}" data-rrn="${v.id}" title="${last ? U.esc(`Told ${U.fmtTS(last.at)} by ${last.by} (${last.via === 'email' ? 'e-mail' : 'WhatsApp'}) — click to send again`) : 'Tell the customer: registration renewal'}">${icon(last ? 'check' : 'bell')}${last ? (last.via === 'email' ? 'E-mailed' : 'WhatsApp sent') : 'Notify'}</button>` : ''}</div>`;
+  },
+  /** read the Caryaati rentals Excel: S.no., Vehicle, V.Status, Contract no, Customer, Mobile, Email, Registration Expiry Date */
+  async read(file) {
+    await Libs.load('xlsx');
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    const norm = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+    const hi = aoa.findIndex(r => r.some(c => norm(c) === 'vehicle') && r.some(c => /vstatus|status/.test(norm(c))));
+    if (hi < 0) throw new Error('This is not the Caryaati rentals file (no “Vehicle” and “V.Status” columns).');
+    const H = aoa[hi].map(norm), col = (...k) => H.findIndex(h => k.includes(h));
+    const c = { veh: col('vehicle'), st: col('vstatus', 'status'), cn: col('contractno', 'contract'), cu: col('customer', 'customername'), mo: col('mobile', 'mobileno'), em: col('email'), ex: col('registrationexpirydate', 'registrationexpiry', 'regexpiry', 'expirydate') };
+    const clean = x => String(x == null ? '' : x).replace(/\u00a0/g, ' ').trim();
+    const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    const date = x => {
+      if (x instanceof Date && !isNaN(x)) return `${x.getFullYear()}-${U.pad(x.getMonth() + 1)}-${U.pad(x.getDate())}`;
+      const s = clean(x); let m = /^(\d{1,2})[-/ ]([A-Za-z]{3})[A-Za-z]*[-/ ](\d{4})$/.exec(s);
+      if (m && MON[m[2].toLowerCase()]) return `${m[3]}-${U.pad(MON[m[2].toLowerCase()])}-${U.pad(+m[1])}`;
+      m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s); if (m) return `${m[3]}-${U.pad(+m[2])}-${U.pad(+m[1])}`;
+      m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); return m ? m[0] : null;
+    };
+    const rows = [];
+    aoa.slice(hi + 1).forEach((r, i) => {
+      const veh = clean(r[c.veh]); if (!veh) return;
+      const pm = /\b([A-Za-z]{0,3})[ .-]?(\d{1,6})$/.exec(veh);
+      rows.push({ row: i + 1, vehicle: veh, plate: pm ? (pm[1] + pm[2]).toUpperCase() : '', status: clean(r[c.st]), contract: c.cn >= 0 ? clean(r[c.cn]) : '', customer: c.cu >= 0 ? clean(r[c.cu]) : '',
+        mobile: c.mo >= 0 ? clean(r[c.mo]) : '', email: c.em >= 0 ? clean(r[c.em]) : '', expiry: c.ex >= 0 ? date(r[c.ex]) : null });
+    });
+    if (!rows.length) throw new Error('No cars found in the file.');
+    return rows;
+  },
+  async upload(file) {
+    try {
+      Toast.show('Reading the rentals file…');
+      const rows = await this.read(file);
+      const r = await API.call('vc_reg_rentals_save', { p_rows: rows, p_file: file.name });
+      await this.load(true);
+      Toast.ok(`Rentals file loaded · ${U.int(r.rows)} cars`, r.unmatched ? `${r.unmatched} car(s) are not in the fleet register (plate not found).` : 'It replaces the previous file.');
+      if (Views.registrations.el && State.tables.reg) Views.registrations.update(Views.registrations.el);
+    } catch (e) { Toast.err('Rentals file not loaded', /vc_reg_rentals|schema cache/i.test(e.message) ? 'Run migrations/SQL_077.sql in Supabase first.' : e.message); }
+  },
+  /* ----- the renewal notice ----- */
+  info(v, r) {
+    const cu = r.cust || {}, name = cu.name || r.customer || '';
+    const plate = `${v.plate_code ? v.plate_code + '.' : ''}${v.plate_no || ''}` || r.plate;
+    const make = `${(v.make || '').toUpperCase()} ${(v.model || '').toUpperCase()}`.trim() || r.vehicle;
+    const exp = v.reg_expiry_date || r.reg_expiry;
+    const d = exp ? new Date(U.isoDate(exp) + 'T00:00:00') : null;
+    return { name, first: String(name).toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase()).split(' ').slice(0, 2).join(' '), plate, make, year: v.model_year || '',
+      due: d ? `${U.pad(d.getDate())}/${MONTHS_LONG[d.getMonth()].slice(0, 3)}/${d.getFullYear()}` : '—',
+      email: cu.email || r.email || '', wa: String(cu.whatsapp || cu.mobile || r.mobile || '').replace(/\D/g, ''), ref: `CNo${r.contract_no || ''} ${String(name).toUpperCase()}`.trim(), exp };
+  },
+  waText(v, r) {
+    const i = this.info(v, r), sg = global.PCRMailSig && global.PCRMailSig.cached && global.PCRMailSig.cached();
+    return ['*Greetings from Premium Car Rentals*', '',
+      `Dear ${i.first || 'Customer'}, your vehicle *${i.make} ${i.plate}* is due for its RTA registration renewal. Please let us know a convenient date and time so we can exchange the car for you.`, '',
+      `✦ Ref: ${i.ref}`, `✦ Vehicle: ${i.make} ${i.year} ${i.plate}`.replace(/\s+/g, ' '), `✦ Reg. due: ${i.due}`, '',
+      'Thank you.', (sg && sg.full_name ? `${sg.full_name} – ` : '') + 'Premium Car Rentals'].join('\n');
+  },
+  mail(v, r) {
+    const i = this.info(v, r), Sig = global.PCRMailSig, D = global.RaDocs;
+    return { subject: `RTA registration renewal – ${i.make} ${i.plate} (CNo${r.contract_no || ''})`,
+      html: D.mailCard({ first: i.first, title: 'Your vehicle is due for registration renewal', chip: `${i.make} ${i.plate}`,
+        intro: [`The RTA registration of the vehicle you are driving is due for renewal on *${i.due}*. To renew it we need to exchange the car for a short time — you will get another car in the meantime.`,
+          'Kindly let us know the *date and time* that suit you, and where you would like the exchange to take place.'],
+        cards: [{ title: 'Details', rows: [['Reference', i.ref], ['Vehicle', `${i.make} ${i.year} ${i.plate}`.replace(/\s+/g, ' ')], ['Registration due', i.due, 'color:#D7141A;font-weight:600;']] }],
+        paras: ['You can simply reply to this e-mail, or call / WhatsApp us on +971 4 360 9991.'], sign: Sig && Sig.sign ? Sig.sign() : null }) };
+  },
+  async logo() { if (this._logo) return this._logo; try { const b = new Uint8Array(await (await fetch(global.PCR.Brand.pcr)).arrayBuffer()); this._logo = [{ cid: 'pcrlogo', mime: 'image/png', name: 'pcr_logo.png', b64: Cards.bytesToB64(b) }]; } catch (e) { this._logo = []; } return this._logo; },
+  async openEml(name, eml) {
+    const n = String(name).replace(/[\\/:*?"<>|]/g, '_').slice(0, 100) + '.eml', blob = new Blob([eml], { type: 'message/rfc822' });
+    let opened = false; try { const r = await fetch('http://127.0.0.1:8765/open?name=' + encodeURIComponent(n), { method: 'POST', body: blob }); opened = r.ok; } catch (e) { opened = false; }
+    if (!opened) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = n; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    return opened;
+  },
+  notifyPop(anchor, v) {
+    const r = this.of(v); if (!r) return;
+    const i = this.info(v, r), hist = r.notices || [];
+    Pop.open(anchor, `<div class="pop-h">Registration renewal · ${U.esc(i.make)} ${U.esc(i.plate)}</div>
+      <div class="rr-pop"><div><b>${U.esc(i.ref)}</b><small>Registration due ${U.esc(i.due)}${r.cust ? ' · contact from the Customers Base' : ' · contact from the rentals file'}</small></div>
+        <div class="rr-pbtns"><button type="button" class="btn btn-sm btn-wa" data-rrv="whatsapp" ${i.wa.length >= 9 ? '' : 'disabled title="No mobile / WhatsApp number"'}>${icon('whatsapp')}WhatsApp${i.wa ? `<small>+${U.esc(i.wa)}</small>` : ''}</button>
+          <button type="button" class="btn btn-sm" data-rrv="email" ${/@/.test(i.email) ? '' : 'disabled title="No e-mail address"'}>${icon('mail')}E-mail${i.email ? `<small>${U.esc(i.email)}</small>` : ''}</button></div>
+        ${hist.length ? `<div class="rr-hist">${hist.slice(0, 4).map(h => `<span>${icon(h.via === 'email' ? 'mail' : 'whatsapp')}${U.esc(U.fmtTS(h.at))} · ${U.esc(h.by || '')}</span>`).join('')}</div>` : ''}</div>`, el => {
+      el.querySelectorAll('[data-rrv]').forEach(b => b.addEventListener('click', async () => { Pop.close(); await this.send(v, r, b.dataset.rrv); }));
+    });
+  },
+  async send(v, r, via) {
+    const i = this.info(v, r);
+    if (via === 'whatsapp') window.open(`https://wa.me/${i.wa}?text=${encodeURIComponent(this.waText(v, r))}`, '_blank', 'noopener');
+    else {
+      try {
+        if (global.PCRMailSig) await global.PCRMailSig.get();
+        const m = this.mail(v, r);
+        const eml = global.RaDocs.eml({ to: i.email, subject: m.subject, html: m.html }, await this.logo(), []);
+        const opened = await this.openEml(`Registration renewal ${i.plate} CNo${r.contract_no || ''}`, eml);
+        Toast.ok(opened ? 'The e-mail is open in Outlook — check it and press Send.' : 'The e-mail was downloaded (.eml) — open it to send from Outlook.');
+      } catch (e) { return Toast.err('The e-mail could not be prepared', e.message); }
+    }
+    try { await API.call('vc_reg_notice_log', { p_items: [{ vehicle_id: v.id, plate: r.plate, contract_no: r.contract_no, customer: i.name, via, to: via === 'email' ? i.email : '+' + i.wa, reg_expiry: i.exp ? U.isoDate(i.exp) : '' }] }); } catch (e) { Toast.warn('Sent, but not logged', e.message); }
+    r.notices = [{ via, at: new Date().toISOString(), by: State.user && State.user.username || '' }, ...(r.notices || [])];
+    if (Views.registrations.el) State.tables.reg.render();
+  }
+};
+
+/* insurance update e-mail: chosen cars → table + their registration cards attached */
+const Ins = {
+  KEY: 'vc_ins_mail',
+  defaults() { let d = {}; try { d = JSON.parse(localStorage.getItem(this.KEY) || '{}'); } catch (e) { d = {}; } return { to: d.to || '', cc: d.cc != null ? d.cc : 'mo@pcr.ae; accounts@pcr.ae' }; },
+  subject() { const d = new Date(); return `Insurance Update for Registration Renewals ${MONTHS_LONG[d.getMonth()].slice(0, 3)} ${d.getDate()}, ${d.getFullYear()}`; },
+  d8: x => { if (!x) return '—'; const d = new Date(U.isoDate(x) + 'T00:00:00'); return `${U.pad(d.getDate())}/${U.pad(d.getMonth() + 1)}/${d.getFullYear()}`; },
+  plate: v => `${v.plate_code ? v.plate_code + '.' : ''}${v.plate_no || ''}`,
+  async open(ids) {
+    const list = ids.map(id => State.byId.get(+id)).filter(Boolean);
+    if (!list.length) return Toast.warn('Choose the vehicles first', 'Tick the cars in the list.');
+    let hist = []; try { hist = await API.call('vc_ins_emails'); } catch (e) { hist = []; }
+    const d = this.defaults(), noCard = list.filter(v => !v.card);
+    Modal.open({
+      title: 'Insurance update e-mail', sub: `${U.plural(list.length, 'vehicle')} · the registration card of each car is attached`, size: 'wide',
+      body: `<div class="ins-form">
+          <label class="field"><span>To</span><input class="input" id="insTo" value="${U.esc(d.to)}" placeholder="insurance company e-mail (e.g. BMS Motor Fleet)"></label>
+          <label class="field"><span>CC <small>separate with ;</small></span><input class="input" id="insCc" value="${U.esc(d.cc)}"></label>
+          <label class="field wide"><span>Subject</span><input class="input" id="insSub" value="${U.esc(this.subject())}"></label></div>
+        <div class="ins-list"><table class="ins-t"><thead><tr><th>Plate</th><th>Model</th><th>Reg</th><th>Expiry</th><th>Year</th><th>Chassis</th><th>Card</th></tr></thead><tbody>
+          ${list.map(v => `<tr><td><b>${U.esc(this.plate(v))}</b></td><td>${U.esc(`${v.make || ''} ${v.model || ''}`.toUpperCase().trim())}</td><td>${this.d8(v.reg_issue_date)}</td><td>${this.d8(v.reg_expiry_date)}</td><td>${U.esc(v.model_year || '')}</td><td class="mono small">${U.esc(v.chassis_no || '')}</td>
+            <td>${v.card ? `<span class="chip sm t-green">${icon('pdf')}${U.esc(U.fmtDate(v.card.expiry_date) || 'Card')}</span>` : '<span class="chip sm t-rose">No card</span>'}</td></tr>`).join('')}</tbody></table></div>
+        ${noCard.length ? `<div class="notice amber">${icon('alert')}<span>${U.plural(noCard.length, 'car')} without a registration card (${U.esc(noCard.map(v => this.plate(v)).join(', '))}) — the e-mail goes without ${noCard.length === 1 ? 'it' : 'them'}. Upload the cards in Import &amp; update first if needed.</span></div>` : ''}
+        ${hist.length ? `<details class="ins-hist"><summary>${icon('history')}Sent before (${hist.length})</summary>${hist.slice(0, 12).map(h => `<div class="ins-h"><span><b>${U.esc(U.fmtTS(h.sent_at))}</b> · ${U.esc(h.sent_by || '')} · ${U.esc((h.plates || []).join(', '))}</span><button type="button" class="btn btn-xs" data-resend="${h.id}">${icon('refresh')}Use these cars</button></div>`).join('')}</details>` : ''}`,
+      foot: `<span class="muted small">Opens in Outlook (or downloads as .eml) for you to check and send.</span><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="insGo">${icon('mail')}Prepare the e-mail</button>`,
+      onOpen: m => {
+        m.querySelectorAll('[data-resend]').forEach(b => b.addEventListener('click', () => { const h = hist.find(x => String(x.id) === b.dataset.resend); if (!h) return; Modal.close(); this.open(h.vehicle_ids); }));
+        $('#insGo', m).addEventListener('click', async () => {
+          const btn = $('#insGo', m), to = $('#insTo', m).value.trim(), cc = $('#insCc', m).value.trim(), subject = $('#insSub', m).value.trim() || this.subject();
+          if (!to) { Toast.warn('Enter the To address'); $('#insTo', m).focus(); return; }
+          btn.disabled = true; btn.innerHTML = `<span class="spinner sm"></span>Attaching ${U.plural(list.length - noCard.length, 'card')}…`;
+          try {
+            const files = [];
+            for (const v of list) if (v.card) { const { bytes } = await Cards.build(v.card.id); files.push({ name: Cards.fileName(v.card, v), mime: 'application/pdf', bytes }); }
+            await this.send({ to, cc, subject, list, files });
+            try { localStorage.setItem(this.KEY, JSON.stringify({ to, cc })); } catch (e) { /* private mode */ }
+            Modal.close();
+          } catch (e) { Toast.err('The e-mail could not be prepared', e.message); btn.disabled = false; btn.innerHTML = `${icon('mail')}Prepare the e-mail`; }
+        });
+      }
+    });
+  },
+  async send({ to, cc, subject, list, files }) {
+    const Sig = global.PCRMailSig, D = global.RaDocs, p = Sig ? await Sig.get() : null;
+    const html = D.letterHtml({ hello: 'Good day!', paras: ['Hope this email finds you well.', 'We would like to request you to update the insurance of the below vehicles from today\'s date.'],
+      table: { head: ['Plate', 'Model', 'Reg', 'Expiry', 'Year', 'Chassis'], mono: [5], rows: list.map(v => [this.plate(v), `${v.make || ''} ${v.model || ''}`.toUpperCase().trim(), this.d8(v.reg_issue_date), this.d8(v.reg_expiry_date), String(v.model_year || ''), v.chassis_no || '']) },
+      after: ['Please let us know if you need anything else or have question.'],
+      sign: { name: (p && p.full_name) || 'Premium Car Rentals', lines: [p && p.title, p && p.phone ? 'Mobile: ' + p.phone : '', 'Office: ' + D.CO.phone, p && p.email ? 'Email: ' + p.email : '', 'Website: ' + D.CO.web] } });
+    const split = s => s.split(/[;,]+/).map(x => x.trim()).filter(Boolean);
+    const eml = D.eml({ to: split(to).join(', '), cc: split(cc), subject, html }, await RegRent.logo(), files);
+    const opened = await RegRent.openEml(subject, eml);
+    Toast.ok(opened ? 'The e-mail is open in Outlook — check it and press Send.' : 'The e-mail was downloaded (.eml) — open it to send from Outlook.', `${U.plural(files.length, 'registration card')} attached`);
+    try { await API.call('vc_ins_email_log', { p_data: { to, cc, subject, vehicle_ids: list.map(v => v.id), plates: list.map(v => this.plate(v)) } }); } catch (e) { Toast.warn('Prepared, but not logged', e.message); }
+  }
+};
+
 Views.registrations = {
   build(el) {
     el.innerHTML = `<div class="notice" style="margin-bottom:12px">${icon('info')}<span><b>Renewing registrations:</b> after renewing at RTA, upload the <b>Report Of Vehicles</b> and the <b>registration cards PDF</b> in <a href="#/import">Import &amp; update</a>. Renewed cars leave this list, and their passing &amp; remarks are cleared (kept in the vehicle history), so they start fresh for the next renewal.</span></div>
       <div class="rg-bar"><div class="filter-chips" id="rgChips"></div><div class="rg-month" id="rgMonth"></div></div>
+      <div class="rr-info" id="rgRentInfo"></div>
       <div id="rgTable"></div>`;
     $('#rgChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.reg.chip = c.dataset.chip; State.ui.reg.month = null; this.update(el); } });
     $('#rgMonth', el).addEventListener('click', e => {
@@ -1852,11 +2040,14 @@ Views.registrations = {
       $$('.dd.open').forEach(d => d.classList.remove('open'));
       this.update(el);
     });
-    const tools = Reg.canImport() ? `<label class="btn btn-sm" title="Upload the registration cards PDF from RTA">${icon('upload')}Import cards<input type="file" accept="application/pdf,.pdf" id="rgCardFile" hidden></label>` : '';
+    const tools = Reg.canImport() ? `<label class="btn btn-sm" title="Upload the registration cards PDF from RTA">${icon('upload')}Import cards<input type="file" accept="application/pdf,.pdf" id="rgCardFile" hidden></label>` : ''
+    const tools2 = tools + (Reg.canEdit() ? `<label class="btn btn-sm" title="Caryaati rentals Excel: Vehicle, V.Status, Contract no, Customer, Mobile, Email, Registration Expiry Date — a new file replaces the previous one">${icon('upload')}Upload rentals<input type="file" accept=".xlsx,.xls,.csv" id="rgRentFile" hidden></label>` : '');
     State.tables.reg = new DataTable($('#rgTable', el), {
-      title: 'Registrations', exportName: 'vehicle_registrations', rowKey: v => v.id, sort: { key: 'reg_expiry_date', dir: 'asc' }, toolbar: tools, pageSize: 100000, psKey: 'vc_reg_ps',
+      title: 'Registrations', exportName: 'vehicle_registrations', rowKey: v => v.id, sort: { key: 'reg_expiry_date', dir: 'asc' }, toolbar: tools2, pageSize: 100000, psKey: 'vc_reg_ps',
+      selectable: true, bulk: `<button class="btn btn-xs btn-primary" data-insmail>${icon('shield')}Insurance update e-mail</button>`,
       columns: [FleetCols.plate, FleetCols.vehicle, FleetCols.chassis, FleetCols.status,
         { key: 'reg_issue_date', label: 'First registered', type: 'date', xlabel: 'First registration', html: v => v.reg_issue_date ? `${U.fmtDate(v.reg_issue_date)}${v.pass_info && v.pass_info.n > 0 ? `<span class="cell-sub">${Reg.ord(v.pass_info.n)} renewal</span>` : ''}` : '<span class="muted">—</span>', sortGet: v => U.isoDate(v.reg_issue_date) || '9999' },
+        { key: 'rr', label: 'Rented to / status', get: v => RegRent.text(v), html: v => RegRent.cell(v), sortGet: v => { const r = RegRent.of(v); return r ? (RegRent.rented(r) ? '0' : '1' + (r.status || '')) + (r.customer || '') : '9'; }, xlabel: 'Caryaati: contract & customer / status' },
         FleetCols.reg,
         { key: 'reg_days', label: 'Days left', align: 'right', numeric: true, html: v => v.reg_days == null ? '—' : `<b style="color:${v.reg_days < 0 ? 'var(--rose)' : v.reg_days <= gen().reg_alert_days ? 'var(--amber)' : 'inherit'}">${v.reg_days}</b>` },
         { key: 'passing', label: 'Passing', get: v => v.passing ? PASSING[v.passing].label + (v.reg_passing ? '' : ' (auto)') : '', html: v => Reg.passChip(v, true), sortGet: v => ({ required: 0, done: 2, not_required: 3 })[v.passing] ?? 4 },
@@ -1868,6 +2059,15 @@ Views.registrations = {
       onRowClick: v => { Drawer.tab = 'registration'; Drawer.open(v.id); Drawer.tab = 'registration'; Drawer.render(); }
     });
     Reg.bindCells($('#rgTable', el));
+    this.el = el;
+    $('#rgTable', el).addEventListener('click', e => {
+      const n = e.target.closest('[data-rrn]'); if (n) { e.stopPropagation(); const v = State.byId.get(+n.dataset.rrn); if (v) RegRent.notifyPop(n, v); return; }
+      if (e.target.closest('[data-insmail]')) Ins.open([...State.tables.reg.sel]);
+    }, true);
+    const rf = $('#rgRentFile', el);
+    if (rf) rf.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) RegRent.upload(f); });
+    if (global.PCRMailSig) global.PCRMailSig.get();
+    RegRent.load().then(() => { if (State.tables.reg) this.update(el); });
     const cf = $('#rgCardFile', el);
     if (cf) cf.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; location.hash = '#/import'; setTimeout(() => Views.import.read(f), 60); });
   },
@@ -1878,11 +2078,16 @@ Views.registrations = {
       ['due', `Due ≤ ${gen().reg_alert_days} days`, act.filter(v => v.reg_state === 'due').length, 'amber'], ['ok', 'Valid', act.filter(v => v.reg_state === 'ok').length, 'green'],
       ['none', 'No date', act.filter(v => v.reg_state === 'none').length, 'slate'],
       ['passing', 'Passing required', act.filter(v => attn(v) && v.passing === 'required').length, 'orange'],
+      ['notify', `Rented · due ≤ ${RegRent.DAYS} days`, act.filter(v => RegRent.rented(RegRent.of(v)) && RegRent.due(v, RegRent.of(v))).length, 'blue'],
       ['remarks', 'With remarks', act.filter(v => v.reg_remark_tag || v.reg_remark).length, 'violet'],
       ['nocard', 'No card', act.filter(v => !v.card).length, 'slate'],
       ['fines', 'With fines', act.filter(v => +v.fines_amount > 0).length, 'orange'],
       ['mortgaged', 'Mortgaged', act.filter(v => v.mortgaged_by).length, 'violet'], ['all', 'Active fleet', act.length, 'indigo']];
     $('#rgChips', el).innerHTML = chipsHtml(chips, month ? null : c);
+    const fi = RegRent.file, ri = $('#rgRentInfo', el);
+    if (ri) ri.innerHTML = !RegRent.loaded ? '' : RegRent.missingSql ? `${icon('alert')}<span>Run <b>migrations/SQL_077.sql</b> in Supabase to see who has each car (Caryaati rentals file).</span>`
+      : fi ? `${icon('car')}<span><b>Rentals file:</b> ${U.esc(fi.name || '')} · ${U.int(fi.rows)} cars · uploaded ${U.esc(U.fmtTS(fi.at))}${fi.by ? ' by ' + U.esc(fi.by) : ''} · cars due within ${RegRent.DAYS} days can be notified from the “Rented to” cell.</span>`
+      : `${icon('car')}<span>Upload the <b>Caryaati rentals file</b> (Upload rentals) to see the customer or status of each car, and to tell customers about the renewal.</span>`;
     // month picker: ‹ [This month ▾] ›
     const now = Reg.monthKey(new Date()), mk = month || now;
     const count = key => act.filter(v => Reg.inMonth(v, key)).length;
@@ -1904,6 +2109,7 @@ Views.registrations = {
       if (c === 'attention') rows = act.filter(attn);
       else if (['expired', 'due', 'ok', 'none'].includes(c)) rows = act.filter(v => v.reg_state === c);
       else if (c === 'passing') rows = act.filter(v => attn(v) && v.passing === 'required');
+      else if (c === 'notify') rows = act.filter(v => RegRent.rented(RegRent.of(v)) && RegRent.due(v, RegRent.of(v)));
       else if (c === 'remarks') rows = act.filter(v => v.reg_remark_tag || v.reg_remark);
       else if (c === 'nocard') rows = act.filter(v => !v.card);
       else if (c === 'fines') rows = act.filter(v => +v.fines_amount > 0);

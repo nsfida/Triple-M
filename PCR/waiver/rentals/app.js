@@ -363,7 +363,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=110', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=111', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -2131,7 +2131,7 @@ const cuForm = () => global.PCRCustomerForm || null;
 const VEH_ST = { available: 't-green', rented: 't-indigo', reserved: 't-violet', maintenance: 't-amber', accident: 't-rose', confiscated: 't-rose' };
 const vehStatusChip = st => st ? `<span class="chip sm ${VEH_ST[st] || 't-slate'}">${esc(String(st).replace(/_/g, ' ').replace(/^./, x => x.toUpperCase()))}</span>` : '';
 const CU_CAT = { resident: ['t-teal', 'UAE Resident'], tourist: ['t-sky', 'Tourist'] };
-const MISS_LABEL = { licence: 'driving licence (UAE, foreign or international)', name: 'name', mobile: 'mobile', nationality: 'nationality', email_invalid: 'valid e-mail', documents: 'category / documents', eid_no: 'Emirates ID no.', eid_invalid: 'valid Emirates ID',
+const MISS_LABEL = { licence: 'driving licence (UAE, foreign or international)', licence_country: 'licence: issued in the UAE or another country?', name: 'name', mobile: 'mobile', nationality: 'nationality', email_invalid: 'valid e-mail', documents: 'category / documents', eid_no: 'Emirates ID no.', eid_invalid: 'valid Emirates ID',
   eid_expiry: 'Emirates ID expiry', dl_no: 'UAE licence no.', dl_expiry: 'UAE licence expiry', passport_no: 'passport no.', passport_expiry: 'passport expiry', idl_no: 'int. licence no.', idl_expiry: 'int. licence expiry',
   address: 'address', gender: 'gender', dob: 'date of birth', eid_issue: 'Emirates ID issue date', dl_issue: 'UAE licence issue date', passport_issue: 'passport issue date', idl_issue: 'int. licence issue date' };
 // a customer / additional driver as kept in the Customers Base: category, contact, address, documents

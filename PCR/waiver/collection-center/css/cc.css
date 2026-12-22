@@ -2048,3 +2048,28 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 @keyframes dpSk { to { background-position: -200% 0; } }
 .cc-root .dp-rf-table td:last-child { white-space: nowrap; }
 .cc-root .dp-rf-table .dp-fixexp { margin-top: 5px; display: block; }
+/* v111 · refunds: type of refund, e-mail to the bank / provider, review of refunds not in the new Caryaati report */
+.cc-root .dpr-type { margin-left: 6px; font-size: 10px; vertical-align: 1px; }
+.cc-root .dpr-stagebar > span:nth-child(2) { flex: 1; min-width: 0; }
+.cc-root .dpr-typesel { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto; font-size: 11px; color: var(--muted); font-weight: 600; }
+.cc-root .dpr-typesel select { height: 28px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: 600 12px/1 inherit; padding: 0 8px; }
+.cc-root dialog.dpr-mailbox { width: min(560px, 94vw); }
+.cc-root .dpr-mailbox form { display: grid; gap: 10px; }
+.cc-root .dpr-mailbox h3 { margin-bottom: 2px; }
+.cc-root .dpr-mailprev { border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; font-size: 12px; color: var(--text-2); max-height: 200px; overflow: auto; background: var(--surface-3); }
+.cc-root .dpr-mailprev b { color: var(--rose, #d7141a); }
+.cc-root .dpr-mailprev ul { margin: 6px 0 0; padding-left: 18px; color: var(--text); }
+.cc-root .dpr-mailprev li { margin: 2px 0; }
+.cc-root .dpr-rvbulk { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.cc-root .dpr-rvbulk select, .cc-root .dpr-rv select, .cc-root .dpr-rv input { height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: 12px/1 inherit; padding: 0 8px; min-width: 0; }
+.cc-root .dpr-rvlist { display: grid; gap: 8px; }
+.cc-root .dpr-rv { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; transition: border-color .15s, background .15s; }
+.cc-root .dpr-rv.on { border-color: color-mix(in srgb, var(--brand) 45%, var(--border)); background: color-mix(in srgb, var(--brand) 4%, var(--surface)); }
+.cc-root .dpr-rvh { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 10px; align-items: center; font-size: 12.5px; }
+.cc-root .dpr-rvh small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+.cc-root .dpr-rvrow { display: flex; flex-wrap: wrap; gap: 6px; }
+.cc-root .dpr-rvrow > select { flex: 1 1 240px; }
+.cc-root .dpr-rvx { display: contents; }
+.cc-root .dpr-rvx[hidden] { display: none; }
+.cc-root .dpr-rvx input { flex: 1 1 140px; }
+@media (max-width: 640px) { .cc-root .dpr-rvh { grid-template-columns: 1fr auto; } .cc-root .dpr-stagebar { flex-wrap: wrap; } }

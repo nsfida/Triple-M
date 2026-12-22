@@ -45,7 +45,8 @@ const MISSING = {
   passport_no: ['Passport number', 'documents', 'passport_no'],
   passport_expiry: ['Passport expiry date', 'documents', 'passport_expiry'],
   idl_no: ['International driving licence number', 'documents', 'idl_no'],
-  idl_expiry: ['International driving licence expiry date', 'documents', 'idl_expiry']
+  idl_expiry: ['International driving licence expiry date', 'documents', 'idl_expiry'],
+  licence_country: ['Driving licence: issued in the UAE or in another country?', 'documents', 'dl_no']   // v111
 };
 // optional fields worth having (never make a profile incomplete)
 const GENDER = { male: 'Male', female: 'Female' };
@@ -694,6 +695,11 @@ const Form = {
         </div>
       </div>
       <div class="cu-pane" data-pane="documents">
+        ${!isNew && /^ask/.test(c.licence_check || '') && (c.dl_no || c.idl_no) ? `<div class="notice amber cu-licask ${focus && focus.includes('licence_country') ? 'cu-focus' : ''}">${icon('steering')}<div class="grow">
+          <b>Where was the driving licence ${esc(c.dl_no || c.idl_no)} issued?</b><small>${esc(String(c.licence_check).replace(/^ask:\s*/, ''))}. It is filed now as ${c.dl_no ? 'a UAE driving licence' : 'a home-country licence'}.</small>
+          <div class="cu-licbtns"><button type="button" class="btn btn-sm" data-licans="uae">${icon('idcard')}Issued in the UAE</button>
+            <span class="cu-licother"><button type="button" class="btn btn-sm" data-licans="other">${icon('globe')}Issued in another country</button>
+            <select class="select sm" data-liccty>${(C.list || []).map(x => `<option value="${x.code}" ${(c.idl_country || c.nationality) === x.code ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></span></div></div></div>` : ''}
         <div class="cu-docs" data-for="resident" ${cat === 'tourist' ? 'hidden' : ''}>${docBox('eid')}${docBox('dl')}</div>
         <div class="cu-docs" data-for="tourist" ${cat === 'tourist' ? '' : 'hidden'}>${docBox('passport')}<p class="muted small cu-lic-note">Driving licence: a <b>UAE driving licence</b> or a <b>foreign / international licence</b> — one of them is enough.</p>${docBox('dl')}${docBox('idl')}</div>
         <p class="cu-nocat muted small" ${cat ? 'hidden' : ''}>Choose the customer category on the General tab to see the right documents.</p>
@@ -712,7 +718,20 @@ const Form = {
       size: 'cu-side-wide', body,
       foot: `<span class="muted small" id="cuFootNote"></span><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="cuSave">${icon('check')}${isNew ? (driver ? 'Add driver' : 'Create customer') : 'Save changes'}</button>`,
       onClose: onCancel || undefined,
-      onOpen: m => this.bindCustomer(m, c, { isNew, main, focus, tab, cat, onSaved })
+      onOpen: m => {
+        this.bindCustomer(m, c, { isNew, main, focus, tab, cat, onSaved });
+        // v111: the licence question (import could not tell UAE / another country) → answered here, the form opens again
+        $$('[data-licans]', m).forEach(b => b.addEventListener('click', async () => {
+          b.disabled = true;
+          try {
+            const sel = $('[data-liccty]', m);
+            const out = await API.call('cu_licence_answer', { p_id: c.id, p_where: b.dataset.licans, p_country: sel ? sel.value : null });
+            Toast.ok('Driving licence confirmed', b.dataset.licans === 'uae' ? 'Issued in the UAE' : `Issued in ${C.name(out.idl_country) || 'another country'}`);
+            if (Data.upsert) Data.upsert(out);
+            Modal.close(); this.customer(c.id, { main, focus: (focus || []).filter(k => k !== 'licence_country'), tab: 'documents', onSaved, onCancel });
+          } catch (e) { b.disabled = false; Toast.err('Could not save', errMsg(e)); }
+        }));
+      }
     });
   },
   bindCustomer(m, c, { isNew, main, focus, tab, cat, onSaved }) {
@@ -1741,15 +1760,31 @@ const Import = {
       // driving document by type
       const vt = get(r, 'drv_type'), vno = get(r, 'drv_no'), vexp = date('drv_expiry', 'Licence expiry'), viss = date('drv_issue', 'Licence issue date');
       const vctyRaw = get(r, 'drv_country'); const vcty = vctyRaw ? C.find(vctyRaw) : null;
+      // v111: where the licence was issued — the driving document type AND the "issued by" country (identity document /
+      // licence) together. They agree → filed there. They disagree (e.g. "UAE Driving License" issued by UK) → filed by the
+      // likelier reading (an Emirates ID → UAE licence, a passport → home-country licence) and asked in the Missing tab.
+      const issRaw = vctyRaw || dctyRaw || '', iss = issRaw ? (/^(uae|u\.a\.e|dub[ai]{2}|dubai|abu ?dhabi|sharjah|ajman|fujairah|ras al khaimah|rak|umm al quwain|united arab emirates|emirates)$/i.test(issRaw.trim()) ? 'AE' : C.find(issRaw)) : null;
       if (vno) {
-        const t = vt.toLowerCase();
-        if (/uae|emirates/.test(t) && !/^emirates id$/.test(t)) { d.dl_no = normDoc(vno); d.dl_expiry = vexp; d.dl_issue = viss; d.dl_country = 'AE'; }
+        const t = vt.toLowerCase(), uaeT = /uae|emirates/.test(t) && !/^emirates id$/.test(t), homeT = /home|country/.test(t), hasEid = !!d.eid_no;
+        // where the customer lives settles most of it: living abroad without an Emirates ID = a tourist
+        const res = d.residence_country || null, abroad = !!res && res !== 'AE';
+        let toUae = uaeT, ask = '';
+        const why = `ask: Caryaati says "${vt}"${issRaw ? `, issued by ${issRaw}` : ''}${res ? `, lives in ${C.name(res)}` : ''}${hasEid ? ', has an Emirates ID' : ''}`;
+        if (uaeT && abroad && !hasEid) toUae = false;                                   // tourist: home-country licence
+        else if (uaeT && abroad && hasEid) { toUae = true; ask = why; }                   // Emirates ID but lives abroad
+        else if (uaeT && iss && iss !== 'AE' && !res && !hasEid) { toUae = false; ask = why; }
+        else if (homeT && iss === 'AE' && d.nationality === 'AE') toUae = true;          // an Emirati's home country is the UAE
+        else if (homeT && iss === 'AE' && abroad) toUae = false;
+        else if (homeT && iss === 'AE') { toUae = hasEid; ask = why; }
+        it.lic = { want: toUae ? 'dl' : 'idl', check: ask || null, no: normDoc(vno), country: !toUae && iss && iss !== 'AE' ? iss : abroad ? res : (d.nationality || null), type: 'Home country licence' };
+        if (ask) { it.licAsk = ask.slice(5); issues.push(`Licence country unclear (${vt} · issued by ${issRaw}) — filed as ${toUae ? 'UAE licence' : 'home-country licence'}, asked in Missing`); }
+        if (toUae) { d.dl_no = normDoc(vno); d.dl_expiry = vexp; d.dl_issue = viss; d.dl_country = 'AE'; }
         else {
           d.idl_no = normDoc(vno); d.idl_expiry = vexp; d.idl_issue = viss;
           const gcc = C.find(vt);
           if (/international|idp|permit/.test(t)) { d.idl_type = 'International Driving Permit'; d.idl_country = vcty || null; }
           else if (gcc && ['QA', 'SA', 'KW', 'BH', 'OM'].includes(gcc)) { d.idl_type = 'GCC licence'; d.idl_country = gcc; }
-          else if (/home|country/.test(t) || !t) { d.idl_type = 'Home country licence'; d.idl_country = vcty || d.nationality || null; }
+          else if (/home|country|uae|emirates/.test(t) || !t) { d.idl_type = 'Home country licence'; d.idl_country = vcty || (iss && iss !== 'AE' ? iss : null) || (d.residence_country && d.residence_country !== 'AE' ? d.residence_country : null) || d.nationality || null; }
           else { d.idl_type = 'Home country licence'; d.idl_country = vcty || d.nationality || null; issues.push('Unusual driving document type: ' + vt + ' — read as international licence'); }
         }
       }
@@ -1800,8 +1835,14 @@ const Import = {
   },
   counts() {
     const c = { all: 0, new: 0, dup: 0, maybe: 0, repeat: 0, invalid: 0, incomplete: 0, issues: 0, send: 0 };
-    S.imp.items.forEach(it => { c.all++; c[it.status]++; if (it.miss.length && this.willSend(it)) c.incomplete++; if (it.issues.length) c.issues++; if (this.willSend(it)) c.send++; });
+    S.imp.items.forEach(it => { c.all++; c[it.status]++; if (it.miss.length && this.willSend(it)) c.incomplete++; if (it.issues.length) c.issues++; if (this.willSend(it)) c.send++; if (this.licFix(it)) c.licfix = (c.licfix || 0) + 1; });
     return c;
+  },
+  // v111: a customer already in the base whose licence is filed in the wrong place (UAE ↔ home country) or is unclear
+  licFix(it) {
+    const m = it.match, l = it.lic; if (!m || !l || !l.no || (it.status !== 'dup' && it.status !== 'maybe')) return false;
+    const nd = v => normDoc(v || '');
+    return (l.want === 'idl' && nd(m.dl_no) === l.no && !m.idl_no) || (l.want === 'dl' && nd(m.idl_no) === l.no && !m.dl_no) || !!(l.check && (nd(m.dl_no) === l.no || nd(m.idl_no) === l.no));
   },
   willSend: it => it.status === 'new' || ((it.status === 'dup' || it.status === 'maybe') && it.decision !== 'skip'),
   step3() {
@@ -1823,7 +1864,7 @@ const Import = {
       <div id="impTable"></div>
       <div class="card cu-imp-go"><div class="grow"><b id="impSendN">${U.int(c.send)} rows will be sent</b><small class="muted">${U.int(c.new)} new · ${U.int(c.send - c.new)} existing customers to fill in · ${U.int(c.all - c.send)} skipped. Existing information is never overwritten.</small></div>
         <button class="btn btn-ghost" data-back>${icon('arrow-right')}Columns</button><button class="btn" data-report>${icon('xls')}Check report</button>
-        <button class="btn btn-primary" data-go ${c.send ? '' : 'disabled'}>${icon('upload')}Import ${U.int(c.send)} rows</button></div>`;
+        <button class="btn btn-primary" data-go ${c.send || c.licfix ? '' : 'disabled'}>${icon('upload')}Import ${U.int(c.send)} rows${c.licfix ? ` · check ${U.int(c.licfix)} licences` : ''}</button></div>`;
     const dec = it => {
       if (it.status === 'dup') return `<select class="select sm" data-dec="${it.ref}"><option value="skip" ${it.decision === 'skip' ? 'selected' : ''}>Skip</option><option value="fill" ${it.decision === 'fill' ? 'selected' : ''}>Fill empty fields</option></select>`;
       if (it.status === 'maybe') return `<select class="select sm" data-dec="${it.ref}"><option value="skip" ${it.decision === 'skip' ? 'selected' : ''}>Skip</option><option value="fill" ${it.decision === 'fill' ? 'selected' : ''}>Fill empty fields</option><option value="create" ${it.decision === 'create' ? 'selected' : ''}>Create as new</option></select>`;
@@ -1844,7 +1885,7 @@ const Import = {
     });
     const filtered = () => st.items.filter(it => st.filter === 'all' ? true : st.filter === 'incomplete' ? it.miss.length && this.willSend(it) : st.filter === 'issues' ? it.issues.length : it.status === st.filter);
     t.setRows(filtered());
-    const upd = () => { const n = this.counts(); $('#impSendN', this.el).textContent = `${U.int(n.send)} rows will be sent`; const g = $('[data-go]', this.el); g.disabled = !n.send; g.innerHTML = `${icon('upload')}Import ${U.int(n.send)} rows`; };
+    const upd = () => { const n = this.counts(); $('#impSendN', this.el).textContent = `${U.int(n.send)} rows will be sent`; const g = $('[data-go]', this.el); g.disabled = !n.send && !n.licfix; g.innerHTML = `${icon('upload')}Import ${U.int(n.send)} rows${n.licfix ? ` · check ${U.int(n.licfix)} licences` : ''}`; };
     $('#impTable', this.el).addEventListener('change', e => { const s = e.target.closest('[data-dec]'); if (!s) return; const it = st.items.find(x => x.ref === s.dataset.dec); it.decision = s.value; upd(); });
     $$('[data-flt]', this.el).forEach(b => b.addEventListener('click', () => { st.filter = b.dataset.flt; $$('.fchip[data-flt]', this.el).forEach(x => x.classList.toggle('active', x.dataset.flt === st.filter)); t.page = 1; t.setRows(filtered()); }));
     $$('[data-bulk]', this.el).forEach(b => b.addEventListener('click', () => { const [k, v] = b.dataset.bulk.split(':'); st.items.forEach(it => { if (it.status === k) it.decision = v; }); $$('.dd.open', this.el).forEach(x => x.classList.remove('open')); t.render(); upd(); Toast.ok('Updated', `${IMP_ST[k][0]}: ${v === 'fill' ? 'fill empty fields' : v}`); }));
@@ -1877,6 +1918,18 @@ const Import = {
       $('#runTxt', this.el).textContent = `${U.int(done)} of ${U.int(send.length)}`;
       $('#runBar', this.el).style.width = (done / send.length * 100).toFixed(1) + '%';
     }
+    // v111: each driving licence where the Caryaati data says (also for customers already in the base) + the unclear ones
+    // asked in the Missing tab
+    const lic = st.items.filter(it => it.lic && it.lic.no).map(it => { const r = st.results.get(it.ref); const id = r && r.id ? r.id : (it.match && it.match.id);
+      return id ? { id, want: it.lic.want, check: it.lic.check, no: it.lic.no, country: it.lic.country, type: it.lic.type } : null; }).filter(Boolean);
+    st.lic = { moved: 0, flagged: 0, cleared: 0 };
+    if (lic.length) {
+      $('#runTxt', this.el).textContent = 'Checking where the driving licences were issued…';
+      for (let i = 0; i < lic.length; i += 1000) {
+        try { const r = await API.call('cu_licence_set', { p_rows: lic.slice(i, i + 1000), p_file: st.file }); ['moved', 'flagged', 'cleared'].forEach(k => { st.lic[k] += r[k] || 0; }); }
+        catch (e) { st.lic.error = errMsg(e); }
+      }
+    }
     st.step = 'done';
     await Data.load();
     if (S.view === 'import') this.step5();
@@ -1897,6 +1950,7 @@ const Import = {
       <div class="card cu-done"><div class="dz-ico ok">${icon('check')}</div><div class="grow"><h3>Import finished</h3><p class="muted">${esc(st.file)} · ${U.int(st.items.length)} rows checked</p></div>
         <div class="btn-group"><button class="btn" data-report>${icon('xls')}Download report</button><a class="btn" href="#/incomplete">${icon('alert')}Incomplete profiles</a><button class="btn btn-primary" data-again>${icon('upload')}Import another file</button></div></div>
       <div class="kpis cu-kpis mt">${Object.entries(RES_ST).map(([k, [l, t]]) => `<div class="card kpi t-${t}"><div class="kpi-top"><span class="kpi-label">${l}</span></div><div class="kpi-value">${U.int(sum[k] || 0)}</div><div class="kpi-sub">${k === 'created' ? `${U.int(inc)} of them incomplete` : k === 'updated' ? 'empty fields filled in' : k === 'unchanged' ? 'had nothing new' : k === 'skipped' ? 'duplicates / repeats you skipped' : k === 'duplicate' ? 'found on file while saving' : 'see the report'}</div></div>`).join('')}</div>
+      ${st.lic && (st.lic.moved || st.lic.flagged || st.lic.error) ? `<div class="notice ${st.lic.error ? 'rose' : 'sky'} mt">${icon('steering')}<span>${st.lic.error ? `The driving licences could not be checked: ${esc(st.lic.error)}` : `Driving licences: <b>${U.int(st.lic.moved)}</b> moved to where the Caryaati data says (UAE / home country)${st.lic.flagged ? ` · <b>${U.int(st.lic.flagged)}</b> unclear — <a href="#/incomplete">confirm them in Incomplete profiles</a> (“issued in the UAE or another country?”)` : ''}.`}</span></div>` : ''}
       ${sum.failed || sum.duplicate ? `<div class="notice amber mt">${icon('alert')}<span>Download the report to see why ${U.int(sum.failed + sum.duplicate)} rows were not imported. Fix them in the file and import it again — rows already imported are recognised and skipped.</span></div>` : ''}`;
     $('[data-report]', this.el).addEventListener('click', () => this.report(true));
     $('[data-again]', this.el).addEventListener('click', () => { S.imp = null; this.step1(); });

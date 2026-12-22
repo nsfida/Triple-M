@@ -845,6 +845,43 @@ ${o.note ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;"><table rol
 </body></html>`;
   return html;
 }
+// v111: business letter e-mail (insurance company, bank): the same frame as the customer e-mails (grey page, white
+// card, PCR logo inline), plain paragraphs, an optional table and list, and the sender's signature.
+// o: {hello, banner, paras[], table:{head[], rows[][]}, list[], after[], sign:{name, lines[]}}
+function letterHtml(o) {
+  const F = "font-family:'Segoe UI',Calibri,Arial,Helvetica,sans-serif;", ink = '#1F2A44', soft = '#5B6476', line = '#E3E7EF', red = '#D7141A';
+  const txt = t => esc(t).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+  const p = (t, top = 14) => `<tr><td class="pcr-pad" style="${F}padding:${top}px 34px 0 34px;font-size:14px;line-height:21px;color:${ink};">${txt(t)}</td></tr>`;
+  const tb = o.table && o.table.rows && o.table.rows.length ? `<tr><td class="pcr-pad" style="padding:18px 34px 0 34px;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid ${line};border-collapse:separate;border-radius:10px;">
+      <tr>${o.table.head.map((h, i) => `<td style="${F}background:#F5F7FB;padding:9px 10px;font-size:12px;font-weight:700;color:${ink};border-bottom:1px solid ${line};${i === 0 ? 'border-radius:10px 0 0 0;' : ''}${i === o.table.head.length - 1 ? 'border-radius:0 10px 0 0;' : ''}">${esc(h)}</td>`).join('')}</tr>
+      ${o.table.rows.map((r, j) => `<tr>${r.map((c, i) => `<td style="${F}padding:8px 10px;font-size:12.5px;color:${ink};white-space:nowrap;${j < o.table.rows.length - 1 ? `border-bottom:1px solid ${line};` : ''}${(o.table.mono || []).includes(i) ? 'font-family:Consolas,Menlo,monospace;font-size:12px;' : ''}${i === 0 ? 'font-weight:600;' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}
+    </table></td></tr>` : '';
+  const ls = (o.list || []).length ? `<tr><td class="pcr-pad" style="padding:14px 34px 0 34px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid ${line};border-radius:10px;">
+      ${o.list.map((l, j) => `<tr><td style="${F}padding:8px 14px;font-size:13.5px;color:${ink};${j < o.list.length - 1 ? `border-bottom:1px solid ${line};` : ''}">${txt(l)}</td></tr>`).join('')}</table></td></tr>` : '';
+  const sg = o.sign || {};
+  return `<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="x-apple-disable-message-reformatting">
+<style>@media only screen and (max-width:680px){.pcr-card{width:100% !important;}.pcr-pad{padding-left:16px !important;padding-right:16px !important;}}</style></head>
+<body style="margin:0;padding:0;background:#EEF1F6;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#EEF1F6;"><tr><td align="center" style="padding:28px 10px;">
+<!--[if mso]><table role="presentation" width="680" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+<table role="presentation" class="pcr-card" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:680px;width:100%;background:#FFFFFF;border-radius:14px;border:1px solid ${line};">
+<tr><td class="pcr-pad" style="padding:28px 34px 6px 34px;"><img src="cid:pcrlogo" width="96" height="96" alt="Premium Car Rentals" style="display:block;width:96px;height:96px;border:0;border-radius:12px;"></td></tr>
+${o.banner ? `<tr><td class="pcr-pad" style="${F}padding:16px 34px 0 34px;"><span style="display:inline-block;background:#FDECEC;color:${red};border:1px solid #F6C9CB;border-radius:6px;padding:5px 12px;font-size:13px;font-weight:700;">${esc(o.banner)}</span></td></tr>` : ''}
+${p(o.hello || 'Good day!', 16)}
+${(o.paras || []).filter(Boolean).map(t => p(t)).join('')}
+${tb}${ls}
+${(o.after || []).filter(Boolean).map(t => p(t, 18)).join('')}
+<tr><td class="pcr-pad" style="${F}padding:22px 34px 28px 34px;font-size:13px;line-height:20px;color:${ink};">
+  Thanks &amp; Regards,<br><b style="font-size:14px;">${esc(sg.name || 'Accounts Department')}</b><br>
+  ${(sg.lines || []).filter(Boolean).map(l => `<span style="color:${soft};">${/@/.test(l) && !/\s/.test(l.split(':').pop().trim()) ? esc(l.split(':').slice(0, -1).join(':')) + (l.includes(':') ? ': ' : '') + `<a href="mailto:${esc(l.split(':').pop().trim())}" style="color:#1F5FBF;">${esc(l.split(':').pop().trim())}</a>` : esc(l)}</span>`).join('<br>')}
+  <br><span style="color:${soft};">${esc(CO.name)}</span>
+</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table>
+</body></html>`;
+}
 // ---------------------------------------------------------------------------------------------------------------
 // BILLING SUMMARY (renewal bill): one page, one line per thing to pay — the renewal, each other open invoice, the
 // Salik trips as ONE line (count, from – to, trips amount, admin fee, VAT) and the traffic fines as ONE line; the
@@ -969,6 +1006,7 @@ function eml(mail, inline, files) {
   if (mail.to) out.push('To: ' + ((typeof window !== 'undefined' && window.PCR && window.PCR.U.emailTo) || (x => x))(mail.to));   // v94: digits typed after the address dropped
   if (mail.cc && mail.cc.length) out.push('Cc: ' + mail.cc.join(', '));
   out.push('Subject: ' + word(mail.subject));
+  if (mail.importance === 'high') out.push('Importance: High', 'X-Priority: 1 (Highest)');   // v111: bank refund requests
   const related = [`--${br}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', fold(b64bytes(utf8(mail.html))), ''];
   (inline || []).forEach(i => related.push(`--${br}`, `Content-Type: ${i.mime}; name="${i.name || i.cid + '.png'}"`, 'Content-Transfer-Encoding: base64', `Content-ID: <${i.cid}>`,
     `Content-Disposition: inline; filename="${i.name || i.cid + '.png'}"`, '', fold(i.b64), ''));
@@ -1077,5 +1115,5 @@ function quotationPdf(J, q, o = {}) {
   doc.setProperties({ title: `Quotation ${q.quote_no}`, author: CO.name });
   return doc;
 }
-root.RaDocs = { freeLines, quotationPdf, hasCdw, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+root.RaDocs = { freeLines, quotationPdf, hasCdw, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, letterHtml, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

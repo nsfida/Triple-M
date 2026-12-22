@@ -237,3 +237,39 @@
 .vh-open { color: #059669; }
 .vh-salik { display: flex; align-items: center; gap: 6px; } .vh-salik svg { width: 14px; height: 14px; }
 .vc-cardmiss { white-space: nowrap; }
+
+/* v111 · Registrations: who has the car (Caryaati rentals file), renewal notice, insurance e-mail */
+.rr-info{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--muted);margin:-2px 0 10px}
+.rr-info:empty{display:none}
+.rr-info svg{width:15px;height:15px;flex:none;margin-top:1px}
+.rr-cell{display:flex;align-items:center;gap:6px;min-width:0;max-width:300px}
+.rr-who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text)}
+.rr-who b{color:var(--blue);font-weight:700;margin-right:2px}
+.rr-st{white-space:nowrap}
+.rr-notify{flex:none;display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:2px 8px;font:600 11px/16px inherit;cursor:pointer}
+.rr-notify svg{width:12px;height:12px}
+.rr-notify:hover{border-color:var(--blue);color:var(--blue)}
+.rr-notify:not(.done){background:color-mix(in srgb,var(--amber) 14%,var(--surface));border-color:color-mix(in srgb,var(--amber) 45%,var(--border))}
+.rr-notify.done{color:var(--green)}
+.rr-pop{display:grid;gap:10px;padding:4px 2px;min-width:290px;max-width:360px}
+.rr-pop>div:first-child{display:grid;gap:2px}
+.rr-pop small{color:var(--muted);font-size:11px}
+.rr-pbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rr-pbtns .btn{flex-direction:column;align-items:flex-start;height:auto;padding:8px 10px;gap:2px}
+.rr-pbtns .btn small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+.rr-hist{display:grid;gap:3px;font-size:11px;color:var(--muted);border-top:1px solid var(--border);padding-top:8px}
+.rr-hist span{display:flex;gap:5px;align-items:center}
+.rr-hist svg{width:12px;height:12px}
+.ins-form{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-bottom:12px}
+.ins-form .wide{grid-column:1/-1}
+.ins-list{border:1px solid var(--border);border-radius:10px;overflow:auto;max-height:340px;margin-bottom:10px}
+.ins-t{width:100%;border-collapse:collapse;font-size:12px}
+.ins-t th{position:sticky;top:0;background:var(--surface-2,var(--surface));text-align:left;font-weight:600;color:var(--muted);padding:7px 9px;border-bottom:1px solid var(--border)}
+.ins-t td{padding:6px 9px;border-bottom:1px solid var(--border);white-space:nowrap}
+.ins-t tr:last-child td{border-bottom:0}
+.ins-t .chip svg{width:11px;height:11px}
+.ins-hist{margin-top:10px;font-size:12px}
+.ins-hist summary{cursor:pointer;display:flex;gap:6px;align-items:center;color:var(--muted)}
+.ins-hist summary svg{width:13px;height:13px}
+.ins-h{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--border)}
+@media (max-width:700px){.ins-form{grid-template-columns:1fr}.rr-cell{max-width:200px}}

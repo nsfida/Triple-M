@@ -402,3 +402,12 @@ body.cu-side-open { overflow: hidden; }
 /* v103 — opened from a home page notification */
 .cu-focus { animation: cuFocus 2.4s ease-out 1; box-shadow: 0 0 0 2px var(--brand, #4f46e5); }
 @keyframes cuFocus { 0%, 30% { background: color-mix(in srgb, var(--brand, #4f46e5) 10%, var(--surface)); } 100% { background: var(--surface); } }
+
+/* v111: where the driving licence was issued (import could not tell) */
+.cu-licask { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; }
+.cu-licask > svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
+.cu-licask small { display: block; margin-top: 2px; }
+.cu-licbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.cu-licother { display: inline-flex; gap: 6px; align-items: center; }
+.cu-licother .select { max-width: 200px; }
+.cu-licask.cu-focus { outline: 2px solid var(--amber, #b7791f); outline-offset: 2px; }

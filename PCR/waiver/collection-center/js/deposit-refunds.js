@@ -76,6 +76,9 @@ export const STAGES = [
 ];
 const STAGE_TONE = { owes: 'rose', due: 'amber', waiting: 'slate', held: 'blue', approved: 'violet', sent: 'indigo', refunded: 'green', done: 'teal', hold: 'rose', cancelled: 'slate', gone: 'slate' };
 const STAGE_LABEL = { owes: 'Deduction > 1K', due: 'Due now', waiting: 'Not due yet', held: 'Deposit held', approved: 'Approved', sent: 'Sent to bank', refunded: 'Refunded', done: 'Done', hold: 'On hold', no_refund: 'No refund', cancelled: 'Cancelled', gone: 'Not in Caryaati' };
+// v111: the kind of refund (default: deposit). The bank e-mail names the kind after the contract and customer.
+export const RTYPE = { deposit: 'Deposit refund', duplicate: 'Duplicated transaction', rental: 'Rental / other charges', other: 'Other refund' };
+const RTYPE_MAIL = { deposit: '', duplicate: 'Duplicate Transaction Refund', rental: 'Rental Refund', other: 'Refund' };
 const DEDUCTION_PRESETS = ['Rent', 'Salik', 'Fines', 'Car Collection Charges', 'Less Fuel charges', 'Pickup / Delivery', 'Damage', 'Extra KM', 'Cleaning', 'Late return', 'Other'];
 
 export function createDepositRefunds(app) {
@@ -315,7 +318,7 @@ export function createDepositRefunds(app) {
     const contactCell = r => `${r.customer ? `<span class="dpr-chip ${r.customer.matched_by === 'linked' ? 'teal' : 'blue'}" title="Customers Base">CB</span>` : ''}${r.c_email ? '<span class="dpr-ico" title="' + esc(r.c_email) + '">✉</span>' : '<span class="dpr-ico off" title="No email">✉</span>'}${r.c_mobile ? '<span class="dpr-ico" title="' + esc(r.c_mobile) + '">✆</span>' : '<span class="dpr-ico off" title="No mobile">✆</span>'}${r.emailed_at ? '<span class="dpr-chip green">emailed</span>' : ''}${r.whatsapp_at ? '<span class="dpr-chip green">WhatsApp</span>' : ''}`;
     const cols = [
       { key: 'contract_no', label: 'Contract', numeric: true, html: r => `<b class="dpr-mono">${r.contract_no}</b>${r.batch_no ? `<span class="dpr-sub">file ${esc(r.batch_no)}</span>` : ''}` },
-      { key: 'customer_name', label: 'Customer', html: r => `<span class="dpr-name">${esc(r.customer_name)}</span><span class="dpr-sub">${esc(r.vehicle)}</span>` },
+      { key: 'customer_name', label: 'Customer', html: r => `<span class="dpr-name">${esc(r.customer_name)}</span>${r.refund_type && r.refund_type !== 'deposit' ? `<span class="dpr-chip violet dpr-type">${esc(RTYPE[r.refund_type] || r.refund_type)}</span>` : ''}<span class="dpr-sub">${esc(r.vehicle)}</span>` },
       { key: 'open_date', label: 'Opened', type: 'date', html: r => r.open_date ? dmy(r.open_date) : '<span class="dpr-muted">—</span>', sortGet: r => r.open_date || '' },
       { key: 'close_date', label: 'Closed', type: 'date', html: r => r.close_date ? dmy(r.close_date) : '<span class="dpr-chip blue">open</span>', sortGet: r => r.close_date || '9999' },
       { key: 'due_date', label: 'Refund due', html: dueCell, sortGet: r => r.due_date || '9999', get: r => r.due_date || '' },
@@ -411,9 +414,12 @@ export function createDepositRefunds(app) {
       });
       if (!out.length) throw new Error('No contracts were found in the file.');
       const res = await app.call('cc_refund_import', { p_rows: out, p_file: file.name });
-      app.showToast(`Caryaati report imported: ${res.new} new, ${res.updated} updated, ${res.unchanged} unchanged. Refunds not in this file were not changed.`);
       await load('autofill');
       reconcile(true);
+      const inFile = new Set(out.map(x => String(x.contract_no)));
+      const gone = rows.filter(r => ['open', 'approved', 'requested', 'on_hold'].includes(r.status) && !inFile.has(String(r.contract_no)));
+      app.showToast(`Caryaati report imported: ${res.new} new, ${res.updated} updated, ${res.unchanged} unchanged.${gone.length ? ` ${gone.length} refund${gone.length === 1 ? ' is' : 's are'} not in this report — check ${gone.length === 1 ? 'it' : 'them'}.` : ''}`);
+      if (gone.length && can.edit) openReview(gone, file.name, inFile.size);
     } catch (e) {
       app.showToast(e.missing ? 'Run migrations/SQL_014.sql in Supabase first.' : `Import failed: ${e.message}`, true);
     }
@@ -570,7 +576,8 @@ export function createDepositRefunds(app) {
         <div class="dpr-money neg"><span>Deductions</span><strong id="rfDedTotal">${neg(r.deductions_total)}</strong><small>${draft.deductions.length} item${draft.deductions.length === 1 ? '' : 's'}</small></div>
         <div class="dpr-money pos"><span>Refund</span><strong id="rfRefundTotal">${money(r.refund_amount)}</strong><small>${r.pay_channel === 'link' ? 'via payment link' : r.pay_channel === 'cash' ? 'in cash' : r.pay_channel === 'bank' ? 'by bank transfer' : 'to the card'}</small></div>
       </div>
-      <div class="dpr-stagebar"><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage]}</span><span>${esc(stageNote)}</span></div>
+      <div class="dpr-stagebar"><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage]}</span><span>${esc(stageNote)}</span>
+        <label class="dpr-typesel" title="Type of refund"><span>Type</span><select id="rfType" ${editable ? '' : 'disabled'}>${Object.entries(RTYPE).map(([k, l]) => `<option value="${k}" ${(r.refund_type || 'deposit') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
 
       <section class="dpr-sec"><h4>1 · Deposit payment <small>what the bank form needs</small></h4>
         ${info.error ? `<div class="dpr-warn">The payment search is not available: ${esc(info.error)}${/cc_refund_payments|Could not find/i.test(info.error) ? ' — run migrations/SQL_018.sql in Supabase.' : ''}</div>` : ''}
@@ -694,6 +701,7 @@ export function createDepositRefunds(app) {
       if (JSON.stringify(pd) !== JSON.stringify(r.pay_channel === ch ? (r.pay_details || {}) : {})) patch.pay_details = pd;
     }
     set('email', v('#rfEmail')); set('mobile', v('#rfMobile')); set('notes', v('#rfNotes'));
+    set('refund_type', v('#rfType'));
     const cuId = v('#rfCuId'); if (cuId !== null) set('customer_id', cuId);
     const deds = draft.deductions.filter(d => String(d.label || '').trim() || num(d.amount)).map(d => ({ label: String(d.label || 'Other').trim() || 'Other', amount: Math.round(num(d.amount) * 100) / 100, ...(d.note ? { note: String(d.note).trim() } : {}), ...(d.auto ? { auto: d.auto } : {}), ...(Array.isArray(d.ids) ? { ids: d.ids } : {}), ...(d.full != null && d.full !== '' ? { full: Number(d.full) } : {}) }));
     const canon = list => JSON.stringify((list || []).map(d => Object.keys(d).sort().reduce((o, k) => { o[k] = k === 'amount' ? Math.round(num(d[k]) * 100) / 100 : d[k]; return o; }, {})));
@@ -919,8 +927,9 @@ export function createDepositRefunds(app) {
       panelBody.querySelector('#rfBankCount').textContent = `${sel.length} refund${sel.length === 1 ? '' : 's'} in the file`;
       panelBody.querySelector('#rfBankSum').textContent = `AED ${money(sel.reduce((s, r) => s + Number(r.refund_amount), 0))}`;
       panelFoot.querySelector('[data-rf="downloadbank"]').disabled = !sel.length;
+      const mb = panelFoot.querySelector('[data-rf="mailbank"]'); if (mb) mb.disabled = !sel.length;
     };
-    panelFoot.innerHTML = `<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button><button type="button" class="sp-btn sp-btn-primary" data-rf="downloadbank">${F.button}</button>`;
+    panelFoot.innerHTML = `<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button><button type="button" class="sp-btn" data-rf="downloadbank">${F.button}</button><button type="button" class="sp-btn sp-btn-primary" data-rf="mailbank" title="Makes the same file and opens an e-mail to ${F.to} with it attached">✉ E-mail to ${via === 'link' ? 'the provider' : 'the bank'}</button>`;
     panelBody.onclick = event => {
       const o = event.target.closest('[data-open]'); if (o) { event.preventDefault(); open(o.dataset.open); return; }
       const sw = event.target.closest('[data-rf="linkfile"], [data-rf="cardfile"]'); if (sw) { event.preventDefault(); openBankFile(ids, sw.dataset.rf === 'linkfile' ? 'link' : 'card'); }
@@ -929,7 +938,7 @@ export function createDepositRefunds(app) {
     paint();
     if (!panel.open) panel.showModal();
   }
-  async function downloadBankFile() {
+  async function downloadBankFile(mail = false) {
     const via = fileVia, F = FILES[via];
     const sel = [...panelBody.querySelectorAll('[data-bf]:checked')].map(i => byId(i.dataset.bf));
     const mid = onlyDigits(panelBody.querySelector('#rfMid').value);
@@ -945,15 +954,124 @@ export function createDepositRefunds(app) {
       const blob = via === 'link' ? await fillLinkRefundWorkbook(template, items) : await fillBankRefundWorkbook(template, items);
       const [y, m, d] = fileDate.split('-');
       const name = F.name(d, m, y);
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      if (mail) { if (!(await mailBankFile({ via, sel, blob, name, mid, vmid, fileDate }))) return; }
+      else {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }
       if (mid !== settings()[F.midKey] || (via === 'link' && vmid !== (settings().link_vmid || ''))) app.saveRefundSettings?.({ ...settings(), [F.midKey]: mid, ...(via === 'link' ? { link_vmid: vmid } : {}) });
-      if (await confirmBox(`Mark ${sel.length} refund${sel.length === 1 ? '' : 's'} as sent to ${F.to}?`, `“${name}” was downloaded. Mark them as sent once you have emailed the file to ${F.to}.`, 'Mark as sent')) {
+      if (await confirmBox(`Mark ${sel.length} refund${sel.length === 1 ? '' : 's'} as sent to ${F.to}?`, `“${name}” was ${mail ? 'attached to the e-mail' : 'downloaded'}. Mark them as sent once you have emailed the file to ${F.to}.`, 'Mark as sent')) {
         await bulk(sel.map(r => r.id), { status: 'requested', batch_no: F.batch(d, m, y), requested_at: new Date().toISOString(), requested_by: app.userName() }, 'requested', `Sent to ${F.to} in ${name}`);
         app.showToast(`${sel.length} refund${sel.length === 1 ? '' : 's'} marked as sent to ${F.to}.`);
         panel.close(); stage = 'sent'; render();
       }
     } catch (e) { app.showToast(`The ${via === 'link' ? 'payment-link refund' : 'bank'} file could not be made: ${e.message}`, true); }
+  }
+
+  // ---- v111: e-mail the refund file to the bank / provider (styled like the other PCR e-mails, file attached) ----------
+  const MAIL_DEF = { card: { to: 'MerchantHD@network.global', cc: 'Premium Car Rentals (Accounts) <accounts@pcr.ae>; billing@pcr.ae; contact@pcr.ae' }, link: { to: '', cc: 'Premium Car Rentals (Accounts) <accounts@pcr.ae>; billing@pcr.ae; contact@pcr.ae' } };
+  const mailLine = r => `${r.contract_no} ${String(r.customer_name || '').replace(/\s+/g, ' ').trim()}${RTYPE_MAIL[r.refund_type || 'deposit'] ? ` – ${RTYPE_MAIL[r.refund_type]}` : ''}`;
+  function bankMailHtml(sel) {
+    const s = settings();
+    return window.RaDocs.letterHtml({ banner: 'Top Urgent Request!!', hello: 'Dear Team,', paras: ['Hope you all are doing well.', 'Please find the attached refund request:'],
+      list: sel.map(mailLine), after: [`Total: ${sel.length} refund${sel.length === 1 ? '' : 's'} · AED ${money(sel.reduce((t, r) => t + Number(r.refund_amount), 0))}`],
+      sign: { name: s.signature || 'Accounts Department', lines: [`Office: ${window.RaDocs.CO.phone}`, s.from_email ? `Email: ${s.from_email}` : '', `Website: ${window.RaDocs.CO.web}`] } });
+  }
+  function mailBankFile({ via, sel, blob, name, mid, vmid, fileDate }) {
+    const s = settings(), def = MAIL_DEF[via], key = via === 'link' ? 'link_mail' : 'bank_mail';
+    const subject = `Refund Request for MID # ${mid}${vmid ? ` / VMID # ${vmid}` : ''} (Dated: ${dMonY(fileDate)})`;
+    return new Promise(resolve => {
+      const box = document.createElement('dialog'); box.className = 'dpr-confirm dpr-mailbox';
+      box.innerHTML = `<form method="dialog"><h3>E-mail to ${via === 'link' ? 'the payment-link provider' : 'the bank'}</h3>
+        <label class="sp-field"><span>To</span><input id="bmTo" value="${esc(s[key + '_to'] ?? def.to)}" placeholder="e-mail address"></label>
+        <label class="sp-field"><span>CC <small>separate with ;</small></span><input id="bmCc" value="${esc(s[key + '_cc'] ?? def.cc)}"></label>
+        <label class="sp-field"><span>Subject</span><input id="bmSub" value="${esc(subject)}"></label>
+        <div class="dpr-mailprev"><b>High importance</b> · attachment <i>${esc(name)}</i><ul>${sel.map(r => `<li>${esc(mailLine(r))}</li>`).join('')}</ul></div>
+        <div class="dpr-confirm-actions"><button type="button" class="sp-btn" value="no">Cancel</button><button type="button" class="sp-btn sp-btn-primary" value="go">✉ Open the e-mail</button></div></form>`;
+      (panel?.closest('.cc-root') || document.body).appendChild(box);
+      const done = v => { if (box.open) box.close(); box.remove(); resolve(v); };
+      box.addEventListener('cancel', () => done(false));
+      box.querySelector('[value="no"]').onclick = () => done(false);
+      box.querySelector('[value="go"]').onclick = async () => {
+        const to = box.querySelector('#bmTo').value.trim(), cc = box.querySelector('#bmCc').value.trim(), sub = box.querySelector('#bmSub').value.trim() || subject;
+        if (!/@/.test(to)) { app.showToast('Enter the e-mail address to send to.', true); box.querySelector('#bmTo').focus(); return; }
+        try {
+          const img = (await logo()).replace(/\s+/g, '');
+          const split = t => t.split(';').map(x => x.trim()).filter(Boolean);
+          const eml = window.RaDocs.eml({ to: split(to).join(', '), cc: split(cc), subject: sub, html: bankMailHtml(sel), importance: 'high' },
+            img ? [{ cid: 'pcrlogo', mime: 'image/png', name: 'pcr_logo.png', b64: img }] : [], [{ name, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: new Uint8Array(await blob.arrayBuffer()) }]);
+          const opened = await openMail(sub.replace(/[\\/:*?"<>|#]/g, ' ').replace(/\s+/g, ' ').trim(), eml);
+          app.showToast(opened ? 'The e-mail is open in Outlook with the file attached — check it and press Send.' : 'The e-mail was downloaded (.eml) with the file attached — open it to send from Outlook.');
+          if (s[key + '_to'] !== to || s[key + '_cc'] !== cc) app.saveRefundSettings?.({ ...settings(), [key + '_to']: to, [key + '_cc']: cc });
+          done(true);
+        } catch (e) { app.showToast(`The e-mail could not be prepared: ${e.message}`, true); }
+      };
+      box.showModal(); box.querySelector('#bmTo').focus();
+    });
+  }
+
+  // ---- v111: after a new Caryaati report: the refunds still waiting here that are NOT in the new report ----------
+  // (deposit refunded in Caryaati, moved to the customer's next rental, …) — the user decides for each one.
+  const REVIEW = [['keep', 'Leave as it is'], ['refunded', 'Already refunded'], ['transferred', 'Deposit moved to the next rental'], ['active', 'Customer has an active rental — keep the deposit'], ['no_refund', 'Nothing to refund (used for charges)'], ['on_hold', 'Put on hold']];
+  function openReview(list, fileName, fileCount) {
+    panelMode = 'review'; currentId = null;
+    panelTitle.textContent = 'Not in the new Caryaati report';
+    panelSub.textContent = `${list.length} refund${list.length === 1 ? '' : 's'} still open here are not in “${fileName}”`;
+    const waiting = rows.filter(r => ['open', 'approved', 'requested', 'on_hold'].includes(r.status)).length;
+    panelBody.innerHTML = `
+      ${fileCount < waiting / 2 ? `<div class="dpr-warn"><b>The file has only ${fileCount} contract${fileCount === 1 ? '' : 's'}.</b> If it is not the full “To Refund” report, leave these as they are.</div>` : ''}
+      <p class="dpr-help">For each one choose what happened. Nothing changes until you press <b>Apply</b>; every change is kept in the refund’s history.</p>
+      <div class="dpr-rvbulk"><span>Set all to</span><select id="rvAll"><option value="">—</option>${REVIEW.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
+      <div class="dpr-rvlist">${list.map(r => `<div class="dpr-rv" data-rv="${r.id}">
+        <div class="dpr-rvh"><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage] || r.stage}</span><strong>AED ${money(r.refund_amount)}</strong>
+          <small>${HOW[refundHow(r)] || ''}${r.batch_no ? ` · file ${esc(r.batch_no)}` : ''}${r.close_date ? ` · closed ${dmy(r.close_date)}` : ''}</small></div>
+        <div class="dpr-rvrow"><select data-rva>${REVIEW.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+          <span class="dpr-rvx" data-x="refunded" hidden><select data-rvhow>${Object.entries(HOW).map(([k, l]) => `<option value="${k}" ${refundHow(r) === k ? 'selected' : ''}>${l}</option>`).join('')}</select><input type="date" data-rvdate value="${today()}"><input data-rvref placeholder="Reference (ARN / transfer / voucher)"></span>
+          <span class="dpr-rvx" data-x="transferred" hidden><input data-rvnext inputmode="numeric" placeholder="New contract no. (optional)"></span>
+          <span class="dpr-rvx" data-x="any" hidden><input data-rvnote placeholder="Note (optional)"></span></div></div>`).join('')}</div>`;
+    const paint = () => {
+      panelBody.querySelectorAll('.dpr-rv').forEach(el => { const a = el.querySelector('[data-rva]').value; el.classList.toggle('on', a !== 'keep');
+        el.querySelectorAll('.dpr-rvx').forEach(x => { x.hidden = !(x.dataset.x === a || (x.dataset.x === 'any' && a !== 'keep')); }); });
+      const n = [...panelBody.querySelectorAll('[data-rva]')].filter(s => s.value !== 'keep').length;
+      const b = panelFoot.querySelector('[data-rf="applyreview"]'); b.disabled = !n; b.textContent = n ? `Apply to ${n}` : 'Apply';
+    };
+    panelFoot.innerHTML = `<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Later</button><button type="button" class="sp-btn sp-btn-primary" data-rf="applyreview" disabled>Apply</button>`;
+    panelBody.onchange = e => { if (e.target.id === 'rvAll' && e.target.value) panelBody.querySelectorAll('[data-rva]').forEach(s => { s.value = e.target.value; }); paint(); };
+    panelBody.onclick = null;
+    paint();
+    if (!panel.open) panel.showModal();
+  }
+  async function applyReview() {
+    const items = [...panelBody.querySelectorAll('.dpr-rv')].map(el => ({ r: byId(el.dataset.rv), a: el.querySelector('[data-rva]').value, el })).filter(x => x.r && x.a !== 'keep');
+    const btn = panelFoot.querySelector('[data-rf="applyreview"]'); btn.disabled = true;
+    let done = 0; const errs = [];
+    for (const { r, a, el } of items) {
+      const note = el.querySelector('[data-rvnote]').value.trim(), why = 'not in the new Caryaati report';
+      const notes = t => [r.notes, t].filter(Boolean).join('\n');
+      try {
+        if (a === 'refunded') {
+          const how = el.querySelector('[data-rvhow]').value, date = el.querySelector('[data-rvdate]').value || today(), ref = el.querySelector('[data-rvref]').value.trim();
+          const rd = { method: how, ...(ref ? (how === 'bank' ? { transfer_ref: ref } : how === 'link' ? { link_ref: ref } : how === 'cash' ? { voucher_no: ref } : { refund_arn: ref }) : {}), ...(note ? { note } : {}) };
+          await save(r.id, { status: 'refunded', refunded_at: date, refund_arn: how === 'card' ? ref : r.refund_arn || '', refund_card: how === 'card' ? r.card_no : '', refund_details: { ...keepAccount(r, how), ...rd }, refund_amount_bank: Number(r.refund_amount), refund_source: 'manual' },
+            'refunded', `Marked refunded on ${dmy(date)} · ${HOW[how] || how}${ref ? ' · ref ' + ref : ''} (${why})`);
+        } else if (a === 'transferred') {
+          const nx = onlyDigits(el.querySelector('[data-rvnext]').value);
+          const t = `Deposit moved to the next rental${nx ? ' CNo ' + nx : ''}${note ? ' — ' + note : ''}`;
+          await save(r.id, { status: 'no_refund', notes: notes(t) }, 'status', `${t} (${why})`);
+        } else if (a === 'active') {
+          const t = `Customer has an active rental — deposit kept${note ? ' — ' + note : ''}`;
+          await save(r.id, { status: 'no_refund', notes: notes(t) }, 'status', `${t} (${why})`);
+        } else {
+          const t = a === 'no_refund' ? 'Nothing to refund' : 'Put on hold';
+          await save(r.id, { status: a, ...(note ? { notes: notes(note) } : {}) }, 'status', `${t}${note ? ' — ' + note : ''} (${why})`);
+        }
+        done += 1; el.remove();
+      } catch (e) { errs.push(`CN ${r.contract_no}: ${e.message}`); }
+    }
+    render();
+    if (errs.length) { app.showToast(`${done} updated · ${errs.length} not: ${errs.join(' · ')}`, true); btn.disabled = false; return; }
+    app.showToast(`${done} refund${done === 1 ? '' : 's'} updated.`);
+    if (!panelBody.querySelector('.dpr-rv')) panel.close();
   }
 
   // ---- match the bank's refund lines ---------------------------------------------------------
@@ -1597,6 +1715,8 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     if (!a) return;
     if (a === 'moremenu' || a === 'owemenu') { panelFoot.querySelectorAll('.dd.open').forEach(d => { if (d !== event.target.closest('.dd')) d.classList.remove('open'); }); event.target.closest('.dd')?.classList.toggle('open'); return; }
     if (a === 'downloadbank') downloadBankFile();
+    else if (a === 'mailbank') downloadBankFile(true);
+    else if (a === 'applyreview') applyReview();
     else if (a === 'confirmmatch') confirmMatch();
     else if (a === 'savesettings') saveSettings();
     else footAction(a);
