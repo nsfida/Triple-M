@@ -343,6 +343,18 @@ function halfFoot(doc, K, H, text) {
   doc.setDrawColor(K.LINE[0], K.LINE[1], K.LINE[2]); doc.line(28, H - 22, HALF.W - 28, H - 22);
   K.T(text || 'This is a system generated document and does not require a signature.', HALF.W / 2, H - 12, { size: 6.4, align: 'center', color: K.SOFT });
 }
+// v114: printed for the customer to sign (switch in the print window, on by default): officer and customer
+// signature lines under the document; off → "This is a system generated document and does not require a signature."
+function halfSign(doc, K, y, f, o, cust) {
+  const L = 28, R = HALF.W - 28, M = HALF.W / 2, { T, SOFT } = K;
+  y += f(30);
+  doc.setDrawColor(110, 115, 125); doc.setLineWidth(0.5);
+  doc.line(L, y, M - 30, y); doc.line(M + 30, y, R, y);
+  T('Officer signature', L, y + f(9), { size: f(6.8), color: SOFT }); if (o.officer) T(o.officer, M - 30, y + f(9), { size: f(6.8), align: 'right', bold: true, max: 150 });
+  T('Customer signature', M + 30, y + f(9), { size: f(6.8), color: SOFT }); if (cust) T(cust, R, y + f(9), { size: f(6.8), align: 'right', bold: true, max: 150 });
+  return y + f(16);
+}
+const NOSIGN = 'This is a system generated document and does not require a signature.';
 // "CNo-000003" (contract) and "RS-000010" (reservation), each with its own label
 const refLines = (a, o) => {
   const cno = o.contract || a.agreement_no || a.contract_no || a.res_no || '', rs = '';   // v110: the contract no. only (no RS / RI numbers)
@@ -448,7 +460,8 @@ function invoicePdf(J, inv, a, o = {}) {
     if (renWait) { y += f(4); T('The renewal period becomes valid when this invoice is paid.', L, y, { size: f(6.8), bold: true, color: [133, 77, 14] }); y += f(8); }
     if (inv.kind === 'free') { y += f(4); T('Complimentary days: no charge. Shown for the rental period only.', L, y, { size: f(6.8), bold: true, color: [21, 128, 61] }); y += f(8); }
     if (inv.status === 'void' && inv.void_reason) { y += f(4); T(`Void: ${inv.void_reason}`, L, y, { size: f(6.8), color: [200, 30, 30] }); y += f(8); }
-    halfFoot(doc, K, H, `Prices in AED · VAT 5% shown per line · TRN ${CO.trn} · This is a system generated document and does not require a signature.`);
+    if (o.sign) y = halfSign(doc, K, y, f, o, (a.company && a.company.name) || (a.customer || {}).name || '');
+    halfFoot(doc, K, H, `Prices in AED · VAT 5% shown per line · TRN ${CO.trn}${o.sign ? '' : ' · ' + NOSIGN}`);
     return y;
   });
   doc.setProperties({ title: `Invoice ${inv.invoice_no}`, author: CO.name });
@@ -481,9 +494,37 @@ function receiptPdf(J, pay, a, o = {}) {
     const invOf = no => (a.invoices || []).find(i => i.invoice_no === no);
     const KIND = { rental: 'Rental invoice', renewal: 'Renewal / extension invoice', closing: 'Closing invoice', adjustment: 'Invoice', free: 'Free days' };
     const paidOn = id => (a.payments || []).filter(p => p.status === 'posted' && p.invoice_id === id).reduce((t, p) => t + Number(p.amount), 0);
+    // v114: a line that paid one PART of an invoice (rent, deposit waiver, delivery, Salik …) shows only that part:
+    // its own charges, VAT and what is left of it (o.partHead gives the part of an invoice line, as in Receive payment)
+    const partOf = (inv, l) => {
+      if (!o.partHead || !l.note) return null;
+      const all = freeLines(inv).filter(x => Math.abs(Number(x.amount || 0)) > 0.005), g = new Map();
+      all.forEach(x => { const h = o.partHead(x, inv), e = g.get(h) || { head: h, gross: 0, ls: [] }; e.ls.push(x); e.gross += Number(x.amount) + (x.vat === false || !Number(inv.vat) ? 0 : Number(x.amount) * 0.05); g.set(h, e); });
+      let list = [...g.values()]; const neg = list.filter(e => e.gross <= 0.005); list = list.filter(e => e.gross > 0.005);
+      if (list.length && neg.length) neg.forEach(n => { list[0].ls.push(...n.ls); list[0].gross += n.gross; });
+      if (list.length <= 1) return null;
+      return list.find(e => e.head === l.note) || null;
+    };
+    // v114: a Salik trip / parking / DARB / traffic fine line shows its own details (gate, offense, source, amount)
+    const itemOf = l => {
+      const m = /^(Fine|Salik) (\S+)/.exec(l.item || ''); if (!m) return null;
+      const it = ((m[1] === 'Fine' ? a.fines : a.salik) || []).find(z => String(z.ref) === m[2]); if (!it) return null;
+      return m[1] === 'Fine' ? [[String(it.offense || '').replace(/[^\x00-\x7F]+/g, ' ').replace(/^[\s/\-·.]+/, '').replace(/\s{2,}/g, ' ').trim(), it.source ? `issued by ${it.source}` : ''].filter(Boolean).join(' · '), `Fine amount AED ${money(it.total)}`].filter(Boolean)
+        : [it.gate || '', `Charge AED ${money(it.total)}`].filter(Boolean);
+    };
     const detailOf = l => {
+      if (l.item) return itemOf(l) || [];
       const inv = l.invoice_no && invOf(l.invoice_no); if (!inv) return [];
-      const out = [];
+      const out = [], pt = partOf(inv, l);
+      if (pt) {
+        if (inv.period_from && inv.period_to) { const dd = Math.max(1, Math.round((new Date(String(inv.period_to).slice(0, 16)) - new Date(String(inv.period_from).slice(0, 16))) / 864e5)); out.push(`${pt.head} · period ${dt(inv.period_from)} - ${dt(inv.period_to)} (${dd} day${dd === 1 ? '' : 's'})`); }
+        const net = pt.ls.reduce((t, x) => t + Number(x.amount), 0), vat = Math.round(pt.ls.reduce((t, x) => t + (x.vat === false || !Number(inv.vat) ? 0 : Number(x.amount) * 0.05), 0) * 100) / 100;
+        out.push(`Charges: ${pt.ls.map(x => `${x.label} ${money(x.amount)}`).join(' · ')}${vat ? ` · VAT ${money(vat)}` : ''} = AED ${money(net + vat)}`);
+        const paidPart = (a.payments || []).filter(p => p.status === 'posted' && p.invoice_id === inv.id && p.note === pt.head).reduce((t, p) => t + Number(p.amount), 0);
+        const left = Math.max(0, Math.round((net + vat - paidPart) * 100) / 100);
+        out.push(left > 0.005 ? `Still due on ${pt.head} (${inv.invoice_no}): AED ${money(left)}` : `${pt.head} fully paid · ${inv.invoice_no}`);
+        return out;
+      }
       if (inv.period_from && inv.period_to) { const dd = Math.max(1, Math.round((new Date(String(inv.period_to).slice(0, 16)) - new Date(String(inv.period_from).slice(0, 16))) / 864e5)); out.push(`${KIND[inv.kind] || 'Invoice'} · period ${dt(inv.period_from)} - ${dt(inv.period_to)} (${dd} day${dd === 1 ? '' : 's'})`); }
       else out.push(KIND[inv.kind] || 'Invoice');
       const ls = (inv.lines || []).filter(x => Number(x.amount)).map(x => `${x.label} ${money(x.amount)}`);
@@ -510,7 +551,8 @@ function receiptPdf(J, pay, a, o = {}) {
     y += f(36);
     if (o.balance != null) { T(`Balance still due on this ${a.agreement_no ? 'rental' : 'reservation'}: AED ${money(Math.max(o.balance, 0))}`, L, y, { size: f(7.4), color: SOFT }); y += f(12); }
     if (!rc && pay.status === 'reversed') { T(`Reversed: ${pay.reverse_reason}`, L, y, { size: f(7.4), color: [200, 30, 30] }); y += f(12); }
-    halfFoot(doc, K, H);
+    if (o.sign) y = halfSign(doc, K, y - f(8), f, o, (a.company && a.company.name) || c.name || '');
+    halfFoot(doc, K, H, o.sign ? `${CO.name} · TRN ${CO.trn} · ${CO.phone} · ${CO.web}` : NOSIGN);
     return y;
   });
   doc.setProperties({ title: `Receipt ${src.receipt_no || pay.id}`, author: CO.name });

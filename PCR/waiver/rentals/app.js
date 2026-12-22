@@ -363,7 +363,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=113', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=114', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -415,16 +415,23 @@ function pdfModal(title, sub, make, file, extra = '') {
 }
 // security deposit of a reservation / rental for the invoice: agreed amount and what is held now
 const depOf = x => ({ agreed: Number(x.deposit || 0), held: Number(x.deposit_held ?? (x.money && x.money.deposit_held) ?? 0) });
+// v114: invoice / receipt printed for the customer to sign — switch in the print window (on by default; remembered)
+const SIGN_KEY = 'ra_print_sign';
+const signOn = () => { try { return localStorage.getItem(SIGN_KEY) !== '0'; } catch (e) { return true; } };
+const signSwitch = () => `<label class="ra-chk ra-signsw"><input type="checkbox" id="raSign" data-rebuild ${signOn() ? 'checked' : ''}>Signature lines (officer &amp; customer) <small class="muted">— off: “system generated document, no signature required”</small></label>`;
+const signNow = () => { const c = document.getElementById('raSign'); const on = c ? c.checked : signOn(); try { localStorage.setItem(SIGN_KEY, on ? '1' : '0'); } catch (e) { /* private mode */ } return on; };
+const officerName = () => (S.me && (S.me.full_name || S.me.username)) || settings().officer || '';
+const partHead = (l, inv) => headName(lineHead(l, inv));
 async function showInvoice(inv, x, paid, payments) {
   const J = await pdfLib(), lg = await logo();
   const ref = [x.agreement_no, x.res_no].filter(Boolean).join(' / ');
   const pays = payments || (x.payments || []).filter(p => p.invoice_id === inv.id && p.status === 'posted');
   const oldBalance = inv.kind === 'rental' ? await oldBalanceOf(x) : null;   // v108
-  pdfModal(`${Number(inv.total) < 0 ? 'Credit note' : 'Invoice'} ${esc(inv.invoice_no)}`, 'Top half of an A4 page', () => D().invoicePdf(J, inv, x, { logo: lg, paid, ref, payments: pays, deposit: depOf(x), oldBalance }), `${inv.invoice_no} ${x.agreement_no || x.res_no}.pdf`);
+  pdfModal(`${Number(inv.total) < 0 ? 'Credit note' : 'Invoice'} ${esc(inv.invoice_no)}`, 'Top half of an A4 page', () => D().invoicePdf(J, inv, x, { logo: lg, paid, ref, payments: pays, deposit: depOf(x), oldBalance, sign: signNow(), officer: officerName() }), `${inv.invoice_no} ${x.agreement_no || x.res_no}.pdf`, signSwitch());
 }
 async function showReceipt(p, x, balance) {
-  const J = await pdfLib(), lg = await logo(), doc = await receiptDoc(J, lg, p, x, balance);
-  pdfModal(`Receipt ${esc(p.receipt_no || p.id)}`, 'Top half of an A4 page', () => doc, `${p.receipt_no || 'receipt-' + p.id} ${x.agreement_no || x.res_no}.pdf`);
+  const J = await pdfLib(), lg = await logo(), rc = await receiptOf(p);
+  pdfModal(`Receipt ${esc(p.receipt_no || p.id)}`, 'Top half of an A4 page', () => D().receiptPdf(J, p, x, { logo: lg, balance, ref: [x.agreement_no, x.res_no].filter(Boolean).join(' / '), receipt: rc, partHead, sign: signNow(), officer: officerName() }), `${p.receipt_no || 'receipt-' + p.id} ${x.agreement_no || x.res_no}.pdf`, signSwitch());
 }
 async function showSettlement(a) {
   const [J, lg, acc] = await Promise.all([pdfLib(), logo(), accountOf(a, 'agreement')]), L = ledgerOf(a, 'agreement'), ln = readyLink(acc);
@@ -1633,9 +1640,10 @@ async function messageFiles(x, kind, atts, acc) {
   if (atts.includes('receipt')) { const p = L.pays.filter(q => q.status === 'posted').slice(-1)[0]; if (p) { const doc = await receiptDoc(J, lg, p, x, L.balance); pdf(`${p.receipt_no || 'receipt'}.pdf`, doc); } }
   return out;
 }
-async function receiptDoc(J, lg, p, x, balance) {
-  let rc = null; if (p.receipt_id) { try { rc = await API.call('ra_receipt_get', { p_receipt: p.receipt_id }); } catch (e) { rc = null; } }
-  return D().receiptPdf(J, p, x, { logo: lg, balance, ref: [x.agreement_no, x.res_no].filter(Boolean).join(' / '), receipt: rc });
+async function receiptOf(p) { if (!p.receipt_id) return null; try { return await API.call('ra_receipt_get', { p_receipt: p.receipt_id }); } catch (e) { return null; } }
+async function receiptDoc(J, lg, p, x, balance) {   // e-mailed copy: no signature lines
+  const rc = await receiptOf(p);
+  return D().receiptPdf(J, p, x, { logo: lg, balance, ref: [x.agreement_no, x.res_no].filter(Boolean).join(' / '), receipt: rc, partHead });
 }
 async function renderReminders(box) {
   let list = []; try { list = await API.call('ra_reminders', {}); } catch (e) { box.innerHTML = ''; return; }
@@ -2676,7 +2684,7 @@ async function paymentsTab(box, x, kind) {
         ${icon('chevron')}</button>`).join('')}</div>`;
 }
 // the same invoice / item paid by two methods is one line (the methods are listed apart)
-const mergeLines = lines => { const out = []; lines.forEach(l => { const k = [l.status, l.kind, l.invoice_id || '', l.item || '', l.item_kind ? l.id : ''].join('|'), o = out.find(x => x._k === k);
+const mergeLines = lines => { const out = []; lines.forEach(l => { const k = [l.status, l.kind, l.invoice_id || '', l.item || '', l.item_kind ? l.id : '', l.note || ''].join('|'), o = out.find(x => x._k === k);
   if (o) o.amount = r2(Number(o.amount) + Number(l.amount)); else out.push(Object.assign({}, l, { _k: k, amount: Number(l.amount) })); }); return out; };
 async function paymentDetail(g, x, kind) {
   const rows = mergeLines(g.lines).map(l => `<tr class="${l.status !== 'posted' ? 'off' : ''}"><td>${esc(l.item || (l.kind === 'deposit' ? 'Security deposit (refundable)' : l.kind === 'deposit_refund' ? 'Security deposit refunded' : l.invoice_no ? `${l.invoice_kind === 'renewal' ? 'Renewal invoice' : l.invoice_kind === 'closing' ? 'Closing invoice' : headName(l.head || 'rent', 'Rent') + ' invoice'}` : 'Advance / on account'))}${l.status !== 'posted' ? ` <span class="chip sm t-slate">${esc(l.status)}</span>` : ''}</td>
@@ -2698,7 +2706,7 @@ async function paymentDetail(g, x, kind) {
         if (g.receipts.length > 1) {   // one receipt for everything received at once (each method on its own line)
           const J = await pdfLib(), lg = await logo(), rc = Object.assign({}, g.receipts[0], { lines: mergeLines(g.receipts.flatMap(r => r.lines || [])), parts: g.receipts });
           const p0 = { receipt_id: rc.id, receipt_no: rc.receipt_no, paid_at: rc.paid_at, status: 'posted', amount: g.total };
-          return pdfModal(`Receipt ${esc(g.nos.join(' + '))}`, 'Top half of an A4 page', () => D().receiptPdf(J, p0, x, { logo: lg, balance: bal, ref: [x.agreement_no, x.res_no].filter(Boolean).join(' / '), receipt: rc }), `${g.nos[0]} ${x.agreement_no || x.res_no}.pdf`);
+          return pdfModal(`Receipt ${esc(g.nos.join(' + '))}`, 'Top half of an A4 page', () => D().receiptPdf(J, p0, x, { logo: lg, balance: bal, ref: [x.agreement_no, x.res_no].filter(Boolean).join(' / '), receipt: rc, partHead, sign: signNow(), officer: officerName() }), `${g.nos[0]} ${x.agreement_no || x.res_no}.pdf`, signSwitch());
         }
         const p = g.receipts.length ? Object.assign({}, (x.payments || []).find(q => q.receipt_id === g.receipts[0].id) || {}, { receipt_id: g.receipts[0].id, receipt_no: g.receipts[0].receipt_no, paid_at: g.receipts[0].paid_at }) : g.loose[0];
         return showReceipt(p, x, bal);
