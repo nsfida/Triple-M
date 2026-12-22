@@ -632,3 +632,47 @@ details.ra-tr-paid[open] .ra-tr-caret { transform: rotate(45deg); }
 .ra-mopt.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 11%, transparent); color: var(--brand); }
 .ra-mopt:disabled { opacity: .45; cursor: not-allowed; }
 .ra-mnote { grid-column: 1 / -1; margin: 0; font-size: 12.5px; color: var(--text-2); }
+
+/* v115 · payment method window: compact; required details marked and asked before posting */
+.ra-ch-sheet:has(.ra-m-card) { align-items: center; justify-content: center; padding: 14px; }
+.ra-ch-card.ra-m-card { flex: 0 1 auto; width: min(460px, 100%); max-width: 460px; margin: 0; max-height: 100%; overflow: auto; border-radius: 12px; }
+.ra-m-card .ra-ch-h { padding: 12px 14px 6px; }
+.ra-m-card .ra-ch-h h4 { font-size: 13.5px; }
+.ra-m-card .ra-ch-h small { font-size: 11px; }
+.ra-m-card .ra-mgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin: 4px 14px 10px; }
+.ra-m-card .ra-mopt { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 50px; padding: 4px; border-radius: 8px; font-size: 11px; font-weight: 600; text-align: center; line-height: 1.15; color: var(--text-2, var(--text)); }
+.ra-m-card .ra-mopt svg { width: 15px; height: 15px; opacity: .8; }
+.ra-m-card .ra-mopt.on svg { opacity: 1; }
+.ra-m-card .ra-mopt span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ra-mfs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; padding: 10px 14px 4px; border-top: 1px solid var(--border); }
+.ra-mfs:empty { display: none; }
+.ra-mfs .field { margin: 0; gap: 3px; }
+.ra-mfs .field > span { font-size: 11px; font-weight: 600; color: var(--muted); }
+.ra-mfs .field > span i { color: var(--rose, #e11d48); font-style: normal; margin-left: 2px; }
+.ra-mfs .input, .ra-mfs .select { height: 32px; font-size: 12.5px; padding: 0 9px; }
+.ra-mfs .field.bad .input { border-color: var(--rose, #e11d48); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rose, #e11d48) 14%, transparent); }
+.ra-mfs .ra-mnote { font-size: 12px; }
+.ra-mwarn { display: flex; align-items: center; gap: 6px; margin: 8px 14px 0; padding: 7px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 600; color: var(--rose, #e11d48); background: color-mix(in srgb, var(--rose, #e11d48) 9%, var(--surface)); }
+.ra-mwarn[hidden] { display: none; }
+.ra-mwarn svg { width: 13px; height: 13px; flex: none; }
+.ra-m-card .ra-ch-f { padding: 10px 14px; margin-top: 10px; }
+.ra-m-card .ra-ch-f .btn { height: 32px; font-size: 12.5px; }
+.field.ra-bad .input, .field.ra-bad .select { border-color: var(--rose, #e11d48); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rose, #e11d48) 14%, transparent); }
+@media (max-width: 520px) { .ra-m-card .ra-mgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ra-mfs { grid-template-columns: 1fr; } }
+/* v115 · Edit payment: same look as the payment-method window */
+.ra-pe { display: grid; gap: 10px; }
+.ra-pe .ra-pe-top, .ra-pe .ra-pe-bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.ra-pe .field { margin: 0; gap: 3px; }
+.ra-pe .field > span { font-size: 11px; font-weight: 600; color: var(--muted); }
+.ra-pe .field > span i { color: var(--rose, #e11d48); font-style: normal; margin-left: 2px; }
+.ra-pe .input, .ra-pe .select { height: 32px; font-size: 12.5px; padding: 0 9px; }
+.ra-pe .field.bad .input { border-color: var(--rose, #e11d48); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rose, #e11d48) 14%, transparent); }
+.ra-pe .ra-pe-lbl { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: -4px; }
+.ra-pe .ra-mgrid { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; }
+.ra-pe .ra-mfs { padding: 10px 0 0; }
+.ra-pe .ra-mwarn { margin: 0; }
+.ra-pe .ra-mnote { display: flex; gap: 6px; align-items: center; }
+.ra-pe .ra-mnote svg { width: 14px; height: 14px; }
+.ra-pe-foot { font-size: 11px; }
+@media (max-width: 520px) { .ra-pe .ra-mgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ra-pe .ra-pe-top, .ra-pe .ra-pe-bottom { grid-template-columns: 1fr; } }
+.ra-pe .ra-mopt span { white-space: normal; }

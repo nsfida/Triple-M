@@ -363,7 +363,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=114', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=115', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -1098,12 +1098,15 @@ async function receiveDialog(x, kind, after, opts = {}) {
   const own = {};   // row index (or "g:<group>" for Salik / parking / DARB / fines) → its own method
   const keyOf = i => (ITEM_GROUPS.includes(rows[i].g) ? 'g:' + rows[i].g : String(i));
   const mOf = i => own[keyOf(i)] || top;
-  const FIELDS = { card: ['card_network', 'card_last4', 'reference'], link: ['card_network', 'card_last4', 'gateway_ref', 'link_ref'], cash: ['received_by', 'reference'], bank: ['reference'], other: ['reference'], deposit: [], credit: [] };
+  const FIELDS = { card: ['card_network', 'card_last4', 'reference'], link: ['card_network', 'card_last4', 'reference', 'gateway_ref', 'link_ref'], cash: ['received_by', 'reference'], bank: ['reference'], other: ['reference'], deposit: [], credit: [] };
+  // v115: what each method must have before the payment can be posted
+  const NEED = PAY_NEED;
+  const missingOf = p => (NEED[p.method] || []).filter(([k]) => k === 'card_last4' ? !/^\d{4}$/.test(String(p[k] || '').trim()) : !String(p[k] ?? (k === 'received_by' ? me : '')).trim());
   const sig = p => JSON.stringify([p.method, ...(FIELDS[p.method] || []).map(k => String(p[k] || '').trim())]);
   const short = p => p.method === 'card' ? `Card${p.card_last4 ? ' ****' + p.card_last4 : ''}` : p.method === 'link' ? `Link${p.card_last4 ? ' ****' + p.card_last4 : ''}` : p.method === 'deposit' ? 'From deposit' : p.method === 'credit' ? 'From credit'
     : ({ cash: 'Cash', bank: 'Bank transfer', other: 'Other' })[p.method] || p.method;
   const longTxt = p => [((METHODS.find(z => z[0] === p.method) || [])[1] || p.method), p.method === 'card' || p.method === 'link' ? [p.card_network, p.card_last4 && '****' + p.card_last4].filter(Boolean).join(' ') : '',
-    p.method === 'card' && p.reference ? `auth ${p.reference}` : '', p.method === 'link' && p.gateway_ref ? `ref ${p.gateway_ref}` : '', ['cash', 'bank', 'other'].includes(p.method) && p.reference ? p.reference : '',
+    (p.method === 'card' || p.method === 'link') && p.reference ? `auth ${p.reference}` : '', p.method === 'link' && p.gateway_ref ? `ref ${p.gateway_ref}` : '', ['cash', 'bank', 'other'].includes(p.method) && p.reference ? p.reference : '',
     p.method === 'cash' && p.received_by ? `by ${p.received_by}` : '', p.method === 'deposit' ? `held AED ${money(held)}` : '', p.method === 'credit' ? `available AED ${money(credit)}` : ''].filter(Boolean).join(' · ');
   const postKeys = { sig: '', keys: [] };
   const transient = e => /timeout|canceling statement|reach the database|Failed to fetch|NetworkError|network|503|502|504/i.test(String(e && e.message || e));
@@ -1167,38 +1170,45 @@ async function receiveDialog(x, kind, after, opts = {}) {
         };
         const setRow = (i, on) => { const r = rows[i]; const el = $(`[data-ra="${i}"]`, m); if (el) el.value = on && r.bal ? r.bal.toFixed(2) : ''; };
         // ---- the method sheet (over the dialog): method + its details ----
-        const methodSheet = (start, title, forLine) => new Promise(res => {
-          const p = { ...start };
+        const methodSheet = (start, title, forLine, warn = '') => new Promise(res => {
+          const p = { ...start }; let tried = !!warn;
           const sh = document.createElement('div'); sh.className = 'ra-ch-sheet'; sh.setAttribute('role', 'dialog');
-          const field = (k, label, extra = '') => `<label class="field"><span>${label}</span><input class="input ${k === 'card_last4' ? 'mono' : ''}" data-mf="${k}" value="${esc(p[k] || '')}" autocomplete="off" ${extra}></label>`;
+          const req = k => (NEED[p.method] || []).some(([q]) => q === k);
+          const field = (k, label, extra = '', ph = '') => `<label class="field ra-mf" data-mfl="${k}"><span>${label}${req(k) ? '<i>*</i>' : ''}</span><input class="input input-sm ${k === 'card_last4' ? 'mono' : ''}" data-mf="${k}" value="${esc(p[k] ?? (k === 'received_by' ? me : ''))}" autocomplete="off" placeholder="${ph}" ${extra}></label>`;
+          const mark = () => { const miss = missingOf(p).map(([k]) => k); $$('[data-mfl]', sh).forEach(l => l.classList.toggle('bad', tried && miss.includes(l.dataset.mfl)));
+            const w = $('[data-mwarn]', sh); w.hidden = !(tried && miss.length); if (!w.hidden) w.innerHTML = `${icon('alert')}Enter the ${missingOf(p).map(([, l]) => l).join(' and ')} to post this payment.`; return miss; };
           const paint = () => {
             const f = FIELDS[p.method] || [];
-            $('[data-mfs]', sh).innerHTML = `${f.includes('card_network') ? `<label class="field"><span>Card</span><select class="select" data-mf="card_network">${CARD_NETS.map(n => `<option ${p.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
-              ${f.includes('card_last4') ? field('card_last4', 'Card ending (last 4 digits)', 'maxlength="4" inputmode="numeric"') : ''}
-              ${p.method === 'card' ? field('reference', 'Auth code / POS ref.') : ''}
-              ${p.method === 'link' ? field('gateway_ref', 'Gateway reference') + field('link_ref', 'Link reference') : ''}
-              ${p.method === 'cash' ? field('received_by', 'Received by') + field('reference', 'Reference (optional)') : ''}
-              ${p.method === 'bank' ? field('reference', 'Bank / transfer reference') : ''}
-              ${p.method === 'other' ? field('reference', 'Reference / details') : ''}
+            $('[data-mfs]', sh).innerHTML = `${f.includes('card_network') ? `<label class="field ra-mf"><span>Card</span><select class="select input-sm" data-mf="card_network">${CARD_NETS.map(n => `<option ${p.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
+              ${f.includes('card_last4') ? field('card_last4', 'Card ending', 'maxlength="4" inputmode="numeric"', '1234') : ''}
+              ${p.method === 'card' ? field('reference', 'Auth code', '', 'POS auth code') : ''}
+              ${p.method === 'link' ? field('reference', 'Auth code', '', 'from the payment') + field('gateway_ref', 'Gateway ref.', '', 'optional') + field('link_ref', 'Link ref.', '', 'optional') : ''}
+              ${p.method === 'cash' ? field('received_by', 'Received by') + field('reference', 'Voucher / ref.', '', 'optional') : ''}
+              ${p.method === 'bank' ? field('reference', 'Transfer reference') : ''}
+              ${p.method === 'other' ? field('reference', 'Details') : ''}
               ${p.method === 'deposit' ? `<p class="ra-mnote">${held > 0.005 ? `Paid from the security deposit held — <b>AED ${money(held)}</b> available. The deposit goes down by the amount.` : '<b>No deposit is held on this record.</b>'}</p>` : ''}
               ${p.method === 'credit' ? `<p class="ra-mnote">${credit > 0.005 ? `Paid from the customer credit — <b>AED ${money(credit)}</b> available.` : '<b>The customer has no credit.</b>'}</p>` : ''}`;
             $$('[data-mm]', sh).forEach(b => b.classList.toggle('on', b.dataset.mm === p.method));
+            mark();
           };
           sh.innerHTML = `<div class="ra-ch-card ra-m-card"><div class="ra-ch-h"><div><h4>${esc(title)}</h4><small>${forLine ? 'only this line changes' : 'applies to every line that has no method of its own'}</small></div><button type="button" class="icon-btn sm ghost" data-mx title="Back">${icon('x')}</button></div>
-            <div class="ra-mgrid">${METHODS.map(([v, l]) => `<button type="button" class="ra-mopt" data-mm="${v}" ${(v === 'deposit' && held <= 0.005) || (v === 'credit' && credit <= 0.005) ? 'disabled title="Nothing available"' : ''}>${esc(l)}</button>`).join('')}</div>
-            <div class="ra-grid2" data-mfs></div>
+            <div class="ra-mgrid">${METHODS.map(([v, l]) => `<button type="button" class="ra-mopt" data-mm="${v}" ${(v === 'deposit' && held <= 0.005) || (v === 'credit' && credit <= 0.005) ? 'disabled title="Nothing available"' : ''}>${icon(({ card: 'idcard', link: 'link', cash: 'cash', bank: 'building', other: 'wallet', deposit: 'shield', credit: 'coins' })[v] || 'wallet')}<span>${esc(l.replace(' (POS)', '').replace(' (paid)', '').replace('Adjust from ', 'From '))}</span></button>`).join('')}</div>
+            <div class="ra-mfs" data-mfs></div><div class="ra-mwarn" data-mwarn hidden></div>
             <div class="ra-ch-f">${forLine ? '<button type="button" class="btn" data-msame>Same as the top method</button>' : ''}<span class="spacer"></span><button type="button" class="btn" data-mx>Cancel</button><button type="button" class="btn btn-primary" data-mok>Use this method</button></div></div>`;
           m.appendChild(sh);
           const finish = v => { sh.remove(); document.removeEventListener('keydown', esc2, true); res(v); };
           const esc2 = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); finish(null); } };
           document.addEventListener('keydown', esc2, true);
-          sh.addEventListener('input', e => { e.stopPropagation(); const k = e.target.dataset.mf; if (!k) return; if (k === 'card_last4') e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); p[k] = e.target.value; });
+          sh.addEventListener('input', e => { e.stopPropagation(); const k = e.target.dataset.mf; if (!k) return; if (k === 'card_last4') e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); p[k] = e.target.value; mark(); });
           sh.addEventListener('change', e => { e.stopPropagation(); const k = e.target.dataset.mf; if (k) p[k] = e.target.value; });
           sh.addEventListener('click', e => { e.stopPropagation(); const o = e.target.closest('[data-mm]'); if (o && !o.disabled) { if (o.dataset.mm !== p.method) p.reference = ''; p.method = o.dataset.mm; paint(); return; }   // the auth code of a card is not a cash / bank reference
             if (e.target.closest('[data-mx]')) return finish(null);
             if (e.target.closest('[data-msame]')) return finish('same');
-            if (e.target.closest('[data-mok]')) { if ((p.method === 'card' || p.method === 'link') && p.card_last4 && !/^\d{4}$/.test(p.card_last4)) return Toast.err('Enter only the last 4 digits of the card.'); return finish(p); } });
-          paint(); setTimeout(() => { const f = $('[data-mok]', sh); if (f) f.focus(); }, 40);
+            if (e.target.closest('[data-mok]')) { tried = true; const miss = mark(); if (miss.length) { const i = $(`[data-mf="${miss[0]}"]`, sh); if (i) i.focus(); return; }
+              if (p.method === 'cash' && p.received_by == null) p.received_by = me; return finish(p); } });
+          sh.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('[data-mok]', sh).click(); } });
+          paint();
+          setTimeout(() => { const miss = missingOf(p).map(([k]) => k), i = warn && miss.length ? $(`[data-mf="${miss[0]}"]`, sh) : null; (i || $('[data-mok]', sh) || {}).focus && (i || $('[data-mok]', sh)).focus(); }, 40);
         });
         const lineMethod = async key => {
           const label = key.startsWith('g:') ? (GROUPS.find(z => z[0] === key.slice(2)) || [])[1] : rows[+key].head + (rows[+key].doc ? ' · ' + rows[+key].doc : '');
@@ -1267,6 +1277,16 @@ async function receiveDialog(x, kind, after, opts = {}) {
           if (b.dataset.payall != null) { rows.forEach((r, i) => { if (r.bal && r.g !== 'dep') setRow(i, true); }); sum(); }
           if (b.id === 'rcOk') post(); });
         const post = async () => {
+          // v115: every method used must have its details (card ending + auth code …) — else its window opens to ask
+          const usedKeys = () => [...new Set(rows.map((r, i) => (r2(amtOf(i)) > 0 ? (own[keyOf(i)] ? keyOf(i) : 'top') : null)).filter(Boolean))];
+          for (let guard = 0; guard < 20; guard++) {
+            const k = usedKeys().find(q => missingOf(q === 'top' ? top : own[q]).length); if (!k) break;
+            const label = k === 'top' ? 'Payment method' : `Method for ${k.startsWith('g:') ? (GROUPS.find(z => z[0] === k.slice(2)) || [])[1] : rows[+k].head + (rows[+k].doc ? ' · ' + rows[+k].doc : '')}`;
+            const out = await methodSheet(k === 'top' ? top : own[k], label, k !== 'top', 'missing');
+            if (!out) { Toast.warn('Not posted', 'Enter the payment details first.'); return; }
+            if (out === 'same') delete own[k]; else if (k === 'top') Object.assign(top, out); else own[k] = out;
+            paintMethods();
+          }
           const lines = []; let bad = '';
           rows.forEach((r, i) => { const v = r2(amtOf(i)); if (v <= 0) return; if (r.bal != null && v > r.bal + 0.005) bad = `${r.head} ${r.doc}: more than the balance (${money(r.bal)}).`;
             const it = { kind: r.kind === 'advance' ? 'rent' : r.kind, amount: v }; if (r.invoice_id) it.invoice_id = r.invoice_id; if (r.agreement_id) it.agreement_id = r.agreement_id; if (r.renewal_id) it.renewal_id = r.renewal_id; if (r.item_id) it.item_id = r.item_id;
@@ -1287,7 +1307,7 @@ async function receiveDialog(x, kind, after, opts = {}) {
             const p = g.p, d = { idem_key: `${batch}~${k}`, paid_at: nm('paid_at').value, method: p.method, note: nm('note').value.trim(), items: g.items };
             if (p.method === 'deposit' || p.method === 'credit') { d.source = p.method; return d; }
             if (p.method === 'card' || p.method === 'link') Object.assign(d, { card_network: p.card_network || CARD_NETS[0], card_last4: (p.card_last4 || '').trim() });
-            if (['card', 'bank', 'other', 'cash'].includes(p.method)) d.reference = (p.reference || '').trim();
+            if (['card', 'link', 'bank', 'other', 'cash'].includes(p.method)) d.reference = (p.reference || '').trim();
             if (p.method === 'link') Object.assign(d, { gateway_ref: (p.gateway_ref || '').trim(), link_ref: (p.link_ref || '').trim() });
             if (p.method === 'cash') d.received_by = (p.received_by ?? me).trim();
             return d;
@@ -1319,14 +1339,71 @@ async function receiveDialog(x, kind, after, opts = {}) {
     if (after) { try { await after(r); } catch (e) { await new Promise(res => setTimeout(res, 1200)); try { await after(r); } catch (e2) { Toast.warn('The payment is posted', 'Refresh to see it in the ledger.'); } } }
   });
 }
-async function payEditDialog(p) {
-  const v = await ask(`Edit payment · AED ${money(p.amount)}`, `<div class="ra-grid2"><label class="field"><span>Amount (AED)</span><input class="input" type="number" step="0.01" name="amount" value="${p.amount}"></label><label class="field"><span>Date</span><input class="input" type="date" name="paid_at" value="${String(p.paid_at).slice(0, 10)}"></label>
-    <label class="field"><span>Method</span><select class="select" name="method">${Object.entries(METHOD).map(([k, l]) => `<option value="${k}" ${p.method === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="field"><span>Card</span><select class="select" name="card_network"><option value=""></option>${CARD_NETS.map(n => `<option ${p.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label class="field"><span>Last 4 digits</span><input class="input mono" name="card_last4" maxlength="4" value="${esc(p.card_last4 || '')}"></label><label class="field"><span>Reference</span><input class="input" name="reference" value="${esc(p.reference || '')}"></label>
-    <label class="field"><span>Received by</span><input class="input" name="received_by" value="${esc(p.received_by || '')}"></label><label class="field"><span>Notes</span><input class="input" name="note" value="${esc(p.note || '')}"></label></div>
-    <label class="field"><span>Reason for the change *</span><input class="input" name="reason"></label><small class="muted">The old values stay in the history.</small>`, 'Save change');
-  if (!v) return false; const reason = v.reason; delete v.reason; v.amount = Number(v.amount);
-  await API.call('ra_pay_edit', { p_payment: p.id, p_data: v, p_reason: reason }); Toast.ok('Payment changed'); return true;
+// v115: the details each payment method needs (Receive payment, Edit payment, finalise)
+const PAY_NEED = { card: [['card_last4', 'card ending (4 digits)'], ['reference', 'auth code']], link: [['card_last4', 'card ending (4 digits)'], ['reference', 'auth code']],
+  cash: [['received_by', 'received by']], bank: [['reference', 'transfer reference']], other: [['reference', 'details']] };
+const payMissing = p => (PAY_NEED[p.method] || []).filter(([k]) => k === 'card_last4' ? !/^\d{4}$/.test(String(p[k] || '').trim()) : !String(p[k] || '').trim());
+// v115: Edit payment — the same look as the payment-method window of Receive payment; the details are required as
+// when posting; a change of method / card / auth code applies to the whole receipt (all its lines)
+function payEditDialog(p, pays = []) {
+  const v = { amount: p.amount, paid_at: String(p.paid_at || '').slice(0, 10), method: p.method, card_network: p.card_network || CARD_NETS[0], card_last4: p.card_last4 || '', reference: p.reference || '',
+    received_by: p.received_by || '', gateway_ref: p.gateway_ref || '', link_ref: p.link_ref || '', note: p.note || '', reason: '' };
+  const fixedSrc = p.method === 'credit' || p.method === 'deposit' || /^Adjusted from/.test(p.reference || '');
+  const sib = (pays || []).filter(q => p.receipt_id && q.receipt_id === p.receipt_id && q.status === 'posted').length;
+  const ICON = { card: 'idcard', link: 'link', cash: 'cash', bank: 'building', other: 'wallet' };
+  let tried = false;
+  return new Promise(resolve => {
+    let done = false;
+    const fld = (k, label, req, extra = '', ph = '') => `<label class="field ra-mf" data-mfl="${k}"><span>${label}${req ? '<i>*</i>' : ''}</span><input class="input input-sm ${k === 'card_last4' ? 'mono' : ''}" data-pe="${k}" value="${esc(v[k] ?? '')}" placeholder="${ph}" autocomplete="off" ${extra}></label>`;
+    const req = k => (PAY_NEED[v.method] || []).some(([q]) => q === k);
+    const fields = () => {
+      const m = v.method;
+      return `${m === 'card' || m === 'link' ? `<label class="field ra-mf"><span>Card</span><select class="select input-sm" data-pe="card_network">${CARD_NETS.map(n => `<option ${v.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${fld('card_last4', 'Card ending', true, 'maxlength="4" inputmode="numeric"', '1234')}` : ''}
+        ${m === 'card' ? fld('reference', 'Auth code', true, '', 'POS auth code') : ''}
+        ${m === 'link' ? fld('reference', 'Auth code', true, '', 'from the payment') + fld('gateway_ref', 'Gateway ref.', false, '', 'optional') + fld('link_ref', 'Link ref.', false, '', 'optional') : ''}
+        ${m === 'cash' ? fld('received_by', 'Received by', true) + fld('reference', 'Voucher / ref.', false, '', 'optional') : ''}
+        ${m === 'bank' ? fld('reference', 'Transfer reference', true) : ''}${m === 'other' ? fld('reference', 'Details', true) : ''}`;
+    };
+    const body = `<div class="ra-m-card ra-pe">
+        <div class="ra-pe-top">${fld('amount', 'Amount (AED)', true, 'type="number" step="0.01" min="0.01"')}${fld('paid_at', 'Date', true, 'type="date"')}</div>
+        ${fixedSrc ? `<p class="ra-mnote">${icon('info')}Paid ${p.method === 'credit' || /credit/i.test(p.reference) ? 'from the customer credit' : 'from the security deposit'} — the method cannot be changed.</p>`
+          : `<div class="ra-pe-lbl">Payment method</div><div class="ra-mgrid">${PAY_METHODS.map(([k, l]) => `<button type="button" class="ra-mopt ${v.method === k ? 'on' : ''}" data-pm="${k}">${icon(ICON[k] || 'wallet')}<span>${esc(l.replace(' (POS)', '').replace(' (paid)', ''))}</span></button>`).join('')}</div>
+             <div class="ra-mfs" data-pef></div>`}
+        <div class="ra-mwarn" data-pewarn hidden></div>
+        <div class="ra-pe-bottom">${fld('note', 'Notes', false)}${fld('reason', 'Reason for the change', true, '', 'e.g. card details were missing')}</div>
+        <small class="muted ra-pe-foot">${sib > 1 ? `Method and card details apply to the whole receipt ${esc(p.receipt_no || '')} (${sib} lines). ` : ''}The old values stay in the history.</small></div>`;
+    Modal.open({ title: `Edit payment · ${esc(p.receipt_no || '')} · AED ${money(p.amount)}`, size: 'narrow', body,
+      foot: `<button class="btn" data-close>Cancel</button><span class="spacer"></span><button class="btn btn-primary" id="raPeOk">${icon('check')}Save change</button>`,
+      onOpen: m => {
+        const box = $('[data-pef]', m);
+        const missing = () => { const out = fixedSrc ? [] : payMissing(v).map(([k, l]) => [k, l]);
+          if (!(Number(v.amount) > 0)) out.unshift(['amount', 'amount']); if (!v.paid_at) out.push(['paid_at', 'date']); if (!String(v.reason).trim()) out.push(['reason', 'reason for the change']); return out; };
+        const mark = () => { const miss = missing(), ks = miss.map(x => x[0]);
+          $$('[data-mfl]', m).forEach(l => l.classList.toggle('bad', tried && ks.includes(l.dataset.mfl)));
+          const w = $('[data-pewarn]', m); w.hidden = !(tried && miss.length); if (!w.hidden) w.innerHTML = `${icon('alert')}Enter the ${miss.map(x => x[1]).join(', ')}.`; return miss; };
+        const paint = () => { if (box) box.innerHTML = fields(); $$('[data-pm]', m).forEach(b => b.classList.toggle('on', b.dataset.pm === v.method)); mark(); };
+        paint();
+        m.addEventListener('input', e => { const k = e.target.dataset.pe; if (!k) return; if (k === 'card_last4') e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); v[k] = e.target.value; mark(); });
+        m.addEventListener('change', e => { const k = e.target.dataset.pe; if (k) { v[k] = e.target.value; mark(); } });
+        m.addEventListener('click', e => { const b = e.target.closest('[data-pm]'); if (!b) return;
+          if (b.dataset.pm !== v.method) { if (!((b.dataset.pm === 'card' || b.dataset.pm === 'link') && (v.method === 'card' || v.method === 'link'))) v.reference = ''; v.method = b.dataset.pm; if (v.method === 'cash' && !v.received_by) v.received_by = (S.me && (S.me.full_name || S.me.username)) || ''; }
+          paint(); });
+        const ok = $('#raPeOk', m);
+        ok.onclick = async () => {
+          tried = true; const miss = mark();
+          if (miss.length) { const i = $(`[data-pe="${miss[0][0]}"]`, m); if (i) i.focus(); return; }
+          const d = { amount: Number(v.amount), paid_at: v.paid_at, note: v.note.trim() };
+          if (!fixedSrc) Object.assign(d, { method: v.method, reference: v.reference.trim(), card_network: v.method === 'card' || v.method === 'link' ? v.card_network : '',
+            card_last4: v.method === 'card' || v.method === 'link' ? v.card_last4.trim() : '', received_by: v.method === 'cash' ? v.received_by.trim() : '',
+            gateway_ref: v.method === 'link' ? v.gateway_ref.trim() : '', link_ref: v.method === 'link' ? v.link_ref.trim() : '' });
+          ok.disabled = true; const lb = ok.innerHTML; ok.textContent = 'Saving…';
+          try { await API.call('ra_pay_edit', { p_payment: p.id, p_data: d, p_reason: v.reason.trim() }); done = true; Modal.close(); Toast.ok('Payment changed', sib > 1 ? `The receipt ${p.receipt_no || ''} is updated (all ${sib} lines).` : 'The receipt shows the new details.'); resolve(true); }
+          catch (err) { ok.disabled = false; ok.innerHTML = lb; Toast.err('The change was not saved', err.message); }
+        };
+        m.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); ok.click(); } });
+      } });
+    const wrap = $('#modalWrap'); const obs = new MutationObserver(() => { if (wrap.hidden) { obs.disconnect(); if (!done) resolve(false); } }); obs.observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
+  });
 }
 async function invoiceEditDialog(inv) {
   let lines = (inv.lines || []).map(l => Object.assign({}, l, { head: lineHead(l, inv) }));
@@ -1451,7 +1528,7 @@ async function ledgerClick(e, x, kind, reload, box) {
     if (d.lg === 'depmode') { if (await depositModeDialog(x)) reload(); return true; }
     if (d.lg === 'depapply') { if (await depositApply(x, L)) reload(); return true; }
     if (d.lg === 'message') { await composeMessage(x, kind, kind === 'agreement' && L.balance > 0.005 ? (x.status === 'closed' ? 'closing' : 'balance') : null); return true; }
-    if (d.payedit) { if (await payEditDialog(L.pays.find(p => String(p.id) === d.payedit))) reload(); return true; }
+    if (d.payedit) { if (await payEditDialog(L.pays.find(p => String(p.id) === d.payedit), L.pays)) reload(); return true; }
     if (d.payrev) { const v = await ask('Reverse payment', '<p class="muted">The payment stays in the ledger, struck through, with the reason.</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>', 'Reverse'); if (!v) return true; await API.call('ra_pay_reverse', { p_payment: Number(d.payrev), p_reason: v.reason }); Toast.ok('Payment reversed'); reload(); return true; }
     if (d.paydel) { const v = await ask('Delete payment', '<p class="muted">Use this for a payment posted by mistake. It is hidden from the ledger and kept in the history with the reason.</p><label class="field"><span>Reason *</span><input class="input" name="reason"></label>', 'Delete payment'); if (!v) return true; await API.call('ra_pay_delete', { p_payment: Number(d.paydel), p_reason: v.reason }); Toast.ok('Payment deleted'); reload(); return true; }
     if (d.invedit) { if (await invoiceEditDialog((x.invoices || []).find(i => String(i.id) === d.invedit))) reload(); return true; }
@@ -2333,7 +2410,7 @@ async function finalizeRes(r) {
         ${m === 'card' || m === 'link' ? `<label class="field"><span>Card</span><select class="select" data-fzp="card_network">${CARD_NETS.map(n => `<option ${F.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
           <label class="field"><span>Last 4 digits</span><input class="input mono" data-fzp="card_last4" maxlength="4" inputmode="numeric" autocomplete="off" value="${esc(F.card_last4)}"></label>` : ''}
         ${m === 'cash' ? `<label class="field"><span>Received by</span><input class="input" data-fzp="received_by" value="${esc(F.received_by)}"></label>` : ''}
-        <label class="field"><span>${m === 'card' ? 'Auth code / POS ref.' : m === 'link' ? 'Gateway reference' : 'Reference'}</span><input class="input" data-fzp="reference" autocomplete="off" value="${esc(F.reference)}"></label></div>
+        <label class="field"><span>${m === 'card' || m === 'link' ? 'Auth code' : m === 'bank' ? 'Transfer reference' : m === 'cash' ? 'Voucher / ref. (optional)' : 'Details'}</span><input class="input" data-fzp="reference" autocomplete="off" value="${esc(F.reference)}"></label></div>
       <small class="muted">One receipt for both. Part card and part cash? Finalise first, then use Receive payment on the rental.</small>`; };
   const dr = Panel.open(Panel.head(`Finalise ${esc(r.contract_no || r.res_no)}`, `${esc(r.customer.name)} · <span class="ra-plate">${esc(r.vehicle.plate)}</span>${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))}`,
     '<span class="chip t-indigo plain">reservation → rental</span>', 'check') + `<div class="dr-body ra-form fz">
@@ -2401,7 +2478,12 @@ async function finalizeRes(r) {
       if (ra < 0 || da < 0) return Toast.warn('Amounts cannot be negative.');
       if (ra > z.rentDue + 0.005) return Toast.warn(`Rent & extras: at most AED ${money(z.rentDue)} is due.`);
       if (ra + da <= 0) return Toast.warn('Enter the amount received, or untick “Received now”.');
-      if ((F.method === 'card' || F.method === 'link') && F.card_last4 && !/^\d{4}$/.test(F.card_last4)) return Toast.warn('Enter only the last 4 digits of the card.');
+      // v115: the payment details are required (card / link: last 4 digits + auth code; bank / other: reference; cash: received by)
+      const need = F.method === 'card' || F.method === 'link' ? [['card_last4', 'the last 4 digits of the card', v => /^\d{4}$/.test(v)], ['reference', 'the auth code']]
+        : F.method === 'cash' ? [['received_by', 'who received it']] : [['reference', F.method === 'bank' ? 'the transfer reference' : 'the details']];
+      const miss = need.find(([k, , ok]) => { const v = String(F[k] || '').trim(); return ok ? !ok(v) : !v; });
+      $$('[data-fzp]', dr).forEach(i => i.closest('.field') && i.closest('.field').classList.toggle('ra-bad', !!miss && need.some(([k, , ok]) => k === i.dataset.fzp && (ok ? !ok(String(F[k] || '').trim()) : !String(F[k] || '').trim()))));
+      if (miss) { const i = $(`[data-fzp="${miss[0]}"]`, dr); if (i) i.focus(); return Toast.warn('Payment details missing', `Enter ${miss[1]} before finalising.`); }
       pay = { ra, da };
     }
     btn.disabled = true; const note = $('[data-fznote]', dr), step = t => { note.textContent = t; };
@@ -2434,7 +2516,6 @@ async function finalizeRes(r) {
           if (pay.da > 0) items.push({ kind: 'deposit', amount: pay.da });
           const data = { idem_key: uid(), paid_at: F.paid_at, method: F.method, note: `At handover · ${a.agreement_no}`, items, reference: String(F.reference || '').trim() };
           if (F.method === 'card' || F.method === 'link') Object.assign(data, { card_network: F.card_network, card_last4: F.card_last4 });
-          if (F.method === 'link') data.gateway_ref = data.reference;
           if (F.method === 'cash') data.received_by = String(F.received_by || '').trim();
           // v94: a slow / timed-out call is tried again with the same key (never posted twice)
           for (let k = 0; ; k += 1) {
