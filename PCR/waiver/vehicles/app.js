@@ -1853,7 +1853,11 @@ const RegRent = {
       .finally(() => { this.loaded = true; this.p = null; });
     return this.p;
   },
-  of(v) { return this.byVeh.get(v.id) || this.byPlate.get(((v.plate_code || '') + (v.plate_no || '')).toUpperCase()) || null; },
+  raw(v) { return this.byVeh.get(v.id) || this.byPlate.get(((v.plate_code || '') + (v.plate_no || '')).toUpperCase()) || null; },
+  /** v112: a row of the file counts only for a car whose registration in PRS is expired or due within 40 days.
+   *  Caryaati lists cars it still thinks are due; those already renewed in PRS are ignored. */
+  of(v) { const r = this.raw(v); return r && this.due(v, null) ? r : null; },
+  renewed(v) { const r = this.raw(v); return !!r && !this.due(v, null); },
   rented: r => !!r && /^rented/i.test(r.status || '') && !!(r.customer || r.contract_no),
   tone(st) { const t = RR_TONE.find(([re]) => re.test(st || '')); return t ? t[1] : 'slate'; },
   /** due for renewal: expired, or expiring within 40 days (the vehicle's own expiry; the file's when the car is unknown) */
@@ -1862,7 +1866,8 @@ const RegRent = {
   cell(v) {
     if (!this.loaded) return '<span class="skeleton" style="display:inline-block;width:120px;height:12px"></span>';
     const r = this.of(v);
-    if (!r) return `<span class="muted small" title="${this.file ? 'Not in the last rentals file' : 'Upload the Caryaati rentals file'}">—</span>`;
+    if (!r) return this.renewed(v) ? `<span class="muted small" title="${U.esc(`Caryaati still shows the registration expiring ${U.fmtDate(this.raw(v).reg_expiry) || '—'}; PRS has it renewed to ${U.fmtDate(v.reg_expiry_date) || '—'} — ignored`)}">Renewed in PRS</span>`
+      : `<span class="muted small" title="${this.file ? (this.due(v, null) ? 'Not in the last rentals file' : 'Not due within ' + this.DAYS + ' days') : 'Upload the Caryaati rentals file'}">—</span>`;
     if (!this.rented(r)) return `<span class="chip sm t-${this.tone(r.status)} rr-st">${U.esc(r.status || '—')}</span>`;
     const last = (r.notices || [])[0], due = this.due(v, r);
     return `<div class="rr-cell"><span class="rr-who" title="${U.esc(`Caryaati contract ${r.contract_no || '—'} · ${r.customer || ''}`)}"><b>CNo${U.esc(r.contract_no || '—')}</b> ${U.esc(r.customer || '')}</span>
@@ -1898,14 +1903,17 @@ const RegRent = {
     return rows;
   },
   async upload(file) {
+    if (this.busy) return; this.busy = true;
     try {
       Toast.show('Reading the rentals file…');
       const rows = await this.read(file);
       const r = await API.call('vc_reg_rentals_save', { p_rows: rows, p_file: file.name });
       await this.load(true);
-      Toast.ok(`Rentals file loaded · ${U.int(r.rows)} cars`, r.unmatched ? `${r.unmatched} car(s) are not in the fleet register (plate not found).` : 'It replaces the previous file.');
+      const used = State.vehicles.filter(v => this.of(v)).length, ren = State.vehicles.filter(v => this.renewed(v)).length;
+      Toast.ok(`Rentals file loaded · ${U.int(used)} cars due within ${this.DAYS} days`, `${ren ? `${U.int(ren)} already renewed in PRS are ignored. ` : ''}${r.unmatched ? `${r.unmatched} not in the fleet register. ` : ''}It replaces the previous file.`);
       if (Views.registrations.el && State.tables.reg) Views.registrations.update(Views.registrations.el);
-    } catch (e) { Toast.err('Rentals file not loaded', /vc_reg_rentals|schema cache/i.test(e.message) ? 'Run migrations/SQL_077.sql in Supabase first.' : e.message); }
+    } catch (e) { Toast.err('Rentals file not loaded', /vc_reg_rentals|schema cache/i.test(e.message) ? 'Run migrations/SQL_077.sql in Supabase first.' : /WHERE clause/i.test(e.message) ? 'Run migrations/SQL_078.sql in Supabase first.' : e.message); }
+    finally { this.busy = false; }
   },
   /* ----- the renewal notice ----- */
   info(v, r) {
@@ -2086,7 +2094,8 @@ Views.registrations = {
     $('#rgChips', el).innerHTML = chipsHtml(chips, month ? null : c);
     const fi = RegRent.file, ri = $('#rgRentInfo', el);
     if (ri) ri.innerHTML = !RegRent.loaded ? '' : RegRent.missingSql ? `${icon('alert')}<span>Run <b>migrations/SQL_077.sql</b> in Supabase to see who has each car (Caryaati rentals file).</span>`
-      : fi ? `${icon('car')}<span><b>Rentals file:</b> ${U.esc(fi.name || '')} · ${U.int(fi.rows)} cars · uploaded ${U.esc(U.fmtTS(fi.at))}${fi.by ? ' by ' + U.esc(fi.by) : ''} · cars due within ${RegRent.DAYS} days can be notified from the “Rented to” cell.</span>`
+      : fi ? (() => { const all = State.vehicles.filter(v => RegRent.raw(v)), used = all.filter(v => RegRent.of(v)), ren = all.length - used.length, unk = RegRent.rows.filter(x => !x.vehicle_id).length;
+          return `${icon('car')}<span><b>Rentals file:</b> ${U.esc(fi.name || '')} · ${U.int(fi.rows)} cars · uploaded ${U.esc(U.fmtTS(fi.at))}${fi.by ? ' by ' + U.esc(fi.by) : ''} · <b>${U.int(used.length)}</b> expired or due within ${RegRent.DAYS} days in PRS (customer shown, can be notified)${ren ? ` · ${U.int(ren)} already renewed in PRS — ignored` : ''}${unk ? ` · ${U.int(unk)} not in the fleet register` : ''}.</span>`; })()
       : `${icon('car')}<span>Upload the <b>Caryaati rentals file</b> (Upload rentals) to see the customer or status of each car, and to tell customers about the renewal.</span>`;
     // month picker: ‹ [This month ▾] ›
     const now = Reg.monthKey(new Date()), mk = month || now;
