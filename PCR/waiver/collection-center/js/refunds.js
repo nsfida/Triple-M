@@ -157,6 +157,7 @@ export function createRefundMessenger(app) {
         <textarea id="rmText" rows="${channel === 'email' ? 18 : 13}" spellcheck="true">${escapeHtml(channel === 'email' ? draft.body : draft.whatsapp)}</textarea></div>
       <p class="sp-help">${channel === 'email' ? 'Opens your email app with this message ready to send.' : 'Opens WhatsApp (app or web) with this message for the number above.'} The message can be edited first. Company details come from Settings → Company &amp; messages.</p>
       <p class="sp-message" data-role="message" role="status" aria-live="polite"></p>`;
+    const phoneInput = body.querySelector('#rmPhone'); if (phoneInput && window.PCR?.Contact) window.PCR.Contact.attach(phoneInput, { passive: true, name: refund.customer_name });
     footer.innerHTML = `
       <button class="sp-btn" type="button" data-action="copy">Copy message</button>
       ${channel === 'email'
@@ -218,8 +219,9 @@ export function createRefundMessenger(app) {
 
   async function sendWhatsapp() {
     readContact();
-    const number = whatsappNumber(refund.customer_phone);
-    if (refund.customer_phone && number.length < 8) { say('The WhatsApp number looks too short. Use the full number, e.g. +971 50 123 4567.'); return; }
+    let number = whatsappNumber(refund.customer_phone);
+    // v118: a wrong number is shown and corrected; without a number WhatsApp opens and the contact is chosen there (as before)
+    if (refund.customer_phone && window.PCR && window.PCR.Contact) { number = await window.PCR.Contact.whatsapp({ number: refund.customer_phone, name: refund.customer_name, email: refund.customer_email, where: 'Card refunds' }); if (!number) return; if (number !== whatsappNumber(refund.customer_phone)) { refund.customer_phone = '+' + number; const i = body.querySelector('[data-field="customer_phone"]'); if (i) i.value = refund.customer_phone; } }
     const text = body.querySelector('#rmText').value;
     window.open(`https://wa.me/${number}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
     await persist({ whatsapp_at: new Date().toISOString() });

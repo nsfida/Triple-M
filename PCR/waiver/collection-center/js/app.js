@@ -1,9 +1,9 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=117';
+import { createDepositRefunds } from './deposit-refunds.js?v=118';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=117';
-import { createRefundMessenger } from './refunds.js?v=39';
-import { createReports } from './reports.js?v=36';
+import { setupReceiptImport } from './receipt-import.js?v=118';
+import { createRefundMessenger } from './refunds.js?v=40';
+import { createReports } from './reports.js?v=37';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
 import { createAccountPanel } from './account-panel.js?v=21';
 import { createPrsIntegration } from './prs-integration.js?v=1';
@@ -2247,7 +2247,7 @@ async function loadCashPeopleData({ force = false } = {}) {
 
   cashPeopleLoading = true;
   if (!cashPeopleViewDate) cashPeopleViewDate = el('cashAsOfDate').value || localDateString();
-  el('cashPeopleBalanceList').innerHTML = '<p class="muted sp-empty">Loading staff…</p>';
+  el('cashPeopleBalanceList').innerHTML = (window.PCR && PCR.Skel) ? PCR.Skel.lines([44, 44, 44, 44]) : '<p class="muted sp-empty">Loading staff…</p>';
   cashPeopleLoadPromise = (async () => {
     try {
       const { data, error } = await supabase.rpc('get_person_balances_as_of', { p_as_of: cashPeopleViewDate });
@@ -4752,8 +4752,21 @@ async function restoreBrowserSession() {
     // v103: #refunds/<id> — one deposit refund (home page notifications / global search)
     const one = /^refunds\/(\d+)$/.exec(wanted);
     if (one) { wanted = 'refunds'; history.replaceState(null, '', '#refunds'); }
+    // v118: #received/find/<id> · #expenses/find/<id> — one entry (search of the whole of PRS)
+    const entry = /^(received|expenses)\/find\/([\w-]+)$/.exec(wanted);
+    if (entry) { wanted = entry[1]; history.replaceState(null, '', '#' + wanted); }
     if (wanted && document.querySelector(`.tab-button[data-tab="${CSS.escape(wanted)}"]`)) setActiveTab(wanted);
     if (one) depositRefunds.openId(Number(one[1]));
+    if (entry) {
+      const source = SEARCH_SOURCES.find(item => item.key === entry[1]); let tries = 0;
+      const find = () => {
+        const index = source.list().findIndex(row => String(row.id) === entry[2]);
+        if (index >= 0) openSearchResult({ source, clientId: source.list()[index].clientId, index, col: 0 });
+        else if (++tries < 60) setTimeout(find, 150);
+        else showToast('This entry is not in the sheet any more.', true);
+      };
+      find();
+    }
     document.dispatchEvent(new CustomEvent('cc:ready', { detail: { user: currentUser, permissions } }));
   } catch (error) {
     const message = error?.message || 'Could not open the Collection Center.';

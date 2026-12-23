@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '117';   // set by the build (cache-busting)
+const ASSET_V = '118';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -41,7 +41,7 @@ const U = {
   // sending. Profiles are not changed. Several addresses (";" or ",") and "Name <address>" are handled.
   emailTo(v) {
     return String(v == null ? '' : v).split(/[;,]/).map(part => part.trim()).filter(Boolean)
-      .map(part => part.replace(/([^\s<>@]+@[^\s<>@]+\.[A-Za-z]{2,})\d+(?=>|$)/, '$1')).join(', ');
+      .map(part => part.replace(/([^\s<>@]+@[^\s<>@]+\.[A-Za-z]{2,})[\s._-]*\d+\s*(?=>|$)/, '$1')).join(', ');
   },
   /** HTML-escape anything */
   esc(s) {
@@ -463,15 +463,15 @@ const Prefs = {
 /* =====================================================================
    Service (v116) — the ONE service rule of PRS (the database has the same one: vc.service_calc).
    Next service − mileage = km left:  more than the alert → not due · 1…alert → due soon · 0 → due now · below 0 → overdue.
-   No next service → "Set schedule"; no mileage → "No mileage" (never shown as "not due").
+   No next service → "Set schedule"; no mileage → "No mileage yet" (never shown as "not due"). v118: a new car gets the first service (10,000 km) by itself.
    ===================================================================== */
 const Service = {
   ALERT: 1500, INTERVAL: 10000,
-  META: { ok: ['Not due', 'green'], soon: ['Due soon', 'amber'], due: ['Due now', 'orange'], over: ['Overdue', 'rose'], setup: ['Set schedule', 'slate'], nokm: ['No mileage', 'slate'] },
+  META: { ok: ['Not due', 'green'], soon: ['Due soon', 'amber'], due: ['Due now', 'orange'], over: ['Overdue', 'rose'], setup: ['Set schedule', 'slate'], nokm: ['No mileage yet', 'sky'] },
   calc(km, next, alert) {
     const n = v => (v === '' || v == null || !Number.isFinite(+v) ? null : Math.round(+v)), k = n(km), x = n(next), al = n(alert) == null ? Service.ALERT : n(alert);
     if (!x || x <= 0) return { state: 'setup', left: null };
-    if (!k || k <= 0) return { state: 'nokm', left: null };
+    if (!k || k <= 0) return { state: 'nokm', left: null, next: x };   // v118: a new car — the first service is planned (10,000 km)
     const left = x - k;
     return { left, state: left < 0 ? 'over' : left === 0 ? 'due' : left <= al ? 'soon' : 'ok' };
   },
@@ -480,9 +480,144 @@ const Service = {
   text(s) {
     const k = n => Number(n).toLocaleString('en-US');
     return s.state === 'over' ? `Overdue by ${k(-s.left)} km` : s.state === 'due' ? 'Service due now' : s.state === 'soon' ? `Nearly due · ${k(s.left)} km left` : s.state === 'ok' ? `Not due · ${k(s.left)} km left`
-      : s.state === 'nokm' ? 'No mileage recorded' : 'Service schedule not set';
+      : s.state === 'nokm' ? `No mileage yet · service at ${k(s.next)} km` : 'Service schedule not set';
   },
   chip(s, long) { const m = Service.META[s.state]; return `<span class="chip sm t-${m[1]} svc-chip" title="${Service.text(s)}">${long ? Service.text(s) : m[0]}</span>`; }
+};
+
+/* =====================================================================
+   Contact (v118) — the number / e-mail a message really goes to.
+   A profile may hold a mobile with a digit typed after it (the same number is already on another profile): that is not a
+   WhatsApp number. Before every message the number is checked; a wrong one is shown with the extra digit marked, can be
+   corrected on the spot and saved to the customer as the WhatsApp number (the mobile of the profile stays as it is).
+     Contact.phone(n)                → { ok, num, fix, why, extra }
+     Contact.whatsapp({number, customerId, name, email, where}) → Promise<digits | null>   (asks only when it is wrong)
+     Contact.email({email, customerId, name, where})            → Promise<address | null>
+     Contact.attach(input, {kind(), customerId, name, where})   → live check under a "To" field of a message dialog
+   ===================================================================== */
+const Contact = {
+  // country code → digits after it
+  LEN: { 971: [9, 8], 966: [9], 974: [8], 973: [8], 968: [8], 965: [8], 967: [9], 962: [9], 961: [7, 8], 963: [9], 964: [10], 970: [9], 972: [9], 98: [10], 90: [10], 93: [9], 92: [10], 91: [10], 880: [10], 94: [9], 977: [10], 960: [7],
+    63: [10], 62: [9, 10, 11, 12], 60: [9, 10], 65: [8], 66: [9], 84: [9], 95: [8, 9, 10], 852: [8], 853: [8], 886: [9], 86: [11], 81: [10], 82: [9, 10], 61: [9], 64: [8, 9, 10], 1: [10], 7: [10], 20: [10], 27: [9], 212: [9], 213: [9], 216: [8], 218: [9],
+    234: [10], 233: [9], 254: [9], 256: [9], 255: [9], 251: [9], 249: [9], 252: [8, 9], 221: [9], 225: [10], 237: [9], 250: [9], 260: [9], 263: [9], 230: [8], 44: [10], 353: [9], 33: [9], 49: [10, 11], 39: [9, 10], 34: [9], 351: [9], 31: [9], 32: [9], 41: [9], 43: [10, 11, 12, 13],
+    45: [8], 46: [9], 47: [8], 358: [8, 9, 10], 48: [9], 420: [9], 421: [9], 36: [9], 40: [9], 30: [10], 357: [8], 356: [8], 359: [8, 9], 370: [8], 371: [8], 372: [7, 8], 380: [9], 375: [9], 381: [8, 9], 382: [8], 383: [8], 385: [8, 9], 386: [8], 387: [8, 9], 389: [8], 355: [9], 373: [8],
+    374: [8], 994: [9], 995: [9], 992: [9], 993: [8], 996: [9], 998: [9], 55: [10, 11], 52: [10], 54: [10, 11], 57: [10], 56: [9], 51: [9], 58: [10] },
+  digits: v => String(v == null ? '' : v).replace(/\D/g, ''),
+  /** "971501234567" → { cc: '971', no: '501234567' } (cc '' when the country is not known) */
+  split(d) { d = Contact.digits(d); for (const n of [3, 2, 1]) { const cc = d.slice(0, n); if (Contact.LEN[cc]) return { cc, no: d.slice(n) }; } return { cc: '', no: d }; },
+  show(d) {
+    d = Contact.digits(d); if (!d) return ''; const { cc, no } = Contact.split(d);
+    if (cc === '971' && no.length >= 9) return `+971 ${no.slice(0, 2)} ${no.slice(2, 5)} ${no.slice(5)}`;
+    return cc ? `+${cc} ${no.replace(/(\d{2,3})(?=(\d{3,4})+$)/g, '$1 ').trim()}` : '+' + d;
+  },
+  phone(v) {
+    let d = Contact.digits(v), extra = '';
+    const bad = (why, fix) => ({ ok: false, num: d, fix: fix || '', why, extra });
+    if (!d) return bad('No number');
+    if (d.startsWith('00')) d = d.slice(2);
+    if (/^0?5\d{8}$/.test(d)) d = '971' + d.slice(-9);                                    // 050 123 4567 · 50 123 4567
+    else if (/^05\d{9,11}$/.test(d)) { extra = d.slice(10); d = '971' + d.slice(1); return bad(Contact.tooMany(extra), d.slice(0, 12)); }
+    else if (/^97105\d{8}$/.test(d)) d = '971' + d.slice(4);                              // +971 050 …
+    else if (/^5\d{9}$/.test(d)) { extra = d.slice(9); return bad(Contact.tooMany(extra), '971' + d.slice(0, 9)); }
+    if (/^971(00)?(?!0)(\d{10,13})$/.test(d) && d.length > 12) {                          // the country code typed twice, or another country after +971
+      const r2 = d.replace(/^971(00)?/, ''), x2 = Contact.split(r2); if (x2.cc && x2.cc !== '7' && Contact.LEN[x2.cc].includes(x2.no.length) && (x2.cc !== '971' || /^5/.test(x2.no)) && !/^5/.test(r2)) return bad(x2.cc === '971' ? 'The country code is typed twice' : '+971 in front of a foreign number', r2);
+    }
+    if (d.startsWith('0')) return bad('The country code is missing');
+    const { cc, no } = Contact.split(d), len = Contact.LEN[cc];
+    if (/^(\d)\1+$/.test(no) || /^0+$/.test(no)) return bad('Not a real number');
+    if (!cc) return d.length >= 8 && d.length <= 15 ? { ok: true, num: d, fix: '', why: '', extra: '' } : bad(d.length > 15 ? 'Too many digits' : 'Too short');
+    const valid = n => len.includes(n.length) && (cc !== '971' || (n.length === 9 ? /^5/.test(n) : /^[2-9]/.test(n)));
+    if (valid(no)) return { ok: true, num: d, fix: '', why: '', extra: '', land: cc === '971' && no.length === 8 };
+    if (cc.length > 1 && no.startsWith(cc) && valid(no.slice(cc.length))) return bad('The country code is typed twice', no);   // +966 966 553 145 145
+    const max = Math.max(...len), min = Math.min(...len);
+    if (no.length > max) {
+      const f = no.slice(0, cc === '971' ? 9 : max); extra = no.slice(f.length);
+      if (cc !== '971' && no.startsWith('0') && valid(no.slice(1))) { extra = ''; return bad('There is a 0 after the country code', cc + no.slice(1)); }
+      return bad(Contact.tooMany(extra), extra.length <= 4 && valid(f) ? cc + f : '');
+    }
+    return bad(no.length < min ? `${min - no.length} digit${min - no.length === 1 ? '' : 's'} missing` : cc === '971' ? 'A UAE mobile starts with 5' : 'The length is not right');
+  },
+  tooMany: x => `${x.length} digit${x.length === 1 ? '' : 's'} too many at the end`,
+  mail(v) { const e = U.emailTo(v); return { ok: !!e && e.split(', ').every(x => /^[^\s@<>]+@[^\s@<>]+\.[A-Za-z]{2,}$/.test(x.replace(/^.*<([^>]+)>\s*$/, '$1'))), value: e }; },
+  html(d, r) { r = r || Contact.phone(d); const n = r.num || Contact.digits(d); return r.extra ? `${U.esc(Contact.show(n.slice(0, -r.extra.length)))}<mark class="ct-x">${U.esc(r.extra)}</mark>` : U.esc(Contact.show(n) || '—'); },
+  get(o) { return API.call('cu_contact_get', { p_data: { customer_id: o.customerId || null, mobile: Contact.digits(o.number), email: o.email || null, name: o.name || null } }).catch(() => null); },
+  async save(o, p) {
+    const d = { customer_id: o.customerId || null, name: o.name || null, mobile: Contact.digits(o.number), old_email: o.oldEmail || o.email || null, where: o.where || '' };
+    if (p.whatsapp) { const x = Contact.split(p.whatsapp); d.whatsapp_cc = x.cc || x.no.slice(0, 3); d.whatsapp_no = x.cc ? x.no : x.no.slice(3); }
+    if (p.email) d.email = p.email;
+    const r = await API.call('cu_contact_save', { p_data: d });
+    Toast.ok(p.whatsapp ? 'WhatsApp number saved' : 'E-mail address saved', r.saved === 'profile' ? 'In the customer’s profile. The mobile number of the profile was not changed.' : 'Used from now on for this customer.');
+    document.dispatchEvent(new CustomEvent('pcr:contact', { detail: Object.assign({ name: o.name }, r) }));
+    return r;
+  },
+  /** the number to use; a correction that was saved before is used without asking. null = cancelled */
+  async whatsapp(o) {
+    const r = Contact.phone(o.number); if (r.ok) return r.num;
+    const c = await Contact.get(o);
+    for (const n of c ? [c.fix_whatsapp, c.whatsapp, c.mobile] : []) { const x = n && Contact.phone(n); if (x && x.ok) return x.num; }
+    return Contact.ask('whatsapp', o, c);
+  },
+  async email(o) {
+    const r = Contact.mail(o.email); if (r.ok) return r.value;
+    const c = await Contact.get(o);
+    for (const n of c ? [c.fix_email, c.email] : []) { const x = n && Contact.mail(n); if (x && x.ok) return x.value; }
+    return Contact.ask('email', o, c);
+  },
+  ask(kind, o, c) {
+    return new Promise(res => {
+      const wa = kind === 'whatsapp', r = wa ? Contact.phone(o.number) : null, dlg = document.createElement('dialog'); let out = null;
+      dlg.className = 'ct-dlg';
+      const canSave = c && c.can_save && (c.customer_id || o.name);
+      dlg.innerHTML = `<form method="dialog"><div class="ct-h"><span class="ct-ic">${icon(wa ? 'whatsapp' : 'mail')}</span><div><b>${wa ? (Contact.digits(o.number) ? 'Wrong WhatsApp number' : 'No WhatsApp number') : o.email ? 'Wrong e-mail address' : 'No e-mail address'}</b><small>${U.esc(o.name || (c && c.name) || 'Customer')}</small></div><button type="button" class="icon-btn ghost" data-x aria-label="Close">${icon('x')}</button></div>
+        ${wa ? (Contact.digits(o.number) ? `<div class="ct-bad"><span class="mono">${Contact.html(o.number, r)}</span><em>${U.esc(r.why)}</em></div>` : '') : o.email ? `<div class="ct-bad"><span class="mono">${U.esc(o.email)}</span><em>not a valid address</em></div>` : ''}
+        <label class="field"><span>${wa ? 'Correct number, with the country code' : 'Correct e-mail address'}</span><input class="input ${wa ? 'mono' : ''}" name="v" ${wa ? 'inputmode="tel" placeholder="+971 5X XXX XXXX"' : 'type="text" placeholder="name@example.com"'} autocomplete="off" value="${U.esc(wa ? Contact.show(r.fix) : '')}"></label>
+        <div class="ct-st" aria-live="polite"></div>
+        ${canSave ? `<label class="ct-sv"><input type="checkbox" name="s" checked><span><b>Save it ${c.customer_id ? 'in the customer’s profile' : 'for this customer'}</b><small>${wa ? (c.customer_id ? 'As the WhatsApp number — the mobile number stays as it is' : 'Used for the next messages too') : 'Used for the next e-mails too'}</small></span></label>` : ''}
+        <div class="ct-f"><button type="button" class="btn" data-x>Cancel</button><button type="submit" class="btn btn-primary" data-ok>${icon(wa ? 'whatsapp' : 'mail')}Continue</button></div></form>`;
+      document.body.appendChild(dlg);
+      const i = dlg.querySelector('[name=v]'), st = dlg.querySelector('.ct-st'), ok = dlg.querySelector('[data-ok]');
+      const val = () => (wa ? Contact.phone(i.value) : Contact.mail(i.value));
+      const live = () => { const x = val(); ok.disabled = !x.ok; i.classList.toggle('ct-wrong', !!i.value.trim() && !x.ok);
+        st.innerHTML = !i.value.trim() ? '' : x.ok ? `<span class="t-ok">${icon('check')}${wa ? U.esc(Contact.show(x.num)) + (x.land ? ' · a landline, it may not have WhatsApp' : '') : U.esc(x.value)}</span>` : `<span class="t-no">${icon('alert')}${U.esc(wa ? x.why : 'Not a valid address')}${wa && x.fix ? ` — <button type="button" data-fix="${x.fix}">use ${U.esc(Contact.show(x.fix))}</button>` : ''}</span>`; };
+      i.oninput = live; st.onclick = e => { const b = e.target.closest('[data-fix]'); if (b) { i.value = Contact.show(b.dataset.fix); live(); } };
+      dlg.querySelectorAll('[data-x]').forEach(b => { b.onclick = () => dlg.close(); });
+      dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const x = val(); if (!x.ok) return; out = wa ? x.num : x.value; const sv = dlg.querySelector('[name=s]');
+        if (sv && sv.checked) Contact.save(Object.assign({}, o, { customerId: (c && c.customer_id) || o.customerId }), wa ? { whatsapp: out } : { email: out }).catch(err => Toast.warn('Used, but not saved', err.message));
+        dlg.close(); };
+      dlg.addEventListener('keydown', e => e.stopPropagation());
+      dlg.onclose = () => { dlg.remove(); res(out); };
+      dlg.showModal(); live(); i.focus(); i.select();
+    });
+  },
+  /** live check under the "To" field of a message dialog: marks a wrong number, offers the right one, saves it to the customer */
+  attach(input, o) {
+    const box = document.createElement('div'); box.className = 'ct-line'; (input.closest('label') || input).insertAdjacentElement('afterend', box);
+    let c = null, orig = '';
+    const kind = () => (o.kind ? o.kind() : 'whatsapp');
+    const paint = () => {
+      const wa = kind() === 'whatsapp', v = input.value.trim(); if (!v) { input.classList.remove('ct-wrong'); box.innerHTML = wa && !o.passive ? `<span class="t-no">${icon('alert')}No WhatsApp number — type it with the country code</span>` : ''; return; }
+      const x = wa ? Contact.phone(v) : Contact.mail(v); input.classList.toggle('ct-wrong', !x.ok);
+      const known = !c ? true : wa ? [c.whatsapp, c.fix_whatsapp].some(n => n && Contact.digits(n) === x.num) : [c.email, c.fix_email].some(n => n && n.toLowerCase() === String(x.value).toLowerCase());
+      const sv = x.ok && c && c.can_save && !known && (c.customer_id || o.name) ? `<button type="button" class="btn btn-xs" data-ctsave>${icon('check')}Save to the customer</button>` : '';
+      box.innerHTML = x.ok ? (wa ? `<span class="t-ok">${icon('check')}${U.esc(Contact.show(x.num))}${x.land ? ' · a landline, it may not have WhatsApp' : ''}</span>` : '') + sv
+        : `<span class="t-no">${icon('alert')}${wa ? `<b class="mono">${Contact.html(v, x)}</b> ${U.esc(x.why)}` : 'Not a valid e-mail address'}</span>${wa && x.fix ? `<button type="button" class="btn btn-xs btn-primary" data-ctfix="${x.fix}">Use ${U.esc(Contact.show(x.fix))}</button>` : ''}`;
+    };
+    box.addEventListener('click', async e => {
+      const f = e.target.closest('[data-ctfix]'), s = e.target.closest('[data-ctsave]'); e.preventDefault();
+      if (f) { input.value = f.dataset.ctfix; input.dispatchEvent(new Event('input', { bubbles: true })); paint(); }
+      if (s) { s.disabled = true; const wa = kind() === 'whatsapp', x = wa ? Contact.phone(input.value) : Contact.mail(input.value);
+        try { await Contact.save({ customerId: (c && c.customer_id) || o.customerId, name: o.name, number: o.number, email: o.email, where: o.where }, wa ? { whatsapp: x.num } : { email: x.value }); if (c) c[wa ? 'whatsapp' : 'email'] = wa ? x.num : x.value; if (o.saved) o.saved(wa ? 'whatsapp' : 'email', wa ? x.num : x.value); paint(); }
+        catch (err) { s.disabled = false; Toast.err('Not saved', err.message); } }
+    });
+    input.addEventListener('input', paint);
+    paint();
+    // what was corrected before is filled in when the number of the record is wrong
+    if (!o.passive) Contact.get(o).then(r => { c = r; if (!c || !input.isConnected) return; const wa = kind() === 'whatsapp'; orig = input.value;
+      if (wa && !o.passive && !Contact.phone(orig).ok) { const g = [c.fix_whatsapp, c.whatsapp, c.mobile].find(n => n && Contact.phone(n).ok); if (g) { input.value = Contact.phone(g).num; input.dispatchEvent(new Event('input', { bubbles: true })); } }
+      if (o.loaded) o.loaded(c); paint(); });
+    return { paint, get contact() { return c; } };
+  },
+  open(num, text) { return global.open(`https://wa.me/${Contact.digits(num)}${text ? '?text=' + encodeURIComponent(text) : ''}`, '_blank', 'noopener'); }
 };
 
 /* =====================================================================
@@ -1034,8 +1169,18 @@ const Shell = {
     (window.requestIdleCallback || (f => setTimeout(f, 800)))(() => Brand.loadLogo());
     setTimeout(() => Files.sweep(), 6000);   // files still in the database move to Storage, a few at a time
     if (!this._keys) { this._keys = true; this.bindGlobal(); }
+    this.hub();
     return this.user;
   },
+  /** v118: notifications and the search of the whole of PRS (assets/js/hub.js), loaded when the page is already on the screen */
+  hub() {
+    if (global.PCR.Notify) return global.PCR.Notify.start();
+    if (this._hub) return; this._hub = true;
+    // the last known number at once, from this browser tab
+    try { const c = JSON.parse(sessionStorage.getItem('prs_nf:' + (this.user.id || this.user.username)) || 'null'), n = c ? c.items.filter(i => !i.read).length : 0; if (n) $$('.nf-num').forEach(b => { b.hidden = false; b.textContent = n > 99 ? '99+' : n; }); } catch (e) { /* */ }
+    setTimeout(() => Libs.script(ROOT + 'assets/js/hub.js?v=' + ASSET_V).catch(() => { this._hub = false; }), 350);
+  },
+  find() { if (global.PCR.Find) global.PCR.Find.open(); else { document.addEventListener('pcr:hub', () => global.PCR.Find.open(), { once: true }); this.hub(); } },
   setUser(u) { this.user = Object.assign({}, this.user, u); Perms.current = this.user; this.userCard(); },
   /* Sidebar header: PRS logo + current module; opens the module menu.
      Each entry is a real link (Ctrl/⌘+click, middle-click = new tab) and has its
@@ -1100,11 +1245,14 @@ const Shell = {
     foot.className = 'side-foot';
     foot.innerHTML = `<div class="ucard" id="userCard">
       <button type="button" class="ucard-btn" aria-haspopup="menu" aria-expanded="false" title="Account">
-        ${avatarHtml(u, 'ucard-av')}<span class="user-meta"><b id="userName">${U.esc(u.full_name || u.username || '')}</b><small id="userRole">${U.esc(roleLabel(u))}</small></span>
+        <span class="nf-av">${avatarHtml(u, 'ucard-av')}<i class="nf-num" hidden></i></span><span class="user-meta"><b id="userName">${U.esc(u.full_name || u.username || '')}</b><small id="userRole">${U.esc(roleLabel(u))}</small></span>
         <svg viewBox="0 0 24 24" class="ucard-caret"><path d="M7 14l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
+      <button type="button" class="ucard-bell nf-has" data-nf-open title="Notifications" aria-label="Notifications" aria-haspopup="dialog">${icon('bell')}</button>
       <div class="ucard-menu" role="menu" hidden>
         <div class="ucard-head">${avatarHtml(u, 'ucard-av-lg')}<div><b>${U.esc(u.full_name || u.username || '')}</b><small>@${U.esc(u.username || '')}${u.job_title ? ' · ' + U.esc(u.job_title) : ''}</small><em class="chip ${admin ? 'violet' : 'slate'}">${U.esc(admin ? 'Administrator' : 'User')}</em></div></div>
+        <button type="button" role="menuitem" data-nf-open>${icon('bell')}<span>Notifications</span><i class="nf-num in" hidden></i></button>
+        <button type="button" role="menuitem" data-u="find">${icon('search')}<span>Search all of PRS<small>Ctrl + Shift + F on every page</small></span></button>
         <a role="menuitem" href="${ROOT}users/#/me">${icon('user')}<span>My account<small>Name, photo, access</small></span></a>
         <a role="menuitem" href="${ROOT}users/#/password">${icon('key')}<span>Change password</span></a>
         ${admin ? `<a role="menuitem" href="${ROOT}users/#/users">${icon('users')}<span>Users &amp; access<small>Create users and set permissions</small></span></a>
@@ -1113,6 +1261,7 @@ const Shell = {
         <button type="button" role="menuitem" data-u="theme">${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}<span>${Theme.get() === 'dark' ? 'Light mode' : 'Dark mode'}</span></button>
         <button type="button" role="menuitem" data-u="logout" class="danger">${icon('logout')}<span>Sign out</span></button>
       </div></div>`;
+    if (global.PCR && global.PCR.Notify) global.PCR.Notify.badge();
     const btn = foot.querySelector('.ucard-btn'), menu = foot.querySelector('.ucard-menu');
     btn.addEventListener('click', e => { e.stopPropagation(); this.toggle(menu, btn); });
     menu.addEventListener('keydown', e => this.menuKeys(e, menu, btn));
@@ -1120,6 +1269,7 @@ const Shell = {
       const b = e.target.closest('[data-u]'); if (!b) return;
       this.close(menu, btn);
       if (b.dataset.u === 'theme') { Theme.toggle(); this.userCard(); const tb = $('#themeBtn use'); if (tb) tb.setAttribute('href', Theme.get() === 'dark' ? '#i-sun' : '#i-moon'); }
+      if (b.dataset.u === 'find') this.find();
       if (b.dataset.u === 'logout') this.signOut();
     });
   },
@@ -1144,6 +1294,9 @@ const Shell = {
     document.addEventListener('keydown', e => {
       if (e.altKey && !e.ctrlKey && (e.key === 'm' || e.key === 'M')) { const b = $('#appSwitch .asw-btn'); if (b) { e.preventDefault(); b.click(); } }
       if (e.key === 'Escape') this.closeAll();
+      // v118: the search of the whole of PRS. Ctrl+K belongs to the module's own search where it has one
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyF' && e.shiftKey) { e.preventDefault(); this.find(); }
+      else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK' && !['dw', 'cc'].includes(this.appId)) { e.preventDefault(); this.find(); }
     });
   },
   /** Hide sidebar links the user cannot view: { viewId: 'dw.area' }. Group titles with nothing left are hidden too. */
@@ -1239,5 +1392,5 @@ const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen
   } catch (e) { /* the logo stays */ }
 })();
 
-global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, LinkBatch, Service, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, LinkBatch, Service, Contact, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

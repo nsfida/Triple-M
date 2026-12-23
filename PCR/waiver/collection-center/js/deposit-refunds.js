@@ -54,6 +54,8 @@ const cardOk = card => /^\d{6}X{6}\d{4}$/.test(String(card || ''));
 const last4Of = card => (/(\d{4})$/.exec(String(card || '')) || [])[1] || '';
 // a card number as the bank / provider forms want it: first 6 + XXXXXX + last 4 ("4111 11** **** 1111" → 411111XXXXXX1111)
 const cardForm = card => { const t = String(card || '').toUpperCase().replace(/[\s-]/g, ''); const m = /^(\d{6})[\dX*]{2,9}(\d{4})$/.exec(t); return m ? `${m[1]}XXXXXX${m[2]}` : t; };
+// v118: a wrong number / address is shown and corrected on the spot (PCR.Contact); '' = cancelled
+const askWa = async (raw, r) => (window.PCR && window.PCR.Contact ? (await window.PCR.Contact.whatsapp({ number: raw, customerId: r.customer_id, name: r.customer_name, email: r.c_email || r.email, where: 'Deposit refunds' })) || '' : waNumber(raw));
 const waNumber = raw => {
   let d = onlyDigits(raw);
   if (d.startsWith('00')) d = d.slice(2);
@@ -667,6 +669,7 @@ export function createDepositRefunds(app) {
     bindRefundTo(r);
     makeTabs(r);
     const canNotify = ['refunded', 'done'].includes(r.stage) || r.refunded_at;
+    const mobInput = panelBody.querySelector('#rfMobile'); if (mobInput && window.PCR?.Contact) window.PCR.Contact.attach(mobInput, { passive: true, name: r.customer_name });   // v118: marks a wrong number while typing
     panelFoot.innerHTML = `
       ${can.edit && !['cancelled', 'done'].includes(r.stage) ? `<div class="dpr-more dd dd-left" data-dd><button type="button" class="sp-btn" data-rf="moremenu">More ▾</button><div class="dd-menu">
         ${r.status !== 'on_hold' ? '<button data-status="on_hold">Put on hold</button>' : '<button data-status="open">Take off hold</button>'}
@@ -1382,7 +1385,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
         app.showToast('The email was downloaded (.eml) — open it to send from Outlook.');
       } else app.showToast('The email is open in Outlook — check it and press Send.');
     } else {
-      const number = waNumber((panelBody.querySelector('#rfMobile')?.value || '').trim() || r.c_mobile);
+      const number = await askWa((panelBody.querySelector('#rfMobile')?.value || '').trim() || r.c_mobile, r); if (!number) return;
       to = number ? '+' + number : '';
       window.open(`https://wa.me/${number}?text=${encodeURIComponent(oweWhatsapp(r, kind))}`, '_blank', 'noopener');
     }
@@ -1394,7 +1397,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   }
   async function whatsappCustomer(r) {
     r = await readyToNotify(r); if (!r) return;
-    const number = waNumber((panelBody.querySelector('#rfMobile')?.value || '').trim() || r.c_mobile);
+    const number = await askWa((panelBody.querySelector('#rfMobile')?.value || '').trim() || r.c_mobile, r); if (!number) return;
     window.open(`https://wa.me/${number}?text=${encodeURIComponent(whatsappText(r))}`, '_blank', 'noopener');
     try {
       const saved = await save(r.id, { whatsapp_at: new Date().toISOString(), whatsapp_by: app.userName(), ...(r.status === 'refunded' ? { status: 'notified' } : {}) }, 'whatsapp', `WhatsApp opened${number ? ` for +${number}` : ''}`);
@@ -1636,7 +1639,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     const to = (panelBody.querySelector('#rfEmail')?.value || '').trim() || r.c_email || r.email;
     const mob = (panelBody.querySelector('#rfMobile')?.value || '').trim() || r.c_mobile || r.mobile;
     if (via === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to || '')) { app.showToast('Enter the customer’s email address first (3 · Customer).', true); reveal('#rfEmail'); return; }
-    if (via === 'whatsapp' && waNumber(mob).length < 9) { app.showToast('Enter the customer’s WhatsApp / mobile number first (3 · Customer).', true); reveal('#rfMobile'); return; }
+    let num = ''; if (via === 'whatsapp') { num = await askWa(mob, r); if (!num) return; }
     // unsaved changes in the panel (e.g. the deposit payment just picked → card ****1919) are saved first,
     // so the e-mail, the WhatsApp text and the customer's page show the right card
     if (can.edit) {
@@ -1659,7 +1662,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
       opened = await openMail(`${kind === 'bank' ? 'Deposit Refund Bank Details' : 'Deposit Refund Confirmation'} Cno${r.contract_no} ${r.customer_name}`.slice(0, 80), await buildEml(r, to, { subject: m.subject, html: m.html }));
       app.showToast(opened ? 'The email is open in Outlook — check it and press Send.' : 'The email was downloaded (.eml) — open it to send from Outlook.');
     } else {
-      const w = window.open(`https://wa.me/${waNumber(mob)}?text=${encodeURIComponent(m.wa)}`, '_blank', 'noopener');
+      const w = window.open(`https://wa.me/${num}?text=${encodeURIComponent(m.wa)}`, '_blank', 'noopener');
       if (!w) app.showToast('Allow pop-ups for PRS — WhatsApp opens in a new tab.', true);
     }
     try { await app.call('cc_refund_request_sent', { p_request: q.id, p_via: via }); } catch (e) { /* the link works anyway */ }

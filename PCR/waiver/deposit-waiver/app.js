@@ -2192,6 +2192,9 @@ const App = {
     const want = location.hash.replace(/^#\/?/, '').split('?')[0];
     if (want === 'home') { location.href = PCR.ROOT; return; }
     if (!this.entered) return;
+    // v118: #/contract/<no> — one contract (search of the whole of PRS)
+    const one = /^contract\/(\d+)$/.exec(want);
+    if (one) { location.replace('#/' + (App.can('dw.records') ? 'contracts' : 'collections')); let n = 0; const go = () => (App.model ? App.openContract(one[1]) : ++n < 75 && setTimeout(go, 200)); setTimeout(go, 60); return; }
     this.saveUI();
     let v = (location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard');
     if (!VIEW_META[v]) v = 'dashboard';
@@ -3343,11 +3346,13 @@ const Actions = {
         txt.addEventListener('input', () => { custom = txt.value; prev(); });
         link.addEventListener('input', () => { if (custom === null) fill(); else prev(); });
         phone.addEventListener('input', prev);
+        global.PCR.Contact.attach(phone, { name: r.name, number: phone.value, email: r.email, where: 'Deposit Waiver' });   // v118: marks a wrong number and offers the right one
         fill();
         $('#waCopy', m).addEventListener('click', async () => { if (await this.copy(txt.value)) Toast.ok('Message copied'); });
         $('#waGo', m).addEventListener('click', async () => {
           const ph = U.phone(phone.value, App.model.settings.general.default_country_code);
           if (!ph.digits) return Toast.err(ph.kind === 'nocc' ? 'Add the country code (start with +)' : 'Enter a phone number');
+          const cp = global.PCR.Contact.phone(ph.digits); if (!cp.ok) { phone.focus(); return Toast.err('The WhatsApp number is not right', cp.why); }
           const lk = link.value.trim();
           const win = window.open(Engine.waLink(ph.digits, txt.value), '_blank', 'noopener');
           if (!win) Toast.warn('Pop-up blocked', 'Allow pop-ups for this site to open WhatsApp directly.');
@@ -3400,8 +3405,8 @@ const Actions = {
         $('#qSkip', m).addEventListener('click', () => { i++; draw(); });
         $('#qNext', m).addEventListener('click', async () => {
           const r = ok[i]; if (!r) return;
-          const t = tplFor(r), msg = this.message(r, t);
-          window.open(Engine.waLink(r.phone, msg), '_blank', 'noopener');
+          const t = tplFor(r), msg = this.message(r, t), num = await global.PCR.Contact.whatsapp({ number: r.phone, name: r.name, email: r.email, where: 'Deposit Waiver' }); if (!num) return;
+          window.open(Engine.waLink(num, msg), '_blank', 'noopener'); if (num !== r.phone) App.saveCase(r.contract_no, { phone_override: '+' + num });
           done.add(r.contract_no); i++; draw();
           const tt = tpls.find(x => x.id === t);
           await App.logActivity(r.contract_no, 'whatsapp', { template: t, template_name: tt ? tt.name : t, phone: r.phone, amount: U.money(r.due), message: msg, queue: true });

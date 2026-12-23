@@ -214,18 +214,18 @@ function showHome() {
         <div><b>${U.esc(g.name || 'Premium Car Rentals')}</b>${contact ? `<small class="hm-contact">${U.esc(contact)}</small>` : ''}${g.address ? `<small>${U.esc(g.address)}</small>` : ''}</div>
       </div>
       <div class="hm-actions">
-        <div class="hm-nf" id="hmNf"><button type="button" class="hm-round hm-bell" id="hmBell" title="Notifications" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<i class="hm-badge" id="hmBadge" hidden></i></button>
-          <div class="hm-nf-pop" id="hmNfPop" role="dialog" aria-label="Notifications" hidden></div></div>
+        <button type="button" class="hm-round hm-bell nf-has" id="hmBell" data-nf-open title="Notifications" aria-haspopup="dialog">${icon('bell')}<i class="nf-num" id="hmBadge" hidden></i></button>
         <button class="hm-round" id="hmStyleBtn" title="Home style — layout, icon size, spacing, text" data-hm-style>${icon('gear')}</button>
         <button class="hm-round" id="hmTheme" title="Toggle dark mode">${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}</button>
         <div class="hm-um" id="hmUm">
           <button type="button" class="hm-user" id="hmUserBtn" aria-haspopup="menu" aria-expanded="false" title="@${U.esc(u.username || '')} · account menu">
-            ${avatarHtml(u)}
+            <span class="nf-av">${avatarHtml(u)}<i class="nf-num" hidden></i></span>
             <div><b>${U.esc(u.full_name || u.username || '')}</b><small>${U.esc(Perms.isAdmin(u) ? 'Administrator' : (u.job_title || 'User'))}</small></div>
             <svg viewBox="0 0 24 24" class="hm-um-caret" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
           <div class="hm-um-menu" role="menu" hidden>
             <div class="hm-um-head">${avatarHtml(u)}<div><b>${U.esc(u.full_name || u.username || '')}</b><small>@${U.esc(u.username || '')}${u.email ? ' · ' + U.esc(u.email) : ''}</small></div></div>
+            <button type="button" role="menuitem" data-nf-open>${icon('bell')}<span>Notifications<small>Payments, documents, rentals, attendance…</small></span><i class="nf-num in" hidden></i></button>
             <a role="menuitem" href="${ROOT}users/#/me">${icon('user')}<span>My account<small>Profile, photo and what I can do</small></span></a>
             <a role="menuitem" href="${ROOT}users/#/password">${icon('key')}<span>Password &amp; sign-ins<small>Change password, sign out other devices</small></span></a>
             <button type="button" role="menuitem" data-hm-style>${icon('gear')}<span>Home style<small>Layout, icon size, spacing and text — just for you</small></span></button>
@@ -272,17 +272,14 @@ function showHome() {
   s.addEventListener('input', () => { showHome.typed = s.value;
     const q = s.value.trim().toLowerCase();
     $('#hmGrid').classList.toggle('searching', !!q);   // while searching, hidden cards can be found too
-    $$('#hmGrid .hm-app').forEach(a => { a.hidden = !!q && !a.dataset.keys.includes(q) && !a.textContent.toLowerCase().includes(q); });
+    const hits = $$('#hmGrid .hm-app').filter(a => !q || a.dataset.keys.includes(q) || a.textContent.toLowerCase().includes(q));
+    $$('#hmGrid .hm-app').forEach(a => { a.hidden = !!hits.length && !hits.includes(a); });   // no module matches: the icons stay
+    if (!hits.length) $('#hmGrid').classList.remove('searching');
   });
-  s.addEventListener('keydown', e => {
-    const box = $('#hmCuRes'), its = box.hidden ? [] : $$('.hm-cu-i', box), cur = its.findIndex(x => x.classList.contains('active'));
-    if (e.key === 'Escape') { box.hidden = true; return; }
-    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && its.length) { e.preventDefault(); const n = e.key === 'ArrowDown' ? (cur + 1) % its.length : (cur - 1 + its.length) % its.length;
-      its.forEach((x, i) => x.classList.toggle('active', i === n)); its[n].scrollIntoView({ block: 'nearest' }); return; }
-    if (e.key === 'Enter') { const a = its[cur] || its[0] || $$('#hmGrid .hm-app').find(x => !x.hidden && getComputedStyle(x).display !== 'none'); if (a) { e.preventDefault(); a.click(); } }
-  });
-  bindGlobalSearch(s);
-  bindNotifications();
+  window.PCR.Shell.user = u; Perms.current = u;
+  window.PCR.Find.bind(s, $('#hmCuRes'));   // v118: hub.js — one search for the whole of PRS (also Ctrl+K on every page)
+  if (!showHome.shut) { showHome.shut = true; document.addEventListener('click', e => { const b = $('#hmCuRes'); if (b && e.target.isConnected && !e.target.closest('.hm-search-w')) b.hidden = true; }); }
+  window.PCR.Notify.start();                 // v118: hub.js — bell, red number on the user, side panel
   if (s.value) { const f = document.activeElement === document.body; s.dispatchEvent(new Event('input')); if (f) s.focus(); }
   bindArrange();
   bindStyle();
@@ -557,115 +554,6 @@ function bindArrange() {
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && arranging() && !drag && $('#modalWrap').hidden !== false) stop(); });
   document.addEventListener('pointerdown', e => { if (arranging() && !e.target.closest('.hm-app') && !e.target.closest('#hmArrange')) stop(); });
-}
-/* ------------------- v103: one search for the whole of PRS ------------------- */
-// customers, companies, rentals, reservations, invoices, receipts, vehicles, deposit refunds, fines, Salik, staff —
-// only what the user may open; each result goes to the exact place. Modules (the icons) are listed first.
-const tidy = t => String(t || '').replace(/(\s·\s*){2,}/g, ' · ').replace(/^\s*·\s*|\s*·\s*$/g, '').trim();   // no empty parts
-const SR_TONE = { user: 'orange', building: 'violet', key: 'sky', calendar: 'teal', receipt: 'indigo', coins: 'green', car: 'sky', alert: 'rose', tag: 'violet', people: 'teal' };
-function bindGlobalSearch(s) {
-  const box = $('#hmCuRes'); let seq = 0, useDw = true;
-  const item = (it) => `<a class="hm-cu-i hm-sr-i" href="${ROOT}${U.esc(it.url)}"><span class="hm-sr-ic t-${SR_TONE[it.icon] || 'slate'}">${icon(it.icon || 'search')}</span><span><b>${U.esc(tidy(it.title))}</b><small>${U.esc(tidy(it.sub))}</small></span>${icon('arrow-right', 'hm-sr-go')}</a>`;
-  const run = U.debounce(async () => {
-    const q = s.value.trim(), my = ++seq;
-    if (q.length < 2) { box.hidden = true; return; }
-    if (box.hidden || !box.querySelector('.hm-sr-skel')) { box.innerHTML = `<div class="hm-sr-skel">${'<div class="hm-sr-sk"><i></i><span><b></b><small></small></span></div>'.repeat(4)}</div>`; box.hidden = false; }
-    let groups = [];
-    try {
-      if (useDw) groups = await API.call('dw_search', { p_q: q });
-    } catch (e) { if (/could not find|does not exist|schema cache/i.test(e.message)) useDw = false; else groups = []; }
-    if (!useDw && Apps.canOpen('cu', user)) {   // the database is not updated yet: customers only (as before)
-      try { const r = await API.call('cu_search', { p_q: q, p_limit: 8 });
-        groups = [{ group: 'Customers', items: (r.customers || []).map(c => ({ title: c.name, sub: [c.mobile ? '+' + c.mobile : '', c.email].filter(Boolean).join(' · '), url: 'customers/#/customer/' + c.id, icon: 'user' })) },
-                  { group: 'Companies', items: (r.companies || []).map(co => ({ title: co.name, sub: 'Company', url: 'customers/#/company/' + co.id, icon: 'building' })) }].filter(g => g.items.length); } catch (e2) { /* */ }
-    }
-    if (my !== seq) return;
-    const apps = $$('#hmGrid .hm-app').filter(a => !a.hidden).slice(0, 4).map(a => ({ title: a.querySelector('b').textContent, sub: (a.querySelector('small') || {}).textContent || '', href: a.getAttribute('href'), id: a.dataset.app }));
-    const appsHtml = apps.length ? `<div class="hm-cu-h">${icon('grid')}Modules</div>${apps.map(a => `<a class="hm-cu-i hm-sr-i" href="${U.esc(a.href)}"><span class="hm-sr-ic t-slate">${icon('grid')}</span><span><b>${U.esc(a.title)}</b><small>${U.esc(a.sub)}</small></span>${icon('arrow-right', 'hm-sr-go')}</a>`).join('')}` : '';
-    const n = groups.reduce((t, g) => t + g.items.length, 0);
-    box.innerHTML = appsHtml + groups.map(g => `<div class="hm-cu-h">${U.esc(g.group)}<span>${g.items.length}</span></div>${g.items.map(item).join('')}`).join('')
-      + (!n && !apps.length ? `<div class="hm-cu-e">${icon('search')}Nothing found for “${U.esc(q)}”</div>` : '')
-      + `<div class="hm-sr-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div>`;
-    box.hidden = false;
-    const first = box.querySelector('.hm-cu-i'); if (first) first.classList.add('active');
-  }, 220);
-  s.addEventListener('input', run);
-  s.addEventListener('focus', () => { if (s.value.trim().length >= 2 && box.innerHTML) box.hidden = false; });
-  box.addEventListener('mousemove', e => { const a = e.target.closest('.hm-cu-i'); if (a && !a.classList.contains('active')) { $$('.hm-cu-i', box).forEach(x => x.classList.toggle('active', x === a)); } });
-  if (!bindGlobalSearch.once) { bindGlobalSearch.once = true; document.addEventListener('click', e => { const b = $('#hmCuRes'); if (b && !e.target.closest('.hm-search-w')) b.hidden = true; }); }
-}
-
-/* ------------------- v103: notifications (the bell) ------------------- */
-// Everything waiting for someone, from every module (customer payments, documents, deposit-refund answers,
-// check-outs to approve…): checked every 30 seconds and when the page comes back; new ones pop up. Seen / read
-// is kept per user (dw.user_prefs) — another sign-in starts fresh.
-const NF = { items: [], keys: null, timer: null, open: false, err: false };
-const NF_META = { payment: ['coins', 'green'], documents: ['idcard', 'orange'], refund: ['wallet', 'violet'], attendance: ['clock', 'sky'] };
-const nfSeen = () => { const v = Prefs.get('notif.seen'); return v ? Date.parse(v) : 0; };
-const nfRead = () => new Set(Prefs.get('notif.read') || []);
-const nfUnread = it => Date.parse(it.at) > nfSeen() && !nfRead().has(it.key);
-function nfAgo(iso) {
-  const d = (Date.now() - Date.parse(iso)) / 1000;
-  if (d < 60) return 'just now'; if (d < 3600) return `${Math.floor(d / 60)} min ago`; if (d < 86400) return `${Math.floor(d / 3600)} h ago`;
-  if (d < 172800) return 'yesterday'; return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
-}
-function nfBadge() {
-  const n = NF.items.filter(nfUnread).length, b = $('#hmBadge'), bell = $('#hmBell'); if (!b) return;
-  b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n);
-  bell.classList.toggle('has', n > 0); bell.title = n ? `${n} new notification${n === 1 ? '' : 's'}` : 'Notifications';
-}
-function nfPaint() {
-  const pop = $('#hmNfPop'); if (!pop || pop.hidden) return;
-  const day = iso => { const d = new Date(iso), t = new Date(); t.setHours(0, 0, 0, 0); return d >= t ? 'Today' : d >= new Date(t.getTime() - 86400000) ? 'Yesterday' : 'Earlier'; };
-  const groups = {}; NF.items.forEach(it => { (groups[day(it.at)] = groups[day(it.at)] || []).push(it); });
-  const unread = NF.items.filter(nfUnread).length;
-  pop.innerHTML = `<div class="hm-nf-h"><div><b>Notifications</b><small>${NF.items.length ? `${NF.items.length} waiting${unread ? ` · ${unread} new` : ''}` : 'Nothing waiting'}</small></div>
-      ${unread ? `<button type="button" class="hm-nf-all" data-nf-all>${icon('check')}Mark all read</button>` : ''}</div>
-    <div class="hm-nf-list">${NF.err && !NF.items.length ? `<div class="hm-nf-empty">${icon('alert')}<b>Could not check</b><small>Trying again in a moment.</small></div>`
-      : !NF.items.length ? `<div class="hm-nf-empty">${icon('check')}<b>You are all caught up</b><small>Customer payments, documents, deposit answers and check-outs to approve appear here.</small></div>`
-      : ['Today', 'Yesterday', 'Earlier'].filter(g => groups[g]).map(g => `<div class="hm-nf-g">${g}</div>${groups[g].map(it => { const m = NF_META[it.kind] || ['info', 'slate'];
-        return `<a class="hm-nf-i ${nfUnread(it) ? 'new' : ''}" href="${ROOT}${U.esc(it.url)}" data-nf="${U.esc(it.key)}"><span class="hm-nf-ic t-${m[1]}">${icon(m[0])}</span>
-          <span class="hm-nf-t"><b>${U.esc(it.title)}</b><small>${U.esc(tidy(it.detail))}</small><em>${U.esc(it.module)} · ${nfAgo(it.at)}</em></span>${nfUnread(it) ? '<i class="hm-nf-dot" aria-label="new"></i>' : ''}</a>`; }).join('')}`).join('')}</div>
-    <div class="hm-nf-f">${icon('refresh')}Updated ${NF.at ? nfAgo(NF.at) : '…'} · checks every 30 seconds</div>`;
-}
-async function nfLoad() {
-  if (!API.token || $('#home').hidden) return;
-  try {
-    await Prefs.load();
-    const r = await API.call('dw_notifications', { p_since: null });
-    const items = r.items || [], fresh = NF.keys ? items.filter(it => !NF.keys.has(it.key)) : [];
-    NF.keys = new Set(items.map(it => it.key)); NF.items = items; NF.at = new Date().toISOString(); NF.err = false;
-    nfBadge(); nfPaint();
-    if (fresh.length === 1) Toast.show(fresh[0].title, 'info', `${fresh[0].detail || ''} — ${fresh[0].module}`, 7000);
-    else if (fresh.length > 1) Toast.show(`${fresh.length} new notifications`, 'info', fresh.slice(0, 3).map(f => f.title).join(' · '), 7000);
-  } catch (e) {
-    if (/could not find|does not exist|schema cache/i.test(e.message)) { const n = $('#hmNf'); if (n) n.hidden = true; clearInterval(NF.timer); return; }   // database not updated yet
-    NF.err = true; nfPaint();
-  }
-}
-function bindNotifications() {
-  const bell = $('#hmBell'), pop = $('#hmNfPop'); if (!bell) return;
-  const close = () => { pop.hidden = true; bell.setAttribute('aria-expanded', 'false'); };
-  bell.addEventListener('click', e => { e.stopPropagation(); if (!pop.hidden) return close(); pop.hidden = false; bell.setAttribute('aria-expanded', 'true');
-    if (!NF.keys) pop.innerHTML = `<div class="hm-nf-h"><div><b>Notifications</b><small>Checking…</small></div></div><div class="hm-nf-list">${'<div class="hm-sr-sk"><i></i><span><b></b><small></small></span></div>'.repeat(3)}</div>`;
-    else nfPaint(); nfLoad(); });
-  pop.addEventListener('click', e => {
-    if (e.target.closest('[data-nf-all]')) { Prefs.set('notif.seen', new Date().toISOString()); Prefs.set('notif.read', []); nfBadge(); nfPaint(); return; }
-    const a = e.target.closest('[data-nf]');
-    if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) {   // marked read (saved now, not later: the page is left), then the exact place opens
-      e.preventDefault(); const r = [...nfRead(), a.dataset.nf].slice(-300); Prefs.map = Prefs.map || {}; Prefs.map['notif.read'] = r; nfBadge();
-      Promise.race([API.call('dw_pref_set', { p_key: 'notif.read', p_value: r }).catch(() => null), new Promise(res => setTimeout(res, 1500))]).then(() => { location.href = a.href; });
-    } else if (a) { Prefs.set('notif.read', [...nfRead(), a.dataset.nf].slice(-300)); nfBadge(); }
-  });
-  clearInterval(NF.timer); NF.timer = setInterval(nfLoad, 30000);
-  if (!bindNotifications.once) {   // page-wide listeners: once (the home page is drawn again after the company name loads)
-    bindNotifications.once = true;
-    const shut = () => { const p2 = $('#hmNfPop'), b2 = $('#hmBell'); if (p2 && !p2.hidden) { p2.hidden = true; if (b2) b2.setAttribute('aria-expanded', 'false'); } };
-    document.addEventListener('click', e => { if (!e.target.closest('#hmNf')) shut(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) nfLoad(); }); window.addEventListener('focus', () => nfLoad());
-  }
-  nfLoad();
 }
 // Warm the browser cache for the modules this person can open → instant module switch
 function prefetch(apps) {

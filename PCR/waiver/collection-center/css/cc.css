@@ -1,5 +1,5 @@
 /* Collection Center — generated from the Expense Vault stylesheet: scoped to .cc-root and mapped to the project's design tokens. Edit cc_overrides at the end. */
-.cc-root { --panel-width: 480px; --surface-soft: var(--surface-2); --surface-raised: var(--surface); --line: var(--border); --line-strong: var(--border-2); --accent: var(--brand); --accent-hover: var(--brand-ink); --accent-soft: var(--brand-soft); --danger: var(--rose); --danger-soft: var(--rose-bg); --warning: var(--amber) }
+.cc-root { --panel-width: 720px; --surface-soft: var(--surface-2); --surface-raised: var(--surface); --line: var(--border); --line-strong: var(--border-2); --accent: var(--brand); --accent-hover: var(--brand-ink); --accent-soft: var(--brand-soft); --danger: var(--rose); --danger-soft: var(--rose-bg); --warning: var(--amber) }
 .cc-root * { box-sizing: border-box}
 .cc-root, .cc-root { width: 100%; height: 100%; min-height: 100%; overflow: hidden}
 .cc-root {
@@ -262,7 +262,7 @@
 .cc-root .cash-side-panel {
   position: fixed;
   inset: 0 0 0 auto;
-  width: min(520px, 100vw);
+  width: min(720px, 100vw);
   max-width: 100vw;
   height: 100dvh;
   max-height: 100dvh;
@@ -1811,7 +1811,7 @@ th.cf-active { color: var(--brand-ink, var(--brand)) !important; }
 .cc-root .dpr-ico.off { background: var(--surface-3); color: var(--muted); opacity: .55; }
 
 /* side panel */
-.cc-root dialog.dpr-panel { width: min(680px, 100vw); }
+.cc-root dialog.dpr-panel { width: min(720px, 100vw); }
 .cc-root .dpr-footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; }
 .cc-root .dpr-spacer { flex: 1; }
 .cc-root .dpr-footer .sp-btn { height: 34px; }

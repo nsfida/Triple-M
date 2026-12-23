@@ -313,7 +313,7 @@ const Views = {
   /* ---------------- sign-in & change log ---------------- */
   async activity(el, parts, force) {
     if (force || !S.activity || S.activityFor !== S.actUser) {
-      el.innerHTML = `<div class="card" style="padding:14px">${global.PCR.Skel.table(8)}</div>`;
+      el.innerHTML = `<div class="card" style="padding:14px">${PCR.Skel.table(8)}</div>`;
       try { S.activity = await API.call('prs_activity', { p_username: S.actUser || null, p_limit: 1000 }); S.activityFor = S.actUser; }
       catch (e) { el.innerHTML = /Could not find|not set up/i.test(e.message) ? missingHtml() : `<div class="notice rose">${icon('alert')}<span>${U.esc(e.message)}</span></div>`; return; }
     }
@@ -684,7 +684,7 @@ const Editor = {
 
   /* ---- Activity tab ---- */
   async tab_activity(box) {
-    box.innerHTML = `<div class="card" style="padding:14px">${global.PCR.Skel.lines([16, 16, 16, 16])}</div>`;
+    box.innerHTML = `<div class="card" style="padding:14px">${PCR.Skel.lines([16, 16, 16, 16])}</div>`;
     try {
       const rows = await API.call('prs_activity', { p_username: S.E.username, p_limit: 300 });
       box.innerHTML = '<div id="edAct"></div>';

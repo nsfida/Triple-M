@@ -117,7 +117,7 @@ const canField = k => can(fieldArea(k), 'edit');
 const VIEW_AREA = { dashboard: 'vc.dashboard', fleet: 'vc.fleet', summary: 'vc.fleet', registrations: 'vc.registrations', salik: 'vc.salik', rates: 'vc.rates', maintenance: 'vc.maintenance',
   workorders: 'vc.workorders', import: 'vc.import', reports: 'vc.reports', activity: 'vc.activity', settings: 'vc.settings' };
 const viewAllowed = v => v === 'import' ? (can('vc.import', 'import') || can('vc.salik', 'import') || can('vc.registrations', 'import')) : can(VIEW_AREA[v]);
-const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1500, currency: 'AED', vat_rate: 5, passing_free_renewals: 2, passing_every_year_brands: 'KAIYI' }, State.settings.general || {});
+const gen = () => Object.assign({ reg_alert_days: 30, service_alert_km: 1500, first_service_km: 10000, currency: 'AED', vat_rate: 5, passing_free_renewals: 2, passing_every_year_brands: 'KAIYI' }, State.settings.general || {});
 
 /* ------------------------------ helpers ------------------------------ */
 const V = {
@@ -665,6 +665,9 @@ const App = {
     // v103: #/vehicle/<id> — one vehicle (home page global search)
     const one = /^vehicle\/(\d+)$/.exec(v);
     if (one) { history.replaceState(null, '', '#/fleet'); v = 'fleet'; let n = 0; const go = () => (State.byId.has(+one[1]) ? Drawer.open(+one[1]) : ++n < 75 ? setTimeout(go, 200) : Toast.warn('Vehicle not found')); setTimeout(go, 0); }
+    // v118: #/workorder/<id> — one work order (search of the whole of PRS)
+    const wone = /^workorder\/(\d+)$/.exec(v);
+    if (wone) { history.replaceState(null, '', '#/workorders'); v = 'workorders'; let n = 0; const go = () => ((State.wos || []).some(w => w.id === +wone[1]) ? WO.edit(+wone[1]) : ++n < 75 ? setTimeout(go, 200) : Toast.warn('Work order not found')); setTimeout(go, 0); }
     // v116: #/service/<vehicle>?km= — a new service order for this car (closing of a rental, exchange) · #/maintenance/<vehicle>
     const svo = /^(service|maintenance)\/(\d+)$/.exec(v);
     if (svo) { const q = new URLSearchParams(location.hash.split('?')[1] || ''); history.replaceState(null, '', '#/maintenance'); v = 'maintenance'; const vid = +svo[2]; let n = 0;
@@ -1965,12 +1968,13 @@ const RegRent = {
     const exp = v.reg_expiry_date || r.reg_expiry;
     const d = exp ? new Date(U.isoDate(exp) + 'T00:00:00') : null;
     // v113: the contact of the last uploaded rentals file comes first (it is the newest); the Customers Base fills gaps
+    const waOk = n => { const p = global.PCR.Contact.phone(n); return p.ok ? p.num : ''; };
     const fileWa = String(r.mobile || '').replace(/\D/g, ''), fileMail = /@/.test(r.email || '') ? r.email.trim() : '';
     return { name, first: String(name).toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase()).split(' ').slice(0, 2).join(' '), plate, make, year: v.model_year || '',
       due: d ? `${U.pad(d.getDate())}/${MONTHS_LONG[d.getMonth()].slice(0, 3)}/${d.getFullYear()}` : '—', expired: d ? d < new Date(new Date().toDateString()) : false,
       days: d ? Math.round((d - new Date(new Date().toDateString())) / 864e5) : null,
-      email: fileMail || cu.email || '', wa: fileWa.length >= 9 ? fileWa : String(cu.whatsapp || cu.mobile || '').replace(/\D/g, ''),
-      waFrom: fileWa.length >= 9 ? 'rentals file' : 'Customers Base', mailFrom: fileMail ? 'rentals file' : 'Customers Base',
+      email: U.emailTo(r.fixMail || fileMail || cu.email || ''), wa: r.fixWa || waOk(fileWa) || waOk(cu.whatsapp) || waOk(cu.mobile) || fileWa || String(cu.whatsapp || cu.mobile || '').replace(/\D/g, ''),
+      waFrom: r.fixWa ? 'corrected' : waOk(fileWa) ? 'rentals file' : waOk(cu.whatsapp) || waOk(cu.mobile) || !fileWa ? 'Customers Base' : 'rentals file', cid: r.customer_id || cu.id || null, mailFrom: fileMail ? 'rentals file' : 'Customers Base',
       ref: `CNo${r.contract_no || ''} ${String(name).toUpperCase()}`.trim(), exp };
   },
   /** the message for each step: notice, reminder, final reminder */
@@ -2005,15 +2009,15 @@ const RegRent = {
   },
   notifyPop(anchor, v) {
     const r = this.of(v); if (!r) return;
-    const i = this.info(v, r), hist = r.notices || [];
+    const i = this.info(v, r), hist = r.notices || [], waP = global.PCR.Contact.phone(i.wa);
     let kind = this.nextKind(r);
     const html = () => `<div class="pop-h">Registration renewal · ${U.esc(i.make)} ${U.esc(i.plate)}</div>
       <div class="rr-pop">
         <div class="rr-ph"><b>${U.esc(i.ref)}</b><span class="chip sm ${i.expired ? 't-rose' : 't-amber'}">${i.expired ? 'Expired' : 'Due'} ${U.esc(i.due)}${i.days != null && !i.expired ? ` · ${i.days}d` : ''}</span></div>
         <div class="rr-seg" role="tablist">${Object.entries(this.KIND).map(([k, l]) => `<button type="button" data-rrk="${k}" class="${k === kind ? 'on' : ''}">${l}</button>`).join('')}</div>
         <div class="rr-acts">
-          <button type="button" class="rr-act wa" data-rrv="whatsapp" ${i.wa.length >= 9 ? '' : 'disabled'}>${icon('whatsapp')}<span><b>WhatsApp</b><small>${i.wa ? '+' + U.esc(i.wa) + ' · ' + i.waFrom : 'No mobile number'}</small></span>${icon('send')}</button>
-          <button type="button" class="rr-act ml" data-rrv="email" ${/@/.test(i.email) ? '' : 'disabled'}>${icon('mail')}<span><b>E-mail</b><small>${i.email ? U.esc(i.email) + ' · ' + i.mailFrom : 'No e-mail address'}</small></span>${icon('send')}</button>
+          <button type="button" class="rr-act wa" data-rrv="whatsapp">${icon('whatsapp')}<span><b>WhatsApp</b><small>${i.wa ? (waP.ok ? U.esc(global.PCR.Contact.show(i.wa)) + ' · ' + i.waFrom : `<span class="ct-wrongtxt">${global.PCR.Contact.html(i.wa, waP)}</span> — ${U.esc(waP.why)} · press to correct`) : 'No mobile number · press to add it'}</small></span>${icon('send')}</button>
+          <button type="button" class="rr-act ml" data-rrv="email">${icon('mail')}<span><b>E-mail</b><small>${i.email ? U.esc(i.email) + ' · ' + i.mailFrom : 'No e-mail address · press to add it'}</small></span>${icon('send')}</button>
         </div>
         ${hist.length ? `<div class="rr-hist"><div class="rr-hh">Sent (${hist.length})</div>${hist.slice(0, 5).map(h => `<span>${icon(h.via === 'email' ? 'mail' : 'whatsapp')}<b>${this.KIND[h.kind] || 'Notice'}</b><em>${U.esc(U.fmtTS(h.at))} · ${U.esc(h.by || '')}</em></span>`).join('')}</div>` : ''}
       </div>`;
@@ -2026,9 +2030,11 @@ const RegRent = {
     });
   },
   async send(v, r, via, kind = 'notice') {
-    const i = this.info(v, r);
-    if (via === 'whatsapp') window.open(`https://wa.me/${i.wa}?text=${encodeURIComponent(this.waText(v, r, kind))}`, '_blank', 'noopener');
+    const i = this.info(v, r), CT = global.PCR.Contact, who = { customerId: i.cid, name: i.name, number: i.wa, email: i.email, where: 'Registration renewal' };
+    const to = await (via === 'whatsapp' ? CT.whatsapp(who) : CT.email(who)); if (!to) return;   // v118: a wrong number / address is corrected first
+    if (via === 'whatsapp') { if (to !== i.wa) r.fixWa = to; i.wa = to; CT.open(to, this.waText(v, r, kind)); }
     else {
+      if (to !== i.email) r.fixMail = to; i.email = to;
       try {
         if (global.PCRMailSig) await global.PCRMailSig.get();
         const m = this.mail(v, r, kind);
@@ -3053,6 +3059,7 @@ Views.settings = {
         <div class="form-grid" style="grid-template-columns:1fr 1fr">
           <label class="field"><span>Registration alert (days before expiry)</span><input class="input" type="number" min="1" id="sgReg" value="${g.reg_alert_days}" ${ro}></label>
           <label class="field"><span>Service alert (km before next service)</span><input class="input" type="number" min="0" id="sgSvc" value="${g.service_alert_km}" ${ro}></label>
+          <label class="field"><span>First service of a new car (km)</span><input class="input" type="number" min="0" step="500" id="sgFirst" value="${g.first_service_km}" ${ro}><small class="muted">Set by itself on a car without a service, with no mileage or less than this. 0 = off</small></label>
           <label class="field"><span>Default VAT % on work orders</span><input class="input" type="number" min="0" step="0.01" id="sgVat" value="${g.vat_rate}" ${ro}></label>
           <label class="field"><span>Currency</span><input class="input" id="sgCur" value="${U.esc(g.currency)}" maxlength="5" ${ro}></label>
           <label class="field"><span>Renewals without passing (after the first registration)</span><input class="input" type="number" min="0" max="10" step="1" id="sgPass" value="${U.esc(String(g.passing_free_renewals))}" ${ro}><small class="muted">2 = bought 2024 → 2025 and 2026 renewals free, passing from the 2027 renewal</small></label>
@@ -3081,7 +3088,7 @@ Views.settings = {
         ${isAdmin() ? `<div><a class="btn btn-primary btn-sm" href="${ROOT}users/#/users">${icon('users')}Manage users</a></div>` : `<div><a class="btn btn-sm" href="${ROOT}users/#/me">${icon('user')}My account &amp; access</a></div>`}</div></div>
     </div>`;
     const s1 = $('#sgSave1', el);
-    if (s1) s1.addEventListener('click', () => this.save('general', Object.assign({}, State.settings.general || {}, { reg_alert_days: +$('#sgReg', el).value || 30, service_alert_km: +$('#sgSvc', el).value || 0, vat_rate: +$('#sgVat', el).value || 0, currency: $('#sgCur', el).value.trim() || 'AED', passing_free_renewals: $('#sgPass', el).value === '' ? 2 : Math.max(0, Math.round(+$('#sgPass', el).value)), passing_every_year_brands: $('#sgPassBrands', el).value.split(',').map(x => x.trim().toUpperCase()).filter(Boolean).join(', ') })));
+    if (s1) s1.addEventListener('click', () => this.save('general', Object.assign({}, State.settings.general || {}, { reg_alert_days: +$('#sgReg', el).value || 30, service_alert_km: +$('#sgSvc', el).value || 0, first_service_km: $('#sgFirst', el).value === '' ? 10000 : Math.max(0, Math.round(+$('#sgFirst', el).value)), vat_rate: +$('#sgVat', el).value || 0, currency: $('#sgCur', el).value.trim() || 'AED', passing_free_renewals: $('#sgPass', el).value === '' ? 2 : Math.max(0, Math.round(+$('#sgPass', el).value)), passing_every_year_brands: $('#sgPassBrands', el).value.split(',').map(x => x.trim().toUpperCase()).filter(Boolean).join(', ') })));
     const s2 = $('#sgSave2', el);
     if (s2) s2.addEventListener('click', () => this.save('work_order', { company_name: $('#sgCo', el).value.trim(), company_phone: $('#sgPh', el).value.trim(), company_address: $('#sgAd', el).value.trim(), company_trn: $('#sgTrn', el).value.trim(), terms: $('#sgTerms', el).value.trim(), show_prices: $('#sgPrices', el).checked }));
     $('#pwSave', el).addEventListener('click', async () => {

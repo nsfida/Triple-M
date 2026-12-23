@@ -56,7 +56,7 @@ Views.maintenance = {
         { key: 'odometer_date', label: 'Mileage date', hidden: true, type: 'date' },
         { key: 'last_service_km', label: 'Last service', align: 'right', numeric: true, html: v => v.last_service_km ? `<span class="amt">${U.int(v.last_service_km)}</span><span class="cell-sub">${U.fmtDate(v.last_service_date)}</span>` : '<span class="muted">—</span>' },
         { key: 'last_service_date', label: 'Last service date', hidden: true, type: 'date' },
-        { key: 'next_service_km', label: 'Next service', align: 'right', numeric: true, html: v => v.next_service_km ? `<span class="amt">${U.int(v.next_service_km)}</span>` : (can('vc.maintenance', 'edit') ? `<button class="btn btn-xs" data-mt="sched:${v.id}">Set</button>` : '—') },
+        { key: 'next_service_km', label: 'Next service', align: 'right', numeric: true, html: v => v.next_service_km ? `<span class="amt">${U.int(v.next_service_km)}</span>${M.isFirst(v) ? '<span class="cell-sub" title="New car: set automatically">first service</span>' : ''}` : (can('vc.maintenance', 'edit') ? `<button class="btn btn-xs" data-mt="sched:${v.id}">Set</button>` : '—') },
         { key: 'left', label: 'Service', xlabel: 'Remaining km', align: 'right', numeric: true, get: v => v.svc.left, sortGet: left, html: v => `${Service.chip(v.svc)}${v.svc.left == null ? '' : `<span class="cell-sub mt-left ${v.svc.state}">${v.svc.left < 0 ? U.int(-v.svc.left) + ' km over' : U.int(v.svc.left) + ' km left'}</span>`}` },
         { key: 'service', label: 'Service status', hidden: true, get: v => (Service.META[v.svc.state] || [''])[0] },
         { key: 'follow', label: 'Follow-up', get: v => (FOLLOW[M.row(v).follow] || [''])[0], html: v => M.followHtml(v) },
@@ -67,10 +67,10 @@ Views.maintenance = {
   chips() {
     const a = V.active(), n = f => a.filter(f).length, s = k => n(v => v.svc.state === k);
     return [['all', 'All active', a.length, 'indigo'], ['attention', 'Needs service', n(v => Service.isDue(v.svc)), 'orange'], ['over', 'Overdue', s('over'), 'rose'], ['due', 'Due now', s('due'), 'orange'], ['soon', 'Due soon', s('soon'), 'amber'], ['ok', 'Not due', s('ok'), 'green'],
-      ['setup', 'Set schedule', n(v => ['setup', 'nokm'].includes(v.svc.state)), 'slate'], ['orders', 'With open order', n(v => M.wo(v)), 'violet'], ['awaiting', 'Awaiting mileage', n(v => M.row(v).follow === 'awaiting'), 'blue'], ['check', 'Customer to check', n(v => ['conflict', 'review', 'stale'].includes(M.holder(v).state)), 'amber']];
+      ['setup', 'Set schedule', s('setup'), 'slate'], ['nokm', 'No mileage yet', s('nokm'), 'sky'], ['first', 'New car · first service', n(v => M.isFirst(v)), 'teal'], ['orders', 'With open order', n(v => M.wo(v)), 'violet'], ['awaiting', 'Awaiting mileage', n(v => M.row(v).follow === 'awaiting'), 'blue'], ['check', 'Customer to check', n(v => ['conflict', 'review', 'stale'].includes(M.holder(v).state)), 'amber'], ['badnum', 'Wrong WhatsApp number', n(v => M.badNum(v)), 'rose']].filter(c => c[2] || !['first', 'nokm', 'badnum'].includes(c[0]) || c[0] === ui().chip);
   },
   paintCars(box) {
-    const u = ui(), a = V.active(), wos = State.wos || [], cs = this.chips(), N = k => cs.find(c => c[0] === k)[2], done = wos.filter(w => w.status === 'completed');
+    const u = ui(), a = V.active(), wos = State.wos || [], cs = this.chips(), N = k => (cs.find(c => c[0] === k) || [0, 0, 0])[2], done = wos.filter(w => w.status === 'completed');
     $('#mtErr', box).innerHTML = M.err ? `<div class="notice rose">${icon('alert')}<span>${esc(M.err)}</span></div>` : '';
     const k = (t, l, v, sub, at) => `<button type="button" class="mt-kpi t-${t} ${at.includes('data-chip="' + u.chip + '"') && u.chip !== 'all' ? 'on' : ''}" ${at}><small>${l}</small><b>${v}</b><em>${sub}</em></button>`;
     $('#mtKpis', box).innerHTML = k('indigo', 'Active vehicles', U.int(a.length), `${N('setup')} no schedule`, 'data-chip="all"') + k('rose', 'Overdue', U.int(N('over')), 'past due', 'data-chip="over"') + k('orange', 'Due now', U.int(N('due')), '0 km left', 'data-chip="due"') + k('amber', 'Due soon', U.int(N('soon')), `≤ ${U.int(gen().service_alert_km)} km`, 'data-chip="soon"')
@@ -79,7 +79,7 @@ Views.maintenance = {
     $('#mtChips', box).innerHTML = chipsHtml(cs, u.chip);
     $('#mfMake', box).innerHTML = '<option value="">Any make / model</option>' + [...new Set(a.map(V.name))].sort().map(x => `<option ${x === u.make ? 'selected' : ''}>${esc(x)}</option>`).join('');
     [['#mfStatus', 'status'], ['#mfFollow', 'follow'], ['#mfAge', 'age']].forEach(([q, x]) => { $(q, box).value = u[x]; }); $('#mfClear', box).hidden = !(u.make || u.status || u.follow || u.age || u.chip !== 'all');
-    const F = { all: () => true, attention: v => Service.isDue(v.svc), setup: v => ['setup', 'nokm'].includes(v.svc.state), orders: v => M.wo(v), awaiting: v => M.row(v).follow === 'awaiting', check: v => ['conflict', 'review', 'stale'].includes(M.holder(v).state) }[u.chip] || (v => v.svc.state === u.chip);
+    const F = { all: () => true, attention: v => Service.isDue(v.svc), first: v => M.isFirst(v), badnum: v => M.badNum(v), orders: v => M.wo(v), awaiting: v => M.row(v).follow === 'awaiting', check: v => ['conflict', 'review', 'stale'].includes(M.holder(v).state) }[u.chip] || (v => v.svc.state === u.chip);
     let rows = a.filter(F); if (u.make) rows = rows.filter(v => V.name(v) === u.make); if (u.status) rows = rows.filter(v => v.status === u.status); if (u.follow) rows = rows.filter(v => (M.row(v).follow || 'none') === u.follow);
     if (u.age) rows = rows.filter(v => u.age === 'none' ? !v.odometer : v.odometer && (!v.odometer_date || -V.daysTo(v.odometer_date) > +u.age));
     State.tables.maint.o.pdfSub = `${cs.find(c => c[0] === u.chip)[1]} · ${U.plural(rows.length, 'vehicle')}`; State.tables.maint.setRows(rows);

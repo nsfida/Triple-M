@@ -29,7 +29,9 @@ const daysTo = v => { const d = pd(v); return d ? Math.round((d - todayD()) / DA
 const fmtD = v => { const d = pd(v); return d ? D().d8(String(v).slice(0, 10)) : ''; };
 const longD = v => { const d = pd(v); return d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : ''; };
 const firstName = n => String(n || 'Customer').toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase()).split(' ').slice(0, 2).join(' ');
-const waOf = c => String(c.whatsapp || c.mobile || '').replace(/\D/g, '');
+const CT = global.PCR.Contact;   // v118: wrong numbers are shown and corrected
+const waOf = c => { const w = CT.phone(c.whatsapp), m = CT.phone(c.mobile); return w.ok ? w.num : m.ok ? m.num : String(c.whatsapp || c.mobile || '').replace(/\D/g, ''); };
+const waAsk = c => CT.whatsapp({ number: waOf(c), customerId: c.id, name: c.name, email: c.email, where: 'Customers Base' }).then(n => { if (n) c.whatsapp = n; return n; });
 const hasMail = c => /@/.test(c.email || '');
 const ago = v => { if (!v) return ''; const d = Math.floor((Date.now() - new Date(v)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 31 ? d + ' days ago' : d < 365 ? Math.round(d / 30) + ' months ago' : Math.round(d / 365) + ' years ago'; };
 const canEdit = () => M.canC('edit');
@@ -61,8 +63,9 @@ function saveBlob(blob, name) { const x = document.createElement('a'); x.href = 
 // opens the e-mail in Outlook through the local helper, or downloads the .eml
 async function openEml(m) {
   const s = await mailSettings(), inline = await mailLogo();
+  if (m.to && !CT.mail(m.to).ok) { const a = await CT.email({ email: m.to, customerId: m.customerId, name: m.who, where: 'Customers Base' }); if (a) m.to = a; }
   const eml = D().eml({ from: s.from, to: m.to || '', cc: m.cc || [], subject: m.subject, html: m.html, text: m.text }, inline, []);
-  const bcc = m.bcc && m.bcc.length ? eml.replace('MIME-Version: 1.0', 'Bcc: ' + m.bcc.join(', ') + '\r\nMIME-Version: 1.0') : eml;
+  const bcc = m.bcc && m.bcc.length ? eml.replace('MIME-Version: 1.0', 'Bcc: ' + m.bcc.map(U.emailTo).filter(Boolean).join(', ') + '\r\nMIME-Version: 1.0') : eml;
   const name = String(m.name || m.subject).replace(/[\\/:*?"<>|]/g, '_').slice(0, 90) + '.eml', blob = new Blob([bcc], { type: 'message/rfc822' });
   let opened = false; try { const r = await fetch('http://127.0.0.1:8765/open?name=' + encodeURIComponent(name), { method: 'POST', body: blob }); opened = r.ok; } catch (e) { opened = false; }
   if (!opened) saveBlob(blob, name);
@@ -294,11 +297,12 @@ async function compose(c, preset = {}) {
         Modal._onClose = () => { const cch = PCRMailSig.cached(); if (cch) Object.assign(cch, saved0); };
       }
       const chan = () => { $$('[data-ch]', m).forEach(b => b.classList.toggle('on', b.dataset.ch === ch)); $('[data-subj]', m).hidden = ch !== 'email';
-        $('[data-tol]', m).textContent = ch === 'email' ? 'To (e-mail)' : 'To (WhatsApp number with country code)'; nm('to').value = ch === 'email' ? (c.email || '') : waOf(c); $('#coGo', m).textContent = ch === 'email' ? 'Open e-mail' : 'Open WhatsApp'; preview(); };
+        $('[data-tol]', m).textContent = ch === 'email' ? 'To (e-mail)' : 'To (WhatsApp number with country code)'; nm('to').value = ch === 'email' ? U.emailTo(c.email || '') : waOf(c); $('#coGo', m).textContent = ch === 'email' ? 'Open e-mail' : 'Open WhatsApp'; preview(); };
       nm('key').onchange = () => { key = nm('key').value; fill(); };
       ['subject', 'intro', 'link'].forEach(n => { nm(n).oninput = U.debounce ? U.debounce(preview, 300) : preview; });
-      $$('[data-ch]', m).forEach(b => { b.onclick = () => { ch = b.dataset.ch; chan(); }; });
+      $$('[data-ch]', m).forEach(b => { b.onclick = () => { ch = b.dataset.ch; chan(); live.paint(); }; });
       fill(); chan();
+      const live = CT.attach(nm('to'), { kind: () => ch, customerId: c.id, name: c.name, number: c.whatsapp || c.mobile, email: c.email, where: 'Customers Base', saved: (k, v) => { c[k] = v; } });
       $('#coGo', m).onclick = async () => {
         try {
           let x = cur();
@@ -308,7 +312,8 @@ async function compose(c, preset = {}) {
             const real = key === 'doc' ? await docMsgWithLink(c, issues, active) : await docMsgWithLink(c, [], active);
             x = Object.assign({}, real, { subject: subj, intro: [edited, ...((real.intro || []).slice(1))] });
           }
-          const to = nm('to').value.trim(), r = await render(x, c);
+          let to = nm('to').value.trim(); if (ch === 'whatsapp') { const p = CT.phone(to); if (!p.ok) { live.paint(); nm('to').focus(); return Toast.err('The WhatsApp number is not right', p.why); } to = p.num; } else if (!CT.mail(to).ok) { nm('to').focus(); return Toast.err('Enter a valid e-mail address.'); } else to = CT.mail(to).value;
+          const r = await render(x, c);
           if (ch === 'email') { if (!/@/.test(to)) return Toast.warn('Enter the e-mail address.'); const op = await openEml({ to, subject: x.subject, html: r.html, text: r.text, name: `${x.subject} ${c.name}` }); Toast.ok(op ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml)', 'Check it and press Send.'); }
           else { if (to.replace(/\D/g, '').length < 8) return Toast.warn('Enter the WhatsApp number with the country code.'); openWa(to, r.text); Toast.ok('WhatsApp opened with the message'); }
           if (key.startsWith('o:') || key.startsWith('g:')) try { localStorage.setItem('cu_book_link', nm('link').value.trim()); } catch (e) { /* */ }
@@ -363,7 +368,7 @@ async function remindersView(el) {
   const t = new DataTable($('#coRemT', el), { title: 'Document reminders', exportName: 'document_reminders', rowKey: r => r.c.id, selectable: true, pageSize: 50,
     bulk: `<button class="btn btn-xs btn-primary" data-bulk="mail">${icon('mail')}Prepare e-mails</button><button class="btn btn-xs" data-bulk="wa">${icon('whatsapp')}WhatsApp list (Excel)</button>`,
     columns: [
-      { key: 'name', label: 'Customer', get: r => r.c.name, html: r => `${M.avatar(r.c)}<span class="co-nm"><b>${esc(r.c.name)}</b><small>${M.catChip(r.c, true)}</small></span>` },
+      { key: 'name', label: 'Customer', get: r => r.c.name, html: r => `<span class="co-cust">${M.avatar(r.c)}<span class="co-nm"><b>${esc(r.c.name)}</b><small>${M.catChip(r.c, true)}</small></span></span>` },
       { key: 'docs', label: 'Documents', get: r => r.is.map(i => i.label).join(', '), html: r => r.is.map(i => `<span class="chip sm ${i.state === 'expired' ? 't-rose' : 't-amber'}" title="${fmtD(i.exp)}">${esc(i.label)} · ${i.state === 'expired' ? 'expired ' + fmtD(i.exp) : 'in ' + i.days + ' d'}</span>`).join(' ') },
       { key: 'rental', label: 'Rental', get: r => r.x.active ? r.x.ref : '', html: r => r.x.active ? `<span class="chip sm t-green">${esc(r.x.ref || 'active')}</span><small class="co-sub">${r.x.until ? 'until ' + fmtD(r.x.until) : ''}</small>` : `<small class="muted">${r.x.last ? 'last ' + fmtD(r.x.last) : 'no rental on record'}</small>` },
       { key: 'contact', label: 'Contact', get: r => r.c.email || '', html: r => `<small>${hasMail(r.c) ? esc(r.c.email) : '<span class="muted">no e-mail</span>'}<br>${waOf(r.c) ? '+' + esc(waOf(r.c)) : ''}</small>` },
@@ -384,10 +389,11 @@ async function remindersView(el) {
 }
 async function quickDoc(r, ch, after) {
   if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;
+  const num = ch === 'email' ? '' : await waAsk(r.c); if (ch !== 'email' && !num) return;
   const msg = await docMsgWithLink(r.c, r.is, r.x.active), out = await render(msg, r.c);
   if (ch === 'email') { const op = await openEml({ to: r.c.email, subject: msg.subject, html: out.html, text: out.text, name: `${msg.subject} ${r.c.name}` }); Toast.ok(op ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml)', 'Check it and press Send.'); }
-  else openWa(waOf(r.c), out.text);
-  await logMsgs([{ customer_id: r.c.id, channel: ch, kind: 'doc', template: msg.template, subject: ch === 'email' ? msg.subject : '', recipient: ch === 'email' ? r.c.email : waOf(r.c), campaign: 'doc-reminders' }]);
+  else openWa(num, out.text);
+  await logMsgs([{ customer_id: r.c.id, channel: ch, kind: 'doc', template: msg.template, subject: ch === 'email' ? msg.subject : '', recipient: ch === 'email' ? U.emailTo(r.c.email) : num, campaign: 'doc-reminders' }]);
   O.statsAt = 0; after && after();
 }
 // one personal e-mail per customer, opened one after another (max 30 at a time)
@@ -410,7 +416,7 @@ async function exportList(list, file, campaign, logIt = true) {
   if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;
   await Libs.load('xlsx');
   const rows = [];
-  for (const it of list) { await msgOf(it); const r = await render(it.msg, it.c); rows.push({ Name: it.c.name, 'First name': firstName(it.c.name), WhatsApp: waOf(it.c) ? '+' + waOf(it.c) : '', 'E-mail': it.c.email || '', Category: (it.c.category || ''), Subject: it.msg.subject, Message: r.text,
+  for (const it of list) { await msgOf(it); const r = await render(it.msg, it.c); rows.push({ Name: it.c.name, 'First name': firstName(it.c.name), WhatsApp: waOf(it.c) ? '+' + waOf(it.c) : '', 'E-mail': U.emailTo(it.c.email || ''), Category: (it.c.category || ''), Subject: it.msg.subject, Message: r.text,
     'WhatsApp link': waOf(it.c) ? `https://wa.me/${waOf(it.c)}?text=${encodeURIComponent(r.text)}` : '' }); }
   const wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(rows); ws['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 16 }, { wch: 30 }, { wch: 10 }, { wch: 50 }, { wch: 80 }, { wch: 40 }];
   XLSX.utils.book_append_sheet(wb, ws, 'Messages'); XLSX.writeFile(wb, `${file}_${U.todayISO()}.xlsx`, { compression: true });
@@ -531,11 +537,11 @@ async function campaignsView(el) {
 async function waQueue(list, msg, ck, after) {
   if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;
   Modal.open({ title: `WhatsApp · ${list.length} customer${list.length === 1 ? '' : 's'}`, sub: 'Press Open for each customer — WhatsApp opens with the personal text ready; press Send there', size: 'wide',
-    body: `<div class="co-waq">${list.slice(0, 300).map(c => `<div class="co-waqi" data-id="${c.id}"><span class="grow"><b>${esc(c.name)}</b><small>+${esc(waOf(c))}</small></span><button class="btn btn-xs" data-open="${c.id}">${icon('whatsapp')}Open</button></div>`).join('')}</div>${list.length > 300 ? '<small class="muted">First 300 shown — use the Excel option for more.</small>' : ''}`,
+    body: `<div class="co-waq">${list.slice(0, 300).map(c => `<div class="co-waqi" data-id="${c.id}"><span class="grow"><b>${esc(c.name)}</b><small>${CT.phone(waOf(c)).ok ? esc(CT.show(waOf(c))) : `<span class="ct-wrongtxt">${CT.html(waOf(c))}</span> — press Open to correct it`}</small></span><button class="btn btn-xs" data-open="${c.id}">${icon('whatsapp')}Open</button></div>`).join('')}</div>${list.length > 300 ? '<small class="muted">First 300 shown — use the Excel option for more.</small>' : ''}`,
     foot: '<button class="btn" data-close>Done</button>',
-    onOpen: m => { $('.co-waq', m).onclick = async e => { const b = e.target.closest('[data-open]'); if (!b) return; const c = list.find(x => String(x.id) === b.dataset.open), r = await render(msg, c); openWa(waOf(c), r.text);
+    onOpen: m => { $('.co-waq', m).onclick = async e => { const b = e.target.closest('[data-open]'); if (!b) return; const c = list.find(x => String(x.id) === b.dataset.open), num = await waAsk(c); if (!num) return; const r = await render(msg, c); openWa(num, r.text);
       b.closest('.co-waqi').classList.add('done'); b.textContent = 'Opened'; O.sent && O.sent.add(ck + ':' + c.id);
-      await logMsgs([{ customer_id: c.id, channel: 'whatsapp', kind: msg.kind, template: msg.template, offer_id: msg.offer_id || null, subject: '', recipient: waOf(c), campaign: ck }]); O.statsAt = 0; };
+      await logMsgs([{ customer_id: c.id, channel: 'whatsapp', kind: msg.kind, template: msg.template, offer_id: msg.offer_id || null, subject: '', recipient: num, campaign: ck }]); O.statsAt = 0; };
       Modal._onClose = after; } });
 }
 function offerForm(o, after) {

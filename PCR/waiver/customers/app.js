@@ -69,6 +69,8 @@ const S = {
   loaded: false, missingSql: false, view: null, tables: {}, filters: {}, profile: null, company: null, imp: null
 };
 const can = (area, action = 'view') => Perms.can(S.me, area, action);
+// v118: a contact corrected in a message is taken over in the list and in the open profile
+document.addEventListener('pcr:contact', e => { const d = e.detail || {}, c = d.customer_id && S.byId.get(d.customer_id); if (!c) return; if (d.whatsapp) c.whatsapp = d.whatsapp; if (d.email) c.email = d.email; if (S.drawer === 'customer' && S.drawerId === d.customer_id) App.refreshView(); });
 const canC = a => can('cu.customers', a);
 const canCo = a => can('cu.companies', a);
 const today = () => U.todayISO();
@@ -1208,23 +1210,34 @@ const Views = {
     let only = qs.get('missing') || S.filters.missing || '';
     const inc = Data.mains().filter(c => !c.complete);
     const incDr = Data.drivers().filter(c => !c.complete);
+    // v118: numbers that cannot be a WhatsApp number (a digit typed after it, the country code typed twice …)
+    const CT = global.PCR.Contact, waOf = c => c.whatsapp || c.mobile || '', wrong = Data.mains().filter(c => waOf(c) && !CT.phone(waOf(c)).ok);
     const counts = {}; inc.forEach(c => (c.missing || []).forEach(k => { counts[k] = (counts[k] || 0) + 1; }));
     el.innerHTML = `
       <div class="notice">${icon('info')}<span><b>${U.int(inc.length)} customers</b> (and ${U.int(incDr.length)} additional drivers) still miss required information. Click <b>Complete</b> to fill in just what is missing — the profile becomes complete by itself once everything required is there. Optional fields (email, address, date of birth…) never make a profile incomplete.</span></div>
       <div class="filter-chips mt">${[['', 'All incomplete', inc.length], ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, (MISSING[k] || [k])[0], n])].map(([k, l, n]) => `<button class="fchip ${only === k ? 'active' : ''}" data-miss="${k}">${esc(l)}<i>${U.int(n)}</i></button>`).join('')}
-        <button class="fchip ${only === 'drivers' ? 'active' : ''}" data-miss="drivers">${icon('steering')}Additional drivers<i>${U.int(incDr.length)}</i></button></div>
-      <div id="incTable"></div>`;
+        <button class="fchip ${only === 'drivers' ? 'active' : ''}" data-miss="drivers">${icon('steering')}Additional drivers<i>${U.int(incDr.length)}</i></button>
+        <button class="fchip ${only === 'wrongwa' ? 'active' : ''}" data-miss="wrongwa">${icon('whatsapp')}Wrong WhatsApp number<i>${U.int(wrong.length)}</i></button></div>
+      <div id="waBulk" class="mt-sm" hidden></div><div id="incTable"></div>`;
     const t = new DataTable($('#incTable', el), {
       title: 'Incomplete profiles', exportName: 'incomplete_profiles', rowKey: c => c.id, sort: { key: 'missing', dir: 'desc' }, canExport: exportOk(), psKey: 'cu_ps', pageSize: 50,
       columns: [Cols.customer, Cols.category, Cols.mobile, Cols.nationality,
-        { key: 'missing', label: 'Missing (required)', numeric: true, html: c => `<div class="cu-misschips">${(c.missing || []).map(k => `<span class="chip sm t-amber plain">${esc((MISSING[k] || [k])[0])}</span>`).join('')}</div>`, get: c => missingList(c).join(', '), sortGet: c => (c.missing || []).length },
+        { key: 'missing', label: 'Missing (required)', numeric: true, html: c => only === 'wrongwa' ? waBtn(c) : `<div class="cu-misschips">${(c.missing || []).map(k => `<span class="chip sm t-amber plain">${esc((MISSING[k] || [k])[0])}</span>`).join('')}</div>`, get: c => missingList(c).join(', '), sortGet: c => (c.missing || []).length },
         { key: 'pct', label: 'Done', align: 'right', html: c => `<span class="cu-pct">${completion(c)}%</span>`, sortGet: c => completion(c) },
         Cols.docs,
-        { key: 'act', label: '', sortable: false, export: false, html: c => canC('edit') ? `<button class="btn btn-xs btn-primary" data-complete="${c.id}">${icon('edit')}Complete</button>` : '' }],
+        { key: 'act', label: '', sortable: false, export: false, html: c => canC('edit') ? (only === 'wrongwa' ? '' : `<button class="btn btn-xs btn-primary" data-complete="${c.id}">${icon('edit')}Complete</button>`) : '' }],
       onRowClick: openRow
     });
-    const apply = () => t.setRows(only === 'drivers' ? incDr : (only ? inc.filter(c => (c.missing || []).includes(only)) : inc));
+    const waBtn = c => { const p = CT.phone(waOf(c)); return `<span class="cu-wafix"><span class="grow"><span class="mono">${CT.html(waOf(c), p)}</span><small>${esc(p.why)}</small></span>${canC('edit') ? `<button class="btn btn-xs btn-primary" data-wa1="${c.id}">${p.fix ? 'Use ' + esc(CT.show(p.fix)) : 'Correct'}</button>` : ''}</span>`; };
+    const save1 = async (c, num) => { const x = CT.split(num); await API.call('cu_contact_save', { p_data: { customer_id: c.id, name: c.name, mobile: waOf(c), whatsapp_cc: x.cc, whatsapp_no: x.no, where: 'Wrong numbers' } }); c.whatsapp = num; const i = wrong.indexOf(c); if (i >= 0) wrong.splice(i, 1); };
+    const bulk = () => { const b = $('#waBulk', el), clear = c => { const p = CT.phone(waOf(c)); return !!p.fix && p.extra.length <= 2; }, n = wrong.filter(clear).length; b.hidden = only !== 'wrongwa'; if (b.hidden) return; $('[data-miss=wrongwa] i', el).textContent = U.int(wrong.length);
+      b.innerHTML = `<div class="notice amber">${icon('whatsapp')}<span><b>${U.int(wrong.length)} customers</b> have a number that WhatsApp cannot use. The right one is saved as their <b>WhatsApp number</b>; the mobile number of the profile stays as it is.</span>${n && canC('edit') ? `<button class="btn btn-sm btn-primary" id="waAll">${icon('check')}Correct the ${U.int(n)} clear ones</button>` : ''}</div>`;
+      const go = $('#waAll', b); if (go) go.onclick = async () => { const l = wrong.filter(clear); if (!(await Modal.confirm(`Correct ${l.length} WhatsApp numbers?`, 'Only numbers with an obvious mistake: one or two digits too many at the end, or the country code typed twice. Each change is written in the history of the customer.', 'Correct them'))) return;
+        go.disabled = true; let ok = 0, bad = 0; for (const c of l) { try { await save1(c, CT.phone(waOf(c)).fix); ok++; } catch (e) { bad++; } go.textContent = `${ok} of ${l.length}…`; if (!go.isConnected) break; } Toast.ok(`${ok} WhatsApp numbers corrected`, bad ? `${bad} could not be saved` : ''); apply(); }; };
+    const apply = () => (bulk(), $('#incTable', el).classList.toggle('is-wa', only === 'wrongwa'), 0) || t.setRows(only === 'wrongwa' ? wrong.slice() : only === 'drivers' ? incDr : (only ? inc.filter(c => (c.missing || []).includes(only)) : inc));
     $$('[data-miss]', el).forEach(b => b.addEventListener('click', () => { only = b.dataset.miss; S.filters.missing = only; $$('[data-miss]', el).forEach(x => x.classList.toggle('active', x === b)); history.replaceState(null, '', '#/incomplete' + (only && only !== 'drivers' ? '?missing=' + only : '')); apply(); }));
+    $('#incTable', el).addEventListener('click', async e => { const b = e.target.closest('[data-wa1]'); if (!b) return; e.stopPropagation(); const c = S.byId.get(+b.dataset.wa1), p = CT.phone(waOf(c)); b.disabled = true;
+      try { if (p.fix) { await save1(c, p.fix); Toast.ok('WhatsApp number saved', `${c.name} · ${CT.show(p.fix)}`); } else { const n = await CT.whatsapp({ number: waOf(c), customerId: c.id, name: c.name, email: c.email, where: 'Wrong numbers' }); if (n) { c.whatsapp = n; const i = wrong.indexOf(c); if (i >= 0) wrong.splice(i, 1); } } apply(); } catch (err) { b.disabled = false; Toast.err('Not saved', err.message); } }, true);
     $('#incTable', el).addEventListener('click', e => { const b = e.target.closest('[data-complete]'); if (!b) return; e.stopPropagation(); const c = S.byId.get(+b.dataset.complete); Form.customer(c.id, { focus: c.missing }); }, true);
     apply();
   },
@@ -1381,7 +1394,7 @@ const Views = {
     const pct = completion(c), missing = missingList(c), opt = optionalMissing(row);
     const mob = c.mobile_no ? c.mobile_cc + c.mobile_no : '';
     const wa = c.whatsapp_same === false ? (c.whatsapp_no ? (c.whatsapp_cc || '') + c.whatsapp_no : '') : mob;
-    const editable = canC('edit') && !c.archived;
+    const editable = canC('edit') && !c.archived, CT = global.PCR.Contact, waP = CT.phone(wa);
     const item = (label, value, opt2 = {}) => `<div class="cu-kv ${opt2.miss ? 'miss' : ''}"><span>${label}${opt2.req ? ' <i class="req">*</i>' : ''}</span><b class="${opt2.mono ? 'mono' : ''}">${value || (opt2.miss ? `<span class="cu-missing">${icon('alert')}Missing</span>` : '<span class="muted">—</span>')}</b></div>`;
     const has = k => (c.missing || []).includes(k);
     const docCard = key => {
@@ -1406,7 +1419,7 @@ const Views = {
           <h2>${esc(c.name)} ${catChip(row)}${isDriver ? ' <span class="chip t-indigo">Additional driver</span>' : ''}</h2>
           <div class="cu-head-meta">
             ${mob ? `<a href="tel:+${esc(mob)}" title="Call">${icon('phone')}${esc(phoneText(mob))}</a>` : '<span class="cu-missing">' + icon('alert') + 'No mobile</span>'}
-            ${wa ? `<a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener" title="Open WhatsApp">${icon('whatsapp')}WhatsApp</a>` : ''}
+            ${wa ? `<a href="https://wa.me/${esc(waP.num || wa)}" target="_blank" rel="noopener" data-waopen title="${waP.ok ? 'Open WhatsApp' : 'Wrong number — press to correct it'}">${icon('whatsapp')}${waP.ok ? 'WhatsApp' : `<span class="ct-wrongtxt">WhatsApp: wrong number</span>`}</a>` : ''}
             ${c.email ? `<a href="mailto:${esc(U.emailTo(c.email))}">${icon('mail')}${esc(c.email)}</a>` : ''}
             ${c.nationality ? `<span>${countryCell(c.nationality)}</span>` : ''}
             ${c.caryaati_id ? `<span>Caryaati <b class="mono">#${esc(c.caryaati_id)}</b></span>` : ''}
@@ -1439,7 +1452,7 @@ const Views = {
           <div class="card"><div class="card-head"><h3>${icon('phone')}Contact information</h3><span class="spacer"></span>${editable ? `<button class="btn btn-xs btn-ghost" data-edit-tab="general">${icon('edit')}Edit</button>` : ''}</div>
             <div class="card-body cu-kvs">
               ${item('Mobile', mob ? `<a href="tel:+${esc(mob)}" class="mono">${esc(phoneText(mob))}</a>` : (c.mobile_raw ? `<span class="chip sm t-amber" title="As imported — could not be read">${esc(c.mobile_raw)}</span>` : ''), { req: true, miss: has('mobile') })}
-              ${item('WhatsApp', wa ? `<a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener" class="mono">${esc(phoneText(wa))}</a>${c.whatsapp_same !== false ? ' <small class="muted">(same as mobile)</small>' : ''}` : '')}
+              ${item('WhatsApp', wa ? `<a href="https://wa.me/${esc(waP.num || wa)}" target="_blank" rel="noopener" class="mono" data-waopen>${waP.ok ? esc(CT.show(waP.num)) : CT.html(wa, waP)}</a>${waP.ok ? '' : ` <span class="chip sm t-rose" title="${esc(waP.why)}">wrong number</span>${editable ? ' <button type="button" class="btn btn-xs" data-wafix>Correct</button>' : ''}`}${c.whatsapp_same !== false ? ' <small class="muted">(same as mobile)</small>' : ''}` : '')}
               ${item('Email', c.email ? `<a href="mailto:${esc(U.emailTo(c.email))}">${esc(c.email)}</a>` + (has('email_invalid') ? ' <span class="chip sm t-rose">not valid</span>' : '') : '')}
             </div></div>
           <div class="card"><div class="card-head"><h3>${icon('idcard')}Identification documents</h3><span class="spacer"></span>${editable ? `<button class="btn btn-xs btn-ghost" data-edit-tab="documents">${icon('edit')}Edit</button>` : ''}</div>
@@ -1489,6 +1502,9 @@ const Views = {
     on('[data-edit-tab]', b => Form.customer(c.id, { tab: b.dataset.editTab }));
     on('[data-complete]', () => Form.customer(c.id, { focus: c.missing }));
     on('[data-fix]', b => Form.customer(c.id, { focus: [b.dataset.fix] }));
+    // v118: a wrong WhatsApp number is corrected on the spot (saved as the WhatsApp number; the mobile stays)
+    const fixWa = async open => { const n = await global.PCR.Contact.whatsapp({ number: wa, customerId: c.id, name: c.name, email: c.email, where: 'Customer profile' }); if (n && open) global.PCR.Contact.open(n); };
+    on('[data-waopen]', () => (waP.ok ? global.PCR.Contact.open(waP.num) : fixWa(true))); on('[data-wafix]', () => fixWa(false));
     on('[data-add-driver]', () => Form.customer(null, { main: c }));
     on('[data-edit-driver]', b => Form.customer(+b.dataset.editDriver));
     on('[data-remove-driver]', async b => {

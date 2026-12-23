@@ -271,3 +271,5 @@
 [data-theme="dark"] .ap-sum td.late, [data-theme="dark"] .ap-sum td.warn { background: #451a03; color: #fde68a; }
 [data-theme="dark"] .ap-sum tr.hl td { background: #1e3a8a; color: #e0e7ff; }
 [data-theme="dark"] .ap-sum tr.total td { background: #172554; color: #e0e7ff; }
+@media (max-width: 700px) { .ap-mini { min-width: 0; } .ap-kpis + .grid, .ap-two { grid-template-columns: minmax(0, 1fr) !important; } .card-body:has(.ap-mini) { overflow-x: auto; } #dashDay { min-width: 0; } }
+@media (max-width: 900px) { .ap-grid2 { grid-template-columns: minmax(0, 1fr); } }

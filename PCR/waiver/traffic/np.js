@@ -25,6 +25,9 @@ const hm12 = iso => { const m = /[T ](\d{2}):(\d{2})/.exec(String(iso || '')); i
 const longDate = iso => { const d = new Date(String(iso || '').slice(0, 10) + 'T00:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' }); };
 const localIso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const okMail = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim());
+// v118: a wrong number is shown and corrected (PCR.Contact); null = cancelled
+const waAsk = r => global.PCR.Contact.whatsapp({ number: r.mobile, customerId: r.customer_id, name: r.customer_name || r.customer, email: r.email, where: 'Traffic fines' });
+const mailAsk = r => global.PCR.Contact.email({ email: r.email, customerId: r.customer_id, name: r.customer_name || r.customer, number: r.mobile, where: 'Traffic fines' });
 function waNumber(m) {
   let d = String(m || '').replace(/\D/g, '');
   if (d.startsWith('00')) d = d.slice(2);
@@ -377,10 +380,10 @@ async function prepare(rows, channel, manual) {
       const T = npTpl(step), vars = npVars(r, step, n.first);
       const kind = manual ? 'manual' : 'scheduled';
       if (channel === 'whatsapp') {
-        const txt = global.TrDocs.fillTpl(T.wa, vars);
-        const lg = await API.call('tr_followup_log', { p_ids: [r.id], p_track: 'nonpayable', p_step: step, p_channel: 'whatsapp', p_kind: kind, p_recipient: r.mobile, p_note: '' });
+        const txt = global.TrDocs.fillTpl(T.wa, vars), num = await waAsk(r); if (!num) continue;
+        const lg = await API.call('tr_followup_log', { p_ids: [r.id], p_track: 'nonpayable', p_step: step, p_channel: 'whatsapp', p_kind: kind, p_recipient: num, p_note: '' });
         if (!(lg.logged || []).length) { dup += 1; continue; }
-        global.open(`https://wa.me/${waNumber(r.mobile)}?text=${encodeURIComponent(txt)}`, '_blank', 'noopener');
+        global.PCR.Contact.open(num, txt);
         await API.call('tr_cy_mark_sent', { p_fines: [r.ticket_no], p_sent: true, p_how: 'whatsapp' }).catch(() => null);
         opened += 1; continue;
       }
@@ -417,12 +420,12 @@ function msgOpen(r, channel) {
     const d = Object.assign({ kind: 'fines', name: r.customer_name, vars: v, tpl: { subject: T.subject, opening: T.opening, headline: T.headline, body: T.body } }, sendSettings());
     return `<div class="np-prev-s"><small>Subject</small><b>${esc(global.TrDocs.subject(d))}</b></div><pre class="np-prev">${esc(global.TrDocs.emailText(d))}</pre>`; };
   const ok = r.state === 'ok', to = channel === 'email' ? r.email : r.mobile, toOk = channel === 'email' ? okMail(r.email) : !!waNumber(r.mobile);
-  Modal.open({ title: `${channel === 'email' ? 'E-mail' : 'WhatsApp'} — fine ${esc(r.ticket_no)}`, sub: `${esc(r.customer_name || '—')} · ${esc(to || (channel === 'email' ? 'no e-mail' : 'no mobile'))}`, size: 'wide',
-    body: `${!ok ? `<div class="tr-warn">${STATE[r.state][0]}: ${esc(STATE[r.state][2])}. Confirm the renter before contacting them.</div>` : ''}${!toOk ? `<div class="tr-warn">No ${channel === 'email' ? 'valid e-mail' : 'mobile number'} for this renter.</div>` : ''}
+  Modal.open({ title: `${channel === 'email' ? 'E-mail' : 'WhatsApp'} — fine ${esc(r.ticket_no)}`, sub: `${esc(r.customer_name || '—')} · ${channel === 'email' ? esc(U.emailTo(to) || 'no e-mail') : to ? (global.PCR.Contact.phone(to).ok ? esc(global.PCR.Contact.show(global.PCR.Contact.phone(to).num)) : `<span class="ct-wrongtxt">${global.PCR.Contact.html(to)}</span> — wrong number, you can correct it when you press the button`) : 'no mobile'}`, size: 'wide',
+    body: `${!ok ? `<div class="tr-warn">${STATE[r.state][0]}: ${esc(STATE[r.state][2])}. Confirm the renter before contacting them.</div>` : ''}${!toOk ? `<div class="tr-warn">No ${channel === 'email' ? 'valid e-mail' : 'mobile number'} for this renter — you can type it when you press the button.</div>` : ''}
       ${n.stop ? `<p class="tr-hint">Note: ${esc(n.stop)}.</p>` : ''}
       <div class="np-msg-opts">${opts.map(([k, l]) => { const dn = done(k); return `<label class="np-msg-o"><input type="radio" name="npMsg" value="${k}" ${k === def ? 'checked' : ''}> <span><b>${l}</b><small>${dn.length ? `sent ${dn.length}× · last ${dmy(dn[dn.length - 1].at)}` : 'not sent yet'}</small></span></label>`; }).join('')}</div>
       <div id="npMsgPrev">${preview(def)}</div>`,
-    foot: `<span class="muted small">${channel === 'email' ? 'Opens in Outlook (or downloads) with the ticket attached — nothing is sent by itself.' : 'Opens WhatsApp with the text ready.'}</span><span class="spacer"></span><button class="btn" data-close>Close</button><button class="btn btn-primary" id="npMsgGo" ${ok && toOk ? '' : 'disabled'}>${channel === 'email' ? icon('mail') + 'Prepare e-mail' : 'Open WhatsApp'}</button>`,
+    foot: `<span class="muted small">${channel === 'email' ? 'Opens in Outlook (or downloads) with the ticket attached — nothing is sent by itself.' : 'Opens WhatsApp with the text ready.'}</span><span class="spacer"></span><button class="btn" data-close>Close</button><button class="btn btn-primary" id="npMsgGo" ${ok ? '' : 'disabled'}>${channel === 'email' ? icon('mail') + 'Prepare e-mail' : 'Open WhatsApp'}</button>`,
     onOpen: m => {
       const body = $('.m-body', m);
       body.addEventListener('change', e => { if (e.target.name === 'npMsg') $('#npMsgPrev', m).innerHTML = preview(e.target.value); });
@@ -437,8 +440,9 @@ async function npSendOne(r, channel, key, step) {
   const T = npTpl(step), vars = npVars(r, step, firstAt);
   try {
     if (!vars.company_traffic_file) throw new Error('the traffic file number (step 5) is not known — add it in Settings → Follow-ups');
-    await API.call('tr_followup_log', { p_ids: [r.id], p_track: 'nonpayable', p_step: step, p_channel: channel, p_kind: kind, p_recipient: channel === 'email' ? r.email : r.mobile, p_note: key });
-    if (channel === 'whatsapp') global.open(`https://wa.me/${waNumber(r.mobile)}?text=${encodeURIComponent(global.TrDocs.fillTpl(T.wa, vars))}`, '_blank', 'noopener');
+    const to = await (channel === 'email' ? mailAsk(r) : waAsk(r)); if (!to) return;
+    await API.call('tr_followup_log', { p_ids: [r.id], p_track: 'nonpayable', p_step: step, p_channel: channel, p_kind: kind, p_recipient: to, p_note: key });
+    if (channel === 'whatsapp') global.PCR.Contact.open(to, global.TrDocs.fillTpl(T.wa, vars));
     else {
       const J = await A_.pdfLib();
       const d = Object.assign({ kind: 'fines', name: r.customer_name, to: r.email, vars, tpl: { subject: T.subject, opening: T.opening, headline: T.headline, body: T.body, attach: 'Please **Download** the attached traffic ticket for your reference**!**' } }, sendSettings());
@@ -509,10 +513,11 @@ async function payReminders(sel, channel = 'email', fromPanel = false) {
     const vars = { customer_name: inv.customer_name, invoice_no: inv.invoice_no, amount: money(inv.total), count: String((inv.lines || []).length), contract_no: inv.agreement_no || (inv.contract_no ? String(inv.contract_no) : ''),
       invoice_date: longDate(inv.invoice_date), invoice_emailed: longDate(String(j.fines.map(r => r.emailed_at).filter(Boolean).sort()[0] || inv.invoice_date)), fines: (inv.lines || []).map(l => l.ref).join(', '), reminder_no: String(j.step) };
     try {
-      const lg = await API.call('tr_followup_log', { p_ids: j.fines.map(r => r.id), p_track: 'payable', p_step: j.step, p_channel: channel, p_kind: j.manual ? 'manual' : 'scheduled', p_recipient: channel === 'email' ? inv.email : inv.mobile, p_note: inv.invoice_no });
+      const to = await (channel === 'email' ? mailAsk(inv) : waAsk(inv)); if (!to) continue;
+      const lg = await API.call('tr_followup_log', { p_ids: j.fines.map(r => r.id), p_track: 'payable', p_step: j.step, p_channel: channel, p_kind: j.manual ? 'manual' : 'scheduled', p_recipient: to, p_note: inv.invoice_no });
       if (!(lg.logged || []).length) { dup += 1; continue; }
-      if (channel === 'whatsapp') { global.open(`https://wa.me/${waNumber(inv.mobile)}?text=${encodeURIComponent(global.TrDocs.fillTpl(T.wa, vars))}`, '_blank', 'noopener'); n += 1; continue; }
-      const d = Object.assign({ kind: 'fines', name: inv.customer_name, to: inv.email, vars, tpl: { subject: T.subject, headline: T.headline, body: T.body, attach: 'Please **Download** the attached invoice and traffic fine tickets**!**',
+      if (channel === 'whatsapp') { global.PCR.Contact.open(to, global.TrDocs.fillTpl(T.wa, vars)); n += 1; continue; }
+      const d = Object.assign({ kind: 'fines', name: inv.customer_name, to, vars, tpl: { subject: T.subject, headline: T.headline, body: T.body, attach: 'Please **Download** the attached invoice and traffic fine tickets**!**',
         lines: (inv.lines || []).slice(0, 30).map(l => `Fine No. **${l.ref}** – ${A_.whenText(l.date) || l.when || ''} – AED ${money(l.total)}`) } }, sendSettings());
       const atts = [{ name: `${inv.invoice_no} ${A_.safe(inv.customer_name)}.pdf`, mime: 'application/pdf', bytes: new Uint8Array(global.TrDocs.invoicePdf(J, inv).output('arraybuffer')) }];
       const tk = await global.TrDocs.ticketPdf(J, j.fines.map(A_.ticketOf), { emirate: A_.settings().emirate });
@@ -559,22 +564,21 @@ function cyVars(g, step) {
 // e-mail / WhatsApp of one customer group; kind: 'notice' (first) or a reminder step number
 async function cySend(g, channel, step) {
   const A_ = A(), f = g[0], ids = g.map(r => r.id).filter(Boolean);
-  if (channel === 'email' && !okMail(f.email)) throw new Error('no valid e-mail in the Caryaati report');
-  if (channel === 'whatsapp' && !waNumber(f.mobile)) throw new Error('no mobile number in the Caryaati report');
+  const to = await (channel === 'email' ? mailAsk(f) : waAsk(f)); if (!to) throw new Error(channel === 'email' ? 'no valid e-mail address' : 'no valid WhatsApp number');
   const vars = cyVars(g, step || 0), c = conf().pay;
   // record it (a scheduled step once per fine; a second notice is recorded as an extra one)
   if (ids.length) {
     const sent0 = g.some(r => (r.followups || []).some(x => x.step === (step || 0) && x.channel === channel && x.kind === 'scheduled' && x.status !== 'cancelled'));
-    await API.call('tr_followup_log', { p_ids: ids, p_track: 'payable', p_step: step || 0, p_channel: channel, p_kind: sent0 ? 'manual' : 'scheduled', p_recipient: channel === 'email' ? f.email : f.mobile, p_note: vars.invoice_no });
+    await API.call('tr_followup_log', { p_ids: ids, p_track: 'payable', p_step: step || 0, p_channel: channel, p_kind: sent0 ? 'manual' : 'scheduled', p_recipient: to, p_note: vars.invoice_no });
   }
   if (channel === 'whatsapp') {
     const T = step ? (step >= c.days.length ? c.final : c.reminder) : c.first;
-    global.open(`https://wa.me/${waNumber(f.mobile)}?text=${encodeURIComponent(global.TrDocs.fillTpl(T.wa, vars))}`, '_blank', 'noopener');
+    global.PCR.Contact.open(to, global.TrDocs.fillTpl(T.wa, vars));
     return { opened: true };
   }
   const J = await A_.pdfLib();
   const { atts, noTk } = await cyAttachments(g, J);
-  const base = Object.assign({ kind: 'fines', name: f.customer, contract: String(f.contract_no || ''), total: cyTotal(g), count: g.length, to: f.email,
+  const base = Object.assign({ kind: 'fines', name: f.customer, contract: String(f.contract_no || ''), total: cyTotal(g), count: g.length, to,
     items: g.map(r => ({ ref: r.fine_no, when: r.fine_at ? A_.whenText(r.fine_at) : r.trip_at ? A_.whenText(r.trip_at) : '', plate: r.plate, amount: r.total })) }, sendSettings());
   const T = step ? (step >= c.days.length ? c.final : c.reminder) : null;
   const d = T ? Object.assign(base, { vars, tpl: { subject: T.subject, headline: T.headline, body: T.body, attach: 'Please **Download** the attached invoice and traffic fine tickets**!**',
@@ -896,7 +900,7 @@ async function form(r) {
         await save(true);
         const J = await A().pdfLib(); await Libs.load('pdflib');
         const get = async u => { const x = await fetch(u); if (!x.ok) throw new Error('Could not load ' + u); return x.arrayBuffer(); };
-        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=117`), get('../rentals/fonts/pcr-arabic.ttf?v=117'), get('fonts/pcr-arabic-bold.ttf?v=117')]);
+        const [blank, fontReg, fontBold] = await Promise.all([get(`forms/${T.FORMS[kind].file}?v=118`), get('../rentals/fonts/pcr-arabic.ttf?v=118'), get('fonts/pcr-arabic-bold.ttf?v=118')]);
         return T.fill(kind, d, { jsPDF: J, PDFLib: global.PDFLib, blank, fontReg, fontBold });
       };
       $('#npFSave', m).onclick = async () => { try { await save(); } catch (e) { Toast.err(e.message); } };

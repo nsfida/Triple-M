@@ -150,3 +150,5 @@
 .fs-chk span { word-break: break-word; }
 .fs-steps { margin: 8px 0 0; padding-left: 18px; line-height: 1.7; }
 @media (max-width: 640px) { .fs-chk { grid-template-columns: 18px 1fr; } .fs-chk span { grid-column: 2; } }
+/* v118: space between the cards of one page */
+.view > .card + .card, .view > .notice + .card, .view > .card + .notice { margin-top: 12px; }

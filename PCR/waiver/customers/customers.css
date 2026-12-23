@@ -251,11 +251,12 @@ a.cu-kpi { color: inherit; text-decoration: none; }
 .mini-item .grow small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ===== v33 · side panels (profile drawer + form drawer on top) ===== */
-.cu-drawer { width: min(1060px, calc(100vw - 48px)); }
-.cu-drawer.cu-side-profile { width: min(1060px, calc(100vw - 48px)); }
-.cu-drawer.cu-side-wide { width: min(760px, 100vw); }
-.cu-drawer.cu-side-mid { width: min(620px, 100vw); }
-.cu-drawer.cu-side-narrow { width: min(460px, 100vw); }
+/* v118: the same two sizes as every side panel of PRS — 720, wide 920 */
+.cu-drawer { width: min(920px, 100vw); }
+.cu-drawer.cu-side-profile { width: min(920px, 100vw); }
+.cu-drawer.cu-side-wide { width: min(720px, 100vw); }
+.cu-drawer.cu-side-mid { width: min(720px, 100vw); }
+.cu-drawer.cu-side-narrow { width: min(720px, 100vw); }
 .cu-scrim-form { z-index: 70; }
 .cu-drawer-form { z-index: 71; box-shadow: -24px 0 60px rgba(8, 12, 24, .28); }
 .cu-dr-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 56px 14px 20px; }
@@ -411,3 +412,7 @@ body.cu-side-open { overflow: hidden; }
 .cu-licother { display: inline-flex; gap: 6px; align-items: center; }
 .cu-licother .select { max-width: 200px; }
 .cu-licask.cu-focus { outline: 2px solid var(--amber, #b7791f); outline-offset: 2px; }
+.co-cust { display: flex; align-items: center; gap: 4px; min-width: 200px; }
+.cu-wafix { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+.cu-wafix { display: flex; min-width: 320px; } .cu-wafix .grow { flex: 1; display: grid; } .cu-wafix small { color: var(--muted); font-size: 11px; }
+#waBulk { margin-bottom: 10px; }

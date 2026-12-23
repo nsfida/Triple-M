@@ -363,7 +363,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=117', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=118', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -1657,13 +1657,15 @@ function mailBody(x, kind, key, body, subject, acc, pg) {
 // one place that opens an e-mail in Outlook (local helper) or downloads the .eml
 async function openEml(mail, files) {
   const s = settings(), inline = (await mailLogo()) || [];
+  if (mail.to && !Contact.mail(mail.to).ok) { const a = await Contact.email({ email: mail.to, customerId: mail.customerId, name: mail.customer, where: 'Rentals' }); if (a) mail.to = a; }   // v118
   const eml = D().eml({ from: s.from, to: mail.to, cc: String(s.cc || '').split(/[;,]/).map(y => y.trim()).filter(Boolean), subject: mail.subject, html: mail.html, text: mail.text }, inline, files || []);
   const name = `${mail.name || mail.subject}`.replace(/[\\/:*?"<>|]/g, '_').slice(0, 90) + '.eml', blob = new Blob([eml], { type: 'message/rfc822' });
   let opened = false; try { const r = await fetch('http://127.0.0.1:8765/open?name=' + encodeURIComponent(name), { method: 'POST', body: blob }); opened = r.ok; } catch (e) { opened = false; }
   if (!opened) saveBlob(blob, name);
   return opened;
 }
-const waNumber = c => String(c.whatsapp || c.mobile || '').replace(/\D/g, '');
+const Contact = global.PCR.Contact;   // v118: a wrong number is shown and corrected before sending
+const waNumber = c => { const w = String(c.whatsapp || '').replace(/\D/g, ''), m = String(c.mobile || '').replace(/\D/g, ''); return Contact.phone(w).ok ? Contact.phone(w).num : Contact.phone(m).ok ? Contact.phone(m).num : w || m; };
 async function composeMessage(x, kind, tplKey, opts = {}) {
   if (global.PCRMailSig && !(await PCRMailSig.ensure())) return;   // each user's own signature, set once
   const c = x.customer || {}, isAgr = kind === 'agreement';
@@ -1690,13 +1692,17 @@ async function composeMessage(x, kind, tplKey, opts = {}) {
       const chan = () => { $$('[data-ch]', m).forEach(b => b.classList.toggle('on', b.dataset.ch === ch)); $('[data-subj]', m).hidden = ch !== 'email'; $('[data-wanote]', m).hidden = ch !== 'whatsapp';
         $('[data-rcl]', m).textContent = ch === 'email' ? 'To (e-mail)' : 'To (WhatsApp number)'; nm('to').value = ch === 'email' ? U.emailTo(c.email || (x.company && x.company.email) || '') : waNumber(c); $('#msgGo', m).textContent = ch === 'email' ? 'Open e-mail' : 'Open WhatsApp'; };
       fill(); chan();
+      const live = Contact.attach(nm('to'), { kind: () => ch, customerId: x.customer_id, name: c.name, number: c.whatsapp || c.mobile, email: c.email, where: isAgr ? 'Rentals' : 'Reservations',
+        loaded: p => { const was = nm('to').value; if (p.whatsapp && Contact.phone(p.whatsapp).ok) c.whatsapp = p.whatsapp; if (p.email) c.email = p.email; if (ch === 'email' ? !was : !Contact.phone(was).ok) chan(); },
+        saved: (k, v) => { c[k] = v; } });
       const sb = $('#msgSig', m); if (sb) sb.onclick = async () => { Modal.close(); await PCRMailSig.editor(); composeMessage(x, kind, key); };
       nm('tpl').onchange = () => { key = nm('tpl').value; fill(); };
-      $$('[data-ch]', m).forEach(b => { b.onclick = () => { ch = b.dataset.ch; chan(); }; });
+      $$('[data-ch]', m).forEach(b => { b.onclick = () => { ch = b.dataset.ch; chan(); live.paint(); }; });
       $('#msgGo', m).onclick = async () => {
         try {
-          const to = nm('to').value.trim(), body = nm('body').value, subject = nm('subject').value;
-          if (ch === 'whatsapp' && to.replace(/\D/g, '').length < 8) return Toast.err('Enter the WhatsApp number with the country code.');
+          let to = nm('to').value.trim(); const body = nm('body').value, subject = nm('subject').value;
+          if (ch === 'whatsapp') { const p = Contact.phone(to); if (!p.ok) { live.paint(); nm('to').focus(); return Toast.err('The WhatsApp number is not right', p.fix ? `${p.why} — press “Use ${Contact.show(p.fix)}”.` : p.why); } to = p.num; }
+          else if (to) { const e = Contact.mail(to); if (!e.ok) { live.paint(); nm('to').focus(); return Toast.err('The e-mail address is not right', to); } to = e.value; }
           const atts = $$('[data-att]', m).filter(b => b.checked).map(b => b.dataset.att), files = await messageFiles(x, kind, atts, acc);
           const owes = isAgr && ledgerOf(x, kind).balance > 0.005 && x.status !== 'cancelled';
           let pg = null; if (owes) { try { pg = await payPageUrl(x, x.pending_renewal ? x.pending_renewal.id : null); } catch (e) { Toast.warn('No payment page link', e.message); } }
@@ -2934,7 +2940,7 @@ async function oldBalanceBanner(box, x, kind, reload) {
 async function prevTab(box, x, kind) {
   if (!box) return;
   if (!x.customer_id) { box.innerHTML = '<p class="muted">No customer on this record.</p>'; return; }
-  box.innerHTML = '<p class="muted">Loading…</p>';
+  box.innerHTML = Skel.lines([18, 18, 18]);
   let pr; try { pr = await prevRentals(x.customer_id, kind === 'agreement' ? x.id : (x.agreement_id || null), false, true); } catch (e) { box.innerHTML = `<p class="ra-err">${esc(e.message)}</p>`; return; }
   const list = pr.rentals, due = pr.due || {};
   if (!list.length) { box.innerHTML = `<div class="empty-state"><div class="empty-ic">${icon('history')}</div><h3>No earlier rentals</h3><p>${esc(x.customer.name)} has no other rental in PRS.</p></div>`; return; }
@@ -3486,7 +3492,7 @@ async function mailRenewal(a, ren, quiet, att) {
   if (att.fines && hasFn) files.push({ name: `${a.agreement_no} traffic fines (tickets).pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'fines', pay: ln ? { url: ln.link_url } : null })) });
   if (att.statement) files.push({ name: `${a.agreement_no} statement of account.pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, ledger: L, account: acc, pay: ln ? { url: ln.link_url } : null })) });
   if (att.agreement) files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, Object.assign(await agrOpts(a), { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar })).doc.output('arraybuffer')) });
-  const opened = await openEml({ to, subject: m.subject, html: m.html, text: m.text, name: `Renewal ${a.agreement_no} ${a.customer.name}` }, files);
+  const opened = await openEml({ to, subject: m.subject, html: m.html, text: m.text, name: `Renewal ${a.agreement_no} ${a.customer.name}`, customerId: a.customer_id, customer: a.customer.name }, files);
   await API.call('ra_mark_emailed', { p_id: a.id, p_renewal: ren.id, p_summary: `Renewal billing e-mail ${opened ? 'opened in Outlook' : 'downloaded'}${to ? ' for ' + to : ' (no e-mail address)'} · ${files.length} attachment(s)` });
   try { await API.call('ra_billing_mark', { p_id: a.id }); } catch (e) { /* SQL_034 not run yet */ }
   if (!quiet) { Toast.ok(opened ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml)', to ? 'Check it and press Send.' : 'The customer has no e-mail — add the recipient in Outlook.'); reopen(a.id, 'renewals'); }

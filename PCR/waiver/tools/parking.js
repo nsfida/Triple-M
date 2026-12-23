@@ -378,7 +378,7 @@ function row(m, i) {
     </div>
     <div class="pk-cust">${c ? `<b>${esc(titleName(c.name))}</b>${conf}
         <small>${c.contract ? `Contract ${esc(c.contract)}` : ''}${c.vehicle ? ` · ${esc(c.vehicle)}` : ''}${c.company ? ` · ${esc(c.company)}` : ''}</small>
-        <small class="pk-contact">${c.mobile ? `${icon('phone')}+${esc(String(c.mobile).replace(/\D/g, ''))}` : `<span class="pk-miss">no mobile</span>`} ${c.email ? `${icon('mail')}${esc(c.email)}` : `<span class="pk-miss">no e-mail</span>`}${c.cu ? '' : ' <span class="chip sm t-slate plain" title="Not in the Customers Base — mobile from the Excel">Excel only</span>'}</small>
+        <small class="pk-contact">${c.wa || c.mobile ? `${icon('phone')}${window.PCR.Contact.phone(c.wa).ok || window.PCR.Contact.phone(c.mobile).ok ? esc(window.PCR.Contact.show(window.PCR.Contact.phone(c.wa).ok ? c.wa : window.PCR.Contact.phone(c.mobile).num)) : `<span class="ct-wrongtxt" title="Wrong number — press WhatsApp to correct it">${window.PCR.Contact.html(c.mobile || c.wa)}</span>`}` : `<span class="pk-miss">no mobile</span>`} ${c.email ? `${icon('mail')}${esc(c.email)}` : `<span class="pk-miss">no e-mail</span>`}${c.cu ? '' : ' <span class="chip sm t-slate plain" title="Not in the Customers Base — mobile from the Excel">Excel only</span>'}</small>
         <small class="muted">${esc(c.why || '')}</small>`
       : `<b class="pk-miss">No rental found for ${esc(m.plate || 'this plate')}</b><small class="muted">${X.load() ? 'Not a current car in the Excel and not in the PRS rentals.' : 'Import the contracts Excel.'}</small>`}
       ${others.length || !c ? `<button type="button" class="btn btn-xs ghost" data-pa="pick">${icon('people')}${c ? `Other customer (${others.length})` : 'Choose the customer'}</button>` : ''}
@@ -386,7 +386,7 @@ function row(m, i) {
     <div class="pk-st">${badge}${sentTxt ? `<small>${sentTxt}</small>` : ''}${sent && sent.note ? `<small class="pk-note">${icon('note')}${esc(sent.note)}</small>` : ''}</div>
     <div class="pk-act">
       <button class="btn btn-sm ${st === 'new' ? 'btn-primary' : ''}" data-pa="email" ${c && /@/.test(c.email || '') ? '' : 'disabled title="No e-mail address"'}>${icon('mail')}${sent && sent.email_at ? 'E-mail again' : 'E-mail'}</button>
-      <button class="btn btn-sm pk-wa" data-pa="wa" ${c && waNo(c.wa || c.mobile).length >= 9 ? '' : 'disabled title="No mobile number"'}>${icon('whatsapp')}${sent && sent.wa_at ? 'Again' : 'WhatsApp'}</button>
+      <button class="btn btn-sm pk-wa" data-pa="wa" ${c ? '' : 'disabled'}>${icon('whatsapp')}${sent && sent.wa_at ? 'Again' : 'WhatsApp'}</button>
       <button class="icon-btn sm ghost" data-pa="more" title="Copy the message · note">${icon('more')}</button>
     </div></div>`;
 }
@@ -397,11 +397,12 @@ async function send(m, ch, o = {}) {
   if (m.dup) return Toast.warn('Repeated message', 'The same message is in the list twice — send the first one.');
   await libs();
   const sig = S.sig || await signature(); if (!sig) return;
-  const t = texts(m, c, sig);
+  const t = texts(m, c, sig), CT = window.PCR.Contact, who = { number: CT.phone(c.wa).ok ? c.wa : c.mobile || c.wa, customerId: c.cuId, name: c.name, email: c.email, where: 'Parking messages' };
   if (ch === 'wa') {
-    const w = window.open(`https://wa.me/${waNo(c.wa || c.mobile)}?text=${encodeURIComponent(t.wa)}`, '_blank', 'noopener');
-    if (!w) Toast.warn('Allow pop-ups for PRS', 'WhatsApp opens in a new tab.');
+    const num = await CT.whatsapp(who); if (!num) return; c.wa = num;   // v118: a wrong number is corrected first
+    CT.open(num, t.wa);
   } else {
+    if (!o.quiet) { const a = await CT.email(who); if (!a) return; c.email = a; }
     const opened = await openEml({ to: c.email, subject: t.subject, html: t.html, text: t.text });
     if (o.quiet) o.opened = opened; else Toast.ok(opened ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml) — open it to send', 'Check it and press Send.');
   }

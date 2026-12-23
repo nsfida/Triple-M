@@ -60,6 +60,10 @@ const M = global.VCMaint = {
   async reload(id) { try { const d = await API.call('vc_maint_data', { p_vehicle: id }); this.rows.delete(id); (d.rows || []).forEach(r => this.rows.set(r.id, r)); } catch (e) { /* the list keeps the last line */ } },
   repaint() { if (State.view === 'maintenance') Views.maintenance.update($('#view-maintenance')); if (Drawer.id && Drawer.tab === 'service') this.profile(Drawer.id); App.badges(); },
   row(v) { return this.rows.get(v.id) || {}; },
+  /** v118: a new car — no service yet, the first one was set automatically */
+  isFirst(v) { return !v.last_service_km && !v.last_service_date && v.next_service_km && +v.next_service_km === +gen().first_service_km; },
+  /** the customer's number is there but it cannot be a WhatsApp number (a digit typed after it …) */
+  badNum(v) { const h = this.holder(v), n = h.mobile || h.mobile_raw; return !!n && ['ok', 'old'].includes(h.state) && !global.PCR.Contact.phone(n).ok; },
   holder(v) { return (this.rows.get(v.id) || {}).holder || { state: 'none' }; },
   wo(v) { return (State.wos || []).filter(w => w.vehicle_id === v.id && w.active).sort((a, b) => (b.wo_type === 'service') - (a.wo_type === 'service'))[0]; },
   /** save → take the vehicle and the order over, refresh what shows them */
@@ -71,12 +75,41 @@ const M = global.VCMaint = {
   holderHtml(v) {
     const h = this.holder(v); if (!h.name) return '<span class="muted">—</span>';
     const s = HSTATE[h.state];
-    return `<div class="cell-main vc-ell" title="${esc(h.name)}">${esc(U.titleCase ? U.titleCase(h.name) : h.name)}</div><span class="cell-sub">${esc(cno(h.ref)) || 'no contract no.'}${h.source === 'prs' ? ' · PRS' : ''}${s ? ` <button type="button" class="chip sm t-${s[1]} mt-chk" data-mt="check:${v.id}" title="${esc(h.why || '')}">${s[0]}</button>` : ''}</span>`;
+    return `<div class="cell-main vc-ell" title="${esc(h.name)}">${esc(U.titleCase ? U.titleCase(h.name) : h.name)}</div><span class="cell-sub">${esc(cno(h.ref)) || 'no contract no.'}${h.source === 'prs' ? ' · PRS' : ''}${s ? ` <button type="button" class="chip sm t-${s[1]} mt-chk" data-mt="check:${v.id}" title="${esc(h.why || '')}">${s[0]}</button>` : ''}${this.badNum(v) ? ` <button type="button" class="chip sm t-rose mt-chk" data-mt="msg:${v.id}" title="${esc('+' + (h.mobile || h.mobile_raw))} — press to correct it">Wrong number</button>` : ''}</span>`;
   },
+  contactHtml(v) {
+    const h = this.holder(v), CT = global.PCR.Contact, n = h.mobile || h.mobile_raw, p = n && CT.phone(n);
+    return [n ? (p.ok ? esc(CT.show(n)) : `<span class="ct-wrongtxt mono">${CT.html(n, p)}</span> <span class="chip sm t-rose">${esc(p.why)}</span> <button type="button" class="btn btn-xs" data-mt="num:${v.id}">Correct</button>`) : `<span class="muted">no number</span> <button type="button" class="btn btn-xs" data-mt="num:${v.id}">Add</button>`, h.email ? esc(U.emailTo(h.email)) : ''].filter(Boolean).join(' · ');
+  },
+  async fixNumber(v) { const h = this.holder(v), n = await global.PCR.Contact.whatsapp({ number: h.mobile || h.mobile_raw, customerId: h.customer_id, name: h.name, email: h.email, where: 'Maintenance' }); if (n) setTimeout(() => this.stale(v.id), 700); },
+  /** v118: what is worth knowing about this car now — each line can be acted on. d = profile data (readings) when it is loaded */
+  remarkList(v, d) {
+    const h = this.holder(v), r = this.row(v), w = this.wo(v), out = [], g = gen(), add = (t, ic, b, s, act) => out.push([t, ic, b, s, act]);
+    const btn = (a, l) => `<button type="button" class="btn btn-xs" data-mt="${a}:${v.id}">${l}</button>`, edit = can('vc.maintenance', 'edit');
+    if (this.isFirst(v)) add('teal', 'car', `New car — first service at ${km(v.next_service_km)}`, v.odometer ? `Set automatically. ${v.svc.left < 0 ? 'The mileage is above it: if the car was already serviced, enter the last service.' : 'If it was already serviced, enter the last service.'}` : 'Set automatically because no mileage and no service are recorded.', edit ? btn('sched', 'Last service') : '');
+    if (v.svc.state === 'setup') add('amber', 'calendar', 'No service schedule', `The car has ${km(v.odometer)} and no service is recorded. Enter the last service or the next one.`, edit ? btn('sched', 'Set schedule') : '');
+    const age = v.odometer_date ? -V.daysTo(v.odometer_date) : null;
+    if (v.odometer && (age == null || age > 30)) add('amber', 'gauge', age == null ? 'The mileage has no date' : `The mileage is ${age} days old`, h.name ? 'Ask the customer for a photo of the dashboard.' : 'Read it from the car.', h.name && this.canSend(v) ? btn('msg', 'Ask the customer') : edit ? btn('km', 'Enter mileage') : '');
+    // average use: from the first to the last reading of the log
+    const rd = d && (d.readings || []).filter(x => x.applied && x.read_at).sort((a, b) => String(a.read_at).localeCompare(String(b.read_at)));
+    if (rd && rd.length > 1) { const a = rd[0], b = rd[rd.length - 1], days = (new Date(b.read_at) - new Date(a.read_at)) / 864e5, use = days >= 7 ? (b.km - a.km) / days : 0;
+      if (use > 1) { const n = v.svc.left > 0 ? Math.round(v.svc.left / use) : null, dt = n != null && n < 900 ? new Date(Date.now() + n * 864e5) : null; add('sky', 'chart', `About ${U.int(use)} km a day`, dt ? `At this pace the service is due around ${U.fmtDate(U.isoDate(dt))}.` : 'Average of the recorded readings.', ''); } }
+    if (this.badNum(v)) add('rose', 'whatsapp', 'The WhatsApp number of the customer is wrong', `+${esc(h.mobile || h.mobile_raw)} — ${esc(global.PCR.Contact.phone(h.mobile || h.mobile_raw).why)}`, btn('num', 'Correct'));
+    if (r.follow === 'awaiting' && r.msg) { const n = Math.floor((Date.now() - new Date(r.msg.at)) / 864e5); if (n >= 2) add('blue', 'clock', `Waiting ${n} days for the mileage`, 'The customer did not answer the last message.', this.canSend(v) ? btn('msg', 'Send a reminder') : ''); }
+    if (Service.isDue(v.svc) && !w) add(v.svc.state === 'soon' ? 'amber' : 'rose', 'wrench', Service.text(v.svc), 'No work order is open for it.', can('vc.workorders', 'add') ? btn('new', 'New work order') : '');
+    if (w && w.due_on && V.daysTo(w.due_on) < 0) add('rose', 'wrench', `Work order ${esc(w.wo_no)} is past its date`, `It was planned for ${U.fmtDate(w.due_on)}${w.vendor ? ' at ' + esc(w.vendor) : ''}.`, `<button type="button" class="btn btn-xs" data-mt="wo:${w.id}">Open</button>`);
+    const rg = v.reg_expiry_date ? V.daysTo(v.reg_expiry_date) : null;
+    if (rg != null && rg <= (+g.reg_alert_days || 30)) add(rg < 0 ? 'rose' : 'amber', 'idcard', rg < 0 ? `Registration expired ${-rg} days ago` : `Registration expires in ${rg} days`, Service.isDue(v.svc) ? 'The passing test and the service can be done in one visit.' : `Valid until ${U.fmtDate(v.reg_expiry_date)}.`, '');
+    if (!v.salik_tag_id && v.active) add('rose', 'tag', 'No Salik tag', 'The car cannot be rented until the tag is added.', '');
+    if (+v.fines_amount > 0) add('slate', 'receipt', `${U.int(v.fines_count || 0)} traffic fine(s) · ${g.currency} ${U.money(v.fines_amount)}`, 'From the last RTA report.', '');
+    return out;
+  },
+  remarksHtml(v, d) { const l = this.remarkList(v, d); return l.length ? `<div class="mt-rm">${l.map(([t, ic, b, s, act]) => `<div class="mt-rmi t-${t}"><i>${icon(ic)}</i><span class="grow"><b>${b}</b><small>${s}</small></span>${act || ''}</div>`).join('')}</div>` : `<p class="muted small">${icon('check')} Nothing to do for this car now.</p>`; },
+  notesHtml(d) { return (d.notes || []).length ? `<div class="mt-notes">${d.notes.map(n => `<div><b>${esc(n.username || '')}</b> <small class="muted">${U.fmtTS(n.at)}</small><p>${esc(n.summary)}</p></div>`).join('')}</div>` : '<p class="muted small">No remarks yet.</p>'; },
   followHtml(v) { const r = this.row(v), f = FOLLOW[r.follow] || FOLLOW.none, d = r.follow === 'awaiting' || r.follow === 'unconfirmed' ? r.msg && r.msg.at : r.reply && (r.follow === 'required' || r.follow === 'not_due') ? r.reply.at : null;
     return `${r.follow === 'unconfirmed' ? `<button type="button" class="chip sm t-amber mt-chk" data-mt="sent:${v.id}" title="Opened in ${VIA[r.msg.via]} by ${esc(r.msg.by || '')} — was it sent?">${f[0]}</button>` : `<span class="chip sm t-${f[1]}">${f[0]}</span>`}${d ? `<span class="cell-sub">${R.ago(d)}${r.reply && r.follow !== 'awaiting' && r.follow !== 'unconfirmed' ? ' · ' + km(r.reply.km) : ''}</span>` : ''}`; },
-  canSend(v) { const h = this.holder(v); return can('vc.maint_contact', 'edit') && ['ok', 'old'].includes(h.state) && (h.mobile || h.email); },
-  why(v) { const h = this.holder(v); return !can('vc.maint_contact', 'edit') ? 'You have no permission to message customers' : h.state === 'none' ? 'No customer has this car' : !['ok', 'old'].includes(h.state) ? (h.why || 'The customer must be checked first') : 'No mobile number and no e-mail address'; },
+  canSend(v) { const h = this.holder(v); return can('vc.maint_contact', 'edit') && ['ok', 'old'].includes(h.state) && !h.hidden; },
+  why(v) { const h = this.holder(v); return !can('vc.maint_contact', 'edit') ? 'You have no permission to message customers' : h.state === 'none' ? 'No customer has this car' : !['ok', 'old'].includes(h.state) ? (h.why || 'The customer must be checked first') : 'The contact is hidden for you'; },
   acts(v) {
     const w = this.wo(v), ok = this.canSend(v), h = this.holder(v);
     return `<div class="mt-acts"><button class="icon-btn sm ghost" data-mt="msg:${v.id}" ${ok ? '' : 'disabled'} title="${ok ? `Message ${esc(h.name)}` : esc(this.why(v))}">${icon('whatsapp')}</button>
@@ -86,7 +119,7 @@ const M = global.VCMaint = {
   /** every small action of this module: data-mt="action:id" */
   act(a, id) {
     const v = State.byId.get(id);
-    if (a === 'msg') return this.message(v); if (a === 'km') return this.enterKm(v); if (a === 'new') return WO.edit(null, id); if (a === 'wo') return WO.edit(id);
+    if (a === 'num') return this.fixNumber(v); if (a === 'msg') return this.message(v); if (a === 'km') return this.enterKm(v); if (a === 'new') return WO.edit(null, id); if (a === 'wo') return WO.edit(id);
     if (a === 'check') return this.check(v); if (a === 'sent') return this.confirmSent(this.row(v).msg, v); if (a === 'sched') return this.schedule(v); if (a === 'fix') return this.correct(v);
     if (a === 'done') return this.complete(id); if (a === 'open') return Drawer.open(id, 'service');
   },
@@ -94,7 +127,7 @@ const M = global.VCMaint = {
   /** the last readings under a small form, so the new one can be compared */
   mini(v) {
     setTimeout(async () => { const b = $('#mtMini'); if (!b) return; try { const d = await API.call('vc_maint_profile', { p_vehicle: v.id }); if ($('#mtMini') !== b) return; b.innerHTML = d.readings.length ? `<table class="tbl"><tbody>${d.readings.slice(0, 8).map(x => `<tr class="${x.applied ? '' : 'mt-off'}"><td class="nowrap">${U.fmtDate(x.read_at)}</td><td class="right"><b>${U.int(x.km)}</b></td><td>${esc(SRC[x.source] || x.source)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No readings yet.</p>'; } catch (e) { b.innerHTML = ''; } }, 0);
-    return `<div class="panel"><h4>${icon('history')}Service &amp; last readings</h4><dl class="kv"><dt>Service</dt><dd>${Service.chip(v.svc, true)}</dd><dt>Last service</dt><dd>${v.last_service_km ? `${km(v.last_service_km)}${v.last_service_date ? ' · ' + U.fmtDate(v.last_service_date) : ''}` : '—'}</dd><dt>Next service</dt><dd>${km(v.next_service_km)}</dd></dl><div id="mtMini" class="mt-tbl mt-sm">${Skel ? Skel.table(3) : ''}</div></div>`;
+    return `<div class="panel"><h4>${icon('info')}Good to know</h4>${this.remarksHtml(v)}</div><div class="panel"><h4>${icon('history')}Service &amp; last readings</h4><dl class="kv"><dt>Service</dt><dd>${Service.chip(v.svc, true)}</dd><dt>Last service</dt><dd>${v.last_service_km ? `${km(v.last_service_km)}${v.last_service_date ? ' · ' + U.fmtDate(v.last_service_date) : ''}` : '—'}</dd><dt>Next service</dt><dd>${km(v.next_service_km)}</dd></dl><div id="mtMini" class="mt-tbl mt-sm">${Skel ? Skel.table(3) : ''}</div></div>`;
   },
 
   /* ------------------------------ mileage ------------------------------ */
@@ -138,7 +171,7 @@ const M = global.VCMaint = {
     const f = (id, l, val, t = 'number') => `<label class="field"><span>${l}</span><input class="input" type="${t}" id="${id}" value="${esc(val == null ? '' : val)}"></label>`;
     Side.open({ ico: 'calendar', title: 'Service schedule', sub: `<span class="plate"><i>${esc(v.plate_code || '')}</i>${esc(v.plate_no || '')}</span>${esc(V.title(v))} · mileage ${km(v.odometer)}`,
       body: `<div class="panel"><h4>${icon('calendar')}Schedule</h4><div class="form-grid" style="grid-template-columns:1fr 1fr">${f('scKm', 'Last service (km)', v.last_service_km)}${f('scDt', 'Last service date', U.isoDate(v.last_service_date), 'date')}${f('scIv', 'Every (km)', v.service_interval_km || Service.INTERVAL)}${f('scNx', 'Next service at (km)', v.next_service_km)}</div>
-        <div id="scLive" class="mt-live"></div>${v.next_service_km ? '<label class="field mt-sm"><span>Reason for the change *</span><input class="input" id="scWhy"></label>' : ''}</div>${this.mini(v)}`,
+        <div id="scLive" class="mt-live"></div>${v.next_service_km && !this.isFirst(v) ? '<label class="field mt-sm"><span>Reason for the change *</span><input class="input" id="scWhy"></label>' : ''}</div>${this.mini(v)}`,
       foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="scGo">${icon('check')}Save</button>`,
       onOpen: m => { const nx = $('#scNx', m), live = () => { $('#scLive', m).innerHTML = Service.chip(Service.calc(v.odometer, nx.value, gen().service_alert_km), true); };
         ['#scKm', '#scIv'].forEach(q => { $(q, m).oninput = () => { if (+$('#scKm', m).value) nx.value = +$('#scKm', m).value + (+$('#scIv', m).value || 0); live(); }; }); nx.oninput = live; live();
@@ -248,15 +281,17 @@ const M = global.VCMaint = {
     if (global.PCRMailSig) await global.PCRMailSig.get().catch(() => {});
     const kinds = w && w.status === 'completed' ? ['completed'] : w && w.status === 'cancelled' ? ['cancelled'] : ['mileage', 'followup'].concat(w ? ['appointment', 'collection'].concat(w.handling === 'customer' ? [] : ['replacement']) : []);
     kind = kinds.includes(kind) ? kind : w && kinds.includes('appointment') ? (w.handling === 'customer' ? 'appointment' : 'collection') : this.row(v).follow === 'awaiting' ? 'followup' : kinds[0];
-    let via = h.mobile ? 'whatsapp' : 'email', key = U.uuid ? U.uuid() : (global.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+    const CT = global.PCR.Contact, num0 = h.mobile || h.mobile_raw || '';
+    let via = num0 || !h.email ? 'whatsapp' : 'email', key = U.uuid ? U.uuid() : (global.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
     const s = v.svc, logged = [];
     Side.open({ ico: 'send', tone: 'green', wide: true, title: `Message to ${esc(this.first(h.name))}`, sub: `<span class="plate"><i>${esc(v.plate_code || '')}</i>${esc(v.plate_no || '')}</span>${esc(V.title(v))} · ${esc(cno(h.ref) || 'no contract no.')}`,
       body: `<div class="mt-mgrid"><div class="panel"><h4>${icon('edit')}Message</h4><div class="mt-mform">
           <div class="mt-facts"><span><small>Mileage</small><b>${km(v.odometer)}</b><em>${esc(this.age(v))}</em></span><span><small>Next service</small><b>${km(v.next_service_km)}</b></span><span><small>Status</small>${Service.chip(s, true)}</span></div>
           ${h.state === 'old' ? `<label class="notice amber mt-0"><input type="checkbox" id="msChk"><span>${esc(h.why)}. <b>I checked: this customer still has the car.</b></span></label>` : ''}
           <div class="field"><span>What is it about</span><div class="mt-kinds" id="msKind">${kinds.map(k => `<button type="button" data-k="${k}">${KIND[k]}</button>`).join('')}</div></div>
-          <div class="rr-acts mt-via" id="msVia"><button type="button" class="rr-act wa" data-v="whatsapp" ${h.mobile ? '' : 'disabled'}>${icon('whatsapp')}<span><b>WhatsApp</b><small>${h.mobile ? '+' + esc(h.mobile) : 'No valid mobile number'}</small></span></button>
-            <button type="button" class="rr-act ml" data-v="email" ${/@/.test(h.email || '') ? '' : 'disabled'}>${icon('mail')}<span><b>E-mail</b><small>${esc(h.email || 'No e-mail address')}</small></span></button></div>
+          <div class="rr-acts mt-via" id="msVia"><button type="button" class="rr-act wa" data-v="whatsapp">${icon('whatsapp')}<span><b>WhatsApp</b><small>${CT.phone(num0).ok ? esc(CT.show(num0)) : num0 ? 'Wrong number — correct it below' : 'No number — type it below'}</small></span></button>
+            <button type="button" class="rr-act ml" data-v="email">${icon('mail')}<span><b>E-mail</b><small>${esc(U.emailTo(h.email) || 'No e-mail address — type it below')}</small></span></button></div>
+          <label class="field"><span id="msToL">To</span><input class="input mono" id="msTo" autocomplete="off"></label>
           <label class="field" id="msSubBox"><span>Subject</span><input class="input" id="msSub"></label>
           <label class="field"><span>Text</span><textarea class="input" id="msBody" rows="11"></textarea></label></div></div>
         <div class="panel mt-mprev"><h4>${icon('eye')}What the customer gets</h4><div id="msPrev"></div></div></div>`,
@@ -265,24 +300,30 @@ const M = global.VCMaint = {
         const body = () => $('#msBody', m).value.trim(), subj = () => $('#msSub', m).value.trim();
         const prev = () => { const p = $('#msPrev', m); if (via === 'whatsapp') p.innerHTML = `<div class="mt-wa">${esc(this.waText(body(), v, h, w, kind)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}</div>`;
           else { p.innerHTML = '<iframe id="msFr" title="E-mail preview"></iframe>'; $('#msFr', m).srcdoc = this.mailHtml(subj(), body(), v, h, w, kind).replace('cid:pcrlogo', new URL(Brand.pcr, document.baseURI).href); } };
+        const toI = $('#msTo', m), who = { whatsapp: num0, email: U.emailTo(h.email) }, fillTo = () => { $('#msToL', m).textContent = via === 'whatsapp' ? 'WhatsApp number of the customer' : 'E-mail address of the customer'; toI.value = via === 'whatsapp' ? (CT.phone(who.whatsapp).ok ? CT.show(who.whatsapp) : who.whatsapp && '+' + CT.digits(who.whatsapp)) : who.email; };
+        toI.addEventListener('input', () => { who[via] = toI.value.trim(); const p = CT.phone(who.whatsapp); $('#msVia [data-v=whatsapp] small', m).textContent = p.ok ? CT.show(p.num) : who.whatsapp ? 'Wrong number — correct it below' : 'No number — type it below'; $('#msVia [data-v=email] small', m).textContent = who.email || 'No e-mail address — type it below'; });
+        fillTo();
+        const live = CT.attach(toI, { kind: () => via, customerId: h.customer_id, name: h.name, number: num0, email: h.email, where: 'Maintenance', saved: () => this.stale(v.id) });
         const paint = fresh => { if (fresh) { const t = this.words(kind), f = this.fields(v, h, w); $('#msSub', m).value = this.fill(t.subj, f); $('#msBody', m).value = this.fill(t.body, f); }
           $$('#msKind button', m).forEach(b => b.classList.toggle('on', b.dataset.k === kind)); $$('#msVia button', m).forEach(b => b.classList.toggle('on', b.dataset.v === via)); $('#msSubBox', m).hidden = via !== 'email';
           $('#msGo', m).innerHTML = `${icon(via === 'email' ? 'mail' : 'whatsapp')}Open in ${via === 'email' ? 'Outlook' : 'WhatsApp'}`; prev(); };
         $('#msKind', m).onclick = e => { const b = e.target.closest('[data-k]'); if (b) { kind = b.dataset.k; paint(true); } };
-        $('#msVia', m).onclick = e => { const b = e.target.closest('[data-v]'); if (b && !b.disabled) { via = b.dataset.v; paint(false); } };
+        $('#msVia', m).onclick = e => { const b = e.target.closest('[data-v]'); if (b && !b.disabled) { via = b.dataset.v; fillTo(); live.paint(); paint(false); } };
         ['#msBody', '#msSub'].forEach(q => { $(q, m).oninput = () => { clearTimeout(m._p); m._p = setTimeout(prev, 200); }; });
         paint(true);
         const go = async again => {
           const chk = $('#msChk', m); if (chk && !chk.checked) return Toast.warn('Check the customer first', 'The Caryaati data is old. Tick the box when this customer still has the car.');
           if (!body()) return Toast.warn('The message is empty');
+          const to = via === 'whatsapp' ? CT.phone(toI.value) : CT.mail(toI.value), dest = via === 'whatsapp' ? to.num : to.value;
+          if (!to.ok) { live.paint(); toI.focus(); return Toast.err(via === 'whatsapp' ? 'The WhatsApp number is not right' : 'The e-mail address is not right', via === 'whatsapp' ? (to.fix ? `${to.why} — press “Use ${CT.show(to.fix)}”.` : to.why) : 'Type the address of the customer.'); }
           const b = $('#msGo', m); b.disabled = true;
           const text = via === 'whatsapp' ? this.waText(body(), v, h, w, kind) : body(), win = via === 'whatsapp' ? global.open('', '_blank') : null;   // opened by the click itself, so the browser does not block it
           let r;
-          try { r = await API.call('vc_msg_log', { p_data: { vehicle_id: v.id, wo_id: w && !['mileage', 'followup'].includes(kind) ? w.id : '', kind, via, to: via === 'whatsapp' ? h.mobile : h.email, contract_ref: h.ref, customer_name: h.name, subject: via === 'email' ? subj() : '', body: text, key: key + kind + via + (again ? 'x' + Date.now() : ''), checked: !!chk, again: !!again } }); }
+          try { r = await API.call('vc_msg_log', { p_data: { vehicle_id: v.id, wo_id: w && !['mileage', 'followup'].includes(kind) ? w.id : '', kind, via, to: dest, by_hand: dest !== (via === 'whatsapp' ? h.mobile : h.email), contract_ref: h.ref, customer_name: h.name, subject: via === 'email' ? subj() : '', body: text, key: key + kind + via + (again ? 'x' + Date.now() : ''), checked: !!chk, again: !!again } }); }
           catch (e) { if (win) win.close(); b.disabled = false; if (/ALREADY/.test(e.message)) { if (await ask(m, msg(e), 'Send again')) go(true); return; } return Toast.err('Not sent', e.message); }
           try {
-            if (via === 'whatsapp') { const u = `https://wa.me/${h.mobile}?text=${encodeURIComponent(text)}`; if (win) { try { win.opener = null; } catch (e) { /* */ } win.location.href = u; } else throw new Error('The browser blocked the WhatsApp window. Allow pop-ups for PRS.'); }
-            else { const eml = global.RaDocs.eml({ to: h.email, subject: subj(), html: this.mailHtml(subj(), body(), v, h, w, kind) }, await RegRent.logo(), []); const o = await RegRent.openEml(`${KIND[kind]} ${v.plate} ${cno(h.ref)}`, eml); if (!o) Toast.show('The e-mail was downloaded (.eml) — open it to send it from Outlook.'); }
+            if (via === 'whatsapp') { const u = `https://wa.me/${dest}?text=${encodeURIComponent(text)}`; if (win) { try { win.opener = null; } catch (e) { /* */ } win.location.href = u; } else throw new Error('The browser blocked the WhatsApp window. Allow pop-ups for PRS.'); }
+            else { const eml = global.RaDocs.eml({ to: dest, subject: subj(), html: this.mailHtml(subj(), body(), v, h, w, kind) }, await RegRent.logo(), []); const o = await RegRent.openEml(`${KIND[kind]} ${v.plate} ${cno(h.ref)}`, eml); if (!o) Toast.show('The e-mail was downloaded (.eml) — open it to send it from Outlook.'); }
           } catch (e) { await API.call('vc_msg_result', { p_id: r.id, p_status: 'failed', p_error: e.message }).catch(() => {}); b.disabled = false; key += '1'; this.stale(v.id); return Toast.err('The message could not be opened', e.message); }
           Side.close(); this.confirmSent({ id: r.id, via, kind }, v);
         };
@@ -334,7 +375,7 @@ const M = global.VCMaint = {
         <button class="btn btn-sm" data-mt="msg:${v.id}" ${this.canSend(v) ? '' : 'disabled'} title="${this.canSend(v) ? '' : esc(this.why(v))}">${icon('whatsapp')}Message customer</button>
         ${can('vc.maintenance', 'edit') ? `<button class="btn btn-sm" data-mt="km:${v.id}">${icon('gauge')}Mileage</button><button class="btn btn-sm" data-mt="sched:${v.id}">${icon('calendar')}Schedule</button>` : ''}${can('vc.maintenance', 'delete') ? `<button class="btn btn-sm ghost" data-mt="fix:${v.id}">Correct mileage</button>` : ''}</div>
       <div class="panel"><h4>${icon('user')}Customer</h4>${h.name ? `<dl class="kv"><dt>Name</dt><dd>${esc(h.name)}${h.company ? ` · ${esc(h.company)}` : ''} ${HSTATE[h.state] ? `<button type="button" class="chip sm t-${HSTATE[h.state][1]} mt-chk" data-mt="check:${v.id}">${HSTATE[h.state][0]}</button>` : ''}</dd>
-        <dt>Contract</dt><dd>${esc(cno(h.ref) || '—')} · ${h.source === 'prs' ? `<a href="../rentals/#/agreements/id/${h.agreement_id}">PRS rental</a>` : 'Caryaati'}${h.since ? ` · since ${U.fmtDate(h.since)}` : ''}</dd>${h.hidden ? '' : `<dt>Contact</dt><dd>${esc([h.mobile ? '+' + h.mobile : '', h.email].filter(Boolean).join(' · ') || '—')}</dd>`}
+        <dt>Contract</dt><dd>${esc(cno(h.ref) || '—')} · ${h.source === 'prs' ? `<a href="../rentals/#/agreements/id/${h.agreement_id}">PRS rental</a>` : 'Caryaati'}${h.since ? ` · since ${U.fmtDate(h.since)}` : ''}</dd>${h.hidden ? '' : `<dt>Contact</dt><dd>${this.contactHtml(v)}</dd>`}
         <dt>Follow-up</dt><dd>${this.followHtml(v)}</dd>${h.why ? `<dt>Check</dt><dd class="mt-warn">${esc(h.why)}</dd>` : ''}</dl>` : '<p class="muted small">No customer has this car now.</p>'}</div>`;
   },
   async profile(id) {
@@ -344,10 +385,15 @@ const M = global.VCMaint = {
     const wos = (State.wos || []).filter(w => w.vehicle_id === id && w.status === 'completed');
     const hist = wos.map(w => ({ d: w.completed_at || w.completed_on, km: w.completed_km || w.odometer, t: WO_TYPES[w.wo_type] || w.wo_type, by: w.vendor, c: +w.total, no: w.wo_no, id: w.id })).concat(d.history.map(x => ({ d: x.service_date, km: x.km, t: x.service_name, by: x.provider, c: x.cost, imp: true, note: x.note }))).sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')));
     $('#mtProfile').innerHTML = `${this.head(v)}
+      <div class="panel"><h4>${icon('info')}Good to know</h4>${this.remarksHtml(v, d)}</div>
+      <div class="panel" id="mtNotes"><h4>${icon('note')}Remarks<span class="spacer"></span><small class="muted">${(d.notes || []).length ? U.plural(d.notes.length, 'remark') : ''}</small></h4>${can('vc.maintenance', 'edit') ? `<div class="mt-nadd"><input class="input" id="mtNote" maxlength="1000" placeholder="Write a remark about this car — seen by everyone, kept with your name"><button type="button" class="btn btn-sm btn-primary" id="mtNoteGo">${icon('plus')}Add</button></div>` : ''}${this.notesHtml(d)}</div>
       <div class="panel"><h4>${icon('wrench')}Service history<span class="spacer"></span><small class="muted">${wos.length ? `cost in PRS ${gen().currency} ${U.money(U.sum(wos, w => +w.total))}` : ''}</small></h4>${hist.length ? `<div class="mt-tbl"><table class="tbl"><thead><tr><th>Date</th><th>Service</th><th class="right">Mileage</th><th>Workshop</th><th class="right">Cost</th></tr></thead><tbody>${hist.map(x => `<tr ${x.id ? `class="click" data-mt="wo:${x.id}"` : ''}><td class="nowrap">${x.d ? U.fmtDate(x.d) : '—'}</td><td>${esc(x.t)}${x.imp ? ' <span class="chip sm t-slate">Imported</span>' : ` <span class="cell-sub mono">${esc(x.no)}</span>`}${x.note ? `<span class="cell-sub mt-warn">${esc(x.note)}</span>` : ''}</td><td class="right">${x.km ? U.int(x.km) : '—'}</td><td>${esc(x.by || '—')}</td><td class="right">${x.imp && x.c == null ? '—' : U.money(x.c)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No service recorded yet.</p>'}</div>
       <div class="panel"><h4>${icon('gauge')}Mileage log</h4>${d.readings.length ? `<div class="mt-tbl"><table class="tbl"><tbody>${d.readings.slice(0, 25).map(x => `<tr class="${x.applied ? '' : 'mt-off'}"><td class="nowrap">${U.fmtDate(x.read_at)}</td><td class="right"><b>${U.int(x.km)}</b></td><td>${esc(SRC[x.source] || x.source)}${x.ref && !['customer', 'manual', 'import', 'collection'].includes(x.source) ? ` · ${esc(x.ref)}` : ''}${x.note ? `<span class="cell-sub">${esc(x.note)}</span>` : ''}</td><td class="small muted">${x.applied ? '' : 'lower — not used · '}${esc(x.username || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No readings yet.</p>'}</div>
       <div class="panel"><h4>${icon('send')}Messages</h4>${this.msgList(d.messages)}</div>
       ${d.allocations.length ? `<div class="panel"><h4>${icon('users')}Customers from Caryaati</h4><div class="mt-tbl"><table class="tbl"><tbody>${d.allocations.map(a => `<tr class="${a.is_current ? '' : 'mt-off'}"><td><b>${esc(a.customer_name)}</b><span class="cell-sub">${esc(cno(a.contract_no) || '')}</span></td><td class="small">${a.is_current ? `<span class="chip sm t-${a.state === 'review' ? 'amber' : 'green'}">${a.state === 'review' ? 'To check' : 'Current'}</span>` : `until ${U.fmtTS(a.ended_at)}<span class="cell-sub">${esc(a.end_reason || '')}</span>`}</td><td class="small muted">file of ${U.fmtDate(a.as_of)}${a.verified_by ? `<br>checked ${U.fmtTS(a.verified_at)} · ${esc(a.verified_by)}` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+    const nt = $('#mtNote'), go = $('#mtNoteGo');
+    if (go) { go.onclick = async () => { const t = nt.value.trim(); if (!t) return nt.focus(); go.disabled = true; try { await API.call('vc_add_note', { p_id: id, p_text: t }); Toast.ok('Remark saved'); this.profile(id); if (Drawer.id === id) Drawer.loadEvents(); } catch (e) { go.disabled = false; Toast.err('Not saved', e.message); } };
+      nt.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go.click(); } }; }
   }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-mt]'); if (!b || b.disabled) return; e.preventDefault(); e.stopPropagation(); const [a, id] = b.dataset.mt.split(':'); M.act(a, +id); }, true);
