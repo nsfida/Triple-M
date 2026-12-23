@@ -363,7 +363,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=118', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=119', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -601,11 +601,13 @@ function notesTab(box, kind, id, notes) {
 async function customerTab(box, x, nested) {
   box.innerHTML = Skel.panel(4) + Skel.panel(3);
   let h; try { h = await API.call('ra_customer_history', { p_customer: x.customer_id }); } catch (e) { box.innerHTML = `<div class="ra-err">${esc(e.message)}</div>`; return; }
+  const veh = await API.call('ra_customer_vehicles', { p_customer: x.customer_id }).catch(() => []);
   const owed = h.agreements.reduce((s, a) => s + Math.max(balOf(a), 0), 0);
   const ns = h.reservations.filter(r => r.status === 'no_show').length, cx = h.reservations.filter(r => r.status === 'cancelled').length;
   box.innerHTML = `<div class="money-grid ra-money"><div class="money"><small>Rentals</small><b>${h.agreements.length}</b></div><div class="money ${owed > 0.005 ? 'hl' : 'ok'}"><small>Owed on all rentals</small><b>${money(owed)}</b></div><div class="money"><small>No-shows / cancelled</small><b>${ns} / ${cx}</b></div><div class="money"><small>Traffic fines</small><b>${h.fines}</b></div></div>
     ${nested ? '' : partyPanel(x)}
     <div class="panel"><h4>${icon('key')}Rentals of ${esc(x.customer.name)}</h4>${h.agreements.map(a => { const b = balOf(a); return `<div class="mini-item"><div class="grow"><b class="mono">${esc(a.no)}</b> · ${esc(a.status)} · <span class="ra-plate">${esc(a.plate || '')}</span> ${esc(a.vehicle)}<small class="muted" style="display:block">${dmyhm(a.open_at)} – ${dmyhm(a.returned_at || a.close_at)}</small></div><b class="${b > 0.005 ? 'ra-due' : 'ra-okc'}">${money(b)}</b><button class="btn btn-xs" data-goagr="${a.id}">Open</button></div>`; }).join('') || '<small class="muted">No rentals.</small>'}</div>
+    ${veh.length ? `<div class="panel"><h4>${icon('gauge')}Vehicles &amp; mileage</h4>${PCR.vehicleUse(veh, { contract: true })}</div>` : ''}
     <div class="panel"><h4>${icon('calendar')}Reservations</h4>${h.reservations.map(r => `<div class="mini-item"><div class="grow"><b class="mono">${esc(r.no)}</b> · ${esc(r.status.replace('_', '-'))} · <span class="ra-plate">${esc(r.plate || '')}</span><small class="muted" style="display:block">${dmyhm(r.open_at)} – ${dmyhm(r.close_at)}${r.reason ? ' · ' + esc(r.reason) : ''}</small></div><button class="btn btn-xs" data-gores="${r.id}">Open</button></div>`).join('') || '<small class="muted">No open or cancelled reservations.</small>'}</div>`;
   box.onclick = e => { const a = e.target.closest('[data-goagr]'), r = e.target.closest('[data-gores]'); if (a) { e.stopPropagation(); openAgr(Number(a.dataset.goagr)); } if (r) { e.stopPropagation(); openRes(Number(r.dataset.gores)); } };
 }
@@ -616,7 +618,7 @@ function vehicleTab(a) {
       <dl class="kv"><dt>Vehicle</dt><dd><span class="ra-plate">${esc(a.vehicle.plate)}</span> ${esc([a.vehicle.make, a.vehicle.model, a.vehicle.model_year].filter(Boolean).join(' '))}</dd>
       <dt>On this contract since</dt><dd>${dmyhm(a.seg_from || a.handover_at || a.open_at)}</dd><dt>Opening reading</dt><dd>${a.km_out != null ? Number(a.km_out).toLocaleString() + ' km' : '—'} · fuel ${a.fuel_out ?? '—'}%</dd>
       ${ex.length ? `<dt>Km on earlier vehicles</dt><dd>${Number(a.km_prior || 0).toLocaleString()} km</dd>` : ''}${kmNow != null ? `<dt>Total km of the contract</dt><dd>${(Number(a.km_prior || 0) + kmNow).toLocaleString()} km</dd>` : ''}</dl></div>
-    <div class="panel"><h4>${icon('history')}Exchange history</h4>${ex.map((e, i) => `<div class="ra-exch"><div><b>${i + 1}. ${dmyhm(e.at)}</b> · <span class="ra-plate">${esc(e.old_plate)}</span> → <span class="ra-plate">${esc(e.new_plate)}</span>${e.reason ? ' · ' + esc(e.reason) : ''}</div>
+    <div class="panel"><h4>${icon('history')}Exchange history &amp; mileage</h4>${(a.segments || []).length ? PCR.vehicleUse(a.segments) + (ex.length ? '' : '<small class="muted">No exchange — the same vehicle since the start.</small>') : ex.map((e, i) => `<div class="ra-exch"><div><b>${i + 1}. ${dmyhm(e.at)}</b> · <span class="ra-plate">${esc(e.old_plate)}</span> → <span class="ra-plate">${esc(e.new_plate)}</span>${e.reason ? ' · ' + esc(e.reason) : ''}</div>
         <small class="muted">${esc(e.old_plate)}: ${dmyhm(e.old_from)} – ${dmyhm(e.at)} · km ${e.old_km_out ?? '—'} → ${e.old_km_in} (${(e.old_km_in - (e.old_km_out ?? e.old_km_in)).toLocaleString()} km) · fuel ${e.old_fuel_out ?? '—'}% → ${e.old_fuel_in}% · now ${esc(e.old_status_after)}${e.old_status_note ? ' (' + esc(e.old_status_note) + ')' : ''}</small>
         <small class="muted">${esc(e.new_plate)}: handed over at ${Number(e.new_km_out).toLocaleString()} km, fuel ${e.new_fuel_out}%${e.damage_notes ? ' · ' + esc(e.damage_notes) : ''} · by ${esc(e.created_by || '')}</small></div>`).join('') || '<small class="muted">No exchange — the same vehicle since the start.</small>'}
     <p class="muted ra-note">An exchange keeps the same contract number, invoices and payments. Fines and Salik trips are matched to this rental for each vehicle's own part of the period.</p></div>`;
@@ -2574,8 +2576,8 @@ async function finalizeRes(r) {
 
 /* =============================== agreements =============================== */
 async function openDeep(dp) {
-  await openAgr(dp.id, dp.act === 'deprefund' || dp.act === 'deposit' ? 'deposit' : dp.act ? 'money' : 'overview');
-  if (!dp.act || dp.act === 'money' || dp.act === 'deposit') return;
+  await openAgr(dp.id, dp.act === 'deprefund' || dp.act === 'deposit' ? 'deposit' : dp.act === 'vehicle' ? 'vehicle' : dp.act ? 'money' : 'overview');
+  if (!dp.act || dp.act === 'vehicle' || dp.act === 'money' || dp.act === 'deposit') return;
   const x = await API.call('ra_get', { p_kind: 'agreement', p_id: dp.id }), reopen = () => openAgr(dp.id, 'money');
   if (dp.act === 'deprefund') { if (await depositRefund(x, ledgerOf(x, 'agreement'))) openAgr(dp.id, 'deposit'); }
   if (dp.act === 'credit') await creditDialog(x, 'agreement', reopen);

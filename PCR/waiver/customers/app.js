@@ -1014,7 +1014,7 @@ const CuHistory = {
     const hit = this.cache.get(c.id);
     if (!fresh && hit && Date.now() - hit.at < 30000) return this.render(box, c, hit.d);
     box.innerHTML = `<div class="cu-hk">${'<div class="skeleton" style="height:76px"></div>'.repeat(5)}</div><div class="card mt"><div class="card-body">${Skel ? Skel.table(6) : ''}</div></div>`;
-    try { const d = await API.call('ra_customer_history', { p_customer: c.id }); this.cache.set(c.id, { at: Date.now(), d }); if (box.isConnected) this.render(box, c, d); }
+    try { const [d, use] = await Promise.all([API.call('ra_customer_history', { p_customer: c.id }), API.call('ra_customer_vehicles', { p_customer: c.id }).catch(() => [])]); d.use = use || []; this.cache.set(c.id, { at: Date.now(), d }); if (box.isConnected) this.render(box, c, d); }
     catch (e) { box.innerHTML = `<div class="card empty-state mt"><h3>History not available</h3><p>${esc(errMsg(e))}</p></div>`; }
   },
   render(box, c, d) {
@@ -1050,6 +1050,7 @@ const CuHistory = {
             <td class="r mono">${m(a.invoiced)}</td><td class="r mono">${m(a.paid)}</td>
             <td class="r mono ${Number(a.balance) > 0.005 ? 'cu-due' : ''}">${m(a.balance)}</td><td class="r mono">${Number(a.deposit_held) > 0.005 ? m(a.deposit_held) : '—'}</td></tr>`).join('')}</tbody></table>`
           : '<p class="muted small">No rental contract in PRS yet.</p>')}
+      ${(d.use || []).length ? sec('use', 'gauge', 'Vehicles, exchanges & mileage', d.use.length, global.PCR.vehicleUse(d.use, { contract: true, href: R })) : ''}
       ${deps.length || Number(cr.credit) > 0.005 || Number(cr.deposit) > 0.005 ? sec('dep', 'wallet', 'Deposits & customer credit', deps.length, `
           ${Number(cr.credit) > 0.005 || Number(cr.deposit) > 0.005 ? `<div class="cu-hcredit"><div><small>Customer credit</small><b>AED ${m(cr.credit)}</b></div><div><small>Deposit on file (next rental)</small><b>AED ${m(cr.deposit)}</b></div>
             ${canPay && live[0] ? `<a class="btn btn-sm" href="${R}${live[0].id}/credit" target="_blank" rel="noopener">${icon('wallet')}Credit · pay out / use…</a>` : ''}</div>` : ''}

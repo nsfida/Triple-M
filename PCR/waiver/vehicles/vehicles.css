@@ -467,3 +467,11 @@
 .mt-rmi .grow{flex:1}
 .vc-drawer .dr-actions{gap:6px}
 .vc-drawer .dr-actions .btn-sm{padding:0 9px;gap:5px}
+
+/* v119 · expected service day (use of the customer) */
+.fc{border:1px solid color-mix(in srgb,var(--t) 30%,var(--border));border-left:3px solid var(--t);border-radius:12px;background:var(--surface);padding:12px 14px;margin:0 0 12px;display:grid;grid-template-columns:minmax(170px,.9fr) 2fr;gap:8px 16px;align-items:center}
+.fc small{display:block;font-size:10.8px;color:var(--muted)}.fc-m b{display:block;font-size:19px;letter-spacing:-.01em;line-height:1.25}.fc-m em{font-style:normal;font-size:11.5px;color:var(--t)}
+.fc-g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.fc-g b{font-size:13px;font-variant-numeric:tabular-nums}.fc p{grid-column:1/-1;margin:0;font-size:11.8px;color:var(--muted)}
+.fc-ask{margin-top:12px;padding:11px 12px;border:1px solid color-mix(in srgb,#0ea5e9 35%,var(--border));border-radius:11px;background:color-mix(in srgb,#0ea5e9 6%,var(--surface))}.fc-ask>b{display:flex;gap:6px;align-items:center;font-size:12.8px}.fc-ask>b svg{width:14px;height:14px}.fc-ask p{margin:2px 0 8px;font-size:11.8px;color:var(--muted)}
+.fc-no{display:flex;gap:7px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)}#kmFc .fc{margin:12px 0 0}
+@media(max-width:560px){.fc{grid-template-columns:1fr}.fc-g{grid-template-columns:1fr 1fr}}

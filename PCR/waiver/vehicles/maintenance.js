@@ -82,6 +82,44 @@ const M = global.VCMaint = {
     return [n ? (p.ok ? esc(CT.show(n)) : `<span class="ct-wrongtxt mono">${CT.html(n, p)}</span> <span class="chip sm t-rose">${esc(p.why)}</span> <button type="button" class="btn btn-xs" data-mt="num:${v.id}">Correct</button>`) : `<span class="muted">no number</span> <button type="button" class="btn btn-xs" data-mt="num:${v.id}">Add</button>`, h.email ? esc(U.emailTo(h.email)) : ''].filter(Boolean).join(' · ');
   },
   async fixNumber(v) { const h = this.holder(v), n = await global.PCR.Contact.whatsapp({ number: h.mobile || h.mobile_raw, customerId: h.customer_id, name: h.name, email: h.email, where: 'Maintenance' }); if (n) setTimeout(() => this.stale(v.id), 700); },
+  /* v119 · how much this customer drives a day → when the next service is expected.
+     Start = the day and mileage the customer got THIS car (PRS rental / exchange, Caryaati contract, a reading of that day, or
+     entered by hand); km a day = (mileage now − start) ÷ days; expected day = last reading + (next service − mileage) ÷ km a day.
+     The figures come from the database (vc.usage); fc() repeats the sum for a mileage that is being typed. */
+  use(v) { return this.row(v).use || {}; },
+  fc(v, o = {}) {
+    const u = this.use(v), ms = x => { const t = Date.parse(String(x || '').slice(0, 16) + 'Z'); return Number.isFinite(t) ? t : null; }, n = x => (x === '' || x == null || !Number.isFinite(+x) ? null : +x);
+    const skm = o.skm !== undefined ? n(o.skm) : n(u.start_km), sat = ms(o.sat !== undefined ? o.sat : u.start_at), kmN = n(o.km) ?? n(u.km), at = ms(o.km ? o.at : u.at), next = n(v.next_service_km);
+    const f = { start: skm, sat, km: kmN, at, next, car: n(u.car_day), src: u.start_src, state: 'ok' };
+    if (skm != null && sat != null && kmN != null && at != null) { f.days = (at - sat) / 864e5; f.used = kmN - skm; if (f.days >= 1) f.per = f.used / f.days; }
+    f.state = this.holder(v).state === 'none' ? 'none' : skm == null ? 'start' : kmN == null ? 'reading' : f.used < 0 ? 'below' : f.days < 1 ? 'short' : f.per > 1000 ? 'high' : f.per <= 0 ? 'still' : 'ok';
+    const k = kmN ?? n(v.odometer), t = at ?? ms(v.odometer_date && v.odometer_date + 'T12:00'), per = f.state === 'ok' ? f.per : f.car;
+    if (next && k != null) { f.left = next - k; f.by = f.state === 'ok' ? 'customer' : f.car ? 'car' : null; if (f.left <= 0) f.due = null; else if (per > 0 && t != null && f.left / per < 1500) { f.due = new Date(t + Math.ceil(f.left / per) * 864e5); f.iso = f.due.toISOString().slice(0, 10); } }
+    return f;
+  },
+  fcDays(f) { return f.due ? Math.round((f.due - Date.parse(nowAE().slice(0, 10) + 'T00:00Z')) / 864e5) : null; },
+  fcHtml(v, f, edit) {
+    const d = this.fcDays(f), day = x => U.fmtDate(new Date(x).toISOString().slice(0, 10)), h = this.holder(v), late = f.left != null && f.left <= 0;
+    const tone = late ? 'rose' : d == null ? 'slate' : d <= 7 ? 'rose' : d <= 21 ? 'amber' : 'green';
+    const why = { none: 'No customer has this car now.', start: 'The mileage when this customer got the car is not known.', reading: 'No mileage of this customer yet: enter it when he tells you.', short: 'Less than one day with this customer.', still: 'The car has not moved since the start.', below: 'The mileage is lower than at the start of the rental.', high: 'More than 1,000 km a day — check the mileage or the start.' }[f.state];
+    const main = !f.next ? ['Next service', 'Not set', 'Set the schedule to see a date'] : late ? ['Next service', 'Due now', `${U.int(-f.left)} km over ${km(f.next)}`] : f.due ? ['Next service expected', day(f.due), `${d < 0 ? 'the day has passed — ask for the mileage' : d === 0 ? 'today' : `in ${U.plural(d, 'day')}`} · at ${km(f.next)}`] : ['Next service', `at ${km(f.next)}`, f.left != null ? `${U.int(f.left)} km left` : 'no mileage yet'];
+    return `<div class="fc t-${tone}"><div class="fc-m"><small>${main[0]}</small><b>${main[1]}</b><em>${main[2]}</em></div>
+      <div class="fc-g">${[['With the customer since', f.sat != null && f.state !== 'none' ? day(f.sat) : '—'], ['Mileage then', f.start != null ? U.int(f.start) : '—'], ['Driven', f.used != null && f.used >= 0 ? `${U.int(f.used)} km` : '—'], ['Km a day', f.state === 'ok' ? U.int(Math.round(f.per)) : f.car ? `${U.int(Math.round(f.car))} *` : '—']].map(([a, b]) => `<span><small>${a}</small><b>${b}</b></span>`).join('')}</div>
+      <p>${f.state === 'ok' ? `${U.plural(Math.max(1, Math.round(f.days)), 'day')} of use by ${esc(h.name || 'this customer')}${f.days < 4 ? ' — a short time, the date can still move' : ''}. ${f.left > 0 ? `${U.int(f.left)} km left ÷ ${U.int(Math.round(f.per))} km a day.` : ''}` : `${why}${f.due ? ` The date uses the average of the car: ${U.int(Math.round(f.car))} km a day (*).` : ''}`}${edit && f.state !== 'none' && can('vc.maintenance', 'edit') ? ` <button type="button" class="btn btn-xs" data-mt="start:${v.id}">${f.start == null ? 'Enter the start mileage' : 'Change the start'}</button>` : ''}</p></div>`;
+  },
+  /** the mileage and day this customer got the car */
+  startForm(v) {
+    const u = this.use(v), h = this.holder(v), s = { hand: 'Entered by hand', rental: 'From the PRS rental', caryaati: 'From the Caryaati contract', reading: 'From the mileage log' }[u.start_src];
+    Side.open({ ico: 'gauge', title: 'Start of this rental', sub: `<span class="plate"><i>${esc(v.plate_code || '')}</i>${esc(v.plate_no || '')}</span>${esc(h.name || '')}${h.ref ? ' · ' + esc(cno(h.ref)) : ''}`,
+      body: `<div class="panel"><h4>${icon('calendar')}When the customer got this car</h4><div class="form-grid" style="grid-template-columns:1fr 1fr"><label class="field"><span>Day and time *</span><input class="input" type="datetime-local" id="usAt" value="${esc(String(u.start_at || h.since || '').slice(0, 16))}"></label><label class="field"><span>Mileage then (km) *</span><input class="input" type="number" min="0" id="usKm" value="${u.start_km ?? ''}"></label></div>
+        <p class="muted small">${s ? s + '. ' : ''}After an exchange, use the day the customer got this car, not the first day of the contract.</p></div><div id="usFc"></div>`,
+      foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="usGo">${icon('check')}Save</button>`,
+      onOpen: m => {
+        const live = () => { $('#usFc', m).innerHTML = this.fcHtml(v, this.fc(v, { skm: $('#usKm', m).value, sat: $('#usAt', m).value })); }; $('#usKm', m).oninput = live; $('#usAt', m).oninput = live; live();
+        $('#usGo', m).onclick = async () => { const b = $('#usGo', m), k = $('#usKm', m).value, t = $('#usAt', m).value; if (k === '' || !t) return Toast.warn('Enter the day and the mileage'); b.disabled = true;
+          try { await API.call('vc_use_start_set', { p_vehicle: v.id, p_data: { km: k, at: t } }); Side.close(); await this.reload(v.id); this.repaint(); if (Drawer.id === v.id) Drawer.loadEvents(); const f = this.fc(v); Toast.ok('Saved', f.due ? `Next service expected on ${U.fmtDate(f.iso)}` : ''); } catch (e) { b.disabled = false; Toast.err('Not saved', e.message); } };
+      } });
+  },
   /** v118: what is worth knowing about this car now — each line can be acted on. d = profile data (readings) when it is loaded */
   remarkList(v, d) {
     const h = this.holder(v), r = this.row(v), w = this.wo(v), out = [], g = gen(), add = (t, ic, b, s, act) => out.push([t, ic, b, s, act]);
@@ -90,10 +128,10 @@ const M = global.VCMaint = {
     if (v.svc.state === 'setup') add('amber', 'calendar', 'No service schedule', `The car has ${km(v.odometer)} and no service is recorded. Enter the last service or the next one.`, edit ? btn('sched', 'Set schedule') : '');
     const age = v.odometer_date ? -V.daysTo(v.odometer_date) : null;
     if (v.odometer && (age == null || age > 30)) add('amber', 'gauge', age == null ? 'The mileage has no date' : `The mileage is ${age} days old`, h.name ? 'Ask the customer for a photo of the dashboard.' : 'Read it from the car.', h.name && this.canSend(v) ? btn('msg', 'Ask the customer') : edit ? btn('km', 'Enter mileage') : '');
-    // average use: from the first to the last reading of the log
-    const rd = d && (d.readings || []).filter(x => x.applied && x.read_at).sort((a, b) => String(a.read_at).localeCompare(String(b.read_at)));
-    if (rd && rd.length > 1) { const a = rd[0], b = rd[rd.length - 1], days = (new Date(b.read_at) - new Date(a.read_at)) / 864e5, use = days >= 7 ? (b.km - a.km) / days : 0;
-      if (use > 1) { const n = v.svc.left > 0 ? Math.round(v.svc.left / use) : null, dt = n != null && n < 900 ? new Date(Date.now() + n * 864e5) : null; add('sky', 'chart', `About ${U.int(use)} km a day`, dt ? `At this pace the service is due around ${U.fmtDate(U.isoDate(dt))}.` : 'Average of the recorded readings.', ''); } }
+    // v119: the expected service date (this customer's use)
+    const f = this.fc(v), fd = this.fcDays(f);
+    if (f.state === 'start' && v.next_service_km) add('sky', 'gauge', 'Mileage at the start of the rental is missing', `With it PRS works out how much ${esc(h.name || 'the customer')} drives a day and when the service is due.`, edit ? btn('start', 'Enter it') : '');
+    else if (fd != null && fd <= 14 && !Service.isDue(v.svc)) add(fd <= 7 ? 'rose' : 'amber', 'calendar', fd < 0 ? 'The expected service day has passed' : `Service expected on ${U.fmtDate(f.iso)}`, fd < 0 ? `By the usual use the car is at about ${km(this.use(v).now_km)} now. Ask for the mileage.` : `${U.int(f.left)} km left, about ${U.int(Math.round(f.state === "ok" ? f.per : f.car))} km a day.`, this.canSend(v) ? btn('msg', 'Ask the customer') : '');
     if (this.badNum(v)) add('rose', 'whatsapp', 'The WhatsApp number of the customer is wrong', `+${esc(h.mobile || h.mobile_raw)} — ${esc(global.PCR.Contact.phone(h.mobile || h.mobile_raw).why)}`, btn('num', 'Correct'));
     if (r.follow === 'awaiting' && r.msg) { const n = Math.floor((Date.now() - new Date(r.msg.at)) / 864e5); if (n >= 2) add('blue', 'clock', `Waiting ${n} days for the mileage`, 'The customer did not answer the last message.', this.canSend(v) ? btn('msg', 'Send a reminder') : ''); }
     if (Service.isDue(v.svc) && !w) add(v.svc.state === 'soon' ? 'amber' : 'rose', 'wrench', Service.text(v.svc), 'No work order is open for it.', can('vc.workorders', 'add') ? btn('new', 'New work order') : '');
@@ -121,7 +159,7 @@ const M = global.VCMaint = {
     const v = State.byId.get(id);
     if (a === 'num') return this.fixNumber(v); if (a === 'msg') return this.message(v); if (a === 'km') return this.enterKm(v); if (a === 'new') return WO.edit(null, id); if (a === 'wo') return WO.edit(id);
     if (a === 'check') return this.check(v); if (a === 'sent') return this.confirmSent(this.row(v).msg, v); if (a === 'sched') return this.schedule(v); if (a === 'fix') return this.correct(v);
-    if (a === 'done') return this.complete(id); if (a === 'open') return Drawer.open(id, 'service');
+    if (a === 'start') return this.startForm(v); if (a === 'done') return this.complete(id); if (a === 'open') return Drawer.open(id, 'service');
   },
 
   /** the last readings under a small form, so the new one can be compared */
@@ -137,19 +175,30 @@ const M = global.VCMaint = {
       body: `<div class="panel"><h4>${icon('gauge')}Reading</h4><div class="field"><span>Where is it from</span><div class="rr-seg mt-seg" id="kmSrc">${[['customer', 'Customer told us'], ['collection', 'At collection'], ['manual', 'Read by us']].map(([k, l]) => `<button type="button" data-s="${k}" ${k !== 'manual' && !has ? 'disabled title="No customer has this car"' : ''} class="${(src || (has ? 'customer' : 'manual')) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
         <div class="form-grid mt-sm" style="grid-template-columns:1fr 1fr"><label class="field"><span>Current mileage (km) *</span><input class="input" type="number" min="1" id="kmV"></label><label class="field"><span>Date and time</span><input class="input" type="datetime-local" id="kmAt" value="${nowAE()}"></label></div>
         <div id="kmLive" class="mt-live"></div>
+        ${has ? `<div id="kmStart" class="fc-ask" hidden><b>${icon('info')}When ${esc(h.name || 'the customer')} got this car</b><p>Needed once to work out the use per day${h.source === 'prs' ? '' : ' — it is on the contract or the handover photo'}.</p><div class="form-grid" style="grid-template-columns:1fr 1fr"><label class="field"><span>Day and time *</span><input class="input" type="datetime-local" id="kmSAt" value="${esc(String(this.use(v).start_at || h.since || '').slice(0, 16))}"></label><label class="field"><span>Mileage then (km) *</span><input class="input" type="number" min="0" id="kmSKm"></label></div>
+          <label class="fc-no"><input type="checkbox" id="kmSNo">Not known — use the average of the car</label></div>` : ''}<div id="kmFc"></div>
         <label class="field mt-sm"><span>Note</span><input class="input" id="kmNote" placeholder="optional"></label></div>${this.mini(v)}`,
       foot: `<button class="btn" data-close>Cancel</button><button class="btn" id="kmWo" hidden>${icon('wrench')}Save &amp; open a work order</button><button class="btn btn-primary" id="kmGo">${icon('check')}Save</button>`,
       onOpen: m => {
         let s = ($('#kmSrc .on', m) || {}).dataset.s;
         $('#kmSrc', m).onclick = e => { const b = e.target.closest('[data-s]'); if (!b || b.disabled) return; s = b.dataset.s; $$('#kmSrc button', m).forEach(x => x.classList.toggle('on', x === b)); };
         const live = () => { const n = +$('#kmV', m).value, x = Service.calc(n || v.odometer, v.next_service_km, gen().service_alert_km), low = n && v.odometer && n < v.odometer;
+          const ask = $('#kmStart', m), miss = ask && this.use(v).start_km == null; if (ask) ask.hidden = !miss;
+          if ($('#kmFc', m)) $('#kmFc', m).innerHTML = n ? this.fcHtml(v, this.fc(v, { km: n, at: $('#kmAt', m).value, ...(miss && !$('#kmSNo', m).checked ? { skm: $('#kmSKm', m).value, sat: $('#kmSAt', m).value } : {}) }), !miss) : '';
           $('#kmLive', m).innerHTML = `${Service.chip(x, true)}${low ? `<small class="mt-warn">${icon('alert')}Lower than the recorded ${km(v.odometer)}: it is kept in the log, the recorded mileage stays.</small>` : ''}`; $('#kmWo', m).hidden = !(n && Service.isDue(x) && !this.wo(v) && can('vc.workorders', 'add')); };
-        $('#kmV', m).oninput = live; live();
+        $('#kmV', m).oninput = live; ['#kmAt', '#kmSKm', '#kmSAt', '#kmSNo'].forEach(q => { const i = $(q, m); if (i) i.oninput = i.onchange = live; }); live();
         const go = async wo => {
           const n = Math.round(+$('#kmV', m).value); if (!(n > 0)) return Toast.warn('Enter the mileage in km');
           const d = { km: n, at: $('#kmAt', m).value, source: s, note: $('#kmNote', m).value };
+          const ask = $('#kmStart', m);
+          if (ask && !ask.hidden && !$('#kmSNo', m).checked) {   // asked on the spot; one tick when nobody knows it
+            const sk = $('#kmSKm', m).value, sa = $('#kmSAt', m).value;
+            if (sk === '' || !sa) { $('#kmSKm', m).focus(); return Toast.warn('Enter the mileage when the customer got the car', 'Or tick “Not known”.'); }
+            if (+sk > n) { $('#kmSKm', m).focus(); return Toast.warn('The mileage at the start is higher than now'); }
+            d.start = { km: sk, at: sa };
+          }
           const bs = $$('#kmGo,#kmWo', m); bs.forEach(b => { b.disabled = true; });
-          const send = async () => { const r = await API.call('vc_km_record', { p_vehicle: v.id, p_data: d }); Side.close(); this.took(r); Toast.ok(r.applied ? `${v.plate}: ${km(n)}` : 'Kept in the log', r.applied ? Service.text(State.byId.get(v.id).svc) : `The recorded mileage stays ${km(r.current)}.`); if (wo) WO.edit(null, v.id, { wo_type: 'service', odometer: Math.max(n, v.odometer || 0) }); };
+          const send = async () => { const r = await API.call('vc_km_record', { p_vehicle: v.id, p_data: d }); Side.close(); this.took(r); const du = r.use && r.use.due_on, tx = Service.text(State.byId.get(v.id).svc); Toast.ok(r.applied ? `${v.plate}: ${km(n)}` : 'Kept in the log', r.applied ? `${tx}${du && r.use.left > 0 ? ` · next service expected on ${U.fmtDate(du)}${r.use.by === 'customer' ? ` (${U.int(Math.round(r.use.per_day))} km a day)` : ''}` : ''}` : `The recorded mileage stays ${km(r.current)}.`); if (wo) WO.edit(null, v.id, { wo_type: 'service', odometer: Math.max(n, v.odometer || 0) }); };
           try { await send(); } catch (e) {
             bs.forEach(b => { b.disabled = false; });
             if (/CHECK_KM/.test(e.message)) { if (await ask(m, msg(e))) { d.confirm = true; try { await send(); } catch (x) { Toast.err('Not saved', x.message); } } return; }
@@ -385,6 +434,7 @@ const M = global.VCMaint = {
     const wos = (State.wos || []).filter(w => w.vehicle_id === id && w.status === 'completed');
     const hist = wos.map(w => ({ d: w.completed_at || w.completed_on, km: w.completed_km || w.odometer, t: WO_TYPES[w.wo_type] || w.wo_type, by: w.vendor, c: +w.total, no: w.wo_no, id: w.id })).concat(d.history.map(x => ({ d: x.service_date, km: x.km, t: x.service_name, by: x.provider, c: x.cost, imp: true, note: x.note }))).sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')));
     $('#mtProfile').innerHTML = `${this.head(v)}
+      ${this.fcHtml(v, this.fc(v), true)}
       <div class="panel"><h4>${icon('info')}Good to know</h4>${this.remarksHtml(v, d)}</div>
       <div class="panel" id="mtNotes"><h4>${icon('note')}Remarks<span class="spacer"></span><small class="muted">${(d.notes || []).length ? U.plural(d.notes.length, 'remark') : ''}</small></h4>${can('vc.maintenance', 'edit') ? `<div class="mt-nadd"><input class="input" id="mtNote" maxlength="1000" placeholder="Write a remark about this car — seen by everyone, kept with your name"><button type="button" class="btn btn-sm btn-primary" id="mtNoteGo">${icon('plus')}Add</button></div>` : ''}${this.notesHtml(d)}</div>
       <div class="panel"><h4>${icon('wrench')}Service history<span class="spacer"></span><small class="muted">${wos.length ? `cost in PRS ${gen().currency} ${U.money(U.sum(wos, w => +w.total))}` : ''}</small></h4>${hist.length ? `<div class="mt-tbl"><table class="tbl"><thead><tr><th>Date</th><th>Service</th><th class="right">Mileage</th><th>Workshop</th><th class="right">Cost</th></tr></thead><tbody>${hist.map(x => `<tr ${x.id ? `class="click" data-mt="wo:${x.id}"` : ''}><td class="nowrap">${x.d ? U.fmtDate(x.d) : '—'}</td><td>${esc(x.t)}${x.imp ? ' <span class="chip sm t-slate">Imported</span>' : ` <span class="cell-sub mono">${esc(x.no)}</span>`}${x.note ? `<span class="cell-sub mt-warn">${esc(x.note)}</span>` : ''}</td><td class="right">${x.km ? U.int(x.km) : '—'}</td><td>${esc(x.by || '—')}</td><td class="right">${x.imp && x.c == null ? '—' : U.money(x.c)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No service recorded yet.</p>'}</div>

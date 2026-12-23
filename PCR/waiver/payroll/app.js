@@ -68,6 +68,7 @@ const VIEW_META = {
   qr: ['QR Code', 'The office attendance QR code — print it and put it at the entrance'],
   devices: ['Device Requests', 'Phones that scanned the QR code: approve and assign to an employee, or reject'],
   attendance: ['Monthly Attendance', 'Check-in and check-out per employee and day · corrections are kept with their reason'],
+  calendar: ['Year Calendar', 'Public holidays, Eid, National Day and other days off, marked in advance for the whole year'],
   payroll: ['Payroll Management', 'Monthly payroll from the salary structures · edit, finalize, download the SIF Excel'],
   'payroll-history': ['Payroll History', 'Every month\'s payroll, draft and finalized'],
   bills: ['Mobile Bill Management', 'Import the du PDF bill: every page is read, every number matched to an employee'],
@@ -128,7 +129,7 @@ const App = {
     $('#pageTitle').textContent = VIEW_META[v][0]; $('#pageSub').textContent = VIEW_META[v][1];
     Shell.title(VIEW_META[v][0]);
     const el = $('#view-' + sec);
-    const fn = { dashboard: Dash.render, staff: Staff.render, qr: QR.render, devices: Devices.render, attendance: Att.render, payroll: Pay.render, 'payroll-history': Pay.history,
+    const fn = { dashboard: Dash.render, staff: Staff.render, qr: QR.render, devices: Devices.render, attendance: Att.render, calendar: Cal.render, payroll: Pay.render, 'payroll-history': Pay.history,
       bills: Bills.render, bill: Bills.review, 'bill-history': Bills.history, 'bill-payments': BillPay.render, settings: Settings.render }[v];
     Promise.resolve(fn.call(null, el, parts.slice(1))).catch(e => { el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(e.message)}</p></div>`; });
     $('.views').scrollTop = 0; window.scrollTo(0, 0);
@@ -429,6 +430,7 @@ const SUM_CAT = it => {
   if (it.key === 'late') return 'late'; if (it.key === 'early') return 'early';
   if (it.key === 'absent' || it.key === 'unpaid_leave') return 'absence';
   const l = String(it.label || '').toLowerCase();
+  if (/^before joining/.test(l)) return 'absence';   // v119: joined during the month — days not employed yet, taken off the days paid
   if (/fine|traffic|salik|parking|penalt/.test(l)) return 'fines';
   if (/phone|mobile|\bdu\b|sim|bill/.test(l)) return 'phone';
   if (/advance|loan/.test(l)) return 'advance';
@@ -446,12 +448,17 @@ const Sum = {
         <div class="field"><span>Show in the days</span><div class="seg-sm" id="smMode"><button type="button" data-m="marks" class="${Sum.mode === 'marks' ? 'on' : ''}">Marks</button><button type="button" data-m="times" class="${Sum.mode === 'times' ? 'on' : ''}">Check-in times</button></div></div>
         <span class="spacer"></span>
         <div class="btn-group"><button class="btn btn-sm" data-s="copy" title="Copy the selected cells (Ctrl+C) — or the whole sheet when nothing is selected">${icon('copy')}Copy</button>
-          <button class="btn btn-sm" data-s="xlsx">${icon('xls')}Excel</button><button class="btn btn-sm" data-s="pdf">${icon('pdf')}PDF</button><button class="btn btn-sm" data-s="png">${icon('download')}Image</button></div>
+          <button class="btn btn-sm" data-s="png">${icon('download')}Image</button>
+          <div class="ap-menu"><button class="btn btn-sm btn-primary" data-s="menu" aria-haspopup="menu">${icon('download')}Download ▾</button><div class="ap-menu-pop" id="smMenu" role="menu" hidden>
+            <button data-s="xlsx" role="menuitem">${icon('xls')}<span><b>Excel</b><small>The full summary with colours, ready to print</small></span></button>
+            <button data-s="pdf" role="menuitem">${icon('pdf')}<span><b>PDF</b><small>The full summary on one page, full names</small></span></button><hr>
+            <button data-s="oldxlsx" role="menuitem">${icon('xls')}<span><b>Old Format Excel</b><small>The company’s Calculation sheet, with its formulas</small></span></button>
+            <button data-s="oldpdf" role="menuitem">${icon('pdf')}<span><b>Old Format PDF</b><small>The same Calculation sheet as PDF</small></span></button></div></div></div>
       </div>
       <div id="smBody">${Skel ? Skel.panel(6) : ''}</div>`;
     $('#smMonth', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { Sum.month = Att.month = e.target.value; history.replaceState(null, '', '#/attendance/summary/' + Sum.month); Sum.load(); } };
     $('#smMode', el).onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; Sum.mode = b.dataset.m; $$('#smMode button', el).forEach(x => x.classList.toggle('on', x === b)); Sum.draw(); };
-    el.onclick = e => { const b = e.target.closest('[data-s]'); if (b) Sum.action(b.dataset.s, b); };
+    el.onclick = e => { const b = e.target.closest('[data-s]'), pop = $('#smMenu', el); if (b && b.dataset.s === 'menu') { pop.hidden = !pop.hidden; return; } if (pop) pop.hidden = true; if (b) Sum.action(b.dataset.s, b.closest('.ap-menu') ? $('[data-s=menu]', el) : b); };
     await Sum.load();
   },
   async load() {
@@ -476,8 +483,15 @@ const Sum = {
     const today = P.today || todayISO();
     const days = G.days.map(d => {
       const off = !!d.off_kind, label = d.off_kind === 'weekly' ? WD[d.dow] === 'Sun' ? 'Sunday' : `${WD[d.dow]} — weekly off` : d.off_kind ? (d.off_reason || offKind(d.off_kind)) : '';
+      // the same day in plain words, for the old Calculation sheet (leave runs through Sundays there)
+      const plain = people.map(x => {
+        const r = (cell[x.id] || {})[d.date], lv = r && r.leave || (G.leaves || []).find(l => l.staff_id === x.id && l.date_from <= d.date && l.date_to >= d.date);
+        if (x.joining && d.date < x.joining) return { t: '' }; if (r && off && r.in_at) return { t: 'Worked' };
+        if (lv && !(r && r.in_at)) return { t: lv.short || lv.label || 'Leave', leave: lv.kind }; if (x.joining && d.date === x.joining) return { t: 'Joined' };
+        if (off) return { t: d.date > today ? '' : 'Off' }; return { t: r && r.status === 'absent' ? 'Absent' : '' };
+      });
       const cells = people.map(x => {
-        const r = (cell[x.id] || {})[d.date], future = d.date > today;
+        const r = (cell[x.id] || {})[d.date], future = d.date > today, ot = ((x.pay.ot || {}).days || []).find(q => q.date === d.date);
         if (x.joining && d.date < x.joining) return { t: '', cls: 'pre', title: 'Before joining' };
         const joined = x.joining && d.date === x.joining;
         if (!r) return { t: joined ? 'Joined' : future ? '' : off ? 'Off' : '', cls: joined ? 'join' : off ? 'off' : '' };
@@ -491,9 +505,9 @@ const Sum = {
         else if (r.status === 'missing_in') { t = 'No in'; cls = 'warn'; }
         else if (r.in_at) { t = Sum.mode === 'times' ? time : lh || eh ? [lh ? `Late ${lh}h` : '', eh ? `Early ${eh}h` : ''].filter(Boolean).join(' · ') : ''; cls = lh || eh ? 'late' : 'ok'; }
         if (joined && !t) t = 'Joined';
-        return { t, cls, title: `${x.name} · ${dmy(d.date)}${r.in_at ? ` · in ${time}` : ''}${r.out_at ? ` · out ${hhmm(String(r.out_at).replace(' ', 'T'))}` : ''}${lh ? ` · late ${lh} h` : ''}${eh ? ` · early ${eh} h` : ''}${r.leave ? ` · ${r.leave.label}${r.leave.paid === false ? ' (unpaid)' : ''}` : ''}` };
+        return { t, cls, title: `${x.name} · ${dmy(d.date)}${r.in_at ? ` · in ${time}` : ''}${r.out_at ? ` · out ${hhmm(String(r.out_at).replace(' ', 'T'))}` : ''}${lh ? ` · late ${lh} h` : ''}${eh ? ` · early ${eh} h` : ''}${ot ? ` · ${ot.hours} h paid as overtime: AED ${Number(ot.amount).toFixed(2)}` : off && r.in_at ? ' · not paid as overtime yet (check-out missing or to approve)' : ''}${r.leave ? ` · ${r.leave.label}${r.leave.paid === false ? ' (unpaid)' : ''}` : ''}` };
       });
-      return { date: d.date, off, label, cells };
+      return { date: d.date, off, hol: off && d.off_kind !== 'weekly', label, cells, plain };
     });
     // money per employee from the payroll line (or the estimate with the same rules)
     const amt = (x, cat) => (x.pay.items || []).filter(i => SUM_CAT(i) === cat && !i.waived).reduce((t, i) => t + Number(i.amount || 0), 0);
@@ -510,15 +524,17 @@ const Sum = {
       R('Leave (paid / unpaid)', x => `${x.sum.paid_leave || 0} / ${x.sum.unpaid_leave || 0}`, { always: true }),
       R('Late (hours)', x => Number(x.sum.late_hours || 0), { always: true, fmt: n0, sum: true, cls: v => v ? 'neg' : '' }),
       R('Early out (hours)', x => Number(x.sum.early_hours || 0), { always: true, fmt: n0, sum: true, cls: v => v ? 'neg' : '' }),
-      R('Worked on a day off', x => days.reduce((t, d, i) => t + (d.cells[people.indexOf(x)].cls === 'worked' ? 1 : 0), 0), { always: true, fmt: n0, sum: true })
+      R('Worked on a day off', x => days.reduce((t, d, i) => t + (d.cells[people.indexOf(x)].cls === 'worked' ? 1 : 0), 0), { always: true, fmt: n0, sum: true }),
+      R('Overtime (hours)', x => x.pay.ot_pay && r2(x.pay.hourly) ? r2(Number((x.pay.ot || {}).edited ? x.pay.ot_pay / x.pay.hourly : (x.pay.ot || {}).hours || 0)) : 0, { always: true, fmt: n0, sum: true })
     ];
     const payRows = [
       R('Salary', x => Number(x.pay.total || 0), { fmt: money0, sum: true, rowCls: 'strong', blank: 'no salary' }),
       R('Rate / day', x => r2(x.pay.daily), { fmt: m2 }),
       R('Rate / hour', x => r2(x.pay.hourly), { fmt: m2 }),
       R('Days in month', x => Number(x.pay.days || 0), { fmt: n0 }),
-      R('Days paid', x => Number(x.pay.days || 0) - qty(x, 'absent') - qty(x, 'unpaid_leave'), { fmt: n0, rowCls: 'hl' }),
+      R('Days paid', x => Number(x.pay.days || 0) - qty(x, 'absent') - qty(x, 'unpaid_leave') - (x.pay.items || []).reduce((s, i) => s + (/^before joining: (\d+)/i.test(i.label || '') ? +RegExp.$1 : 0), 0), { fmt: n0, rowCls: 'hl' }),
       R('Amount', x => r2(Number(x.pay.total || 0) - amt(x, 'absence')), { fmt: money0, sum: true }),
+      R('Overtime (days off)', x => Number(x.pay.ot_pay || 0), { fmt: money0, sum: true, rowCls: 'ot' }),
       R('Late', x => amt(x, 'late'), { fmt: money0, sum: true, cls: v => v ? 'neg' : '' }),
       R('Early out', x => amt(x, 'early'), { fmt: money0, sum: true, cls: v => v ? 'neg' : '' }),
       R('Fines', x => amt(x, 'fines'), { fmt: money0, sum: true, cls: v => v ? 'neg' : '' }),
@@ -528,8 +544,11 @@ const Sum = {
       R('Total', x => Number(x.pay.net || 0), { fmt: money0, sum: true, rowCls: 'total' }),
       R('du bill (info)', x => bills[x.id] ? bills[x.id].total : null, { always: true, fmt: money0, sum: true, rowCls: 'info', blank: '', cls: (v, x) => bills[x.id] && bills[x.id].total - bills[x.id].paid > 0.005 ? 'open' : 'paidb' })
     ];
-    // the deductions above the salary cap (the payroll never deducts more than the salary)
-    Sum.S = { people, days, attRows, payRows, m2, bills, source: P.payroll ? `Payroll ${P.payroll.status}` : 'Estimate — payroll not prepared yet' };
+    // figures for the old Calculation sheet: hours and days follow the amounts, so a change made by hand is carried too
+    people.forEach(x => { const ok = has(x), h = Number(x.pay.hourly) || 0, dd = Number(x.pay.daily) || 0, q = v => Math.round(v * 100) / 100;
+      x.fig = { sal: ok ? Number(x.pay.total || 0) : 0, days: ok ? q(P.days - (dd ? amt(x, 'absence') / dd : 0)) : 0, lateH: h ? q((amt(x, 'late') + amt(x, 'early')) / h) : 0, ot: Number(x.pay.ot_pay || 0), otH: h ? q(Number(x.pay.ot_pay || 0) / h) : 0,
+        fines: amt(x, 'fines'), other: amt(x, 'other'), phone: amt(x, 'phone'), adv: amt(x, 'advance'), net: ok ? Number(x.pay.net || 0) : 0 }; });
+    Sum.S = { people, days, attRows, payRows, m2, bills, dim: P.days, printed: dmy(todayISO()), source: P.payroll ? `Payroll ${P.payroll.status}` : 'Estimate — payroll not prepared yet' };
   },
   draw() {
     const box = $('#smBody', Sum.el); if (!box || !Sum.G) return;
@@ -539,22 +558,28 @@ const Sum = {
     const sumOf = row => row.sum ? row.cells.reduce((t, c) => t + (c.v || 0), 0) : null;
     let r = 0;
     const tr = (cells, o = {}) => { const ri = r++; return `<tr class="${o.cls || ''}">${cells.map((c, ci) => `<td data-r="${ri}" data-c="${ci}" class="${c.cls || ''}"${c.v != null ? ` data-v="${c.v}"` : ''}${c.title ? ` title="${esc(c.title)}"` : ''}>${esc(c.t)}</td>`).join('')}</tr>`; };
-    const head = [{ t: 'Date', cls: 'hd' }, ...people.map(x => ({ t: x.short, cls: 'hd', title: x.name })), { t: '', cls: 'hd' }];
-    box.innerHTML = `<div class="card ap-mt ap-sumcard">
+    const head = [{ t: 'Date', cls: 'hd' }, ...people.map(x => ({ t: x.name, cls: 'hd nm', title: x.name })), { t: '', cls: 'hd' }];
+    // joined during this month: the payroll starts from the full month; the days before joining are taken off when the user says so
+    const joined = people.map(x => ({ x, n: x.joining && x.joining.slice(0, 7) === Sum.month ? +x.joining.slice(8) - 1 : 0 })).filter(j => j.n > 0 && j.x.pay.source === 'payroll' && !(j.x.pay.items || []).some(i => /^before joining/i.test(i.label || '')));
+    // days off worked that cannot be paid yet
+    const open = people.flatMap(x => ((x.pay.ot || {}).open || []).map(o => ({ x, o })));
+    box.innerHTML = `${P.stale ? `<div class="notice amber ap-mt">${icon('alert')}<span><b>The payroll draft is older than the attendance.</b> ${P.stale} employee${P.stale === 1 ? '' : 's'}: overtime or deductions are different now. Work it out again to use the latest attendance — changes made by hand are kept.</span><button class="btn btn-sm btn-primary" data-s="recalc">${icon('refresh')}Work out again</button></div>` : ''}
+      ${P.payroll && P.payroll.status === 'draft' ? joined.map(({ x, n }) => `<div class="notice amber ap-mt">${icon('user')}<span><b>${esc(x.name)} joined on ${dmy(x.joining)}</b>, but the payroll has the full month. ${U.plural(n, 'day')} before joining = AED ${money(n * Number(x.pay.daily || 0))}.</span><button class="btn btn-sm" data-s="joined" data-line="${x.pay.line_id}" data-id="${x.id}" data-n="${n}">Pay from the joining date</button></div>`).join('') : ''}
+      ${open.length ? `<div class="notice ap-mt">${icon('clock')}<span><b>Worked on a day off, not paid yet:</b> ${open.map(({ x, o }) => `<a href="#/attendance/p/${x.id}/${Sum.month}">${esc(x.name)} ${dmy(o.date).slice(0, 5)}</a> (${esc(o.why)})`).join(', ')}. Enter or approve the check-out and the hours are added.</span></div>` : ''}<div class="card ap-mt ap-sumcard">
         <div class="card-head"><h3>${icon('grid')}Summary · ${monLabel(Sum.month)}</h3><span class="spacer"></span>
           ${chip(Sum.S.source, P.payroll ? (P.payroll.status === 'finalized' ? 't-green' : 't-sky') : 't-amber')}
           ${P.payroll ? `<a class="btn btn-xs btn-ghost" href="#/payroll">Open payroll</a>` : `<a class="btn btn-xs btn-ghost" href="#/payroll">Prepare payroll</a>`}</div>
         <div class="ap-sumwrap" id="smWrap" tabindex="0"><table class="ap-sum" id="smTable">
           <thead>${tr(head, { cls: 'hdr' })}</thead>
           <tbody>
-          ${days.map(d => tr([{ t: `${d.date.slice(8)}-${MONTHS[+d.date.slice(5, 7) - 1].slice(0, 3)}`, cls: 'dt' }, ...d.cells, { t: d.label, cls: 'lab' }], { cls: d.off ? 'offrow' : '' })).join('')}
+          ${days.map(d => tr([{ t: `${d.date.slice(8)}-${MONTHS[+d.date.slice(5, 7) - 1].slice(0, 3)}`, cls: 'dt' }, ...d.cells, { t: d.label, cls: 'lab' }], { cls: d.off ? 'offrow' + (d.hol ? ' hol' : '') : '' })).join('')}
           ${tr([{ t: 'Attendance', cls: 'sec' }, ...people.map(() => ({ t: '', cls: 'sec' })), { t: 'Month', cls: 'sec' }], { cls: 'secrow' })}
           ${attRows.map(row => tr([{ t: row.label, cls: 'rl' }, ...row.cells, row.sum ? { t: String(sumOf(row)), v: sumOf(row), cls: 'tot' } : { t: '', cls: 'tot' }], { cls: row.cls })).join('')}
           ${tr([{ t: 'Pay', cls: 'sec' }, ...people.map(() => ({ t: '', cls: 'sec' })), { t: 'Total', cls: 'sec' }], { cls: 'secrow' })}
           ${payRows.map(row => tr([{ t: row.label, cls: 'rl' }, ...row.cells, row.sum ? { t: m2(sumOf(row)), v: r2(sumOf(row)), cls: 'tot' } : { t: '', cls: 'tot' }], { cls: row.cls })).join('')}
           </tbody></table></div>
         <div class="ap-sumfoot"><span id="smSel" class="ap-selsum" hidden></span><span class="spacer"></span>
-          <span class="small muted">${est ? `${est} employee${est === 1 ? '' : 's'}: <b>estimate</b> with the payroll rules (per day = salary ÷ ${P.days} days, per hour = per day ÷ 10) — counted to ${dmy(Sum.P.staff.find(x => x.counted_to) ? String(Sum.P.staff.find(x => x.counted_to).counted_to) : P.today)}. ` : ''}${nos.length ? `No salary: ${nos.map(x => esc(x.name)).join(', ')}. ` : ''}Fines, phone bills and advances come from the deductions added on the payroll line. Drag over cells to select · Ctrl+C copies.</span></div>
+          <span class="small muted">${est ? `${est} employee${est === 1 ? '' : 's'}: <b>estimate</b> with the payroll rules (per day = salary ÷ ${P.days} days, per hour = per day ÷ 10) — counted to ${dmy(Sum.P.staff.find(x => x.counted_to) ? String(Sum.P.staff.find(x => x.counted_to).counted_to) : P.today)}. ` : ''}${nos.length ? `No salary: ${nos.map(x => esc(x.name)).join(', ')}. ` : ''}Overtime = hours worked on a Sunday or public holiday × rate per hour. Fines, phone bills and advances come from the deductions added on the payroll line. Drag over cells to select · Ctrl+C copies.</span></div>
       </div>`;
     Sum.bindSel();
   },
@@ -598,17 +623,24 @@ const Sum = {
     if (!Sum.S) return;
     const name = `Attendance_Summary_${Sum.month}`;
     if (k === 'copy') return Sum.copy();
-    if (k === 'xlsx') {
-      busy(btn, true, 'Excel…');
+    if (k === 'joined') { const x = Sum.S.people.find(q => String(q.id) === btn.dataset.id), n = +btn.dataset.n, amount = r2(n * Number(x.pay.daily || 0)); busy(btn, true, 'Saving…');
+      try { await API.call('ap_payroll_deductions_save', { p_line: +btn.dataset.line, p_items: [...(x.pay.items || []), { key: 'manual', label: `Before joining: ${U.plural(n, 'day')}`, amount, note: `Joined ${dmy(x.joining)}` }], p_note: '' }); Toast.ok('Paid from the joining date', `AED ${money(amount)} less`); await Sum.load(); } catch (e) { busy(btn, false); Toast.err('Not saved', e.message); } return; }
+    if (k === 'recalc') { busy(btn, true, 'Working out…'); try { const r = await API.call('ap_payroll_deductions_recalc', { p_run: Sum.P.payroll.id }); Toast.ok('Payroll worked out again', `Net AED ${money(r.line_total)}`); await Sum.load(); } catch (e) { busy(btn, false); Toast.err('Not done', e.message); } return; }
+    if (['xlsx', 'pdf', 'oldxlsx', 'oldpdf'].includes(k)) {   // v119: payroll/sheets.js — one sheet model for Excel and PDF
+      busy(btn, true, 'Preparing…');
       try {
-        const XLSX = window.XLSX || await import(new URL('../collection-center/js/vendor/sheetjs/xlsx.js', document.baseURI).href);   // the copy kept with PRS (no CDN)
-        const m = Sum.matrix(false).map(r => r.map(v => v !== '' && !isNaN(v) && /^-?\d+(\.\d+)?$/.test(String(v)) ? Number(v) : v));
-        const ws = XLSX.utils.aoa_to_sheet([[`Attendance & salary summary — ${monLabel(Sum.month)}`], [Sum.S.source], [], ...m]);
-        ws['!cols'] = [{ wch: 18 }, ...Sum.S.people.map(() => ({ wch: 12 })), { wch: 16 }];
-        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Summary'); XLSX.writeFile(wb, name + '.xlsx');
-      } catch (e) { Toast.err('Excel not made', e.message); } finally { busy(btn, false); }
+        if (!window.PCRSheets) await Libs.script(new URL('sheets.js?v=119', document.baseURI).href);
+        const old = k.startsWith('old'), X = window.PCRSheets, m = old ? X.oldModel(Sum.S, Sum.month) : X.newModel(Sum.S, Sum.month), file = old ? `Calculation_${Sum.month}` : name;
+        if (k.endsWith('xlsx')) download(X.xlsx(m), file + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        else {
+          if (!(window.jspdf && window.jspdf.jsPDF)) await Libs.script(new URL('../collection-center/js/vendor/jspdf/jspdf.umd.min.js', document.baseURI).href);
+          if (!window.PCRSheetFonts) await Libs.script(new URL('sheet-fonts.js?v=119', document.baseURI).href).catch(() => {});
+          X.pdf(m, window.jspdf.jsPDF).save(file + '.pdf');
+        }
+        Toast.ok('Downloaded', file + (k.endsWith('xlsx') ? '.xlsx' : '.pdf'));
+      } catch (e) { Toast.err('The file was not made', e.message); } finally { busy(btn, false); btn.innerHTML = `${icon('download')}Download ▾`; }
+      return;
     }
-    if (k === 'pdf') { busy(btn, true, 'PDF…'); try { await Sum.pdf(name); } catch (e) { Toast.err('PDF not made', e.message); } finally { busy(btn, false); } }
     if (k === 'png') { busy(btn, true, 'Image…'); try { await Sum.png(name); } catch (e) { Toast.err('Image not made', e.message); } finally { busy(btn, false); } }
   },
   // colours shared by PDF and image (light, print friendly)
@@ -624,21 +656,6 @@ const Sum = {
     if (td.classList.contains('neg')) return [255, 255, 255, 185, 28, 28];
     if (tr.classList.contains('info')) return [248, 250, 252, 100, 116, 139];
     return [255, 255, 255, 15, 23, 42];
-  },
-  async pdf(name) {
-    if (!(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API.autoTable)) {
-      await Libs.script(new URL('../collection-center/js/vendor/jspdf/jspdf.umd.min.js', document.baseURI).href);
-      await Libs.script(new URL('../collection-center/js/vendor/jspdf/jspdf.plugin.autotable.min.js', document.baseURI).href);
-    }
-    const n = Sum.S.people.length, doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'pt', format: n > 14 ? 'a3' : 'a4' });
-    const W = doc.internal.pageSize.getWidth();
-    doc.setFontSize(13); doc.setFont('helvetica', 'bold'); doc.text(`Attendance & salary summary — ${monLabel(Sum.month)}`, 24, 26);
-    doc.setFontSize(8); doc.setFont('helvetica', 'normal'); doc.setTextColor(100); doc.text(`Premium Car Rentals · ${Sum.S.source} · printed ${dmy(todayISO())}`, 24, 38); doc.setTextColor(0);
-    const trs = $$('#smTable tr'), body = trs.map(tr => $$('td', tr).map(td => { const f = Sum.fill(td, tr); return { content: td.textContent, styles: { fillColor: f.slice(0, 3), textColor: f.slice(3), fontStyle: tr.classList.contains('total') || tr.classList.contains('hdr') || tr.classList.contains('strong') || td.classList.contains('rl') && tr.classList.contains('hl') ? 'bold' : 'normal', halign: td.classList.contains('rl') || td.classList.contains('dt') || td.classList.contains('lab') || td.classList.contains('sec') ? 'left' : 'center' } }; }));
-    doc.autoTable({ body, startY: 46, theme: 'grid', margin: { left: 18, right: 18 },
-      styles: { fontSize: n > 14 ? 6.2 : n > 10 ? 6.6 : 7.2, cellPadding: 1.8, lineColor: [148, 163, 184], lineWidth: .4, overflow: 'linebreak', valign: 'middle' },
-      columnStyles: { 0: { cellWidth: 70 }, [n + 1]: { cellWidth: 64 } }, tableWidth: W - 36 });
-    doc.save(name + '.pdf');
   },
   async png(name) {
     const trs = $$('#smTable tr'); const rows = trs.map(tr => $$('td', tr).map(td => ({ t: td.textContent, f: Sum.fill(td, tr), bold: tr.classList.contains('total') || tr.classList.contains('hdr') || tr.classList.contains('strong'), left: td.classList.contains('rl') || td.classList.contains('dt') || td.classList.contains('lab') || td.classList.contains('sec') })));
@@ -668,7 +685,7 @@ const Att = {
   lateH(t) { const c = Att.cfg(), m = minOf(t), a = minOf(c.la); return m != null && m > a ? Math.ceil((m - a) / c.step) : 0; },
   earlyH(t) { const c = Att.cfg(), m = minOf(t), b = minOf(c.eb); return m != null && m < b ? Math.ceil((b - m) / c.step) : 0; },
   tabs(cur) {
-    return `<div class="tabs ap-atttabs" role="tablist"><a class="tab ${cur === 'sheet' ? 'active' : ''}" href="#/attendance" role="tab">${icon('calendar')}Sheet</a><a class="tab ${cur === 'summary' ? 'active' : ''}" href="#/attendance/summary/${Att.month || monthISO()}" role="tab">${icon('grid')}Summary</a></div>`;
+    return `<div class="tabs ap-atttabs" role="tablist"><a class="tab ${cur === 'sheet' ? 'active' : ''}" href="#/attendance" role="tab">${icon('calendar')}Sheet</a><a class="tab ${cur === 'summary' ? 'active' : ''}" href="#/attendance/summary/${Att.month || monthISO()}" role="tab">${icon('grid')}Summary</a><a class="tab ${cur === 'calendar' ? 'active' : ''}" href="#/calendar/${(Att.month || monthISO()).slice(0, 4)}" role="tab">${icon('calendar')}Year calendar</a></div>`;
   },
   async render(el, parts) {
     if (parts && parts[0] === 'summary') return Sum.render(el, parts);
@@ -717,10 +734,10 @@ const Att = {
           <td>${l.cert_status === 'none' ? '<span class="muted">—</span>' : l.cert_status === 'pending' ? chip('to be submitted', 't-amber') : chip(l.cert_status === 'verified' ? 'checked' : 'submitted', 't-green')}${l.files.length ? ` <small class="muted">${icon('doc')}${l.files.length}</small>` : ''}</td>
           <td class="small">${esc(l.reason || '')}</td><td class="small muted">${esc(l.created_by || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No leave this month. Click an “Absent” day (or any day) of an employee and choose “Leave / absence”.</p>'}</div></div>
       <div class="ap-grid2 ap-mt">
-        <div class="card"><div class="card-head"><h3>${icon('calendar')}Days off · ${monLabel(Att.month)}</h3><span class="spacer"></span><small class="muted">${offN} paid days off</small></div><div class="card-body">
+        <div class="card"><div class="card-head"><h3>${icon('calendar')}Days off · ${monLabel(Att.month)}</h3><span class="spacer"></span><small class="muted">${offN} paid days off</small> <a class="btn btn-xs" href="#/calendar/${Att.month.slice(0, 4)}">${icon('calendar')}Year calendar</a></div><div class="card-body">
           <table class="ap-mini"><tbody>${G.days.filter(d => d.off_kind).map(d => `<tr class="click" data-day="${d.date}"><td class="mono">${dmy(d.date)}</td><td>${WD[d.dow]}</td><td>${chip(offKind(d.off_kind), d.off_kind === 'weekly' ? 't-slate plain' : 't-violet plain')}</td><td>${esc(d.off_reason || '')}</td></tr>`).join('') || '<tr><td class="muted">None.</td></tr>'}</tbody></table>
           ${G.holidays.filter(h => !h.active).length ? `<p class="small muted ap-mt">Removed: ${G.holidays.filter(h => !h.active).map(h => `${dmy(h.work_date)} (${esc(h.reason)})`).join(', ')}</p>` : ''}
-          <p class="small muted ap-mt">Click a date in the sheet to mark a public holiday, Eid or another day off.</p></div></div>
+          <p class="small muted ap-mt">Click a date in the sheet to mark a public holiday, or plan the whole year in the <a href="#/calendar/${Att.month.slice(0, 4)}">Year calendar</a>.</p></div></div>
         <div class="card"><div class="card-head"><h3>${icon('edit')}Changes made by hand</h3><span class="spacer"></span><small class="muted">${G.corrections.length}</small></div><div class="card-body">${G.corrections.length ? `<table class="ap-mini"><thead><tr><th>Day</th><th>Employee</th><th>Was</th><th>Now</th><th>Reason</th><th>By</th></tr></thead><tbody>${G.corrections.slice(0, 60).map(x => `<tr><td class="mono">${dmy(x.work_date)}</td><td>${esc((S.staff.find(s => s.id === x.staff_id) || {}).name || '')}</td><td class="mono small">${hhmm(x.old_in_l) || '—'}–${hhmm(x.old_out_l) || '—'}</td><td class="mono small">${hhmm(x.new_in_l) || '—'}–${hhmm(x.new_out_l) || '—'}</td><td class="small">${esc(x.reason)}</td><td class="small">${esc(x.by_user || '')}<br>${when(x.at_l)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No changes this month.</p>'}</div></div></div>
       <details class="card ap-mt ap-det"><summary>${icon('alert')}Refused check-ins / check-outs (${G.refused.length}) — outside the office, poor GPS, duplicates…</summary><div class="card-body">${G.refused.length ? `<table class="ap-mini"><thead><tr><th>When</th><th>Employee</th><th></th><th>Reason</th></tr></thead><tbody>${G.refused.slice(0, 120).map(a => `<tr><td class="small">${when(a.at)}</td><td>${esc(a.name || 'unknown device')}</td><td>${esc(a.kind || '')}</td><td class="small">${esc(a.reason)}${a.accuracy_m ? ` · ±${Math.round(a.accuracy_m)} m` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">None this month.</p>'}</div></details>`;
     if (hol.length === 0) { /* nothing */ }
@@ -765,7 +782,7 @@ const Att = {
       <tr>${st.map(() => '<th class="ap-io">In</th><th class="ap-io">Out</th>').join('')}</tr></thead><tbody>`;
     G.days.forEach(d => {
       const off = !!d.off_kind, today = d.date === G.today;
-      h += `<tr class="${off ? 'off' : ''} ${today ? 'today' : ''} ${d.dow === 7 ? 'sun' : ''}"><th class="ap-dc" data-day="${d.date}" title="${off ? esc(d.off_reason) + ' — click to change' : 'Click to mark as day off'}"><b>${d.date.slice(8)}</b> ${WD[d.dow]}${off ? `<small>${esc(d.off_kind === 'weekly' ? 'Paid off' : d.off_reason)}</small>` : ''}</th>`;
+      h += `<tr class="${off ? 'off' : ''} ${off && d.off_kind !== 'weekly' ? 'hol' : ''} ${today ? 'today' : ''} ${d.dow === 7 ? 'sun' : ''}"><th class="ap-dc" data-day="${d.date}" title="${off ? esc(d.off_reason) + ' — click to change' : 'Click to mark as day off'}"><b>${d.date.slice(8)}</b> ${WD[d.dow]}${off ? `<small>${esc(d.off_kind === 'weekly' ? 'Paid off' : d.off_reason)}</small>` : ''}</th>`;
       st.forEach(s => {
         const p = Att.pair((G.cell[s.id] || {})[d.date], d, G, s.id), k = `data-cell="${s.id}|${d.date}"`;
         h += p.one ? `<td colspan="2" class="ap-c ${p.cls}" ${k} title="${esc(p.title)}">${p.html}</td>`
@@ -792,7 +809,7 @@ const Att = {
         ${kpi('t-indigo', 'history', 'Hours worked', Number(m.hours || 0).toFixed(1), 'from check-in to check-out')}</div>
       <div class="card ap-mt"><div class="ap-sheetwrap"><table class="ap-sheet ap-psheet"><thead><tr><th class="ap-dh">Date</th><th>Check in</th><th>Check out</th><th>Hours</th><th>Late</th><th>Early out</th><th>Status</th><th>Remarks</th></tr></thead><tbody>
         ${rows.map(({ d, r }) => { const p = pairOf(r, d), k = `data-cell="${s.id}|${d.date}"`, off = !!d.off_kind;
-          return `<tr class="${off ? 'off' : ''} ${d.date === G.today ? 'today' : ''}"><th class="ap-dc" data-day="${d.date}"><b>${d.date.slice(8)}</b> ${WD[d.dow]}</th>
+          return `<tr class="${off ? 'off' : ''} ${off && d.off_kind !== 'weekly' ? 'hol' : ''} ${d.date === G.today ? 'today' : ''}"><th class="ap-dc" data-day="${d.date}"><b>${d.date.slice(8)}</b> ${WD[d.dow]}</th>
             ${p.one ? `<td colspan="2" class="ap-c ${p.cls}" ${k}>${p.html}</td>` : `<td class="ap-c ${p.a.cls}" ${k}>${p.a.html}</td><td class="ap-c ${p.b.cls}" ${k}>${p.b.html}</td>`}
             <td class="ap-c r" ${k}>${r && r.hours != null ? Number(r.hours).toFixed(2) : ''}</td><td class="ap-c r ${r && r.late_h ? 'late' : ''}" ${k}>${r && r.late_h ? r.late_h + ' h' : ''}</td><td class="ap-c r ${r && r.early_h ? 'early' : ''}" ${k}>${r && r.early_h ? r.early_h + ' h' : ''}</td>
             <td class="ap-c txt" ${k}>${r ? chip((ST_LABEL[r.status] || [r.status])[0], (ST_LABEL[r.status] || [0, 't-slate'])[1]) : ''}</td>
@@ -1094,7 +1111,7 @@ const Pay = {
     const run = Pay.run = await API.call('ap_payroll_get', { p_month: `${Pay.month}-01` });
     const draft = !run || run.status === 'draft', box = $('#pyBody', el);
     $('#pyActs', el).innerHTML = `${draft ? `<button class="btn btn-sm" data-p="prep">${icon('users')}${run ? 'Add / refresh employees' : 'Prepare payroll'}</button>` : ''}
-      ${run && draft && run.count ? `<button class="btn btn-sm" data-p="recalc" title="Work out the late / early / absent / unpaid-leave deductions again from the attendance">${icon('refresh')}Recalculate deductions</button>` : ''}
+      ${run && draft && run.count ? `<button class="btn btn-sm" data-p="recalc" title="Work out the pay for days off and the late / early / absent / unpaid-leave deductions again from the attendance">${icon('refresh')}Recalculate overtime &amp; deductions</button>` : ''}
       ${run && run.count ? `<button class="btn btn-sm" data-p="dedrep">${icon('doc')}Deduction details</button>` : ''}
       ${run && run.count ? `<button class="btn btn-sm btn-primary" data-p="review">${icon('xls')}Bank report (SIF)</button>` : ''}
       ${run && draft && run.count ? `<button class="btn btn-sm" data-p="final">${icon('lock')}Finalize</button>` : ''}
@@ -1105,10 +1122,10 @@ const Pay = {
       box.innerHTML = `<div class="kpis ap-kpis ap-mt">
           ${kpi(run.status === 'finalized' ? 't-green' : 't-amber', run.status === 'finalized' ? 'lock' : 'edit', 'Status', run.status === 'finalized' ? 'Finalized' : 'Draft', run.status === 'finalized' ? `${when(run.finalized_at)} · ${esc(run.finalized_by || '')}` : 'editable')}
           ${kpi('t-indigo', 'users', 'Employees', U.int(lines.length), monLabel(Pay.month))}
-          ${kpi('t-teal', 'wallet', 'Net salary (to the bank)', `<small>AED</small>${money(run.line_total)}`, `gross ${money(run.gross_total ?? run.line_total)} · deductions ${money(run.ded_total || 0)}`)}
+          ${kpi('t-teal', 'wallet', 'Net salary (to the bank)', `<small>AED</small>${money(run.line_total)}`, `gross ${money(run.gross_total ?? run.line_total)}${Number(run.ot_total) ? ` (overtime ${money(run.ot_total)})` : ''} · deductions ${money(run.ded_total || 0)}`)}
           ${kpi('t-rose', 'clock', 'Deductions', `<small>AED</small>${money(run.ded_total || 0)}`, `${lines.filter(l => Number(l.deduction) > 0).length} employee(s) · late / early / absent / unpaid leave`)}
           ${kpi('t-sky', 'download', 'SIF downloads', U.int(run.export_count || 0), run.exported_at ? when(run.exported_at) : 'not downloaded yet')}</div>
-        ${run.status === 'finalized' ? `<div class="notice ap-mb">${icon('lock')}<span>Finalized — these values are frozen (salary changes made later do not touch them). The SIF can be downloaded again at any time.</span></div>` : `<div class="notice amber ap-mb">${icon('info')}<span>Draft: deductions are worked out from the attendance — late check-in / early check-out per hour (total salary ÷ days ÷ 10), absent and unpaid-leave days per day (total salary ÷ days). Click a line to see or change its deductions. Overtime is not calculated — enter agreed amounts on the line. Finalize when it is right.</span></div>
+        ${run.status === 'finalized' ? `<div class="notice ap-mb">${icon('lock')}<span>Finalized — these values are frozen (salary changes made later do not touch them). The SIF can be downloaded again at any time.</span></div>` : `<div class="notice amber ap-mb">${icon('info')}<span>Draft: deductions are worked out from the attendance — late check-in / early check-out per hour (total salary ÷ days ÷ 10), absent and unpaid-leave days per day (total salary ÷ days). Click a line to see or change its deductions. Hours worked on a Sunday or public holiday are added as overtime (hours × rate per hour); other agreed overtime is entered on the line. Finalize when it is right.</span></div>
         ${lines.some(l => (l.ded_meta || {}).pending_out) ? `<div class="notice amber ap-mb">${icon('alert')}<span>Some check-outs outside the office are still waiting for approval — the deductions use the recorded times. Approve or reject them in Attendance, then press “Recalculate deductions”.</span></div>` : ''}
         ${draft && lines.some(l => l.ded_meta && l.ded_meta.counted_to && l.ded_meta.counted_to < l.pay_end) ? `<div class="notice ap-mb">${icon('info')}<span>The attendance was counted up to ${dmy(lines.find(l => l.ded_meta && l.ded_meta.counted_to).ded_meta.counted_to)}. Press “Recalculate deductions” after the month ends so the last days are included.</span></div>` : ''}
         ${draft && lines.some(l => !l.ded_meta || !l.ded_meta.calc_at) ? `<div class="notice ap-mb">${icon('info')}<span>${lines.filter(l => !l.ded_meta || !l.ded_meta.calc_at).length} line(s) were prepared before automatic deductions — press “Recalculate deductions” to work them out.</span></div>` : ''}`}
@@ -1120,7 +1137,7 @@ const Pay = {
           { key: 'account', label: 'Account', html: l => `<span class="mono small">${esc(maskAcc(l.account))}</span><span class="cell-sub mono">${esc(l.routing_code)}</span>${l.account && /^[A-Z]/.test(l.account) && !l.iban_ok ? '<span class="cell-sub ap-bad">IBAN not valid</span>' : ''}` },
           { key: 'days', label: 'Days', align: 'right', get: l => l.days_in_period, html: l => `${l.days_in_period}${l.days_on_leave ? `<span class="cell-sub">${l.days_on_leave} leave</span>` : ''}` },
           { key: 'att', label: 'Attendance', get: l => (l.attendance || {}).present, html: l => { const a = l.attendance || {}; return `<span class="small">${a.present || 0} present${a.out_pending ? ` · <b class="ap-warn" title="Check-outs outside the office waiting for approval in Attendance">⚠ ${a.out_pending} check-out${a.out_pending === 1 ? '' : 's'} to approve</b>` : ''}${a.absent ? ` · ${a.absent} absent` : ''}${a.incomplete ? ` · ${a.incomplete} incompl.` : ''}${a.late ? ` · ${a.late} late${a.late_hours ? ' (' + a.late_hours + ' h)' : ''}` : ''}${a.early ? ` · ${a.early} early${a.early_hours ? ' (' + a.early_hours + ' h)' : ''}` : ''}${a.leave ? ` · ${a.leave} leave${a.unpaid_leave ? ` (${a.unpaid_leave} unpaid)` : ''}` : ''}${a.off ? ` · ${a.off} off` : ''}</span>`; } },
-          ...COMP.map(([k, lbl]) => ({ key: k, label: lbl.replace(' Allowance', '').replace('Income Fixed Component', 'Fixed').replace('Leave Encashment', 'Leave enc.'), align: 'right', numeric: true, sum: true, get: l => Number(l[k]), html: l => Number(l[k]) ? `<span class="mono">${money(l[k])}</span>` : '<span class="muted">0</span>' })),
+          ...COMP.map(([k, lbl]) => ({ key: k, label: lbl.replace(' Allowance', '').replace('Income Fixed Component', 'Fixed').replace('Leave Encashment', 'Leave enc.'), align: 'right', numeric: true, sum: true, get: l => Number(l[k]), html: l => Number(l[k]) ? `<span class="mono">${money(l[k])}</span>${k === 'overtime' && Number(l.ot_pay) ? `<span class="cell-sub ap-good" title="Worked on a Sunday / public holiday">${(l.ot_meta || {}).hours ? l.ot_meta.hours + ' h ' : ''}days off ${money(l.ot_pay)}</span>` : ''}` : '<span class="muted">0</span>' })),
           { key: 'variable', label: 'Variable', align: 'right', numeric: true, sum: true, get: l => Number(l.variable), html: l => `<span class="mono">${money(l.variable)}</span>` },
           { key: 'total', label: 'Gross', align: 'right', numeric: true, sum: true, get: l => Number(l.total), html: l => `<span class="mono">${money(l.total)}</span>` },
           { key: 'deduction', label: 'Deductions', align: 'right', numeric: true, sum: true, get: l => Number(l.deduction || 0), html: l => Number(l.deduction) ? `<b class="mono ap-bad">−${money(l.deduction)}</b><span class="cell-sub">${esc(Pay.dedShort(l))}</span>` : '<span class="muted">0</span>' },
@@ -1174,8 +1191,8 @@ const Pay = {
     return days.map(x => `${dmy(x.date).slice(0, 5)}${x.time ? ' ' + x.time : ''}${d.unit === 'hour' ? ` (${x.qty} h)` : ''}${x.info ? ' · ' + x.info : ''}${x.pending ? ' ⚠' : ''}`).join(', ');
   },
   async deductions(l, el, draft) {
-    const meta = l.ded_meta || {}, gross = Number(l.total), days = Number(l.days_in_period) || 30;
-    const daily = gross / days, hourly = daily / 10;
+    const meta = l.ded_meta || {}, gross = Number(l.total), days = Number(l.days_in_period) || 30, ot = Number(l.ot_pay || 0), otm = l.ot_meta || {}, base = gross - ot;
+    const daily = base / days, hourly = daily / 10;
     let items = (l.deductions || []).map(d => Object.assign({}, d));
     const rowHtml = (d, i) => `<tr data-i="${i}">
         <td>${d.key === 'manual' && draft ? `<input class="input input-sm" data-f="label" value="${esc(d.label)}" placeholder="e.g. traffic fine">` : `<b>${esc(d.label)}</b>`}
@@ -1188,7 +1205,8 @@ const Pay = {
     const body = () => {
       const tot = items.reduce((t, d) => t + (Number(d.amount) || 0), 0);
       return `<div class="ap-ded-sum"><span>Gross <b class="mono">AED ${money(gross)}</b></span><span>Deductions <b class="mono ap-bad">AED ${money(tot)}</b></span><span>Net to the bank <b class="mono">AED ${money(gross - tot)}</b></span></div>
-        <p class="small muted">Per day = ${money(gross)} ÷ ${days} days = <b>AED ${money(daily)}</b> · per hour = ÷ 10 = <b>AED ${money(hourly)}</b>${meta.counted_to ? ` · attendance counted up to ${dmy(meta.counted_to)}` : ''}${meta.edited ? ` · <span class="ap-warn">changed by hand${meta.edited_by ? ' by ' + esc(meta.edited_by) : ''}</span>` : ''}</p>
+        ${ot || (otm.open || []).length ? `<div class="ap-otbox"><h4>${icon('clock')}Worked on days off<span class="spacer"></span><b class="mono">+ AED ${money(ot)}</b></h4>${(otm.days || []).map(q => `<div><span>${dmy(q.date)} · ${esc(q.reason || 'day off')}</span><span class="mono">${esc(q.in)} – ${esc(q.out)}</span><span class="mono">${q.hours} h × ${money(otm.hourly)}</span><b class="mono">${money(q.amount)}</b></div>`).join('')}${(otm.open || []).map(q => `<div class="open"><span>${dmy(q.date)} · ${esc(q.reason || 'day off')}</span><span class="mono">${esc(q.in || '')}</span><span class="ap-warn">${esc(q.why)} — not paid yet</span><b>—</b></div>`).join('')}${otm.edited ? `<p class="small ap-warn">The amount was changed by hand${otm.edited_by ? ' by ' + esc(otm.edited_by) : ''}${otm.auto != null ? ` (worked out: ${money(otm.auto)})` : ''}.</p>` : ''}</div>` : ''}
+        <p class="small muted">Per day = ${money(base)} ÷ ${days} days = <b>AED ${money(daily)}</b> · per hour = ÷ 10 = <b>AED ${money(hourly)}</b>${meta.counted_to ? ` · attendance counted up to ${dmy(meta.counted_to)}` : ''}${meta.edited ? ` · <span class="ap-warn">changed by hand${meta.edited_by ? ' by ' + esc(meta.edited_by) : ''}</span>` : ''}</p>
         ${meta.pending_out ? `<div class="notice amber ap-mb">${icon('alert')}<span>${meta.pending_out} check-out(s) outside the office wait for approval (⚠) — the recorded time is used.</span></div>` : ''}
         ${meta.incomplete ? `<div class="notice ap-mb">${icon('info')}<span>${meta.incomplete} day(s) without a check-out (or check-in) — not deducted; correct them in Attendance if needed.</span></div>` : ''}
         ${meta.absent_before_start ? `<div class="notice ap-mb">${icon('info')}<span>${meta.absent_before_start} working day(s) before attendance recording started (${dmy(meta.att_start)}) are not counted as absent.</span></div>` : ''}
@@ -1198,7 +1216,7 @@ const Pay = {
         ${draft ? `<button class="btn btn-sm ap-mt" data-add>${icon('plus')}Add a deduction</button>` : ''}
         ${draft ? `<label class="field ap-mt"><span>Reason for the change (kept in the log)</span><input class="input" id="dedNote" placeholder="e.g. late hours waived — approved by the manager"></label>` : ''}`;
     };
-    Modal.open({ title: `${esc(l.name)} · deductions · ${monLabel(Pay.month)}`, sub: draft ? 'Worked out from the attendance — you can change the amounts, remove a line or add one' : 'Finalized — read only', size: 'wide',
+    Modal.open({ title: `${esc(l.name)} · overtime & deductions · ${monLabel(Pay.month)}`, sub: draft ? 'Worked out from the attendance — you can change the amounts, remove a line or add one' : 'Finalized — read only', size: 'wide',
       body: `<div id="dedBox">${body()}</div>`,
       foot: draft ? `<button class="btn" data-close>Cancel</button><button class="btn" id="dedRecalc" title="Late / early / absent / unpaid leave from the attendance again (lines added by hand are kept)">${icon('refresh')}Work out again</button><button class="btn" id="dedSalary">${icon('edit')}Salary &amp; bank details</button><span class="spacer"></span><button class="btn btn-primary" id="dedSave">${icon('check')}Save deductions</button>`
         : `<span class="spacer"></span><button class="btn" data-close>Close</button>`,
@@ -1233,7 +1251,7 @@ const Pay = {
   // all deductions of the month, per employee, with the days behind them
   async dedReport(el) {
     const run = Pay.run, L = (run.lines || []).slice().sort((a, b) => a.name.localeCompare(b.name));
-    const rows = L.map(l => `<tr><td><b>${esc(l.name)}</b><span class="cell-sub mono">${esc(l.emp_uid)}</span></td><td class="r mono">${money(l.total)}</td>
+    const rows = L.map(l => `<tr><td><b>${esc(l.name)}</b><span class="cell-sub mono">${esc(l.emp_uid)}</span></td><td class="r mono">${money(l.total)}${Number(l.ot_pay) ? `<span class="cell-sub">incl. overtime ${money(l.ot_pay)}</span>` : ''}</td>
         <td>${(l.deductions || []).filter(d => Number(d.amount) || d.key !== 'manual').map(d => `<div class="ap-dedline"><span>${esc(d.label)}${d.key !== 'manual' ? ` · ${d.qty} ${d.unit === 'hour' ? 'h' : 'd'} × ${money(d.rate)}` : ''}${d.note ? ` · <i>${esc(d.note)}</i>` : ''}</span><b class="mono">${money(d.amount)}</b>
           ${d.key !== 'manual' ? `<small class="muted">${esc(Pay.dedDays(d))}</small>` : ''}</div>`).join('') || '<span class="muted">none</span>'}</td>
         <td class="r mono ap-bad">${Number(l.deduction) ? money(l.deduction) : '0.00'}</td><td class="r mono"><b>${money(l.net ?? l.total)}</b></td></tr>`).join('');
@@ -1255,8 +1273,8 @@ const Pay = {
     const sum = L.map(l => {
       const by = k => (l.deductions || []).filter(d => d.key === k);
       const qty = k => by(k).reduce((t, d) => t + Number(d.qty || 0), 0), amt = k => Math.round(by(k).reduce((t, d) => t + Number(d.amount || 0), 0) * 100) / 100;
-      return { 'Employee Unique ID': l.emp_uid, 'Employee Name': l.name, 'Days in Period': l.days_in_period, 'Gross Salary': Number(l.total),
-        'Per Day': Math.round(Number(l.total) / (Number(l.days_in_period) || 30) * 100) / 100, 'Per Hour': Math.round(Number(l.total) / (Number(l.days_in_period) || 30) / 10 * 100) / 100,
+      return { 'Employee Unique ID': l.emp_uid, 'Employee Name': l.name, 'Days in Period': l.days_in_period, 'Salary': r2(Number(l.total) - Number(l.ot_pay || 0)), 'Overtime Hours (days off)': Number((l.ot_meta || {}).hours || 0), 'Overtime Pay (days off)': Number(l.ot_pay || 0), 'Gross Salary': Number(l.total),
+        'Per Day': r2((Number(l.total) - Number(l.ot_pay || 0)) / (Number(l.days_in_period) || 30)), 'Per Hour': r2((Number(l.total) - Number(l.ot_pay || 0)) / (Number(l.days_in_period) || 30) / 10),
         'Late Hours': qty('late'), 'Late Deduction': amt('late'), 'Early Hours': qty('early'), 'Early Deduction': amt('early'),
         'Absent Days': qty('absent'), 'Absent Deduction': amt('absent'), 'Unpaid Leave Days': qty('unpaid_leave'), 'Unpaid Leave Deduction': amt('unpaid_leave'),
         'Other Deductions': amt('manual'), 'Total Deductions': Number(l.deduction || 0), 'Net Salary': Number(l.net ?? l.total) };
@@ -1278,10 +1296,12 @@ const Pay = {
         ${field('name', 'Employee name', l.name, { cls: 'span2' })}${field('record_type', 'Record type', l.record_type, { mono: true })}${field('routing_code', 'Routing code', l.routing_code, { mono: true })}
         ${field('account', 'Employee Account with Agent', l.account, { mono: true, cls: 'span2' })}
         ${field('days_in_period', 'Days in period', l.days_in_period, { type: 'number', attrs: 'min="1" max="31"' })}${field('days_on_leave', 'Days on leave for period', l.days_on_leave, { type: 'number', attrs: 'min="0" max="31"' })}
-        ${COMP.map(([k, lbl]) => field(k, lbl, Number(l[k]), { type: 'number', mono: true, attrs: 'step="0.01" min="0"' })).join('')}
+        ${COMP.map(([k, lbl]) => field(k, lbl, k === 'overtime' ? r2(Number(l[k]) - Number(l.ot_pay || 0)) : Number(l[k]), { type: 'number', mono: true, attrs: 'step="0.01" min="0"' })).join('')}
+        ${field('ot_pay', 'Pay for days off worked', Number(l.ot_pay || 0), { type: 'number', mono: true, attrs: 'step="0.01" min="0"', hint: 'From the attendance; a change here is kept until “Work out again”' })}
         ${field('note', 'Note (why changed)', l.note, { cls: 'span2' })}</div>
         <p class="muted small">Only this month's line changes; the employee's salary structure stays as it is. Every change is logged.</p>`, 'Save line', 'wide');
     if (!v) return;
+    v.overtime = r2(Number(v.overtime || 0) + Number(l.ot_pay || 0));   // the column holds both; the pay for days off is sent on its own too
     try { await API.call('ap_payroll_line_save', { p_line: l.id, p_data: v }); Toast.ok('Line saved'); Pay.load(el); } catch (err) { Toast.err('Not saved', err.message); }
   },
   async scrForm(title, ok) {
@@ -1559,6 +1579,74 @@ const BillPay = {
   }
 };
 
+/* =============================== year calendar (v119) ===============================
+   The whole year at a glance: public holidays, Eid, National Day… are marked in advance. A marked day is a paid day off
+   everywhere (sheet, summary, payroll): nobody is absent, and whoever works that day is paid the hours as overtime. */
+const Cal = {
+  y: null, D: null, el: null, sel: null, kind: 'public_holiday',
+  async render(el, parts) {
+    Cal.el = el; Cal.y = /^\d{4}$/.test((parts && parts[0]) || '') ? +parts[0] : Cal.y || +todayISO().slice(0, 4); Cal.sel = null;
+    if (!Cal.D || Cal.D.year !== Cal.y) el.innerHTML = Att.tabs('calendar') + Skel.panel(8);
+    Cal.D = await API.call('ap_year_calendar', { p_year: Cal.y }); Cal.draw();
+  },
+  // following days with the same name and type are one entry
+  groups() { const g = []; Cal.D.days.forEach(d => { const l = g[g.length - 1], n = l && new Date(Date.parse(l.to + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10); if (l && n === d.date && l.reason === d.reason && l.kind === d.kind) { l.to = d.date; l.n++; } else g.push({ from: d.date, to: d.date, kind: d.kind, reason: d.reason, by: d.by, n: 1 }); }); return g; },
+  draw() {
+    const D = Cal.D, by = {}, wk = {}, wd = (D.work_days || []).map(Number); D.days.forEach(d => { by[d.date] = d; }); D.worked.forEach(w => { wk[w.date] = w; });
+    const mon = m => { const f = new Date(Date.UTC(Cal.y, m, 1)), n = new Date(Date.UTC(Cal.y, m + 1, 0)).getUTCDate(), lead = (f.getUTCDay() + 6) % 7, key = `${Cal.y}-${pad(m + 1)}`, hn = D.days.filter(d => d.date.startsWith(key)).length;
+      return `<div class="cal-m"><h4><a href="#/attendance/summary/${key}" title="Open the summary of this month">${MONTHS[m]}</a>${hn ? `<small>${U.plural(hn, 'day')} off</small>` : ''}</h4><div class="cal-g">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<i>${x}</i>`).join('')}${'<span></span>'.repeat(lead)}${Array.from({ length: n }, (_, i) => { const iso = `${key}-${pad(i + 1)}`, h = by[iso], w = wk[iso], dow = (lead + i) % 7 + 1, off = !wd.includes(dow);
+        return `<button type="button" data-cd="${iso}" class="${h ? 'k-' + h.kind : off ? 'wo' : ''} ${iso === D.today ? 'now' : ''}" title="${esc(`${WD[dow]} ${dmy(iso)}${h ? ` · ${h.reason} (${offKind(h.kind)})` : off ? ' · weekly day off' : ''}${w ? ` · worked: ${w.names}` : ''}`)}">${i + 1}${w ? `<em>${w.n}</em>` : ''}</button>`; }).join('')}</div></div>`; };
+    const g = Cal.groups();
+    Cal.el.innerHTML = `${Att.tabs('calendar')}
+      <div class="card ap-bar ap-attbar"><div class="btn-group"><a class="btn btn-sm" href="#/calendar/${Cal.y - 1}" title="Year before">‹</a><b class="cal-y">${Cal.y}</b><a class="btn btn-sm" href="#/calendar/${Cal.y + 1}" title="Next year">›</a></div>
+        <div class="cal-lg">${OFF_KINDS.map(([k, l]) => `<span><i class="k-${k}"></i>${{ government: 'Government', company: 'Company', eid: 'Eid' }[k] || l}</span>`).join('')}<span><i class="wo"></i>Weekly off</span><span><i class="wk">2</i>worked that day</span></div>
+        <button class="btn btn-sm" data-cal="fixed" title="New Year (1 January) and National Day (2–3 December): the same dates every year">${icon('plus')}Add fixed holidays</button><button class="btn btn-sm btn-primary" data-cal="add">${icon('plus')}Day off</button></div>
+      <div class="cal-w ap-mt"><div class="cal-year">${Array.from({ length: 12 }, (_, m) => mon(m)).join('')}</div>
+        <div class="card cal-side"><div class="card-head"><h3>${icon('calendar')}Days off ${Cal.y}</h3><span class="spacer"></span><small class="muted">${U.plural(D.days.length, 'day')}</small></div><div class="card-body">
+          ${g.length ? g.map((h, i) => `<div class="cal-it ${h.to < D.today ? 'past' : ''}"><i class="k-${h.kind}"></i><span class="grow"><b>${esc(h.reason)}</b><small>${dmy(h.from).slice(0, 5)}${h.n > 1 ? ' – ' + dmy(h.to).slice(0, 5) : ''} · ${WD[(new Date(h.from + 'T00:00:00Z').getUTCDay() + 6) % 7 + 1]} · ${U.plural(h.n, 'day')} · ${offKind(h.kind)}</small></span><button class="icon-btn sm ghost" data-cal-ed="${i}" title="Change">${icon('edit')}</button><button class="icon-btn sm ghost" data-cal-rm="${i}" title="Make working days again">${icon('trash')}</button></div>`).join('') : '<p class="muted">Nothing marked for this year yet. Click a day in the calendar, or drag over several days.</p>'}
+          <p class="small muted ap-mt">Click a day, or drag over several days, to mark them. A marked day is a paid day off for everybody; whoever works that day is paid the hours worked as overtime.</p></div></div></div>`;
+    const yr = $('.cal-year', Cal.el); let a = null, b = null;
+    const at = e => { const x = e.target.closest('[data-cd]'); return x && x.dataset.cd; }, paint = () => { const [f, t] = a && b ? (a < b ? [a, b] : [b, a]) : ['', '']; $$('[data-cd]', yr).forEach(x => x.classList.toggle('sel', !!f && x.dataset.cd >= f && x.dataset.cd <= t)); };
+    yr.onpointerdown = e => { const d = at(e); if (!d || e.button) return; a = b = d; paint(); };
+    yr.onpointerover = e => { const d = at(e); if (a && d && e.buttons) { b = d; paint(); } };
+    yr.onpointerup = () => { if (!a) return; const [f, t] = a < b ? [a, b] : [b, a]; a = b = null; const h = f === t && Cal.groups().find(x => x.from <= f && x.to >= f); Cal.form(h || { from: f, to: t }, !!h).finally(paint); };
+    yr.onkeydown = e => { const d = at(e); if (d && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const h = Cal.groups().find(x => x.from <= d && x.to >= d); Cal.form(h || { from: d, to: d }, !!h); } };
+    Cal.el.onclick = e => { const x = e.target.closest('[data-cal],[data-cal-ed],[data-cal-rm]'); if (!x) return;
+      if (x.dataset.calEd != null) return Cal.form(g[+x.dataset.calEd], true); if (x.dataset.calRm != null) return Cal.remove(g[+x.dataset.calRm]);
+      if (x.dataset.cal === 'add') return Cal.form({ from: `${Cal.y}-${D.today.slice(5)}`, to: `${Cal.y}-${D.today.slice(5)}` }, false); if (x.dataset.cal === 'fixed') return Cal.fixed(); };
+  },
+  async after(from, to, msg) {
+    Cal.D = await API.call('ap_year_calendar', { p_year: Cal.y }); Cal.draw();
+    const drafts = Object.entries(Cal.D.payroll || {}).filter(([m, s]) => m >= from.slice(0, 7) && m <= to.slice(0, 7)), fin = drafts.filter(x => x[1] === 'finalized');
+    Toast.ok(msg, fin.length ? `The payroll of ${fin.map(x => monLabel(x[0])).join(', ')} is finalized and does not change.` : drafts.length ? 'Open the payroll and press “Recalculate” to use it there.' : '');
+  },
+  async form(h, old) {
+    const v = await ask(old ? 'Change the days off' : 'Mark days off', `<div class="form-grid ap-form">
+        <label class="field span2"><span>Name *</span><input class="input" name="reason" maxlength="80" list="calNames" value="${esc(h.reason || '')}" placeholder="e.g. Eid Al Fitr"><datalist id="calNames">${['New Year', 'Eid Al Fitr', 'Arafat Day', 'Eid Al Adha', 'Islamic New Year', 'Prophet’s Birthday', 'National Day', 'Company day off', 'No electricity'].map(x => `<option value="${x}">`).join('')}</datalist></label>
+        <label class="field span2"><span>Type *</span><select class="select" name="kind">${OFF_KINDS.map(([k, l]) => `<option value="${k}" ${k === (h.kind || Cal.kind) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="field"><span>From *</span><input class="input" type="date" name="from" value="${h.from}"></label><label class="field"><span>Until *</span><input class="input" type="date" name="to" value="${h.to}"></label></div>
+      <p class="muted small">Paid day off for everybody. Dates that depend on the moon can be changed here at any time.</p>`, old ? 'Save' : 'Mark as day off');
+    if (!v) return; const from = v.from, to = v.to || v.from; if (!v.reason || !v.reason.trim()) return Toast.warn('Enter the name of the holiday.'); if (!from || to < from) return Toast.warn('The last day must be on or after the first day.');
+    try {
+      await API.call('ap_holiday_set', { p_from: from, p_to: to, p_kind: v.kind, p_reason: v.reason.trim() }); Cal.kind = v.kind;
+      if (old) { const prev = d => new Date(Date.parse(d + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10), next = d => new Date(Date.parse(d + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10), rm = [];   // days that no longer belong to it
+        if (to < h.from || from > h.to) rm.push([h.from, h.to]); else { if (h.from < from) rm.push([h.from, prev(from)]); if (h.to > to) rm.push([next(to), h.to]); }
+        for (const [a, b] of rm) await API.call('ap_holiday_clear_range', { p_from: a, p_to: b, p_reason: 'dates changed' }); }
+      await Cal.after(old && h.from < from ? h.from : from, old && h.to > to ? h.to : to, old ? 'Days off changed' : 'Days off marked');
+    } catch (e) { Toast.err('Not saved', e.message); await Cal.render(Cal.el, [String(Cal.y)]); }
+  },
+  async remove(h) {
+    const v = await ask(`Working ${h.n > 1 ? 'days' : 'day'} again?`, `<p><b>${esc(h.reason)}</b> · ${dmy(h.from)}${h.n > 1 ? ' – ' + dmy(h.to) : ''}. Employees without a check-in ${h.n > 1 ? 'on these days' : 'that day'} then count as absent.</p><label class="field"><span>Why (optional)</span><input class="input" name="reason"></label>`, 'Make working days'); if (!v) return;
+    try { await API.call('ap_holiday_clear_range', { p_from: h.from, p_to: h.to, p_reason: v.reason || '' }); await Cal.after(h.from, h.to, 'Working days again'); } catch (e) { Toast.err('Not done', e.message); }
+  },
+  async fixed() {
+    const has = new Set(Cal.D.days.map(d => d.date)), l = [[`${Cal.y}-01-01`, `${Cal.y}-01-01`, 'public_holiday', 'New Year'], [`${Cal.y}-12-02`, `${Cal.y}-12-03`, 'national_day', 'National Day']].filter(x => !has.has(x[0]));
+    if (!l.length) return Toast.info ? Toast.info('Already marked', 'New Year and National Day are in the calendar.') : Toast.ok('Already marked');
+    const v = await ask(`Add the fixed holidays of ${Cal.y}?`, `<p>${l.map(x => `<b>${x[3]}</b> · ${dmy(x[0])}${x[0] !== x[1] ? ' – ' + dmy(x[1]) : ''}`).join('<br>')}</p><p class="muted small">Eid and the other moon-dependent holidays are announced by the government: mark them when the dates are known.</p>`, 'Add them'); if (!v) return;
+    try { for (const x of l) await API.call('ap_holiday_set', { p_from: x[0], p_to: x[1], p_kind: x[2], p_reason: x[3] }); await Cal.after(l[0][0], l[l.length - 1][1], 'Fixed holidays added'); } catch (e) { Toast.err('Not saved', e.message); }
+  }
+};
+
 /* =============================== settings =============================== */
 const Settings = {
   ltRow(t) { return `<tr data-key="${esc(t.key || '')}"><td><input class="input input-sm" data-lt="label" value="${esc(t.label || '')}" placeholder="e.g. Study leave"></td><td><input class="input input-sm" data-lt="short" value="${esc(t.short || '')}" style="width:110px" placeholder="Short name"></td>
@@ -1576,6 +1664,7 @@ const Settings = {
         ${field('late_after', 'Late after', s.late_after || '09:15', { type: 'time', hint: 'Check-in after this = 1 hour late; each further step +1 hour' })}
         ${field('early_before', 'Early out before', s.early_before || '18:30', { type: 'time', hint: 'Check-out before this = 1 hour early; each further step +1 hour' })}
         ${field('late_step_min', 'Step (minutes)', s.late_step_min || 60, { type: 'number', attrs: 'min="15" max="240" step="5"', hint: '60: after 09:15 = 1 h, after 10:15 = 2 h…' })}
+        <div class="field span2"><span>Overtime</span><label class="ap-chk"><input type="checkbox" id="stOt" ${s.ot_off_days !== false ? 'checked' : ''}>Pay the hours worked on a Sunday or public holiday<small class="muted"> (rate per hour = salary ÷ days ÷ 10)</small></label></div>
         <div class="field span2"><span>Working days</span><div class="ap-days">${DAYS.map((d, i) => `<label class="ap-chk"><input type="checkbox" data-wd="${i + 1}" ${(s.work_days || []).map(Number).includes(i + 1) ? 'checked' : ''}>${d}</label>`).join('')}</div><small>Other days (Sunday) are paid days off. Public holidays: click the date in Monthly Attendance.</small></div>
       </div><p class="muted small ap-mt">Map check: <a href="https://www.google.com/maps?q=${s.office_lat},${s.office_lng}" target="_blank" rel="noopener">open the office coordinates</a>.</p></div></div>
       <div class="card ap-mt"><div class="card-head"><h3>${icon('calendar')}Leave types</h3><span class="spacer"></span><button class="btn btn-xs" id="ltAdd">${icon('plus')}Leave type</button></div><div class="card-body">
@@ -1599,6 +1688,7 @@ const Settings = {
         let key = tr.dataset.key || label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'l$1').slice(0, 30) || 'leave';
         if (!/^[a-z]/.test(key)) key = 'l_' + key; let k2 = key, n = 2; while (used.has(k2)) k2 = key + '_' + n++; used.add(k2);
         return { key: k2, label, short: g('short').value.trim() || label.split(/[\s/(]+/)[0], paid: g('paid').checked, cert: g('cert').checked, active: g('active').checked }; }).filter(Boolean);
+      v.ot_off_days = !!($('#stOt', el) || {}).checked;
       v.work_days = $$('[data-wd]', el).filter(x => x.checked).map(x => Number(x.dataset.wd));
       v.du_nontaxable_codes = String(v.du_nontaxable_codes || '').split(/[\s,;]+/).filter(Boolean);
       ['office_lat', 'office_lng', 'radius_m', 'max_accuracy_m', 'max_position_age_s', 'late_step_min'].forEach(k => { v[k] = Number(v[k]); });

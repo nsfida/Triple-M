@@ -354,7 +354,7 @@ export function createRefundsImport(app, { section, footer }) {
       });
     } catch (_) { /* older database: the browser guess above is used */ }
     render();
-    // v94: card refunds go to Expenses by themselves (type Network, the net the bank took, dated the bank report)
+    // v94: card refunds go to Expenses by themselves (type Network — Link for a payment-link refund —, the net taken, dated the report)
     if (app.canPost() && ticked().length) await post(true);
   }
 
@@ -362,8 +362,9 @@ export function createRefundsImport(app, { section, footer }) {
 
   function typeOptions() {
     const types = app.expenseTypes();
-    const network = types.find(item => /^network$/i.test(item.name));
-    if (network && !typeOptions.chosen) type = network.name;   // v94: card refunds are "Network" unless changed here
+    // v94: card refunds are "Network" · v119: refunds of the payment-link report are "Link" — unless changed here
+    const network = (bank && bank.kind === 'link' && types.find(item => /^link$/i.test(item.name))) || types.find(item => /^network$/i.test(item.name));
+    if (network && !typeOptions.chosen) type = network.name;
     if (!type || !types.some(item => item.name === type)) {
       type = (types.find(item => /^card$/i.test(item.name)) || types.find(item => /card/i.test(item.name) && !app.isCashType(item.name)) || types.find(item => !app.isCashType(item.name)) || {}).name || '';
     }

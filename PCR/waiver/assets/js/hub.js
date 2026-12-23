@@ -19,8 +19,20 @@ const EVERY = 45000, IDLE = 2 * 3600e3;
 const N = { items: [], at: 0, err: '', off: false, cat: 'all', only: false, timer: null, act: Date.now(), busy: null };
 const uid = () => (P.Shell.user && (P.Shell.user.id || P.Shell.user.username)) || 'x';
 const KEY = () => 'prs_nf:' + uid();
-const muted = () => new Set(Prefs.get('notif.mute') || []);
-const list = () => { const m = muted(); return N.items.filter(i => !m.has(i.cat)); };
+/* v119 · what each user wants to get — every kind on its own switch, saved for the user (all his devices):
+   { off: [kinds], view: 'minimal' | 'compact' | 'detailed', todo: only what needs an action, pop: message when something new arrives }.
+   A kind is the first part of the item's key (dw_notifications). Older settings (whole groups off) are taken over. */
+const TYPES = [['customers', [['pay', 'Payment proof & card details', 'to check'], ['doc', 'Documents received', 'to review'], ['refund', 'Deposit answers', 'bank details, card confirmed, keep']]],
+  ['payments', [['link', 'Payment links paid', ''], ['rcp', 'Payments received by the team', 'entered by others']]],
+  ['rentals', [['over', 'Overdue rentals', ''], ['back', 'Rentals ending today / tomorrow', ''], ['pick', 'Cars to deliver', 'and reservations not finalised']]],
+  ['attendance', [['ev', 'Check-in and check-out', 'every employee, every day'], ['att', 'Check-out to approve', 'outside the office'], ['dev', 'Phones to approve', ''], ['visa', 'Staff visas', 'expired or ending in 30 days'], ['bill', 'Mobile bills to finalise', '']]],
+  ['vehicles', [['svc', 'Service due', ''], ['alloc', 'Customers of cars to check', ''], ['reg', 'Registration expiry', ''], ['tag', 'Cars without a Salik tag', '']]],
+  ['fines', [['fine', 'New traffic fines', 'after an import'], ['salik', 'New Salik trips', 'after an import']]],
+  ['collection', [['prs', 'PRS payments to check', '']]], ['system', [['lock', 'Sign-in locked', '5 wrong passwords']]]];
+const VIEWS = [['minimal', 'Minimal', 'One line'], ['compact', 'Compact', 'Title and details'], ['detailed', 'Detailed', 'With icon, module and time']];
+const typeOf = i => { const k = String(i.key).split(':')[0]; return k === 'late' ? 'pick' : k === 'imp' ? (i.kind === 'salik' ? 'salik' : 'fine') : k; };
+const cfg = () => { const c = Prefs.get('notif.cfg'); if (c && typeof c === 'object') return { off: [], view: 'detailed', todo: false, pop: true, ...c }; const m = new Set(Prefs.get('notif.mute') || []); return { off: TYPES.filter(g => m.has(g[0])).flatMap(g => g[1].map(t => t[0])), view: 'detailed', todo: false, pop: true }; };
+const list = () => { const c = cfg(), off = new Set(c.off); return N.items.filter(i => !off.has(typeOf(i)) && (!c.todo || i.act)); };
 const unread = () => list().filter(i => !i.read);
 function ago(iso) {
   const d = (Date.now() - Date.parse(iso)) / 1000;
@@ -41,8 +53,8 @@ async function load(quiet) {
     try {
       await Prefs.load();
       const before = N.at ? new Set(N.items.map(i => i.key)) : null, r = await API.call('dw_notifications', { p_since: null });
-      N.items = r.items || []; N.at = Date.now(); N.err = ''; store(); badge(); paint();
-      const fresh = before && !quiet ? unread().filter(i => !before.has(i.key)) : [];
+      N.items = r.items || []; if (r.allow) N.allow = r.allow; N.at = Date.now(); N.err = ''; store(); badge(); paint();
+      const fresh = before && !quiet && cfg().pop ? unread().filter(i => !before.has(i.key)) : [];
       if (fresh.length === 1) Toast.show(fresh[0].title, 'info', `${tidy(fresh[0].detail)} — ${fresh[0].module}`, 7000);
       else if (fresh.length > 1) Toast.show(`${fresh.length} new notifications`, 'info', fresh.slice(0, 3).map(f => f.title).join(' · '), 7000);
     } catch (e) { if (missingFn(e)) { N.off = true; badge(); } else { N.err = e.message; paint(); } } finally { N.busy = null; }
@@ -59,37 +71,70 @@ function rows() {
   const l = list().filter(i => (N.cat === 'all' || i.cat === N.cat) && (!N.only || !i.read));
   if (N.err && !N.items.length) return `<div class="nf-empty">${icon('alert')}<b>Could not check</b><small>Trying again in a moment.</small></div>`;
   if (!N.at) return P.Skel.lines([46, 46, 46, 46, 46]);
-  if (!l.length) return `<div class="nf-empty">${icon('check')}<b>${N.only ? 'Everything is read' : 'You are all caught up'}</b><small>Payments and documents of customers, deposit answers, rentals to return, attendance, service and registration appear here.</small></div>`;
+  const cf = cfg(), hid = N.items.length - list().length;
+  if (!l.length) return `<div class="nf-empty">${icon('check')}<b>${N.only ? 'Everything is read' : 'You are all caught up'}</b>${hid ? `<small>${U.plural(hid, 'notification')} hidden by your settings.</small>` : ''}<small>Payments and documents of customers, deposit answers, rentals to return, attendance, service and registration appear here.</small></div>`;
   const t = new Date(); t.setHours(0, 0, 0, 0); const day = iso => { const d = new Date(iso); return d >= t ? 'Today' : d >= new Date(t - 864e5) ? 'Yesterday' : 'Earlier'; }, g = {}; l.forEach(i => (g[day(i.at)] = g[day(i.at)] || []).push(i));
   return ['Today', 'Yesterday', 'Earlier'].filter(k => g[k]).map(k => `<div class="nf-day">${k}<span>${g[k].length}</span></div>${g[k].map(i => { const m = META[i.kind] || ['info', 'slate'];
+    if (cf.view !== 'detailed') return `<div class="nf-row v-${cf.view} ${i.read ? '' : 'new'}"><a href="${ROOT}${esc(i.url)}" data-nf="${esc(i.key)}" title="${esc(`${i.title} · ${tidy(i.detail)} · ${i.module}`)}"><span class="nf-dt t-${m[1]}"></span><span class="nf-tx"><b>${esc(i.title)}${cf.view === 'minimal' ? ` <small>${esc(tidy(i.detail).split(' · ')[0])}</small>` : ''}</b>${cf.view === 'compact' ? `<small>${esc(tidy(i.detail))}</small>` : ''}</span>${i.act ? '<span class="chip sm t-amber plain">to do</span>' : ''}<time>${ago(i.at).replace(' ago', '')}</time></a>
+      <button type="button" class="nf-mk" data-nf-mk="${esc(i.key)}" title="${i.read ? 'Mark as unread' : 'Mark as read'}" aria-label="${i.read ? 'Mark as unread' : 'Mark as read'}"><i></i></button></div>`;
     return `<div class="nf-row ${i.read ? '' : 'new'}"><a href="${ROOT}${esc(i.url)}" data-nf="${esc(i.key)}"><span class="nf-ic t-${m[1]}">${icon(m[0])}</span><span class="nf-tx"><b>${esc(i.title)}</b><small>${esc(tidy(i.detail))}</small><em>${esc(i.module)} · ${ago(i.at)}${i.act ? ' · <span class="chip sm t-amber plain">to do</span>' : ''}</em></span></a>
       <button type="button" class="nf-mk" data-nf-mk="${esc(i.key)}" title="${i.read ? 'Mark as unread' : 'Mark as read'}" aria-label="${i.read ? 'Mark as unread' : 'Mark as read'}"><i></i></button></div>`; }).join('')}`).join('');
 }
 function paint() {
-  const p = panel(); if (!p || p.hidden) return;
-  const all = list(), n = unread().length, c = k => all.filter(i => i.cat === k), mu = muted();
+  const p = panel(); if (!p || p.hidden || draft) return;
+  const all = list(), n = unread().length, c = k => all.filter(i => i.cat === k);
   $('.nf-sub', p).textContent = all.length ? `${U.plural(all.length, 'notification')}${n ? ` · ${n} new` : ' · all read'}` : 'Nothing waiting';
   $('[data-nf-all]', p).hidden = !n;
   $('.nf-cats', p).innerHTML = [['all', 'All', 'bell']].concat(CATS.filter(x => c(x[0]).length)).map(([k, l]) => { const a = k === 'all' ? all : c(k), u = a.filter(i => !i.read).length; return `<button type="button" class="fchip ${N.cat === k ? 'active' : ''}" data-nf-cat="${k}">${l}<i>${a.length}</i>${u ? '<em class="nf-pip"></em>' : ''}</button>`; }).join('');
   $('.nf-list', p).innerHTML = rows();
   $('.nf-foot small', p).textContent = N.err ? 'Could not check — trying again' : N.at ? `Checked ${ago(new Date(N.at).toISOString())}` : 'Checking…';
-  $('.nf-set', p).innerHTML = `<b>What you want to get</b><div>${CATS.filter(x => x[0] !== 'system').map(([k, l, ic]) => `<label><input type="checkbox" data-nf-mute="${k}" ${mu.has(k) ? '' : 'checked'}>${icon(ic)}${l}</label>`).join('')}</div>`;
+$('[data-nf-gear]', p).classList.toggle('on', cfg().off.length > 0 || cfg().todo);
+}
+/* ---- settings: a draft that is saved with one button ---- */
+let draft = null;
+const mine = () => { const al = N.allow && new Set(N.allow); return TYPES.map(([c, t]) => [c, al ? t.filter(x => al.has(x[0])) : t]).filter(g => g[1].length); };
+const sw = (attr, on, label) => `<label class="switch nf-sw"><input type="checkbox" ${attr} ${on ? 'checked' : ''} aria-label="${esc(label)}"><i></i></label>`;
+function setHtml() {
+  const g = mine(), all = g.flatMap(x => x[1].map(t => t[0])), on = all.filter(t => !draft.off.has(t)).length, cnt = {}; N.items.forEach(i => { const t = typeOf(i); cnt[t] = (cnt[t] || 0) + 1; });
+  return `<div class="nf-sbody"><section><h4>How they look</h4><div class="nf-views">${VIEWS.map(([k, l, s]) => `<button type="button" data-nv="${k}" class="${draft.view === k ? 'on' : ''}" aria-pressed="${draft.view === k}"><span class="nf-pv ${k}"><i></i><i></i><i></i></span><b>${l}</b><small>${s}</small></button>`).join('')}</div></section>
+    <section class="nf-sg"><div class="nf-sr"><span><b>Only what needs an action</b><small>Hides information such as payments received and check-ins</small></span>${sw('data-ng="todo"', draft.todo, 'Only what needs an action')}</div><div class="nf-sr"><span><b>Message when something new arrives</b><small>A short message at the bottom of the page</small></span>${sw('data-ng="pop"', draft.pop, 'Message when something new arrives')}</div></section>
+    <section><h4>What you get <em>${on} of ${all.length} on</em><span class="spacer"></span><button type="button" class="btn btn-xs" data-na="all">Select all</button><button type="button" class="btn btn-xs" data-na="none">Clear all</button><button type="button" class="btn btn-xs" data-na="act" title="Everything except check-ins, payments of the team, new trips and fines">Important only</button></h4>
+      <div class="nf-grid">${g.map(([c, t]) => { const m = CATS.find(x => x[0] === c), n = t.filter(x => !draft.off.has(x[0])).length; return `<div class="nf-sg"><div class="nf-sh">${icon(m[2])}<b>${m[1]}</b><small>${n}/${t.length}</small><span class="spacer"></span>${sw(`data-nc="${c}" ${n && n < t.length ? 'data-part' : ''}`, n > 0, 'All of ' + m[1])}</div>${t.map(([k, l, s]) => `<div class="nf-sr"><span><b>${l}</b>${s ? `<small>${s}</small>` : ''}</span>${cnt[k] ? `<em>${cnt[k]}</em>` : ''}${sw(`data-nt="${k}"`, !draft.off.has(k), l)}</div>`).join('')}</div>`; }).join('')}</div></section></div>`;
+}
+function settings(on) {
+  const p = panel(); if (!p) return; const s = $('.nf-set', p);
+  if (!on) { draft = null; s.hidden = true; p.classList.remove('nf-setting'); $('.nf-side h3', p).textContent = 'Notifications'; paint(); return; }
+  const c = cfg(); draft = { ...c, off: new Set(c.off) }; p.classList.add('nf-setting'); s.hidden = false; $('.nf-side h3', p).textContent = 'Notification settings'; $('.nf-sub', p).textContent = 'For you only, on all your devices'; s.innerHTML = setHtml() + '<footer class="nf-sfoot"><button type="button" class="btn" data-nx="cancel">Cancel</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-nx="save">' + icon('check') + 'Save</button></footer>'; s.scrollTop = 0;
+}
+function setPaint() { const s = $('.nf-set', panel()), b = $('.nf-sbody', s), y = b.scrollTop; b.outerHTML = setHtml(); $('.nf-sbody', s).scrollTop = y; }
+function setClick(e) {
+  const q = s => e.target.closest(s); let b;
+  if ((b = q('[data-nv]'))) { draft.view = b.dataset.nv; setPaint(); return true; }
+  if ((b = q('[data-na]'))) { const all = mine().flatMap(x => x[1].map(t => t[0])); draft.off = new Set(b.dataset.na === 'none' ? all : b.dataset.na === 'act' ? all.filter(t => ['ev', 'rcp', 'fine', 'salik', 'bill', 'tag'].includes(t)) : []); setPaint(); return true; }
+  if ((b = q('[data-nx]'))) { if (b.dataset.nx === 'save') { const c = { off: [...draft.off], view: draft.view, todo: draft.todo, pop: draft.pop }; Prefs.set('notif.cfg', c); N.cat = 'all'; settings(false); badge(); Toast.ok('Notification settings saved', c.off.length ? `${U.plural(c.off.length, 'kind')} switched off` : 'You get everything'); } else settings(false); return true; }
+  return false;
+}
+function setChange(e) {
+  const d = e.target.dataset, on = e.target.checked;
+  if (d.ng) draft[d.ng] = on; else if (d.nt) { if (on) draft.off.delete(d.nt); else draft.off.add(d.nt); } else if (d.nc) (mine().find(g => g[0] === d.nc) || [0, []])[1].forEach(t => { if (on) draft.off.delete(t[0]); else draft.off.add(t[0]); }); else return false;
+  setPaint(); return true;
 }
 let back = null;
-function close() { const p = panel(); if (!p || p.hidden) return; p.classList.remove('open'); setTimeout(() => { p.hidden = true; }, 180); document.documentElement.classList.remove('nf-lock'); if (back && back.isConnected) back.focus(); }
+function close() { const p = panel(); if (!p || p.hidden) return; if (draft) settings(false); p.classList.remove('open'); setTimeout(() => { p.hidden = true; }, 180); document.documentElement.classList.remove('nf-lock'); if (back && back.isConnected) back.focus(); }
 function open() {
   let p = panel(); back = document.activeElement;
   if (!p) {
     p = document.createElement('div'); p.id = 'nfPanel'; p.className = 'nf-wrap'; p.hidden = true;
     p.innerHTML = `<div class="nf-back" data-nf-x></div><aside class="nf-side" role="dialog" aria-modal="true" aria-label="Notifications"><header><span class="nf-hic">${icon('bell')}</span><div><h3>Notifications</h3><p class="nf-sub"></p></div><span class="spacer"></span>
-        <button type="button" class="btn btn-sm" data-nf-all>${icon('check')}Mark all read</button><button type="button" class="icon-btn ghost" data-nf-gear title="What you want to get">${icon('gear')}</button><button type="button" class="icon-btn ghost" data-nf-x aria-label="Close">${icon('x')}</button></header>
+        <button type="button" class="btn btn-sm" data-nf-all>${icon('check')}Mark all read</button><button type="button" class="icon-btn ghost" data-nf-gear title="Notification settings" aria-label="Notification settings">${icon('gear')}</button><button type="button" class="icon-btn ghost" data-nf-x aria-label="Close">${icon('x')}</button></header>
       <div class="nf-set" hidden></div><div class="nf-bar"><div class="nf-cats filter-chips"></div><label class="nf-only"><input type="checkbox" data-nf-only>New only</label></div><div class="nf-list" tabindex="-1"></div><footer class="nf-foot"><small></small><span class="spacer"></span><button type="button" class="btn btn-sm" data-nf-re>${icon('refresh')}Check now</button></footer></aside>`;
     document.body.appendChild(p);
     p.addEventListener('click', e => {
       const q = s => e.target.closest(s); let b;
       if (q('[data-nf-x]')) return close();
       if (q('[data-nf-all]')) return mark(unread().map(i => i.key));
-      if (q('[data-nf-gear]')) { const s = $('.nf-set', p); s.hidden = !s.hidden; return; }
+      if (q('[data-nf-gear]')) return settings(!draft);
+      if (draft && q('.nf-set')) return void setClick(e);
       if (q('[data-nf-re]')) return load(true);
       if ((b = q('[data-nf-cat]'))) { N.cat = b.dataset.nfCat; paint(); $('.nf-list', p).scrollTop = 0; return; }
       if ((b = q('[data-nf-mk]'))) { const i = N.items.find(x => x.key === b.dataset.nfMk); return i && mark([i.key], !i.read); }
@@ -99,8 +144,8 @@ function open() {
         Promise.race([mark([k]), new Promise(r => setTimeout(r, 1200))]).then(() => { close(); const same = href.split('#')[0] === location.href.split('#')[0]; location.href = href; if (same && location.hash === '#' + (href.split('#')[1] || '')) location.reload(); else if (same && /collection-center/.test(href)) location.reload(); });
       }
     });
-    p.addEventListener('change', e => { const m = e.target.dataset.nfMute; if (m) { const s = muted(); if (e.target.checked) s.delete(m); else s.add(m); Prefs.set('notif.mute', [...s]); if (s.has(N.cat)) N.cat = 'all'; badge(); paint(); } if (e.target.matches('[data-nf-only]')) { N.only = e.target.checked; paint(); } });
-    p.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    p.addEventListener('change', e => { if (draft && setChange(e)) return; if (e.target.matches('[data-nf-only]')) { N.only = e.target.checked; paint(); } });
+    p.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); if (draft) settings(false); else close(); } });
   }
   p.hidden = false; document.documentElement.classList.add('nf-lock'); requestAnimationFrame(() => { p.classList.add('open'); $('.nf-list', p).focus(); }); paint(); if (Date.now() - N.at > 8000) load(true);
 }

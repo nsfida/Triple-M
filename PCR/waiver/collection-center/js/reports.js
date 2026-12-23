@@ -122,6 +122,43 @@ export function createReports(app) {
   const revenueFields = () => app.receivedColumns().map(([, field]) => field).filter(field => !NON_REVENUE_FIELDS.includes(field));
   const nonRevenueFields = () => NON_REVENUE_FIELDS.filter(field => app.receivedColumns().some(([, f]) => f === field));
 
+  // v119 — is a day still different? The figures of the bank / link report against Received AS IT IS NOW, so a correction made
+  // after the import counts at once. Also settled: fils (up to AED 1.00), the same amount the other way round on the next
+  // days (a payment counted a day later), what the import resolved, and what was marked resolved here (until it changes).
+  let reconReviews = new Map(), reconNow = new Map();
+  function liveRecon(items, days) {
+    const list = items.slice().sort((a, b) => a.report_date.localeCompare(b.report_date)).map(item => {
+      const t = item.totals || {}, d = days.get(item.report_date) || {};
+      const pos = t.posReport != null ? t.posReport - (d.card || 0) - (d.nrCard || 0) : 0, link = t.linkReport != null ? t.linkReport - (d.link || 0) - (d.nrLink || 0) : 0;
+      const saved = (t.linkDiff || 0) + (t.posDiff || 0), wasOpen = t.version >= 2 ? (t.exceptions || 0) > 0 : saved !== 0 || (t.exceptions || 0) > 0;
+      return { date: item.report_date, pos, link, diff: Math.round(pos + link), saved, wasOpen, small: t.smallCount || 0, resolved: t.resolved || 0, state: '', with: '', review: reconReviews.get(item.report_date) || null };
+    });
+    list.forEach(x => {
+      if (x.review && x.review.status === 'resolved' && Math.abs(Number(x.review.diff_cents) - x.diff) <= 2) x.state = Math.abs(x.diff) <= 2 ? 'ok' : 'resolved';
+      else if (Math.abs(x.diff) <= 2) x.state = 'ok';
+      else if (!x.wasOpen && Math.abs(x.saved - x.diff) <= 2) x.state = 'import';
+    });
+    list.forEach((x, i) => {
+      for (let j = i + 1, sum = x.diff; !x.state && j < Math.min(i + 4, list.length); j += 1) {
+        if (daysIn(x.date, list[j].date) > 5) break;
+        if (list[j].state === 'ok') continue;
+        if (list[j].state) break;
+        sum += list[j].diff;
+        if (Math.abs(sum) <= 2) { const run = list.slice(i, j + 1).filter(y => !y.state); run.forEach(y => { y.state = 'timing'; y.with = run.filter(z => z !== y).map(z => z.date).join(','); }); }
+      }
+      if (!x.state) x.state = Math.abs(x.diff) <= 100 ? 'small' : 'open';
+    });
+    const map = new Map(list.map(x => [x.date, x])); map.forEach((v, k) => reconNow.set(k, v));
+    return map;
+  }
+  const reconText = x => (!x ? '' : x.state === 'ok' ? 'Matched' : x.state === 'timing' ? `Matched with ${String(x.with).split(',').map(v => dmy(v).slice(0, 5)).join(', ')}` : x.state === 'small' ? `Matched (${signed(x.diff)})` : x.state === 'open' ? `Diff ${signed(x.diff)}` : 'Resolved');
+  function reconChip(x) {
+    if (!x) return '';
+    const tip = x.state === 'ok' ? (Math.abs(x.was || x.saved || 0) > 2 ? `Difference of ${signed(x.was || x.saved)} when imported — corrected since` : 'Received and the reports agree')
+      : x.state === 'timing' ? `${signed(x.diff)} on this day comes back on ${String(x.with).split(',').map(dmy).join(' and ')}: the same payments on two days` : x.state === 'small' ? 'Up to AED 1.00: rounding'
+      : x.state === 'resolved' ? `Resolved${x.review.by_user ? ' by ' + x.review.by_user : ''}: ${[x.review.reason, x.review.note].filter(Boolean).join(' — ')} (difference ${signed(x.diff)})` : x.state === 'import' ? `Resolved in the import (difference ${signed(x.diff)})` : 'Open the day to see which payments, and to mark it resolved';
+    return x.state === 'open' ? `<span class="rp-pill bad" title="${escapeHtml(tip)}">diff ${signed(x.diff)}</span>` : `<span class="rp-pill ${x.state === 'ok' ? 'ok' : 'ok soft'}" title="${escapeHtml(tip)}">${{ ok: '✓ matched', timing: '✓ matched', small: `≈ matched`, resolved: '✓ resolved', import: '✓ resolved' }[x.state]}${x.state === 'timing' ? ` <small>with ${String(x.with).split(',').map(v => dmy(v).slice(0, 5)).join(', ')}</small>` : x.state === 'small' ? ` <small>${signed(x.diff)}</small>` : ''}</span>`;
+  }
   function summarise(from, to, collections, refunds) {
     const inRange = date => date >= from && date <= to;
     const allReceivedFields = app.receivedColumns().map(([, field]) => field);
@@ -195,6 +232,7 @@ export function createReports(app) {
     });
 
     // Saved reconciliations: charges, report totals, differences.
+    const live = liveRecon(collections.filter(item => inRange(item.report_date)), days);
     const recon = { days: 0, posExtra: 0, extraLines: [], linkFees: 0, posFees: 0, linkGross: 0, linkNet: 0, posSales: 0, posSalesNet: 0, posNet: 0, carNonCash: 0, carLink: 0, carCard: 0, carBank: 0, linkDiff: 0, posDiff: 0, diffDays: [], softDays: [], refundsInReports: 0 };
     collections.filter(item => inRange(item.report_date)).forEach(item => {
       const t = item.totals || {};
@@ -213,17 +251,18 @@ export function createReports(app) {
       recon.carLink += t.link || 0;
       recon.carCard += t.pos || 0;
       recon.carBank += t.bank || 0;
-      recon.linkDiff += t.linkDiff || 0;
-      recon.posDiff += t.posDiff || 0;
+      const L = live.get(item.report_date);
+      recon.linkDiff += L.link;
+      recon.posDiff += L.pos;
       recon.refundsInReports += t.refunds || 0;
       // version 2: differences can be resolved / ignored, fils differences are "small".
-      const open = t.version >= 2 ? (t.exceptions || 0) > 0 : ((t.linkDiff || 0) !== 0 || (t.posDiff || 0) !== 0 || (t.exceptions || 0) > 0);
-      const soft = t.version >= 2 && !open && ((t.smallCount || 0) > 0 || (t.resolved || 0) > 0);
+      // v119: the state NOW — Received as it is today against the reports — not the one of the import (liveRecon)
+      const open = L.state === 'open', soft = ['small', 'timing', 'resolved', 'import'].includes(L.state);
       if (open) recon.diffDays.push(item.report_date);
       if (soft) recon.softDays.push(item.report_date);
       const d = day(item.report_date);
       d.charges += (t.linkFees || 0) + (t.posFees || 0) + (t.posExtra || 0);
-      d.recon = { ok: !open, soft, diff: (t.linkDiff || 0) + (t.posDiff || 0), resolved: t.resolved || 0, small: t.smallCount || 0, files: item.files || [] };
+      d.recon = { ok: !open, soft, diff: L.diff, state: L.state, with: L.with, review: L.review, was: (t.linkDiff || 0) + (t.posDiff || 0), resolved: t.resolved || 0, small: t.smallCount || 0, files: item.files || [] };
     });
 
     const refundList = refunds.filter(item => inRange(item.refund_date));
@@ -238,7 +277,7 @@ export function createReports(app) {
 
     // Days with card / link money in Received but no saved reconciliation.
     const unreconciled = [...days.values()].filter(d => (d.card || d.link) && !d.recon).map(d => d.date).sort();
-    const untold = refundList.filter(item => !item.emailed_at && !item.whatsapp_at);
+    const untold = refundList.filter(item => !item.emailed_at && !item.whatsapp_at && !item.told_at);   // v119: told_at = told from Refunds
 
     const cashCounts = app.cashCounts().filter(item => inRange(item.count_date));
 
@@ -489,7 +528,8 @@ export function createReports(app) {
         app.canViewReceived() ? app.loadCollectionReports({ from: earliest, to: latest }).catch(() => ({ rows: [], managed: false })) : { rows: [], managed: true },
         app.loadRefunds({ from: previous.from, to: period.to }).catch(() => ({ rows: [], managed: false })),
         app.canViewCash() ? app.loadStaffTransactions().catch(() => []) : [],
-        app.loadCashDifferences ? app.loadCashDifferences({}).catch(() => ({ rows: [], managed: false })) : { rows: [], managed: false }
+        app.loadCashDifferences ? app.loadCashDifferences({}).catch(() => ({ rows: [], managed: false })) : { rows: [], managed: false },
+        app.call && app.canViewReceived() ? app.call('cc_recon_reviews').then(list => { reconReviews = new Map((list || []).map(r => [r.report_date, r])); }).catch(() => {}) : null
       ]);
       staffTxns = staff || [];
       cashDiffs = new Map((diffs.rows || []).map(item => [item.diff_date, item]));
@@ -498,8 +538,9 @@ export function createReports(app) {
       refundRows = refunds.rows || [];
       collectionsManaged = collections.managed;
       refundsManaged = refunds.managed;
+      const before = summarise(previous.from, previous.to, collections.rows, refunds.rows);
       data = summarise(period.from, period.to, collections.rows, refunds.rows);
-      data.previous = summarise(previous.from, previous.to, collections.rows, refunds.rows);
+      data.previous = before;
       data.previousLabel = `${dmy(previous.from)} – ${dmy(previous.to)}`;
       stale = false;
     } catch (error) {
@@ -722,7 +763,7 @@ export function createReports(app) {
     if (d.recon.diffDays.length) checks.push({ tone: 'bad', text: `${d.recon.diffDays.length} reconciled day${d.recon.diffDays.length === 1 ? '' : 's'} with differences: ${d.recon.diffDays.map(dmy).join(', ')}.` });
     if (d.untold.length) checks.push({ tone: 'warn', text: `${d.untold.length} refund${d.untold.length === 1 ? '' : 's'} not yet communicated to the customer.` });
     if (d.channels.other.count) checks.push({ tone: 'info', text: `${d.channels.other.count} Received entr${d.channels.other.count === 1 ? 'y has' : 'ies have'} a type that is not cash, card, link or bank (${d.byType.filter(item => item.channel === 'other').map(item => item.type).join(', ')}).` });
-    if (d.recon.softDays.length) checks.push({ tone: 'info', text: `${d.recon.softDays.length} day${d.recon.softDays.length === 1 ? '' : 's'} matched with small (fils) or resolved differences: ${d.recon.softDays.map(dmy).join(', ')}.` });
+    if (d.recon.softDays.length) checks.push({ tone: 'info', text: `${d.recon.softDays.length} day${d.recon.softDays.length === 1 ? '' : 's'} settled: rounding (fils), the same amount on the next day, or resolved: ${d.recon.softDays.map(dmy).join(', ')}.` });
     if (d.cashBook.openDiffs) checks.push({ tone: 'warn', text: `${d.cashBook.openDiffs} day${d.cashBook.openDiffs === 1 ? '' : 's'} where the counted cash differs from the expected cash and is not resolved yet (${d.cashBook.newDiffDays} day${d.cashBook.newDiffDays === 1 ? '' : 's'} where a new difference started) — see Cash book, click a day to investigate.` });
     if (showReceived) {
       const due = linkWeekData(addDays(mondayOf(app.today()), -7));
@@ -812,7 +853,7 @@ export function createReports(app) {
             ${showExpenses ? `<td class="num">${row.expenses ? money(row.expenses) : ''}</td>` : ''}
             ${showReceived ? `<td class="num">${row.charges ? `−${money(row.charges)}` : ''}</td>` : ''}
             <td class="num">${row.refunds ? `−${money(row.refunds)}` : ''}</td>
-            ${showReceived ? `<td>${monthly ? `${row.reconDays} day${row.reconDays === 1 ? '' : 's'}${row.diffDays ? ` <span class="rp-pill bad">${row.diffDays} diff</span>` : ''}` : row.recon ? (row.recon.ok ? (row.recon.soft ? `<span class="rp-pill warn" title="${row.recon.small} small (fils) · ${row.recon.resolved} resolved">≈ matched</span>` : '<span class="rp-pill ok">✓ matched</span>') : `<span class="rp-pill bad">diff ${money(row.recon.diff)}</span>`) : (row.card || row.link ? '<span class="rp-pill warn">no report</span>' : '')}</td>` : ''}
+            ${showReceived ? `<td>${monthly ? `${row.reconDays} day${row.reconDays === 1 ? '' : 's'}${row.diffDays ? ` <span class="rp-pill bad">${row.diffDays} diff</span>` : ''}` : row.recon ? reconChip(row.recon) : (row.card || row.link ? '<span class="rp-pill warn">no report</span>' : '')}</td>` : ''}
           </tr>`).join('') || '<tr><td colspan="12" class="rp-empty">No entries in this period.</td></tr>'}</tbody>
           <tfoot><tr><td>Total</td>${showReceived ? `<td class="num">${money(d.channels.cash.cents)}</td><td class="num">${money(d.channels.card.cents)}</td><td class="num">${money(d.channels.link.cents)}</td><td class="num">${money(d.channels.bank.cents)}</td><td class="num">${money(d.channels.other.cents)}</td><td class="num">${money(d.receivedTotal)}</td><td class="num rp-nonrev">${money(d.nonRevenue.cents)}</td>` : ''}${showExpenses ? `<td class="num">${money(d.expensesTotal)}</td>` : ''}${showReceived ? `<td class="num">${d.charges ? `−${money(d.charges)}` : ''}</td>` : ''}<td class="num">${d.refundsCents ? `−${money(d.refundsCents)}` : ''}</td>${showReceived ? '<td></td>' : ''}</tr></tfoot>
         </table></div>
@@ -841,8 +882,8 @@ export function createReports(app) {
             <td class="num">${money(toCents(item.amount))}</td>
             <td class="num">${money(toCents(item.fee_returned))}</td>
             <td><small class="mono">ARN ${escapeHtml(item.arn)} · ${escapeHtml(item.auth_code)}</small></td>
-            <td>${item.emailed_at || item.whatsapp_at ? `<span class="rp-pill ok">${[item.emailed_at && 'Email', item.whatsapp_at && 'WhatsApp'].filter(Boolean).join(' + ')}</span>` : '<span class="rp-pill warn">Not yet</span>'}</td>
-            <td><button type="button" class="sp-btn sp-btn-small" data-notify="${escapeHtml(item.id)}">Notify</button></td>
+            <td>${item.emailed_at || item.whatsapp_at || item.told_at ? `<span class="rp-pill ok" title="${escapeHtml(`Told on ${dmy(String(item.emailed_at || item.whatsapp_at || item.told_at).slice(0, 10))}${item.told_by ? ' by ' + item.told_by : ''}`)}">✓ ${[item.emailed_at && 'Email', item.whatsapp_at && 'WhatsApp'].filter(Boolean).join(' + ') || 'Told'}</span>` : '<span class="rp-pill warn">Not yet</span>'}</td>
+            <td><button type="button" class="sp-btn sp-btn-small ${item.emailed_at || item.whatsapp_at || item.told_at ? 'sp-btn-quiet' : ''}" data-notify="${escapeHtml(item.id)}">${item.emailed_at || item.whatsapp_at || item.told_at ? 'Send again' : 'Notify'}</button></td>
           </tr>`).join('')}</tbody></table></div>` : `<p class="rp-empty">${refundsManaged ? 'No card refunds in this period.' : 'Run migrations/SQL_006.sql to keep refund records.'}</p>`}
       </section>
       <p class="rp-foot">Report for ${escapeHtml(app.getCompany().name)} · ${escapeHtml(period.label)} · created ${new Date().toLocaleString('en-GB')} · Amounts in AED.</p>`;
@@ -977,7 +1018,7 @@ export function createReports(app) {
       section(monthly ? 'Month by month' : 'Day by day');
       const head = [monthly ? 'Month' : 'Date', ...(showReceived ? ['Cash', 'Card', 'Link', 'Bank', 'Collection', 'W/D & sold'] : []), ...(showExpenses ? ['Expenses'] : []), ...(showReceived ? ['Charges'] : []), 'Refunds', ...(showReceived ? ['Reconciled'] : [])];
       const blank = cents => (cents ? m(cents) : '');
-      const body = rowsTable.map(row => [monthly ? row.label : dmy(row.date), ...(showReceived ? [blank(row.cash), blank(row.card), blank(row.link), blank(row.bank + row.other), blank(row.received), blank(row.nonRev)] : []), ...(showExpenses ? [blank(row.expenses)] : []), ...(showReceived ? [row.charges ? `−${m(row.charges)}` : ''] : []), row.refunds ? `−${m(row.refunds)}` : '', ...(showReceived ? [monthly ? `${row.reconDays} days` : row.recon ? (row.recon.ok ? 'Matched' : `Diff ${m(row.recon.diff)}`) : (row.card || row.link ? 'Not reconciled' : '')] : [])]);
+      const body = rowsTable.map(row => [monthly ? row.label : dmy(row.date), ...(showReceived ? [blank(row.cash), blank(row.card), blank(row.link), blank(row.bank + row.other), blank(row.received), blank(row.nonRev)] : []), ...(showExpenses ? [blank(row.expenses)] : []), ...(showReceived ? [row.charges ? `−${m(row.charges)}` : ''] : []), row.refunds ? `−${m(row.refunds)}` : '', ...(showReceived ? [monthly ? `${row.reconDays} days` : row.recon ? reconText(row.recon) : (row.card || row.link ? 'Not reconciled' : '')] : [])]);
       body.push(['Total', ...(showReceived ? [m(d.channels.cash.cents), m(d.channels.card.cents), m(d.channels.link.cents), m(d.channels.bank.cents + d.channels.other.cents), m(d.receivedTotal), m(d.nonRevenue.cents)] : []), ...(showExpenses ? [m(d.expensesTotal)] : []), ...(showReceived ? [`−${m(d.charges)}`] : []), `−${m(d.refundsCents)}`, ...(showReceived ? [''] : [])]);
       table(head, body, { totalRow: true, extra: { styles: { fontSize: 7.5, cellPadding: 3, lineColor: [228, 232, 240], lineWidth: 0.5 } } });
       if (showReceived) {
@@ -1026,7 +1067,7 @@ export function createReports(app) {
         ['Withdraw & sold cars (not revenue)', d.nonRevenue.count, a(d.nonRevenue.cents), null, null]
       ];
       XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(summary), 'Summary');
-      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Cash', 'Card', 'Link', 'Bank', 'Other', 'Total collection', 'Withdraw & sold cars', 'Expenses', 'Charges', 'Refunds', 'Reconciled'], ...d.days.map(row => [dmy(row.date), a(row.cash), a(row.card), a(row.link), a(row.bank), a(row.other), a(row.received), a(row.nonRev), a(row.expenses), a(-row.charges), a(-row.refunds), row.recon ? (row.recon.ok ? 'Matched' : `Diff ${money(row.recon.diff)}`) : (row.card || row.link ? 'Not reconciled' : null)])]), 'Daily');
+      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Cash', 'Card', 'Link', 'Bank', 'Other', 'Total collection', 'Withdraw & sold cars', 'Expenses', 'Charges', 'Refunds', 'Reconciled'], ...d.days.map(row => [dmy(row.date), a(row.cash), a(row.card), a(row.link), a(row.bank), a(row.other), a(row.received), a(row.nonRev), a(row.expenses), a(-row.charges), a(-row.refunds), row.recon ? reconText(row.recon) : (row.card || row.link ? 'Not reconciled' : null)])]), 'Daily');
       XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Month', 'Cash', 'Card', 'Link', 'Bank', 'Other', 'Total collection', 'Withdraw & sold cars', 'Expenses', 'Charges', 'Refunds'], ...groupMonthly(d.days).map(row => [row.label, a(row.cash), a(row.card), a(row.link), a(row.bank), a(row.other), a(row.received), a(row.nonRev), a(row.expenses), a(-row.charges), a(-row.refunds)])]), 'Monthly');
       XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Received column', 'AED'], ...app.receivedColumns().map(([label, field]) => [label, a(d.byReceivedColumn[field])]), [], ['Expense category', 'AED'], ...app.expenseColumns().map(([label, field]) => [label, a(d.byExpenseColumn[field])])]), 'Columns');
       if (d.cashBook.rows.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Opening', 'Cash in', 'Cash out', 'Staff', 'Expected close', 'Counted', 'Difference'], ...d.cashBook.rows.map(row => [dmy(row.date), a(row.open) ?? 0, a(row.in), a(-row.out), a(-row.staff), a(row.close) ?? 0, row.counted == null ? null : a(row.counted) ?? 0, row.diff == null ? null : a(row.diff) ?? 0])]), 'Cash book');
@@ -1108,7 +1149,13 @@ export function createReports(app) {
       const staff = staffTxns.filter(txn => txn.txn_date === date);
       const count = app.cashCounts().find(item => item.count_date === date) || null;
       const cash = cashDay(date);
-      return { date, received, expenses, ch, recTotal, nonRev, nonRevRows, nrFields, expTotal, expCash, recon, refunds, staff, count, cash, review: cashDiffs.get(date) || null,
+      // v119: the reconciliation as it is now (kept from the period; worked out alone for a day outside it)
+      const nrOf = key => received.filter(row => channelOf(row.transaction_type) === key).reduce((s, row) => s + rowCents(row, nrFields), 0);
+      const cardNow = ch.card.cents + nrOf('card'), linkNow = ch.link.cents + nrOf('link');
+      let live = recon ? reconNow.get(date) : null;
+      if (recon && (!live || Math.abs(live.pos - ((recon.totals || {}).posReport != null ? recon.totals.posReport - cardNow : 0)) > 0 || Math.abs(live.link - ((recon.totals || {}).linkReport != null ? recon.totals.linkReport - linkNow : 0)) > 0)) live = liveRecon([recon], new Map([[date, { card: cardNow, link: linkNow }]])).get(date);
+      if (live) live = { ...live, card: cardNow, linkIn: linkNow };
+      return { date, live, received, expenses, ch, recTotal, nonRev, nonRevRows, nrFields, expTotal, expCash, recon, refunds, staff, count, cash, review: cashDiffs.get(date) || null,
         receivedCols, expenseCols, receivedFields, expenseFields,
         charges: recon ? (recon.totals?.linkFees || 0) + (recon.totals?.posFees || 0) : 0,
         refundCents: refunds.reduce((s, item) => s + toCents(item.amount), 0),
@@ -1207,13 +1254,15 @@ export function createReports(app) {
         ${g.staff.length ? `<section class="dp-sec" data-dtab="staff"><h4>Staff balance <span>${g.staff.length}</span></h4>
           <table class="rp-table dp-table"><tbody>${g.staff.map(txn => `<tr><td><b>${escapeHtml(txn.person || 'Staff')}</b><br><small>${escapeHtml(txn.note || '')}</small></td><td class="num strong">${signed(toCents(txn.amount))}</td></tr>`).join('')}</tbody></table></section>` : ''}
 
-        ${app.canViewReceived() ? `<section class="dp-sec" data-dtab="recon"><h4>Reconciliation ${g.recon ? (((g.recon.totals?.version >= 2 ? (g.recon.totals?.exceptions || 0) > 0 : ((g.recon.totals?.linkDiff || 0) !== 0 || (g.recon.totals?.posDiff || 0) !== 0)) ? '<span class="rp-pill bad">differences</span>' : '<span class="rp-pill ok">✓ matched</span>')) : (g.ch.card.count || g.ch.link.count ? '<span class="rp-pill warn">no report</span>' : '')}</h4>
+        ${app.canViewReceived() ? `<section class="dp-sec" data-dtab="recon"><h4>Reconciliation ${g.recon ? reconChip(g.live) : (g.ch.card.count || g.ch.link.count ? '<span class="rp-pill warn">no report</span>' : '')}</h4>
           ${g.recon ? `<dl class="dp-book">
             <div><dt>Card machine sales (bank report)</dt><dd>${money(g.recon.totals?.posReport || 0)}</dd></div>
             <div><dt>Payment-link payments</dt><dd>${money(g.recon.totals?.linkReport || 0)}</dd></div>
-            <div><dt>Differences card / link</dt><dd>${money(g.recon.totals?.posDiff || 0)} / ${money(g.recon.totals?.linkDiff || 0)}</dd></div>
+            <div><dt>Received now: card / link</dt><dd>${money((g.live?.card) || 0)} / ${money((g.live?.linkIn) || 0)}</dd></div>
+            <div class="${g.live && g.live.state === 'open' ? 'bad' : ''}"><dt>Differences card / link</dt><dd>${signed((g.live?.pos) || 0)} / ${signed((g.live?.link) || 0)}</dd></div>
+            ${g.live && Math.abs(g.live.saved - g.live.diff) > 2 ? `<div><dt>Difference when it was imported</dt><dd><small>${signed(g.live.saved)}</small></dd></div>` : ''}
             <div><dt>Charges (card + link)</dt><dd>−${money(g.charges)}</dd></div>
-          </dl>${(g.recon.files || []).length ? `<p class="dp-files">${g.recon.files.map(f => `<span>${escapeHtml(f)}</span>`).join('')}</p>` : ''}` : `<p class="rp-empty">${g.ch.card.count || g.ch.link.count ? 'Card or link payments on this day are not reconciled yet: import the day’s Caryaati, payment-link and bank reports in Received → Import.' : 'Nothing to reconcile on this day.'}</p>`}
+          </dl>${this.reconHtml(g)}${(g.recon.files || []).length ? `<p class="dp-files">${g.recon.files.map(f => `<span>${escapeHtml(f)}</span>`).join('')}</p>` : ''}` : `<p class="rp-empty">${g.ch.card.count || g.ch.link.count ? 'Card or link payments on this day are not reconciled yet: import the day’s Caryaati, payment-link and bank reports in Received → Import.' : 'Nothing to reconcile on this day.'}</p>`}
         </section>` : ''}
 
         <section class="dp-sec dp-refunds" id="dpRefunds" data-dtab="refunds"><h4>Refunds <span>…</span></h4><div class="dp-sk"><span></span><span></span><span></span></div></section>`;
@@ -1226,6 +1275,8 @@ export function createReports(app) {
         <span class="dp-spacer"></span>
         ${app.perm('cc.reports', 'export') ? '<button type="button" class="sp-btn sp-btn-primary" data-dp-pdf>⬇ Day PDF</button>' : ''}`;
       this.loadRefunds(g);
+      const rex = dayBody.querySelector('.dp-recon-ex');   // the payments the import could not match, with what to fix
+      if (rex) smDetails(g.date).then(list => { if (this.date === g.date && dayBody.contains(rex)) rex.innerHTML = list.length ? exceptionsHtml(list, sRow || { date: g.date, rdiff: g.live.diff }) : ''; });
       const ex = dayBody.querySelector('#dpWhy [data-ex]');
       if (ex) smDetails(g.date).then(list => { if (this.date === g.date && dayBody.contains(ex)) ex.innerHTML = exceptionsHtml(list, sRow); });
     },
@@ -1285,7 +1336,7 @@ export function createReports(app) {
             : x.several ? `<span class="rp-pill warn">${x.several} rows with ${escapeHtml(x.ref)} in Expenses</span>`
             : x.inExp ? '<span class="rp-pill ok">✓ in Expenses</span>' : canAdd ? `<button type="button" class="sp-btn sp-btn-small" data-dp-addexp="${i}">Add to Expenses</button>` : '<span class="rp-pill warn">not in Expenses</span>'}</td></tr>`).join('')}</tbody>
           <tfoot><tr><td>Total</td><td class="num">−${money(tot)}</td><td class="num">${bankTot ? `−${money(bankTot)}` : ''}</td><td></td></tr></tfoot></table>
-        <p class="dp-note">Card and payment-link refunds go to Expenses as <b>Network</b> with what was really taken from us (the refund less the charges the bank / provider gave back), dated the report — added automatically when the bank POS or payment-link report is imported in Received → Import.</p>`;
+        <p class="dp-note">Card refunds go to Expenses as <b>Network</b> and payment-link refunds as <b>Link</b>, with what was really taken from us (the refund less the charges the bank / provider gave back), dated the report — added automatically when the bank POS or payment-link report is imported in Received → Import.</p>`;
     },
     fixRefundExpense(i) {
       const x = (this.refundList || [])[Number(i)]; if (!x || x.wrong == null) return;
@@ -1299,16 +1350,37 @@ export function createReports(app) {
       const list = (this.refundList || []).filter((x, i) => !x.inExp && (which === 'all' || String(i) === String(which)));
       if (!list.length) return;
       const types = app.expenseTypeNames ? app.expenseTypeNames() : [];
-      const typeOf = k => { const want = { card: 'Network', bank: 'Bank', cash: 'Cash', link: 'Link' }[k] || 'Network'; return types.includes(want) || !types.length ? want : (types.find(t => /network/i.test(t)) || want); };
+      const typeOf = k => { const want = { card: 'Network', bank: 'Bank', cash: 'Cash', link: 'Link' }[k.kind === 'card' && k.via === 'link' ? 'link' : k.kind] || 'Network'; return types.includes(want) || !types.length ? want : (types.find(t => /network/i.test(t)) || want); };
       let column = 'rental_fine_rf';
       try { for (let i = 0; i < localStorage.length; i += 1) { const k = localStorage.key(i); if (/refund-import$/.test(k)) { const v = JSON.parse(localStorage.getItem(k) || '{}'); if (v.column) column = v.column; } } } catch (_) { /* default column */ }
       const entries = list.map(x => ({ entry_date: this.date,
-        supplier: x.kind === 'card' ? `Card refund ${x.card ? '****' + String(x.card).slice(-4) : ''}${x.contract ? ` · CN ${x.contract}` : ''}`.replace('  ', ' ') : `Deposit refund · ${({ bank: 'bank transfer', cash: 'cash', link: 'payment link' })[x.kind] || x.kind}${x.contract ? ` · CN ${x.contract}` : ''}`,
-        spent_by: x.name || '', invoice_number: x.ref, transaction_type: typeOf(x.kind), amounts: { [column]: x.kind === 'card' ? x.net : x.cents } }));
+        supplier: x.kind === 'card' ? `${x.via === 'link' ? 'Link' : 'Card'} refund ${x.card ? '****' + String(x.card).slice(-4) : ''}${x.contract ? ` · CN ${x.contract}` : ''}`.replace('  ', ' ') : `Deposit refund · ${({ bank: 'bank transfer', cash: 'cash', link: 'payment link' })[x.kind] || x.kind}${x.contract ? ` · CN ${x.contract}` : ''}`,
+        spent_by: x.name || '', invoice_number: x.ref, transaction_type: typeOf(x), amounts: { [column]: x.kind === 'card' ? x.net : x.cents } }));
       const added = app.addExpenseEntries(entries);
       list.forEach(x => { x.inExp = true; });
       app.showToast(`${added} refund${added === 1 ? '' : 's'} added to Expenses (${dmy(this.date)}). Saving automatically.`);
       const g = this.gather(this.date); this.loadRefunds(g);
+    },
+    // v119: a card / link difference that was checked — mark it resolved with the reason; it opens again if the figures change
+    reconHtml(g) {
+      const L = g.live; if (!L || L.state === 'ok') return '';
+      const can = app.perm('cc.differences', 'edit'), r = L.review;
+      if (L.state === 'resolved') return `<p class="rp-check ok">Resolved${r.by_user ? ` by ${escapeHtml(r.by_user)}` : ''} on ${dmy(String(r.at).slice(0, 10))}: ${escapeHtml([r.reason, r.note].filter(Boolean).join(' — '))}${can ? ' <button type="button" class="sp-btn sp-btn-small" data-dp-recon="open">Open again</button>' : ''}</p>`;
+      if (L.state === 'timing') return `<p class="rp-check ok">${signed(L.diff)} on this day comes back on ${String(L.with).split(',').map(v => `<a href="#" data-open-day="${v}">${dmy(v)}</a>`).join(' and ')} — the same payments counted on two days. Nothing to do.</p>`;
+      if (L.state !== 'open') return '';
+      return `${r && r.status === 'resolved' ? `<p class="rp-check warn">It was resolved at ${signed(Number(r.diff_cents))}; the difference changed since.</p>` : ''}<div class="st-ex dp-recon-ex" data-ex="${g.date}"><span class="st-load">Looking for the unmatched payments of that day…</span></div>
+        ${can ? `<div class="dp-review"><h5>Checked it? Mark it resolved</h5><div class="dp-form"><label class="dp-field"><span>Reason</span><select data-dp-rreason><option value="">Choose a reason…</option>${['Payment counted on another day', 'Corrected in Received', 'Bank / link report error', 'Refund or voided transaction', 'Wrong payment type', 'Duplicate entry', 'Other'].map(x => `<option>${x}</option>`).join('')}</select></label>
+          <label class="dp-field"><span>Note</span><textarea data-dp-rnote rows="2" maxlength="1000" placeholder="What did you find?"></textarea></label><div class="dp-actions"><button type="button" class="sp-btn sp-btn-primary" data-dp-recon="resolved">Mark ${signed(L.diff)} as resolved</button></div></div></div>` : ''}`;
+    },
+    async saveRecon(status) {
+      const g = this.gather(this.date), reason = dayBody.querySelector('[data-dp-rreason]')?.value || '', note = dayBody.querySelector('[data-dp-rnote]')?.value.trim() || '';
+      if (status === 'resolved' && !reason && !note) { app.showToast('Choose a reason or write a note first.', true); return; }
+      try {
+        const r = await app.call('cc_recon_review_save', { p_date: g.date, p_diff: g.live.diff, p_status: status, p_reason: reason, p_note: note });
+        reconReviews.set(r.report_date, r);
+        if (data) { const before = data.previous, label = data.previousLabel; data = summarise(period.from, period.to, collectionRows, refundRows); data.previous = before; data.previousLabel = label; }
+        app.showToast(status === 'resolved' ? 'Marked as resolved.' : 'Open again.'); this.render(); if (data) render();
+      } catch (error) { app.showToast(error?.message || 'Could not save.', true); }
     },
     reviewHtml(g, canReview) {
       const c = g.cash, r = g.review || {};
@@ -1430,6 +1502,7 @@ export function createReports(app) {
         status.parentElement.querySelectorAll('button').forEach(button => { const on = button === status; button.className = on ? `on ${DIFF_STATUS[button.dataset.dpStatus].tone}` : ''; button.setAttribute('aria-checked', String(on)); });
         return;
       }
+      const rc = event.target.closest('[data-dp-recon]'); if (rc) { Day.saveRecon(rc.dataset.dpRecon); return; }
       if (event.target.closest('[data-dp-adjust]')) Day.adjust();
       const addExp = event.target.closest('[data-dp-addexp]');
       if (addExp) { Day.addRefundsToExpenses(addExp.dataset.dpAddexp); return; }
@@ -1459,7 +1532,7 @@ export function createReports(app) {
   // Right: what the bank POS and link reports say was sold (gross), the difference with
   // Caryaati, the charges (expected − received) and their %. Last: link money not paid out yet.
   let mode = 'reports';
-  const SM_GROUPS = [['', 1], ['Collections & cash', 12], ['Received in bank (net)', 4], ['As per bank / link reports', 6], ['', 1]];
+  const SM_GROUPS = [['', 1], ['Collections & cash', 12], ['Received in bank', 5], ['As per bank / link reports', 6], ['', 1]];
   const SM_COLS = [
     { k: 'date', label: 'Date' },
     { k: 'open', label: 'On Hand', cls: 'b', tip: 'Total cash on hand at the start of the day = Available Cash (in the vault) + Staff Balance (cash held by staff)' },
@@ -1470,15 +1543,17 @@ export function createReports(app) {
     { k: 'banked', label: 'Banked', tip: 'Cash taken out of the vault: Staff Balance movements (banked / given to staff, minus returned)' },
     { k: 'balance', label: 'Balance', cls: 'b', tip: 'Available Cash at the start of the day + Cash + W/D & Sold paid in cash − Expense − Banked = cash that should be in the vault (compared with the cash count)' },
     { k: 'diff', label: 'Difference', cls: 'red', tip: 'Cash Vault count − Balance (only on days with a cash count)' },
-    { k: 'rFab', label: 'FAB', tip: 'Card machine: net paid by the bank (bank report, after charges and refunds)', grp: 1 },
-    { k: 'rRefund', label: 'Refund', tip: 'Refunds taken out of the settlements — bank POS report and payment-link report (added back here)' },
-    { k: 'rLink', label: 'Link', tip: 'Payment link: net paid by the provider (link report), after the refunds it takes back' },
-    { k: 'rTotal', label: 'Total', cls: 'b' },
+    // v119: receipts and refunds apart, per channel — a day with only a refund shows 0.00 received and the refund
+    { k: 'rFab', label: 'FAB', tip: 'Card machine: what the bank paid for the sales of the day (after charges, before refunds)', grp: 1 },
+    { k: 'rFabRef', label: 'Refunds', tip: 'Card refunds the bank took out of the settlement (bank POS report)' },
+    { k: 'rLink', label: 'Link', tip: 'Payment link: what the provider pays for the payments of the day (after charges, before refunds)' },
+    { k: 'rLinkRef', label: 'Refunds', tip: 'Refunds the provider takes out of the link payout (payment-link report)' },
+    { k: 'rTotal', label: 'Total', cls: 'b', tip: 'FAB − refunds + Link − refunds = what really reaches the bank' },
     { k: 'eFab', label: 'FAB', tip: 'Card machine sales in the bank POS report (gross)', grp: 1 },
     { k: 'eLink', label: 'Link', tip: 'Payment-link payments in the link report (gross)' },
     { k: 'eTotal', label: 'Total', cls: 'b' },
     { k: 'rdiff', label: 'Diff.', cls: 'red', tip: 'Reports total − (Card + Link) in Received. 0.00 = everything matched' },
-    { k: 'charges', label: 'Charges', tip: '(Card + Link in Received) − received in bank total = bank and link charges' },
+    { k: 'charges', label: 'Charges', tip: '(Card + Link in Received) − (FAB + Link received in bank) = bank and link charges. Refunds are not part of it' },
     { k: 'pct', label: '%', tip: 'Charges ÷ (Card + Link in Received)' },
     { k: 'due', label: 'Link due', cls: 'green', tip: 'Link payments of the day whose weekly payout is not marked as received yet', grp: 1 }
   ];
@@ -1499,21 +1574,23 @@ export function createReports(app) {
       const pos = t && t.posReport != null;
       const lnk = t && t.linkReport != null;
       const has = Boolean(pos || lnk);
-      const rFab = pos ? (t.posNet || 0) : null;
+      const posRef = pos ? Math.abs(t.refundsNet || 0) : 0;
+      const rFab = pos ? (t.posNet || 0) + posRef : null;   // the report's net already has the refunds taken out
       // v105: refunds of BOTH reports — the bank's (out of the POS settlement) and the payment-link report's (the provider
       // takes their net out of the link payout). Link = what the provider really pays = net of the day's link sales − the
-      // net of its refunds; Refund adds them back so Total / Charges still compare the day's sales.
-      const linkRef = lnk ? (t.linkRefundsNet || 0) : 0;
-      const rRefund = pos || (lnk && linkRef) ? (pos ? (t.refundsNet || 0) : 0) + linkRef : null;
-      const rLink = lnk ? (t.linkNet || 0) - linkRef : null;
+      // net of its refunds; Refund adds them back so Total / Charges still compare the day's sales. v119: shown apart — FAB and Link without refunds, each with its own Refunds column (negative).
+      const linkRef = lnk ? Math.abs(t.linkRefundsNet || 0) : 0;
+      const rFabRef = pos ? -posRef : null, rLinkRef = lnk ? -linkRef : null;
+      const rLink = lnk ? (t.linkNet || 0) : null;
       const eFab = pos ? t.posReport : null;
       const eLink = lnk ? t.linkReport : null;
-      const rTotal = has ? (rFab || 0) + (rRefund || 0) + (rLink || 0) : null;
+      const rSales = has ? (rFab || 0) + (rLink || 0) : null;                      // paid for the day's sales: what the charges are worked out with
+      const rTotal = has ? rSales - posRef - linkRef : null;
       const eTotal = has ? (eFab || 0) + (eLink || 0) : null;
       // compare like with like: only the channels whose report is in
       const carCompare = (pos ? cardAll : 0) + (lnk ? linkAll : 0);
       // like the sheet: charges = (Card + Link in Received) − what was actually paid
-      const charges = has ? carCompare - rTotal : null;
+      const charges = has ? carCompare - rSales : null;
       const linkGross = lnk ? t.linkReport - linkRef : linkAll;   // v105: less what the link refunds take from the payout
       const paid = Boolean(payouts[mondayOf(date)]);
       rows.push({
@@ -1522,7 +1599,7 @@ export function createReports(app) {
         open: (book.open || 0) + (book.staffOpen || 0), avail: book.open || 0, staffBal: book.staffOpen || 0, cash: day.cash, card: day.card, link: day.link, bank: day.bank, other: day.other,
         total: day.cash + day.card + day.link + day.bank + day.other, nonrev: day.nonRev || 0,
         expense: book.out, banked: book.staff, balance: book.close, diff: book.diff, counted: book.counted,
-        rFab, rRefund, rLink, rTotal, eFab, eLink, eTotal,
+        rFab, rFabRef, rLink, rLinkRef, rTotal, eFab, eLink, eTotal,
         rdiff: has ? eTotal - carCompare : null, charges, pct: has && carCompare ? charges / carCompare : null, compare: has ? carCompare : 0,
         due: linkGross && !paid ? linkGross : 0,
         missing: !has && (cardAll || linkAll) ? true : false,
@@ -1535,7 +1612,7 @@ export function createReports(app) {
   function smTotals(rows) {
     const sum = key => rows.reduce((total, row) => total + (row[key] || 0), 0);
     const totals = {};
-    ['cash', 'card', 'link', 'bank', 'other', 'total', 'nonrev', 'expense', 'banked', 'rFab', 'rRefund', 'rLink', 'rTotal', 'eFab', 'eLink', 'eTotal', 'rdiff', 'charges', 'due'].forEach(key => { totals[key] = sum(key); });
+    ['cash', 'card', 'link', 'bank', 'other', 'total', 'nonrev', 'expense', 'banked', 'rFab', 'rFabRef', 'rLink', 'rLinkRef', 'rTotal', 'eFab', 'eLink', 'eTotal', 'rdiff', 'charges', 'due'].forEach(key => { totals[key] = sum(key); });
     const compared = rows.reduce((total, row) => total + (row.compare || 0), 0);
     totals.pct = compared ? totals.charges / compared : null;
     totals.open = rows.length ? rows[0].open : 0;
@@ -1600,7 +1677,7 @@ export function createReports(app) {
     let h = `<h5>Diff. ${sgn(row.rdiff)} · ${SM_DAYS[parseIso(row.date).getDay()]} ${dmy(row.date)}</h5><p class="st-sub">Bank / link reports − (Card + Link) in Received</p>`;
     if (pos) h += `<div class="st-sec">Card machine (bank POS report)</div>${tipRow('Bank report sales', num(t.posReport))}${tipRow('Received → Card', num(day.card))}${tipRow('Difference', sgn(dCard), Math.round(dCard) ? 'bad' : 'ok')}`;
     if (lnk) h += `<div class="st-sec">Payment link (provider report)</div>${tipRow('Link report', num(t.linkReport))}${tipRow('Received → Link', num(day.link))}${tipRow('Difference', sgn(dLink), Math.round(dLink) ? 'bad' : 'ok')}`;
-    if ((pos && t.refundsCount) || (lnk && t.linkRefundsCount)) h += `<div class="st-sec">Refunds in the reports (not sales of this day)</div>${pos && t.refundsCount ? tipRow(`Bank report · ${t.refundsCount} refund${t.refundsCount === 1 ? '' : 's'}`, `−${num(t.refundsNet)}`) : ''}${lnk && t.linkRefundsCount ? tipRow(`Link report · ${t.linkRefundsCount} refund${t.linkRefundsCount === 1 ? '' : 's'} (to customers ${num(t.linkRefunds)})`, `−${num(t.linkRefundsNet)}`) : ''}<p class="st-note">What the bank / provider takes back for them (the refund less the charges given back) — out of the payout, shown in Refund.</p>`;
+    if ((pos && t.refundsCount) || (lnk && t.linkRefundsCount)) h += `<div class="st-sec">Refunds in the reports (not sales of this day)</div>${pos && t.refundsCount ? tipRow(`Bank report · ${t.refundsCount} refund${t.refundsCount === 1 ? '' : 's'}`, `−${num(Math.abs(t.refundsNet))}`) : ''}${lnk && t.linkRefundsCount ? tipRow(`Link report · ${t.linkRefundsCount} refund${t.linkRefundsCount === 1 ? '' : 's'} (to customers ${num(t.linkRefunds)})`, `−${num(Math.abs(t.linkRefundsNet))}`) : ''}<p class="st-note">What the bank / provider takes back for them (the refund less the charges given back) — out of the payout, shown in Refund.</p>`;
     if (!pos && !lnk) h += '<p>No bank / link report was saved for this day.</p>';
     const hints = [];
     if (sheetCard || sheetLink) hints.push(`<b>Received was changed after the day was reconciled</b>: Card ${sheetCard ? sgn(sheetCard) : '0.00'}, Link ${sheetLink ? sgn(sheetLink) : '0.00'} compared with the Caryaati report used then. Open Received for ${dmy(row.date)} and check rows added, edited or deleted later (or import that day's reports again).`);
@@ -1810,7 +1887,7 @@ export function createReports(app) {
   /** What the Day panel shows on top for the clicked cell */
   function cellWhy(row, key) {
     if (!row || !key || key === 'date') return '';
-    if (['rdiff', 'eFab', 'eLink', 'eTotal', 'rFab', 'rRefund', 'rLink', 'rTotal'].includes(key)) return row._t ? tipRdiff(row) : (row.missing ? '<h5>No report for this day</h5><p class="st-sub">Card / link collections, but no saved reconciliation.</p><p class="st-note">Import the day’s Caryaati, payment-link and bank POS reports in Received → Import.</p>' : '');
+    if (['rdiff', 'eFab', 'eLink', 'eTotal', 'rFab', 'rFabRef', 'rLink', 'rLinkRef', 'rTotal'].includes(key)) return row._t ? tipRdiff(row) : (row.missing ? '<h5>No report for this day</h5><p class="st-sub">Card / link collections, but no saved reconciliation.</p><p class="st-note">Import the day’s Caryaati, payment-link and bank POS reports in Received → Import.</p>' : '');
     if (key === 'charges' || key === 'pct') return row._t ? tipCharges(row) : '';
     if (key === 'diff') return row.counted != null ? tipCash(row) : tipBook(row, 'balance');
     if (['open', 'expense', 'banked', 'balance'].includes(key)) return tipBook(row, key);
@@ -2038,7 +2115,7 @@ export function createReports(app) {
         </table>
       </div>
       <div class="sm-foot"><span id="summarySelectionSum" class="selection-sum hidden" aria-live="polite"></span></div>
-      <p class="sm-note"><b>Click</b> a cell for where the figure comes from · <b>drag</b> (or Shift+click) to select cells, <b>Ctrl+C</b> to copy · <b>▾</b> in a heading filters like Excel. <span class="sm-filtnote" id="smFiltNote"></span> Charges = (Card + Link) − received in bank; % = charges ÷ (Card + Link); Diff. = reports − (Card + Link). Green rows are Sundays.${s.rows.some(row => row.missing) ? ' “no report”: import that day’s three reports in Received → Import.' : ''}</p>`;
+      <p class="sm-note"><b>Click</b> a cell for where the figure comes from · <b>drag</b> (or Shift+click) to select cells, <b>Ctrl+C</b> to copy · <b>▾</b> in a heading filters like Excel. <span class="sm-filtnote" id="smFiltNote"></span> Charges = (Card + Link) − (FAB + Link received in bank, without refunds); % = charges ÷ (Card + Link); Diff. = reports − (Card + Link). Green rows are Sundays.${s.rows.some(row => row.missing) ? ' “no report”: import that day’s three reports in Received → Import.' : ''}</p>`;
     smFilterApi = attachTableFilters(pane.querySelector('.sm-table'), smFilters, {
       text: td => td.textContent.replace(/\s+/g, ' ').trim(),
       sortKey: (value, col) => (col === 0 && value !== BLANK ? (s.rows.find(row => smCell(row, SM_COLS[0]).replace(/<[^>]+>/g, '') === value)?.date || value) : null),
@@ -2067,7 +2144,7 @@ export function createReports(app) {
     const bodyRows = tableEl.tBodies[0].rows.length + 1;
     // first guess the row height with the width-based font, then shrink the font on short screens
     wrap.classList.toggle('narrow', width < 1400);
-    let font = Math.max(width < 1400 ? 8.5 : 9, Math.min(12.5, width / 148));
+    let font = Math.max(width < 1400 ? 8.5 : 9, Math.min(12.5, width / 158));
     wrap.style.setProperty('--sm-font', `${font.toFixed(2)}px`);
     let free = wrap.clientHeight - tableEl.tHead.offsetHeight - 1;
     let row = Math.max(14, Math.min(34, free / bodyRows));

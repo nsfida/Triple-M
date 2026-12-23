@@ -104,6 +104,7 @@ export function createDepositRefunds(app) {
 
   // ---- data -------------------------------------------------------------------------------
   let autoDone = false;
+  let moves = [];   // v119: the same deposit on an older and a newer contract (cc_refund_moves)
   async function load(force = false) {
     if (loading && !force) return loading;
     loading = (async () => {
@@ -116,6 +117,7 @@ export function createDepositRefunds(app) {
         }
         const data = await app.call('cc_refunds_list');
         can = data.can || can;
+        try { moves = can.edit ? await app.call('cc_refund_moves') || [] : []; } catch (e) { moves = []; }
         rows = (data.rows || []).map(enrich); lastImport = data.last_import || null; missing = false; loadError = '';
       } catch (e) {
         if (e.missing) { missing = true; rows = []; }
@@ -141,7 +143,7 @@ export function createDepositRefunds(app) {
     r.owed = Math.round(Math.max(r.ded_total - num(r.deposit_amount), 0) * 100) / 100;
     r.owe = oweState(r, s);
     r.stage = stageOf(r);
-    r.search = [r.contract_no, r.customer_name, r.vehicle, r.card_no, r.auth_code, r.c_email, r.c_mobile, r.batch_no, r.refund_arn, ...Object.values(r.pay_details || {}), ...Object.values(r.refund_details || {})].join(' ').toLowerCase();
+    r.search = [r.contract_no, r.customer_name, r.vehicle, r.card_no, r.auth_code, r.c_email, r.c_mobile, r.batch_no, r.refund_arn, ...(r.moved_from || []).map(m => m.contract_no), ...Object.values(r.pay_details || {}), ...Object.values(r.refund_details || {})].join(' ').toLowerCase();
     return r;
   }
   // balance messages already sent and the next one (notice → reminder after N days → final follow-up after N days)
@@ -158,6 +160,7 @@ export function createDepositRefunds(app) {
     return { mails, next, due, overdue: !!(next && due && due <= today()), last: lastMail };
   }
   function stageOf(r) {
+    if (r.moved_to) return 'moved';   // v119: the deposit is on another contract now — that entry carries on
     if (r.status === 'cancelled') return 'cancelled';
     if (r.status === 'no_refund' || r.status === 'on_hold') return 'hold';
     if (r.status === 'notified') return 'done';
@@ -169,7 +172,7 @@ export function createDepositRefunds(app) {
     if (r.ded_total > bigLimit()) return 'owes';   // v90: deductions over the limit get their own tab, not "Due now"
     return r.days_to_due > 0 ? 'waiting' : 'due';
   }
-  const inStage = (r, s) => s === 'all' ? r.stage !== 'cancelled' : s === 'hold' ? ['hold', 'gone', 'cancelled'].includes(r.stage) : r.stage === s;
+  const inStage = (r, s) => r.stage === 'moved' ? false : s === 'all' ? r.stage !== 'cancelled' : s === 'hold' ? ['hold', 'gone', 'cancelled'].includes(r.stage) : r.stage === s;
   const byId = id => rows.find(r => r.id === Number(id));
   function replaceRow(saved) { const e = enrich(saved); const i = rows.findIndex(r => r.id === e.id); if (i >= 0) rows[i] = e; else rows.push(e); return e; }
   async function save(id, patch, kind = 'updated', summary = null) {
@@ -266,6 +269,7 @@ export function createDepositRefunds(app) {
       ${kpis()}
       <div class="dpr-stages" role="tablist">${STAGES.map(([k, label, hint]) => k === 'owes' ? [k, `Deduction more than ${kLabel(bigLimit())}`, `Deductions over AED ${money(bigLimit())} — send the balance notice, reminders and a follow-up`] : [k, label, hint]).map(([k, label, hint]) => `<button type="button" role="tab" class="dpr-stage ${stage === k ? 'on' : ''}" data-stage="${k}" title="${esc(hint)}">${label}<i>${counts[k]}</i></button>`).join('')}</div>
       <p class="dpr-hint">${esc(stage === 'owes' ? `Deductions over AED ${money(bigLimit())} — these are not in “Due now”. Send the balance notice, then a reminder after ${settings().owe_remind_days} days and a final follow-up ${settings().owe_follow_days} days later (Email & settings).` : (STAGES.find(x => x[0] === stage) || [])[2] || '')}</p>
+      ${moves.length && can.edit ? `<div class="dpr-dup"><span><b>${moves.length} refund${moves.length === 1 ? ' is' : 's are'} in the list twice.</b> The same customer has the same deposit on a newer contract. Join them so each deposit is refunded once.</span><button type="button" class="sp-btn sp-btn-primary" data-rf="moves">Review ${moves.length}</button></div>` : ''}
       <div id="rfTable"></div>`;
     buildTable();
   }
@@ -339,11 +343,15 @@ export function createDepositRefunds(app) {
     const contactCell = r => `${r.customer ? `<span class="dpr-chip ${r.customer.matched_by === 'linked' ? 'teal' : 'blue'}" title="Customers Base">CB</span>` : ''}${r.c_email ? '<span class="dpr-ico" title="' + esc(r.c_email) + '">✉</span>' : '<span class="dpr-ico off" title="No email">✉</span>'}${r.c_mobile ? '<span class="dpr-ico" title="' + esc(r.c_mobile) + '">✆</span>' : '<span class="dpr-ico off" title="No mobile">✆</span>'}${r.emailed_at ? '<span class="dpr-chip green">emailed</span>' : ''}${r.whatsapp_at ? '<span class="dpr-chip green">WhatsApp</span>' : ''}`;
     const cols = [
       ...(app.prsOn && app.prsOn() ? [{ key: 'source', label: 'Source', html: r => `<span class="dpr-chip ${isPrs(r) ? 'violet' : 'blue'}">${isPrs(r) ? 'PRS' : 'Caryaati'}</span>${r.prs ? `<span class="dpr-sub">${esc(r.prs.status)}</span>` : ''}`, get: r => (isPrs(r) ? 'PRS' : 'Caryaati') }] : []),
-      { key: 'contract_no', label: 'Contract', numeric: true, html: r => `<b class="dpr-mono">${esc(r.contract_no)}</b>${isPrs(r) ? '<span class="dpr-chip violet">PRS</span>' : ''}${r.batch_no ? `<span class="dpr-sub">file ${esc(r.batch_no)}</span>` : ''}` },
+      { key: 'contract_no', label: 'Contract', numeric: true, html: r => `<b class="dpr-mono">${esc(r.contract_no)}</b>${isPrs(r) ? '<span class="dpr-chip violet">PRS</span>' : ''}${r.batch_no ? `<span class="dpr-sub">file ${esc(r.batch_no)}</span>` : ''}${(r.moved_from || []).length ? `<span class="dpr-sub" title="The same deposit was on ${esc((r.moved_from || []).map(m => 'CN ' + m.contract_no).join(', '))} before">was CN ${esc(r.moved_from[r.moved_from.length - 1].contract_no)}</span>` : ''}` },
       { key: 'customer_name', label: 'Customer', html: r => `<span class="dpr-name">${esc(r.customer_name)}</span>${r.refund_type && r.refund_type !== 'deposit' ? `<span class="dpr-chip violet dpr-type">${esc(RTYPE[r.refund_type] || r.refund_type)}</span>` : ''}<span class="dpr-sub">${esc(r.vehicle)}</span>` },
       { key: 'open_date', label: 'Opened', type: 'date', html: r => r.open_date ? dmy(r.open_date) : '<span class="dpr-muted">—</span>', sortGet: r => r.open_date || '' },
       { key: 'close_date', label: 'Closed', type: 'date', html: r => r.close_date ? dmy(r.close_date) : '<span class="dpr-chip blue">open</span>', sortGet: r => r.close_date || '9999' },
-      { key: 'due_date', label: 'Refund due', html: dueCell, sortGet: r => r.due_date || '9999', get: r => r.due_date || '' },
+      // v119: the day the bank refunded it (and the day the customer was told) — sortable, newest first
+      ...(['done', 'refunded'].includes(stage) ? [{ key: 'refunded_at', label: 'Refund date', type: 'date', html: r => r.refunded_at ? `<span class="dpr-date">${dmy(String(r.refunded_at).slice(0, 10))}</span>` : '<span class="dpr-muted">—</span>', sortGet: r => String(r.refunded_at || '').slice(0, 10), get: r => String(r.refunded_at || '').slice(0, 10) }] : []),
+      ...(stage === 'done' ? [{ key: 'told_at', label: 'Customer told', type: 'date', html: r => { const t = r.emailed_at || r.whatsapp_at; return t ? `<span class="dpr-date">${dmy(isoD(new Date(t)))}</span><span class="dpr-sub">${[r.emailed_at && 'email', r.whatsapp_at && 'WhatsApp'].filter(Boolean).join(' + ')}</span>` : '<span class="dpr-muted">marked by hand</span>'; }, sortGet: r => String(r.emailed_at || r.whatsapp_at || ''), get: r => { const t = r.emailed_at || r.whatsapp_at; return t ? isoD(new Date(t)) : ''; } }] : []),
+      ...(stage === 'sent' ? [{ key: 'requested_at', label: 'Sent on', type: 'date', html: r => r.requested_at ? `<span class="dpr-date">${dmy(isoD(new Date(r.requested_at)))}</span><span class="dpr-sub">${Math.max(0, diffDays(today(), isoD(new Date(r.requested_at))))} days ago</span>` : '<span class="dpr-muted">—</span>', sortGet: r => String(r.requested_at || ''), get: r => r.requested_at ? isoD(new Date(r.requested_at)) : '' }] : []),
+      ...(['done', 'refunded'].includes(stage) ? [] : [{ key: 'due_date', label: 'Refund due', html: dueCell, sortGet: r => r.due_date || '9999', get: r => r.due_date || '' }]),
       { key: 'deposit_amount', label: 'Deposit', align: 'right', numeric: true, sum: true, html: r => money(r.deposit_amount), get: r => Number(r.deposit_amount) },
       { key: 'deductions_total', label: 'Deductions', align: 'right', numeric: true, sum: true, html: r => Number(r.deductions_total) ? `<span class="dpr-neg">−${money(r.deductions_total)}</span>` : '<span class="dpr-muted">—</span>', get: r => Number(r.deductions_total) },
       { key: 'refund_amount', label: 'Refund', align: 'right', numeric: true, sum: true, html: r => `<b>${money(r.refund_amount)}</b>`, get: r => Number(r.refund_amount) },
@@ -360,7 +368,7 @@ export function createDepositRefunds(app) {
     table = new DataTable(host, {
       title: 'Deposit refunds', exportName: `deposit_refunds_${stage}${rr ? `_${rr.from}_${rr.to}` : ''}`, rowKey: r => r.id, selectable: can.edit, bulk: bulkHtml, pageSize: 50, psKey: 'rf_ps',
       toolbar: rangeToolbar(inStageList.length, list.length) + prsToolbar(),
-      sort: stage === 'owes' ? { key: 'owe_next', dir: 'asc' } : stage === 'due' ? { key: 'due_date', dir: 'asc' } : stage === 'waiting' ? { key: 'due_date', dir: 'asc' } : { key: 'close_date', dir: 'desc' },
+      sort: stage === 'owes' ? { key: 'owe_next', dir: 'asc' } : stage === 'due' ? { key: 'due_date', dir: 'asc' } : stage === 'waiting' ? { key: 'due_date', dir: 'asc' } : ['done', 'refunded'].includes(stage) ? { key: 'refunded_at', dir: 'desc' } : stage === 'sent' ? { key: 'requested_at', dir: 'desc' } : { key: 'close_date', dir: 'desc' },
       columns: cols, onRowClick: r => open(r.id),
       emptyText: stage === 'due' ? 'No deposit is due for refund right now.' : rr ? 'No refund in this period.' : 'Nothing here.'
     });
@@ -436,16 +444,58 @@ export function createDepositRefunds(app) {
         });
       });
       if (!out.length) throw new Error('No contracts were found in the file.');
+      // v119: the same customer with a new contract number = the same deposit, moved to the next rental — the entry takes
+      // the new number instead of a second refund being added
+      if (can.edit) {
+        const found = await app.call('cc_refund_import_check', { p_rows: out }).catch(e => { if (e.missing || /Could not find/i.test(e.message)) return []; throw e; });
+        if (found && found.length && (await askMoves(found, 'import', file.name)) === null) { app.showToast('Import stopped — nothing was changed.'); return; }
+      }
       const res = await app.call('cc_refund_import', { p_rows: out, p_file: file.name });
       await load('autofill');
       reconcile(true);
       const inFile = new Set(out.map(x => String(x.contract_no)));
-      const gone = rows.filter(r => ['open', 'approved', 'requested', 'on_hold'].includes(r.status) && !isPrs(r) && !inFile.has(String(r.contract_no)));
+      if (moves.length && can.edit && (await askMoves(moves, 'dup'))) await load('autofill');
+      const gone = rows.filter(r => !r.moved_to && ['open', 'approved', 'requested', 'on_hold'].includes(r.status) && !isPrs(r) && !inFile.has(String(r.contract_no)));
       app.showToast(`Caryaati report imported: ${res.new} new, ${res.updated} updated, ${res.unchanged} unchanged.${gone.length ? ` ${gone.length} refund${gone.length === 1 ? ' is' : 's are'} not in this report — check ${gone.length === 1 ? 'it' : 'them'}.` : ''}`);
-      if (gone.length && can.edit) openReview(gone, file.name, inFile.size);
+      if (gone.length && can.edit) { const nx = await app.call('cc_refund_next_rentals', { p_ids: gone.map(r => r.id) }).catch(() => ({})); openReview(gone, file.name, inFile.size, nx || {}); }
     } catch (e) {
       app.showToast(e.missing ? 'Run migrations/SQL_014.sql in Supabase first.' : `Import failed: ${e.message}`, true);
     }
+  }
+  // the list of deposits that moved to a newer contract; answers the number moved, 0 = none, null = stopped
+  function askMoves(list, why, fileName) {
+    return new Promise(resolve => {
+      panelMode = 'moves'; currentId = null; let done = false;
+      const imp = why === 'import', d = v => (v ? dmy(String(v).slice(0, 10)) : '—');
+      panelTitle.textContent = imp ? 'Same customer, new contract' : 'The same deposit is in the list twice';
+      panelSub.textContent = imp ? `${list.length} deposit${list.length === 1 ? '' : 's'} in “${fileName}” moved to a new rental` : `${list.length} older entr${list.length === 1 ? 'y' : 'ies'} to join with the newer contract`;
+      panelBody.innerHTML = `<p class="dpr-help">${imp ? 'These customers already have a refund here under an older contract, which is not in the new report. Ticked: the refund takes the new contract number, so there is still <b>one</b> refund. Not ticked: the new contract is added as a second deposit.'
+        : 'Ticked: the newer contract stays, and the older entry leaves the list. The payment details, notes and history are kept, nothing is deleted.'}</p>
+        <label class="dpr-mvall"><input type="checkbox" data-mvall ${list.every(x => x.sure) ? 'checked' : ''}> All ${list.length}</label>
+        <div class="dpr-rvlist">${list.map((x, i) => `<label class="dpr-mv ${x.sure ? 'on' : ''}"><input type="checkbox" data-mv="${i}" ${x.sure ? 'checked' : ''}><span class="dpr-mvn"><b>${esc(titleCase(x.name))}</b>${x.sure ? '' : `<span class="dpr-chip amber">${x.status === 'requested' ? 'already sent to the bank' : Number(x.from_amount) !== Number(x.to_amount) ? 'different amount' : 'check the dates'}</span>`}</span>
+          <span class="dpr-mvc"><b class="dpr-mono">CN ${x.from}</b><small>${x.from_vehicle ? esc(x.from_vehicle) + ' · ' : ''}${d(x.from_open)} – ${d(x.from_close)}</small><small>AED ${money(x.from_amount)}</small></span><i aria-hidden="true">→</i>
+          <span class="dpr-mvc"><b class="dpr-mono">CN ${x.to}</b><small>${x.to_vehicle ? esc(x.to_vehicle) + ' · ' : ''}${d(x.to_open)} – ${d(x.to_close)}</small><small>AED ${money(x.to_amount)}</small></span></label>`).join('')}</div>`;
+      panelFoot.innerHTML = `<button type="button" class="sp-btn" data-mvx="stop">${imp ? 'Cancel the import' : 'Later'}</button><span class="dpr-spacer"></span><button type="button" class="sp-btn sp-btn-primary" data-mvx="ok"></button>`;
+      const boxes = () => [...panelBody.querySelectorAll('[data-mv]')], ok = panelFoot.querySelector('[data-mvx="ok"]');
+      const paint = () => { const n = boxes().filter(b => b.checked).length; boxes().forEach(b => b.closest('.dpr-mv').classList.toggle('on', b.checked)); ok.textContent = imp ? (n ? `Move ${n} and import` : 'Import') : `Join ${n}`; ok.disabled = !imp && !n; };
+      const end = v => { if (done) return; done = true; panel.removeEventListener('close', onClose); panelFoot.removeEventListener('click', onFoot); panelBody.onchange = null; if (panel.open) panel.close(); setTimeout(() => resolve(v), 40); };   // after the panel's own close event
+      const onClose = () => end(imp ? null : 0);
+      const onFoot = async e => {
+        const b = e.target.closest('[data-mvx]'); if (!b) return; e.stopPropagation();
+        if (b.dataset.mvx === 'stop') return end(imp ? null : 0);
+        const pairs = boxes().filter(x => x.checked).map(x => list[+x.dataset.mv]).map(x => ({ from: x.from, to: x.to }));
+        if (!pairs.length) return end(0);
+        ok.disabled = true; ok.textContent = 'Saving…';
+        try {
+          const r = await app.call('cc_refund_move', { p_pairs: pairs });
+          app.showToast(`${r.moved} deposit${r.moved === 1 ? '' : 's'} moved to the new contract.${r.errors.length ? ' Not moved: ' + r.errors.join(' · ') : ''}`, !!r.errors.length); end(r.moved);
+        } catch (err) { app.showToast(err.message, true); paint(); }
+      };
+      panelBody.onclick = null; panelBody.onchange = e => { if (e.target.matches('[data-mvall]')) boxes().forEach(b => { b.checked = e.target.checked; }); paint(); };
+      panelFoot.addEventListener('click', onFoot); paint();
+      if (!panel.open) panel.showModal();
+      panel.addEventListener('close', onClose);
+    });
   }
   // after an import: the deposit payment is filled in by itself when exactly one is found
   // ---- side panel: one refund --------------------------------------------------------------
@@ -1036,22 +1086,25 @@ export function createDepositRefunds(app) {
 
   // ---- v111: after a new Caryaati report: the refunds still waiting here that are NOT in the new report ----------
   // (deposit refunded in Caryaati, moved to the customer's next rental, …) — the user decides for each one.
-  const REVIEW = [['keep', 'Leave as it is'], ['refunded', 'Already refunded'], ['transferred', 'Deposit moved to the next rental'], ['active', 'Customer has an active rental — keep the deposit'], ['no_refund', 'Nothing to refund (used for charges)'], ['on_hold', 'Put on hold']];
-  function openReview(list, fileName, fileCount) {
+  const REVIEW = [['keep', 'Leave as it is'], ['refunded', 'Already refunded'], ['transferred', 'Deposit moved to a new contract'], ['active', 'Customer has an active rental — keep the deposit'], ['no_refund', 'Nothing to refund (used for charges)'], ['on_hold', 'Put on hold']];
+  function openReview(list, fileName, fileCount, next = {}) {
+    const guess = r => (next[r.id] && r.status !== 'requested' ? next[r.id] : null);   // v119: the customer's later rental
+    list = list.slice().sort((a, b) => !!guess(b) - !!guess(a));
     panelMode = 'review'; currentId = null;
     panelTitle.textContent = 'Not in the new Caryaati report';
     panelSub.textContent = `${list.length} refund${list.length === 1 ? '' : 's'} still open here are not in “${fileName}”`;
     const waiting = rows.filter(r => ['open', 'approved', 'requested', 'on_hold'].includes(r.status)).length;
     panelBody.innerHTML = `
       ${fileCount < waiting / 2 ? `<div class="dpr-warn"><b>The file has only ${fileCount} contract${fileCount === 1 ? '' : 's'}.</b> If it is not the full “To Refund” report, leave these as they are.</div>` : ''}
-      <p class="dpr-help">For each one choose what happened. Nothing changes until you press <b>Apply</b>; every change is kept in the refund’s history.</p>
+      <p class="dpr-help">For each one choose what happened. A deposit moved to a new contract keeps its entry under the new number, so the customer is not listed for the old one any more. Nothing changes until you press <b>Apply</b>; every change is kept in the refund’s history.</p>
       <div class="dpr-rvbulk"><span>Set all to</span><select id="rvAll"><option value="">—</option>${REVIEW.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
       <div class="dpr-rvlist">${list.map(r => `<div class="dpr-rv" data-rv="${r.id}">
         <div class="dpr-rvh"><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage] || r.stage}</span><strong>AED ${money(r.refund_amount)}</strong>
           <small>${HOW[refundHow(r)] || ''}${r.batch_no ? ` · file ${esc(r.batch_no)}` : ''}${r.close_date ? ` · closed ${dmy(r.close_date)}` : ''}</small></div>
-        <div class="dpr-rvrow"><select data-rva>${REVIEW.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+        ${guess(r) ? `<div class="dpr-rvg">Later rental found: <b class="dpr-mono">CN ${guess(r).contract_no}</b> · ${esc(guess(r).vehicle || '')} · from ${dmy(String(guess(r).open_date || '').slice(0, 10))}${guess(r).status ? ` · ${esc(guess(r).status)}` : ''}</div>` : ''}
+        <div class="dpr-rvrow"><select data-rva>${REVIEW.map(([k, l]) => `<option value="${k}" ${guess(r) && fileCount >= waiting / 2 && k === 'transferred' ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <span class="dpr-rvx" data-x="refunded" hidden><select data-rvhow>${Object.entries(HOW).map(([k, l]) => `<option value="${k}" ${refundHow(r) === k ? 'selected' : ''}>${l}</option>`).join('')}</select><input type="date" data-rvdate value="${today()}"><input data-rvref placeholder="Reference (ARN / transfer / voucher)"></span>
-          <span class="dpr-rvx" data-x="transferred" hidden><input data-rvnext inputmode="numeric" placeholder="New contract no. (optional)"></span>
+          <span class="dpr-rvx" data-x="transferred" hidden><input data-rvnext inputmode="numeric" placeholder="New contract no." value="${guess(r) ? guess(r).contract_no : ''}"></span>
           <span class="dpr-rvx" data-x="any" hidden><input data-rvnote placeholder="Note (optional)"></span></div></div>`).join('')}</div>`;
     const paint = () => {
       panelBody.querySelectorAll('.dpr-rv').forEach(el => { const a = el.querySelector('[data-rva]').value; el.classList.toggle('on', a !== 'keep');
@@ -1068,7 +1121,7 @@ export function createDepositRefunds(app) {
   async function applyReview() {
     const items = [...panelBody.querySelectorAll('.dpr-rv')].map(el => ({ r: byId(el.dataset.rv), a: el.querySelector('[data-rva]').value, el })).filter(x => x.r && x.a !== 'keep');
     const btn = panelFoot.querySelector('[data-rf="applyreview"]'); btn.disabled = true;
-    let done = 0; const errs = [];
+    let done = 0, moved = 0; const errs = [];
     for (const { r, a, el } of items) {
       const note = el.querySelector('[data-rvnote]').value.trim(), why = 'not in the new Caryaati report';
       const notes = t => [r.notes, t].filter(Boolean).join('\n');
@@ -1080,8 +1133,11 @@ export function createDepositRefunds(app) {
             'refunded', `Marked refunded on ${dmy(date)} · ${HOW[how] || how}${ref ? ' · ref ' + ref : ''} (${why})`);
         } else if (a === 'transferred') {
           const nx = onlyDigits(el.querySelector('[data-rvnext]').value);
-          const t = `Deposit moved to the next rental${nx ? ' CNo ' + nx : ''}${note ? ' — ' + note : ''}`;
-          await save(r.id, { status: 'no_refund', notes: notes(t) }, 'status', `${t} (${why})`);
+          const t = `Deposit moved to a new contract${nx ? ' CNo ' + nx : ''}${note ? ' — ' + note : ''}`;
+          if (nx) {   // v119: the entry itself goes to the new contract (or joins the one that is there)
+            const mv = await app.call('cc_refund_move', { p_pairs: [{ from: r.contract_no, to: nx, why: [why, note].filter(Boolean).join(' — ') }] }); if (mv.errors.length) throw new Error(mv.errors[0]);
+            moved += 1;
+          } else await save(r.id, { status: 'no_refund', notes: notes(t) }, 'status', `${t} (${why})`);
         } else if (a === 'active') {
           const t = `Customer has an active rental — deposit kept${note ? ' — ' + note : ''}`;
           await save(r.id, { status: 'no_refund', notes: notes(t) }, 'status', `${t} (${why})`);
@@ -1092,7 +1148,7 @@ export function createDepositRefunds(app) {
         done += 1; el.remove();
       } catch (e) { errs.push(`CN ${r.contract_no}: ${e.message}`); }
     }
-    render();
+    if (moved) await load('autofill'); else render();
     if (errs.length) { app.showToast(`${done} updated · ${errs.length} not: ${errs.join(' · ')}`, true); btn.disabled = false; return; }
     app.showToast(`${done} refund${done === 1 ? '' : 's'} updated.`);
     if (!panelBody.querySelector('.dpr-rv')) panel.close();
@@ -1724,6 +1780,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     if (a === 'bankfile') openBankFile();
     if (a === 'linkfile') openBankFile(null, 'link');
     if (a === 'match') matchBank();
+    if (a === 'moves') askMoves(moves, 'dup').then(async n => { if (n) { await load('autofill'); reconcile(true); } });
     if (a === 'helper') openHelper();
     if (a === 'inbox') openInbox();
     if (a === 'retry') { pane.innerHTML = loadingSkel(); load(true); }

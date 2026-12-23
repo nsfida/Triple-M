@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '118';   // set by the build (cache-busting)
+const ASSET_V = '119';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -459,6 +459,22 @@ const Prefs = {
     this.timers[k] = setTimeout(() => { API.call('dw_pref_set', { p_key: k, p_value: v }).catch(() => null); }, 500);
   }
 };
+
+/* v119 · every vehicle of a contract (or of a customer) in one compact table: km and fuel out / in, from – to, reason, status, km used
+   and km a day, with the totals. Rows come from the database (ra.segments): km a day = km used ÷ days with that car (at least 1). */
+function vehicleUse(list, { contract = false, href = '' } = {}) {
+  const esc = U.esc, dmyhm = s => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : ''; };
+  const k = v => (v == null ? '—' : Number(v).toLocaleString('en-US')), used = list.filter(x => x.used != null && x.used >= 0), tot = used.reduce((s, x) => s + Number(x.used), 0), days = used.reduce((s, x) => s + Number(x.days || 0), 0), avg = days > 0 ? Math.round(tot / Math.max(days, 1)) : null, top = Math.max(1, ...used.map(x => Number(x.avg) || 0));
+  const dt = v => (v ? `${dmyhm(v).slice(0, 10)}<small>${dmyhm(v).slice(10).trim()}</small>` : '—');
+  return `<div class="ux-kpi">${[['Vehicles', list.length], ['Total km used', k(tot)], ['Days', days ? (days < 1 ? 'under 1' : Math.round(days)) : '—'], ['Average km / day', avg == null ? '—' : k(avg)], ['Per month (30 days)', avg == null ? '—' : k(avg * 30)]].map(([a, b]) => `<span><small>${a}</small><b>${b}</b></span>`).join('')}</div>
+    <div class="ux-w"><table class="ux"><thead><tr>${contract ? '<th rowspan="2">Contract</th>' : ''}<th rowspan="2">Vehicle</th><th colspan="2">Km</th><th colspan="2">Fuel</th><th rowspan="2">From</th><th rowspan="2">To</th><th rowspan="2">Reason</th><th rowspan="2">Status</th><th rowspan="2" class="r">Used km</th><th rowspan="2" class="r">Avg / day</th></tr><tr><th>Out</th><th>In</th><th>Out</th><th>In</th></tr></thead>
+      <tbody>${list.map(x => `<tr>${contract ? `<td>${x.source === 'prs' && href ? `<a class="ux-lk" href="${href}${x.agreement_id}/vehicle" target="_blank" rel="noopener">${esc(x.agreement_no)}</a>` : x.source === 'prs' ? `<button type="button" class="ux-lk" data-goagr="${x.agreement_id}">${esc(x.agreement_no)}</button>` : `<b class="mono">${esc(x.agreement_no || '—')}</b><small>Caryaati</small>`}</td>` : ''}<td><span class="ra-plate">${esc(x.plate || '')}</span><small>${esc(x.vehicle || '')}</small></td>
+        <td class="n">${k(x.km_out)}</td><td class="n">${x.km_in != null ? k(x.km_in) : x.km_now != null ? `<span title="Last mileage known, ${dmyhm(x.at_now)}">${k(x.km_now)}<small>${dmyhm(x.at_now).slice(0, 5)}</small></span>` : '—'}</td><td class="n">${x.fuel_out != null ? x.fuel_out + '%' : '—'}</td><td class="n">${x.fuel_in != null ? x.fuel_in + '%' : '—'}</td>
+        <td>${dt(x.from)}</td><td>${x.to ? dt(x.to) : x.expected ? `<span class="muted">exp. ${dt(x.expected)}</span>` : '—'}</td><td class="ux-r" title="${esc([x.reason, x.damage].filter(Boolean).join(' · '))}">${esc(x.reason || '')}${x.damage ? `<small>${esc(x.damage)}</small>` : ''}</td>
+        <td><span class="chip sm ${x.status === 'active' ? 't-blue' : x.status === 'cancelled' ? 't-slate' : 't-teal'}">${{ active: 'Active', closed: 'Closed', cancelled: 'Cancelled' }[x.status] || esc(x.status)}</span></td>
+        <td class="n r"><b>${x.used != null && x.used >= 0 ? k(x.used) : '—'}</b>${x.days != null ? `<small>${x.days < 1 ? 'under 1 day' : U.plural(Math.round(x.days), 'day')}</small>` : ''}</td><td class="n r"><b>${x.avg != null ? k(x.avg) : '—'}</b>${x.avg != null ? `<i class="ux-b" style="width:${Math.round(Number(x.avg) / top * 100)}%"></i>` : ''}</td></tr>`).join('')}</tbody>
+      ${list.length > 1 ? `<tfoot><tr><td colspan="${contract ? 10 : 9}">Total · ${used.length < list.length ? `${used.length} of ${list.length} vehicles with a known mileage` : U.plural(list.length, 'vehicle')}</td><td class="n r">${k(tot)}<small>${days < 1 ? 'under 1 day' : U.plural(Math.round(days), 'day')}</small></td><td class="n r">${avg == null ? '—' : k(avg)}</td></tr></tfoot>` : ''}</table></div>`;
+}
 
 /* =====================================================================
    Service (v116) — the ONE service rule of PRS (the database has the same one: vc.service_calc).
@@ -1392,5 +1408,5 @@ const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen
   } catch (e) { /* the logo stays */ }
 })();
 
-global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, LinkBatch, Service, Contact, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, LinkBatch, Service, vehicleUse, Contact, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);
