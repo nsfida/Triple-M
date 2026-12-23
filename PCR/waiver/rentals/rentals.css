@@ -688,3 +688,9 @@ details.ra-tr-paid[open] .ra-tr-caret { transform: rotate(45deg); }
 .ra-svc.setup > svg, .ra-svc.nokm > svg { color: var(--muted); }
 .ra-svcack { margin-top: 7px; } .ra-svcack.need { color: var(--rose); }
 .ra-selsvc { flex-basis: 100%; }
+
+/* v117: fines paid by the customer to the department */
+.rx-tbl{overflow:auto;border:1px solid var(--border);border-radius:10px;margin-bottom:4px}.rx-tbl .tbl{margin:0}.rx-tbl .input-sm{min-width:110px}
+.ra-tr-row .btn{flex:none}
+.ra-tr-row .chip{white-space:normal;text-align:left}
+[data-fp]:not([hidden]){display:grid;gap:12px}.fd-form{display:grid;gap:10px;margin-top:12px}

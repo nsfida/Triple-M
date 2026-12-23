@@ -1,11 +1,12 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=116';
+import { createDepositRefunds } from './deposit-refunds.js?v=117';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=116';
+import { setupReceiptImport } from './receipt-import.js?v=117';
 import { createRefundMessenger } from './refunds.js?v=39';
 import { createReports } from './reports.js?v=36';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
-import { createAccountPanel } from './account-panel.js?v=20';
+import { createAccountPanel } from './account-panel.js?v=21';
+import { createPrsIntegration } from './prs-integration.js?v=1';
 import { createRestore } from './restore.js?v=cc-3';
 import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
 
@@ -242,6 +243,7 @@ let selectedClientId = null;
 let expensesLoaded = false;
 let expensesLoading = false;
 let receivedRows = [];
+let prsIntegration = null;
 let selectedReceivedClientId = null;
 let receivedLoaded = false;
 let receivedLoading = false;
@@ -1670,7 +1672,7 @@ function makeEmptyReceivedRow() {
 const TAB_SECTION = { 'cash-vault': 'cash_vault', expenses: 'expenses', received: 'received', reports: 'reports', refunds: 'refunds' };
 // Reports needs view access to Expenses or Received (each part shows what the user may see).
 const canViewTab = tab => (tab === 'reports' ? (canView('received') || canView('expenses') || canView('cash_vault')) && perm('cc.reports', 'view')
-  : tab === 'refunds' ? perm('cc.refunds', 'view') : canView(TAB_SECTION[tab]));
+  : tab === 'refunds' ? perm('cc.refunds', 'view') : tab === 'sources' ? canView('received') && !!prsIntegration && prsIntegration.enabled() : canView(TAB_SECTION[tab]));
 
 function firstVisibleTab() {
   return ['cash-vault', 'expenses', 'received', 'reports', 'refunds'].find(canViewTab) || 'cash-vault';
@@ -1697,8 +1699,10 @@ function setActiveTab(tabName) {
   el('receivedPane').classList.toggle('hidden', tabName !== 'received');
   el('reportsPane').classList.toggle('hidden', tabName !== 'reports');
   el('depositRefundsPane').classList.toggle('hidden', tabName !== 'refunds');
+  el('prsPane').classList.toggle('hidden', tabName !== 'sources');
   document.body.classList.toggle('reports-active', tabName === 'reports');
-  document.body.classList.toggle('refunds-active', tabName === 'refunds');
+  document.body.classList.toggle('refunds-active', tabName === 'refunds' || tabName === 'sources');
+  if (tabName === 'sources') prsIntegration.show();
   if (tabName === 'reports') reports.show(); else reports.hide?.();
   if (tabName === 'refunds') depositRefunds.show();
   if (tabName === 'cash-vault') {
@@ -2657,6 +2661,8 @@ async function loadWorkspace() {
   renderCashCounts();
   updateSyncIndicator();
   setActiveTab(firstVisibleTab());
+  await prsIntegration.loadState();                 // v117: OFF = one small question, nothing else
+  if (prsIntegration.enabled()) prsIntegration.loadReceived();
   // Load the other sheets in the background straight away, so switching tabs is
   // instant and any changes kept on this device are saved without waiting.
   setTimeout(() => {
@@ -4521,6 +4527,7 @@ el('typeChangePanel').addEventListener('change', event => {
 el('closeTypeChangePanel').addEventListener('click', () => el('typeChangePanel').close());
 
 const accountPanel = createAccountPanel({
+  prs: { get title() { return prsIntegration.title; }, summary: () => prsIntegration.summary(), renderSettings: (...a) => prsIntegration.renderSettings(...a) },
   callAccess,
   canSettings: () => canSettings(),
   showToast,
@@ -4652,6 +4659,18 @@ setupReceiptImport({
   }
 });
 
+// v117: PRS rentals ↔ Collection Center. Dormant until an administrator switches it on (Settings)
+prsIntegration = createPrsIntegration({
+  call: callApi, showToast,
+  receivedRows: () => receivedRows,
+  receivedColumns: () => RECEIVING_AMOUNT_COLUMNS,
+  rowTotal: row => calculateTotal(row, RECEIVING_AMOUNT_FIELDS),
+  isCashType: name => cashTypeNames.has(name),
+  ensureReceivedLoaded,
+  onState: () => { applySectionVisibility(); const n = prsIntegration ? prsIntegration.review() : 0, b = el('prsNavCount'); b.hidden = !n; b.textContent = n; if (prsIntegration && !prsIntegration.enabled() && !el('prsPane').classList.contains('hidden')) setActiveTab(firstVisibleTab()); },
+  onSwitch: () => { depositRefunds.refresh(); if (!el('reportsPane').classList.contains('hidden')) reports.show(); if (!el('prsPane').classList.contains('hidden')) prsIntegration.show(); }
+});
+
 let reports = null;
 reports = createReports({
   today: () => localDateString(),
@@ -4661,7 +4680,7 @@ reports = createReports({
   expenseColumns: () => AMOUNT_COLUMNS,
   canViewReceived: () => canView('received'),
   canViewExpenses: () => canView('expenses'),
-  receivedRows: () => receivedRows,
+  receivedRows: () => (prsIntegration ? receivedRows.concat(prsIntegration.rows()) : receivedRows),   // v117: PRS receipts only while the integration is ON
   expenseRows: () => rows,
   cashCounts: () => cashCounts,
   countCents: record => calculateCashCountCents(record),
@@ -4705,6 +4724,7 @@ const depositRefunds = createDepositRefunds({
   ensureReceivedLoaded: async () => { if (canView('received')) await ensureReceivedLoaded(); },
   ensureExpensesLoaded: async () => { if (canView('expenses')) await ensureExpensesLoaded(); },
   userName: () => currentUser?.name || currentUser?.label || '',
+  prsOn: () => prsIntegration.enabled(),
   canSettings: () => canSettings(),
   getRefundSettings: () => ({ ...refundSettings }),
   saveRefundSettings

@@ -687,8 +687,19 @@ const App = {
 const Views = {};
 
 /** Save a vehicle patch (id null = new). Returns the saved vehicle. */
+/** v117: a Salik tag that is still on a car that left the fleet is moved after a question */
+async function saveCall(id, patch) {
+  try { return await API.call('vc_save_vehicle', { p_id: id, p_data: patch }); }
+  catch (e) {
+    if (!id || !/SALIK_OFF:/.test(e.message) || !patch.salik_tag_id) throw e;
+    if (!(await Modal.confirm('Move the Salik tag?', U.esc(e.message.replace(/^.*SALIK_OFF: /, '')), 'Move the tag'))) throw new Error('The tag was not changed.');
+    const r = await API.call('vc_salik_move', { p_vehicle: id, p_tag: patch.salik_tag_id }); if (r.other) V.upsert(r.other);
+    const rest = Object.assign({}, patch); delete rest.salik_tag_id;
+    return Object.keys(rest).length ? API.call('vc_save_vehicle', { p_id: id, p_data: rest }) : r.vehicle;
+  }
+}
 async function saveVehicle(id, patch, quiet) {
-  const v = await API.call('vc_save_vehicle', { p_id: id, p_data: patch });
+  const v = await saveCall(id, patch);
   App.vehicleChanged(v);
   if (!quiet) Toast.ok(id ? 'Vehicle updated' : 'Vehicle added', `${V.plate(v)} · ${V.title(v)}`);
   return State.byId.get(v.id);
@@ -733,7 +744,7 @@ Views.dashboard = {
         ${this.kpi('t-rose', 'calendar', 'Registration', U.int(expired.length + due.length), `<span class="chip sm t-rose">${expired.length} expired</span><span class="chip sm t-amber">${due.length} within ${g.reg_alert_days}d</span>`, '#/registrations')}
         ${this.kpi('t-orange', 'receipt', 'Traffic fines', `<small>${g.currency}</small>${U.compact(fines)}`, `${U.plural(finesV.length, 'vehicle')} · ${U.int(U.sum(finesV, v => +v.fines_count))} fines`, '#/registrations', null, 'fines')}
         ${this.kpi('t-violet', 'wrench', 'Service &amp; work orders', U.int(svc), `<span class="chip sm t-rose">${act.filter(v => v.svc.state === 'over').length} overdue</span><span class="chip sm t-amber">${act.filter(v => ['due', 'soon'].includes(v.svc.state)).length} due / soon</span><span class="chip sm t-sky">${woOpen.length} open order${woOpen.length === 1 ? '' : 's'}</span>`, can('vc.maintenance') ? '#/maintenance' : '#/workorders')}
-        ${this.kpi('t-teal', 'tag', 'Data gaps', U.int(noSalik + noRate), `${noSalik} without Salik tag · ${noRate} without daily rate`, noSalik ? '#/salik' : '#/rates')}
+        ${this.kpi('t-teal', 'tag', 'Data gaps', U.int(noSalik + noRate), `${noSalik} without Salik tag (not rentable) · ${noRate} without daily rate`, noSalik ? '#/salik' : '#/rates')}
       </div>
       <div class="grid g-12">
         <div class="card"><div class="card-head"><div><h3>Fleet by status</h3><p>All vehicles on record · click a status to open the list</p></div></div>
@@ -780,7 +791,7 @@ Views.dashboard = {
       ['orange', 'receipt', 'Vehicles with traffic fines', `${gen().currency} ${U.money(U.sum(finesV, v => +v.fines_amount))}`, finesV.length, () => { State.ui.reg.chip = 'fines'; location.hash = '#/registrations'; }],
       ['violet', 'wrench', 'Service due', 'Overdue, due now or within ' + U.int(gen().service_alert_km) + ' km', act.filter(v => v.service_due).length, () => { if (can('vc.maintenance')) { State.ui.maint = Object.assign(State.ui.maint || {}, { tab: 'cars', chip: 'attention' }); location.hash = '#/maintenance'; } else { State.ui.fleet.chip = 'service'; location.hash = '#/fleet'; } }],
       ['amber', 'wrench', 'Open work orders', `${woOpen.filter(w => w.due_on && V.daysTo(w.due_on) < 0).length} past due date`, woOpen.length, () => { State.ui.wo.chip = 'active'; location.hash = '#/workorders'; }],
-      ['sky', 'tag', 'No Salik tag', 'Add the tag ID', act.filter(v => !v.salik_tag_id).length, () => { State.ui.salik.chip = 'missing'; location.hash = '#/salik'; }],
+      ['rose', 'tag', 'No Salik tag', 'Cannot be rented — add the tag', act.filter(v => !v.salik_tag_id).length, () => { State.ui.salik.chip = 'missing'; location.hash = '#/salik'; }],
       ['teal', 'coins', 'No rental rates', 'Set daily / weekly / monthly rates', act.filter(v => !v.rate_daily && !v.rate_weekly && !v.rate_monthly).length, () => { location.hash = '#/rates'; }],
       ['slate', 'shield', 'Mortgaged vehicles', 'Financed through a bank / dealer', act.filter(v => v.mortgaged_by).length, () => { State.ui.reg.chip = 'mortgaged'; location.hash = '#/registrations'; }]
     ];
@@ -1085,9 +1096,9 @@ const Drawer = {
           <div><h2>${U.esc(V.title(v))}</h2><p>${R.plate(v)}<span class="mono">${U.esc(v.chassis_no)}</span>${v.fleet_no ? `<span class="tag">Fleet ${U.esc(v.fleet_no)}</span>` : ''}</p></div></div>
         <div class="dr-chips">${R.status(v.status)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.active && v.svc.state !== 'ok' ? PCR.Service.chip(v.svc, true).replace('chip sm', 'chip') : ''}</div>
         <div class="dr-actions">
-          ${can('ra.reservations', 'add') ? ((v.status_db || v.status) === 'available'
+          ${can('ra.reservations', 'add') ? ((v.status_db || v.status) === 'available' && v.salik_tag_id
             ? `<a class="btn btn-sm btn-primary" id="drReserve" href="../rentals/#/reservations/new/vehicle/${v.id}" title="Open a new reservation with this vehicle chosen">${icon('calendar')}Create reservation</a>`
-            : `<button class="btn btn-sm" disabled title="Only Available vehicles can be reserved — this one is ${U.esc((STATUS[v.status] || {}).label || v.status)}">${icon('calendar')}Create reservation</button>`) : ''}
+            : `<button class="btn btn-sm" disabled title="${(v.status_db || v.status) === 'available' ? 'Salik Tag Missing — add the Salik tag number first' : `Only Available vehicles can be reserved — this one is ${U.esc((STATUS[v.status] || {}).label || v.status)}`}">${icon('calendar')}Create reservation</button>`) : ''}
           ${can('vc.fleet', 'edit') ? `<button class="btn btn-sm ${can('ra.reservations', 'add') ? '' : 'btn-primary'}" id="drStatus">${icon('flag')}Change status</button>
           ${can('vc.workorders', 'add') ? '' : '<!-- -->'}<button class="btn btn-sm" id="drWo" ${can('vc.workorders', 'add') ? '' : 'hidden'}>${icon('wrench')}New work order</button>
           <button class="btn btn-sm" id="drEdit">${icon('edit')}Edit</button>
@@ -1108,6 +1119,8 @@ const Drawer = {
       $('#drNote').addEventListener('click', () => { this.tab = 'history'; this.render(); setTimeout(() => { const t = $('#hnText'); if (t) t.focus(); }, 30); });
     }
     $('#drPdf').addEventListener('click', () => Reports.vehiclePdf(v));
+    const gs = $('[data-gosalik]', d); if (gs) gs.addEventListener('click', () => { this.tab = 'salik'; this.render(); setTimeout(() => { const t = $('[data-k="salik_tag_id"]', $('#drawer')); if (t) t.focus(); }, 30); });
+    if (this.tab === 'registration' && global.VCRta) global.VCRta.history(v.id, $('#rxHist', d));
     $('#drXls').addEventListener('click', () => Reports.vehicleXlsx(v));
     $('#drCsv').addEventListener('click', () => Csv.download([v], 'vehicle_' + (v.plate_no || v.chassis_no)));
     $('#drCopy').addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(`${v.plate} · ${V.title(v)} · ${v.chassis_no}`).then(() => Toast.ok('Copied', `${v.plate} · ${v.chassis_no}`)); });
@@ -1139,6 +1152,8 @@ const Drawer = {
         <div class="money"><small>Work-order cost</small><b>${U.money(v.wo_cost || 0)}</b></div>
         <div class="money"><small>Odometer</small><b>${v.odometer ? U.int(v.odometer) + ' km' : '—'}</b></div>
       </div>
+      ${v.active && !v.salik_tag_id ? `<div class="notice rose">${icon('tag')}<span><b>Salik Tag Missing</b> — This vehicle cannot be assigned to a rental until its Salik tag number is added.</span>${can('vc.salik', 'edit') ? '<button class="btn btn-xs btn-primary" data-gosalik>Add the tag</button>' : ''}</div>` : ''}
+      ${v.off_reason ? `<div class="notice">${icon('flag')}<span><b>${U.esc({ total_loss: 'Total loss' }[v.off_reason] || v.off_reason[0].toUpperCase() + v.off_reason.slice(1))}</b>${v.off_date ? ` · effective ${U.fmtDate(v.off_date)}` : ''}${v.off_ref ? ` · ref. ${U.esc(v.off_ref)}` : ''}</span></div>` : ''}
       ${v.booking && v.status_db ? `<div class="notice">${icon('calendar')}<span><b>Reserved</b> — ${U.esc(V.bookingText(v.booking))} (${U.esc(v.booking.status)}). <a href="../rentals/#/reservations/open/${v.booking.id}" target="_blank" rel="noopener">Open the reservation ↗</a></span></div>` : ''}
       ${!v.status_db && (v.status_note || !['available', 'rented'].includes(v.status)) ? `<div class="notice ${['stolen', 'confiscated', 'total_loss'].includes(v.status) ? 'rose' : ['maintenance', 'accident'].includes(v.status) ? 'amber' : ''}">${icon(STATUS[v.status] ? STATUS[v.status].icon : 'info')}<span><b>${STATUS[v.status] ? STATUS[v.status].label : v.status}</b> since ${U.fmtTS(v.status_since)}${v.status_note ? ' — ' + U.esc(v.status_note) : ''}</span></div>` : ''}
       <div class="panel"><h4>${icon('car')}Vehicle</h4>
@@ -1153,7 +1168,7 @@ const Drawer = {
           <dt>Registration</dt><dd>${v.reg_expiry_date ? `${U.fmtDate(v.reg_issue_date) || '—'} → <b>${U.fmtDate(v.reg_expiry_date)}</b>` : '—'}</dd>
           <dt>Insurance</dt><dd>${U.esc(v.insurance_company || '—')}${v.insurance_expiry ? ` · to ${U.fmtDate(v.insurance_expiry)}` : ''}</dd>
           ${v.mortgaged_by ? `<dt>Mortgaged by</dt><dd>${U.esc(v.mortgaged_by)}</dd>` : ''}
-          <dt>Salik tag</dt><dd>${v.salik_tag_id ? `<span class="copy-line"><span class="mono">${U.esc(v.salik_tag_id)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(v.salik_tag_id)}" title="Copy Salik tag">${icon('copy')}</button></span>` : '<span class="muted">not set</span>'}</dd>
+          <dt>Salik tag</dt><dd>${v.salik_tag_id ? `<span class="copy-line"><span class="mono">${U.esc(v.salik_tag_id)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(v.salik_tag_id)}" title="Copy Salik tag">${icon('copy')}</button></span>` : '<span class="chip sm t-rose">Missing</span>'}</dd>
           <dt>Next service</dt><dd>${v.next_service_km ? U.int(v.next_service_km) + ' km' : '—'}${v.next_service_date ? ' · ' + U.fmtDate(v.next_service_date) : ''} ${v.active ? PCR.Service.chip(v.svc, true) : ''}</dd>
           <dt>Source</dt><dd class="small muted">${U.esc(v.source || 'manual')} · added ${U.fmtTS(v.created_at)}${v.created_by ? ' by ' + U.esc(v.created_by) : ''} · updated ${U.fmtTS(v.updated_at)}${v.updated_by ? ' by ' + U.esc(v.updated_by) : ''}</dd>
         </dl></div>
@@ -1205,6 +1220,7 @@ const Drawer = {
           </div>`
         : `<p class="muted small">No registration card yet. Upload the RTA registration cards PDF in <a href="#/import">Import &amp; update</a>${Reg.canImport() ? ' or use Upload here' : ''}.</p>`}
       </div>
+      <div class="panel"><h4>${icon('history')}Registration history</h4><div id="rxHist">${Skel.lines(1, 34)}</div></div>
       ${this.form(v, ['reg_issue_date', 'reg_expiry_date', 'insurance_company', 'insurance_policy_no', 'insurance_expiry', 'mortgaged_by', 'fines_amount', 'fines_count'], 'fReg',
         'Re-importing the RTA vehicles file renews these dates automatically (and the fines, when that option is on). Fines last refreshed: ' + (v.fines_updated_at ? U.fmtTS(v.fines_updated_at) : 'never') + '.')}`;
   },
@@ -1214,7 +1230,7 @@ const Drawer = {
       ${canEdit() && same.length ? `<div class="notice">${icon('info')}<span>${U.plural(same.length, 'other active vehicle')} of this model (${U.esc(V.name(v))}). <a href="#/rates">Set rates per model</a> to update them all at once.</span></div>` : ''}`;
   },
   tab_salik(v) {
-    return this.form(v, ['salik_tag_id', 'salik_account_no', 'salik_tag_date', 'salik_notes'], 'fSalik', 'Each Salik tag ID can belong to one vehicle only.');
+    return (v.active && !v.salik_tag_id ? `<div class="notice rose">${icon('tag')}<span><b>Salik Tag Missing</b> — This vehicle cannot be assigned to a rental until its Salik tag number is added.</span></div>` : '') + this.form(v, ['salik_tag_id', 'salik_account_no', 'salik_tag_date', 'salik_notes'], 'fSalik', 'Each Salik tag ID can belong to one vehicle only.');
   },
   tab_service(v) {
     const own = this.form(v, ['purchase_date', 'purchase_price', 'supplier', 'sale_date', 'sale_price', 'buyer'], 'fOwn');
@@ -1680,7 +1696,7 @@ function bindInline(el) {
     const v = State.byId.get(+inp.dataset.id), k = inp.dataset.inline;
     let val = inp.value.trim(); if (val === '') val = null; else if (inp.type === 'number') val = U.r2(+val);
     inp.classList.remove('saved', 'bad'); inp.disabled = true;
-    try { await API.call('vc_save_vehicle', { p_id: v.id, p_data: { [k]: val } }).then(x => { V.upsert(x); }); inp.classList.add('saved'); App.badges(); if (Drawer.id === v.id) Drawer.render(); }
+    try { await saveCall(v.id, { [k]: val }).then(x => { V.upsert(x); }); inp.classList.add('saved'); App.badges(); if (Drawer.id === v.id) Drawer.render(); }
     catch (err) { inp.classList.add('bad'); inp.value = v[k] == null ? '' : v[k]; Toast.err('Not saved', err.message); }
     finally { inp.disabled = false; }
   });
@@ -2187,9 +2203,11 @@ Views.registrations = {
 /* ------------------------------ Salik ------------------------------ */
 Views.salik = {
   build(el) {
-    el.innerHTML = `<div class="section-head"><div><h2>Salik tags</h2><p>Type a tag ID in the row and press Enter — it saves straight away. One tag per vehicle.</p></div><span class="spacer"></span>
+    el.innerHTML = `<div class="section-head"><div><h2>Salik tags</h2><p>Type a tag ID in the row and press Enter. One tag per vehicle. <b>No tag = no new rental.</b></p></div><span class="spacer"></span>
+        ${can('vc.reports', 'view') ? `<button class="btn btn-sm" id="skRep">${icon('pdf')}Compliance report</button>` : ''}
         ${can('vc.salik', 'import') ? `<label class="btn btn-sm btn-primary" title="Salik “Vehicle and Tag List” Excel">${icon('upload')}Upload Salik list<input type="file" id="skFile" accept=".xls,.xlsx,.csv" hidden></label><button class="btn btn-sm" id="skPaste">${icon('list')}Paste a list</button>` : ''}</div>
-      <div class="filter-chips" id="skChips"></div><div id="skTable"></div>`;
+      <div id="skSum" class="rx-sum"></div><div class="filter-chips" id="skChips"></div><div id="skTable"></div>`;
+    const rp = $('#skRep', el); if (rp) rp.addEventListener('click', () => this.report());
     $('#skChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.salik.chip = c.dataset.chip; this.update(el); } });
     const p = $('#skPaste', el); if (p) p.addEventListener('click', () => this.paste());
     const sf = $('#skFile', el);
@@ -2206,11 +2224,20 @@ Views.salik = {
   },
   update(el) {
     const all = State.vehicles, act = V.active(), c = State.ui.salik.chip || 'all';
+    const no = act.filter(v => !v.salik_tag_id), free = no.filter(v => (v.status_db || v.status) === 'available'), box = (l, n, t, x) => `<div class="rx-n ${t ? 't-' + t : ''}"><small>${l}</small><b>${U.int(n)}</b>${x ? `<span>${x}</span>` : ''}</div>`;
+    $('#skSum', el).innerHTML = box('Active vehicles', act.length) + box('With a Salik tag', act.length - no.length, 'green', act.length ? Math.floor((act.length - no.length) / act.length * 100) + '%' : '') + box('Salik tag missing', no.length, no.length ? 'rose' : 'green') + box('Available, but blocked from rental', free.length, free.length ? 'amber' : 'green') + box('On rental without a tag', no.filter(v => v.status === 'rented').length, '', 'the rental goes on as it is');
     const chips = [['all', 'Active fleet', act.length, 'indigo'], ['missing', 'No tag', act.filter(v => !v.salik_tag_id).length, 'amber'], ['has', 'Tagged', act.filter(v => v.salik_tag_id).length, 'green'],
       ['off', 'Off-fleet with a tag', all.filter(v => !v.active && v.salik_tag_id).length, 'rose']];
     $('#skChips', el).innerHTML = chipsHtml(chips, c);
     const rows = c === 'missing' ? act.filter(v => !v.salik_tag_id) : c === 'has' ? act.filter(v => v.salik_tag_id) : c === 'off' ? all.filter(v => !v.active && v.salik_tag_id) : act;
     State.tables.salik.setRows(rows);
+  },
+  /** the compliance report: figures on top, every active car without a tag below */
+  async report() {
+    await Libs.load('pdf');
+    const act = V.active(), no = act.filter(v => !v.salik_tag_id), free = no.filter(v => (v.status_db || v.status) === 'available').length;
+    const cols = [{ key: 'plate', label: 'Plate' }, { key: 'name', label: 'Vehicle' }, { key: 'chassis_no', label: 'Chassis No' }, { key: 'st', label: 'Status', get: v => (STATUS[v.status] || {}).label }, { key: 'el', label: 'New rental', get: () => 'Blocked — Salik tag missing' }];
+    Exporter.pdfTable('Salik tag compliance', cols, no, `salik_compliance_${U.todayISO()}`, `${act.length} active vehicles · ${act.length - no.length} with a tag · ${no.length} missing · ${free} available but blocked from rental`);
   },
   paste() {
     Modal.open({
@@ -2308,14 +2335,15 @@ Views.rates = {
 
 /* =====================================================================
    Import & update — RTA "Report Of Vehicles" file + quick-update CSV
-   Rules: new chassis numbers are added · existing vehicles are never
-   deleted · the RTA file only renews registration dates (and fines).
+   Rules: nothing is ever deleted · the RTA file is compared with the fleet and
+   confirmed in reconcile.js (v117) · the CSV adds unknown chassis numbers.
    ===================================================================== */
 const Rta = {
   TWO_WORD_MAKES: ['LAND ROVER', 'ALFA ROMEO', 'ASTON MARTIN', 'MERCEDES BENZ', 'ROLLS ROYCE', 'GREAT WALL', 'LYNK & CO'],
   CATEGORIES: ['PRIVATE', 'RENT', 'RENTAL', 'COMMERCIAL', 'EXPORT', 'TAXI', 'PUBLIC', 'MOTORCYCLE', 'TRADE', 'CLASSIC'],
   LABELS: { mortgagedby: 'mortgaged_by', insuranceco: 'insurance_company', insurancecompany: 'insurance_company', expirydate: 'reg_expiry_date', issuedate: 'reg_issue_date',
-    finesamount: 'fines_amount', nooffines: 'fines_count', registrationvalidfordays: '_days', makeyear: 'model_year', plateno: '_plate', chassisno: 'chassis_no', model: '_model' },
+    finesamount: 'fines_amount', nooffines: 'fines_count', registrationvalidfordays: '_days', makeyear: 'model_year', plateno: '_plate', chassisno: 'chassis_no', model: '_model',
+    trafficfile: 'traffic_file', trafficfileno: 'traffic_file', trafficfilenumber: 'traffic_file', trafficcodeno: 'traffic_file', tcno: 'traffic_file', fleetno: 'fleet_no', fleetnumber: 'fleet_no' },
   FIXED: [0, 3, 6, 8, 11, 14, 17, 18, 20, 23, 26],   // layout of the RTA export (fallback)
   t(v) { return v == null ? '' : String(v).replace(/[\r\n\t ]+/g, ' ').replace(/\s{2,}/g, ' ').trim(); },
   isRta(aoa) {
@@ -2333,7 +2361,11 @@ const Rta = {
     if (occupied.length === labels.length) cols = labels.map((l, j) => ({ key: l.key, c: occupied[j] }));
     else if (labels.length === Rta.FIXED.length) cols = labels.map((l, j) => ({ key: l.key, c: Rta.FIXED[j] }));
     else throw new Error('The columns of this RTA file are not in the expected layout. Please send the file to the administrator.');
-    const rows = [], bad = [];
+    const rows = [], bad = [], all = [], inData = new Set(data);
+    // v117: a line with a plate but no chassis number is compared too (it is listed as not matched)
+    aoa.forEach((r, i) => { if (i <= h || inData.has(r)) return; const o = {}; cols.forEach(({ key, c }) => { if (key) o[key] = Rta.t(r[c]); }); const pl = Rta.plate(o._plate); if (!pl.plate_no || !(o._model || U.isoDate(o.reg_expiry_date))) return;
+      all.push(Object.assign({ row: i + 1, reg_expiry_date: U.isoDate(o.reg_expiry_date), reg_issue_date: U.isoDate(o.reg_issue_date), traffic_file: o.traffic_file, fleet_no: o.fleet_no }, pl, Rta.model(o._model))); });
+    const line = new Map(aoa.map((r, i) => [r, i + 1]));
     data.forEach((r, n) => {
       const o = {};
       cols.forEach(({ key, c }) => { if (key) o[key] = Rta.t(r[c]); });
@@ -2342,6 +2374,7 @@ const Rta = {
       const out = { chassis_no: ch, emirate: 'Dubai' };
       const pl = Rta.plate(o._plate); Object.assign(out, pl);
       const mm = Rta.model(o._model); Object.assign(out, mm);
+      if (o.traffic_file) out.traffic_file = o.traffic_file; if (o.fleet_no) out.fleet_no = o.fleet_no;
       const y = parseInt(o.model_year, 10); if (y > 1950 && y < 2100) out.model_year = y;
       out.reg_expiry_date = U.isoDate(o.reg_expiry_date); out.reg_issue_date = U.isoDate(o.reg_issue_date);
       if (o.insurance_company) out.insurance_company = o.insurance_company;
@@ -2349,12 +2382,12 @@ const Rta = {
       const fa = U.num(o.fines_amount), fc = U.num(o.fines_count);
       out.fines_amount = fa == null ? 0 : U.r2(fa); out.fines_count = fc == null ? 0 : Math.round(fc);
       Object.keys(out).forEach(k => { if (out[k] == null || out[k] === '') delete out[k]; });
-      out._row = h + n + 2;
-      rows.push(out);
+      out._row = line.get(r) || h + n + 2;
+      rows.push(out); const a = Object.assign({}, out, { row: out._row }); delete a._row; all.push(a);
     });
     // duplicates in the file: keep the last one
     const seen = new Map(); rows.forEach(r => seen.set(r.chassis_no, r));
-    return { rows: [...seen.values()], errors: bad, dupes: rows.length - seen.size };
+    return { rows: [...seen.values()], all, errors: bad, dupes: rows.length - seen.size };
   },
   plate(s) {
     const tk = Rta.t(s).split(' ').filter(Boolean);
@@ -2412,7 +2445,7 @@ const Salik = {
 Views.import = {
   plan: null,
   build(el) {
-    el.innerHTML = `
+    el.innerHTML = `<div id="imRta"></div>
       <div class="grid g-12">
         <div class="card"><div class="card-head"><div><h3>Upload a file</h3><p>The type is detected automatically</p></div></div>
           <div class="card-body">
@@ -2423,7 +2456,7 @@ Views.import = {
           </div></div>
         <div class="card"><div class="card-head"><div><h3>How updates work</h3><p>Nothing is ever deleted by an upload</p></div></div>
           <div class="card-body vc-howto">
-            <div class="mini-item"><span class="kpi-ico t-indigo">${icon('file-check')}</span><div class="grow"><b>RTA “Report Of Vehicles”</b><small>New chassis numbers are added as new vehicles. For vehicles already in the fleet only the <b>registration issue/expiry dates</b> change (and the traffic fines, if you tick that option). Plates, rates, status, Salik tags and everything else stay as they are.</small></div></div>
+            <div class="mini-item"><span class="kpi-ico t-indigo">${icon('file-check')}</span><div class="grow"><b>RTA “Report Of Vehicles”</b><small>The report is compared with the fleet by <b>chassis number</b> (then fleet no. and traffic file; never by the plate alone). You see registration changes, new vehicles, missing vehicles and conflicts <b>before</b> anything is saved. New cars are added one by one after you confirm them; a missing car keeps its status until you say why it is missing. Rates, rentals, Salik tags and documents are never touched.</small></div></div>
             <div class="mini-item"><span class="kpi-ico t-teal">${icon('pdf')}</span><div class="grow"><b>RTA registration cards (PDF)</b><small>One card per page. Each card is matched by chassis number and saved on its vehicle as its own PDF, exactly as issued — download it any time from Registrations or the vehicle. If the card's expiry is later, the registration is renewed (passing &amp; remarks are cleared). Cars not in the fleet are skipped.</small></div></div>
             <div class="mini-item"><span class="kpi-ico t-sky">${icon('tag')}</span><div class="grow"><b>Salik “Vehicle and Tag List”</b><small>The Excel list from the Salik account. Each tag number is matched to the vehicle by chassis number (or plate) and saved with the Salik account number. Only vehicles already in the system are updated: cars in the list but not in the system are skipped, and cars in the system but not in the list are left untouched.</small></div></div>
             <div class="mini-item"><span class="kpi-ico t-teal">${icon('csv')}</span><div class="grid" style="gap:6px;flex:1"><b>Quick-update CSV</b><small>Download the vehicles (or a blank template), change any cells in Excel, save as CSV and upload. Filled cells update the vehicle with that chassis number; empty cells are ignored; unknown chassis numbers are added.</small>
@@ -2443,6 +2476,7 @@ Views.import = {
     ['dragleave', 'drop'].forEach(t => dz.addEventListener(t, e => { e.preventDefault(); dz.classList.remove('over'); }));
     dz.addEventListener('drop', e => this.readMany([...e.dataTransfer.files]));
     if (this.plan) this.show();
+    if (global.VCRta) global.VCRta.home();
   },
   // v108: several registration-card PDFs at once are read together (one plan, every page of every file);
   // a spreadsheet is still read one at a time
@@ -2478,8 +2512,8 @@ Views.import = {
         this.forceColors = false;
         return await this.readColors(file.name, aoa);
       } else if (Rta.isRta(aoa)) {
-        const p = Rta.parse(aoa);
-        this.plan = this.planRta(p, file.name);
+        this.plan = null;
+        return await global.VCRta.read(Rta.parse(aoa), file.name);   // v117: reconcile.js
       } else if (Salik.isSalik(aoa)) {
         this.plan = this.planSalik(Salik.parse(aoa), file.name);
       } else {
@@ -2654,25 +2688,6 @@ Views.import = {
       btn.disabled = false; btn.innerHTML = `${icon('check')}Try again`;
     }
   },
-  regDiff(v, r) { return (r.reg_expiry_date && (U.isoDate(v.reg_expiry_date) || null) !== r.reg_expiry_date) || (r.reg_issue_date && (U.isoDate(v.reg_issue_date) || null) !== r.reg_issue_date); },
-  finesDiff(v, r) { return (r.fines_amount != null && +v.fines_amount !== +r.fines_amount) || (r.fines_count != null && +v.fines_count !== +r.fines_count); },
-  planRta(p, file) {
-    const byCh = new Map(State.vehicles.map(v => [v.chassis_no, v]));
-    const inFile = new Set(p.rows.map(r => r.chassis_no));
-    const plan = { mode: 'rta', file, rows: p.rows, errors: p.errors, dupes: p.dupes, fines: true, lists: { new: [], renewed: [], fines: [], plate: [], same: [], missing: [] } };
-    p.rows.forEach(r => {
-      const v = byCh.get(r.chassis_no);
-      if (!v) return plan.lists.new.push({ r });
-      const reg = this.regDiff(v, r), fin = this.finesDiff(v, r);
-      if (reg) plan.lists.renewed.push({ r, v });
-      if (fin) plan.lists.fines.push({ r, v });
-      if (r.plate_no && (String(v.plate_no || '') !== String(r.plate_no) || (r.plate_code && (v.plate_code || '') !== r.plate_code))) plan.lists.plate.push({ r, v });
-      if (!reg && !fin) plan.lists.same.push({ r, v });
-    });
-    plan.lists.missing = State.vehicles.filter(v => v.active && !inFile.has(v.chassis_no)).map(v => ({ v }));
-    plan.tab = plan.lists.new.length ? 'new' : 'renewed';
-    return plan;
-  },
   planSalik(p, file) {
     const byCh = new Map(State.vehicles.map(v => [v.chassis_no, v]));
     const byTag = new Map(State.vehicles.filter(v => v.salik_tag_id).map(v => [v.salik_tag_id, v]));
@@ -2728,14 +2743,11 @@ Views.import = {
     const tabs = p.mode === 'salik'
       ? [['set', 'Tag added', L.set.length, 'green'], ['changed', 'Tag replaced', L.changed.length, 'teal'], ['account', 'Account No updated', L.account.length, 'sky'], ['same', 'Unchanged', L.same.length, 'slate'],
          ['moved', 'Moved from another car', L.moved.length, 'amber'], ['conflict', 'Tag used by another car (skipped)', L.conflict.length, 'rose'], ['notfleet', 'Not in the fleet (skipped)', L.notfleet.length, 'violet'], ['notinfile', 'In fleet, not in list (skipped)', L.notinfile.length, 'orange']]
-      : p.mode === 'rta'
-      ? [['new', 'New vehicles', L.new.length, 'green'], ['renewed', 'Registration renewed', L.renewed.length, 'teal'], ['fines', 'Fines changed', L.fines.length, 'orange'], ['plate', 'Plate differs (kept)', L.plate.length, 'violet'], ['same', 'Unchanged', L.same.length, 'slate'], ['missing', 'In fleet, not in file (kept)', L.missing.length, 'amber']]
       : [['changed', 'Will be updated', L.changed.length, 'teal'], ['new', 'New vehicles', L.new.length, 'green'], ['same', 'Unchanged', L.same.length, 'slate']];
     if (p.errors.length) tabs.push(['errors', 'Rows with problems', p.errors.length, 'rose']);
     const send = this.toSend();
     box.innerHTML = `<div class="vc-plan">
-      <div class="vc-plan-head">${icon(p.mode === 'rta' ? 'file-check' : 'csv')}<div class="grow"><b>${U.esc(p.file)}</b><small>${p.mode === 'rta' ? 'RTA Report Of Vehicles' : p.mode === 'salik' ? `Salik vehicle &amp; tag list${p.account ? ' · account ' + U.esc(p.account) : ''}` : 'Quick-update file'} · ${U.plural(p.mode === 'rta' || p.mode === 'salik' ? p.rows.length : L.new.length + L.changed.length + L.same.length, 'vehicle')} in the file${p.dupes ? ` · ${p.dupes} duplicate rows ignored` : ''}${p.unknown && p.unknown.length ? ` · ignored columns: ${U.esc(p.unknown.join(', '))}` : ''}</small></div><button class="icon-btn ghost" id="imClear" title="Close">${icon('x')}</button></div>
-      ${p.mode === 'rta' ? `<label class="check mt-sm"><input type="checkbox" id="imFines" ${p.fines ? 'checked' : ''}><span></span>Also update the traffic fines (amount &amp; count) from this file</label>` : ''}
+      <div class="vc-plan-head">${icon('csv')}<div class="grow"><b>${U.esc(p.file)}</b><small>${p.mode === 'salik' ? `Salik vehicle &amp; tag list${p.account ? ' · account ' + U.esc(p.account) : ''}` : 'Quick-update file'} · ${U.plural(p.mode === 'salik' ? p.rows.length : L.new.length + L.changed.length + L.same.length, 'vehicle')} in the file${p.dupes ? ` · ${p.dupes} duplicate rows ignored` : ''}${p.unknown && p.unknown.length ? ` · ignored columns: ${U.esc(p.unknown.join(', '))}` : ''}</small></div><button class="icon-btn ghost" id="imClear" title="Close">${icon('x')}</button></div>
 
       <div class="filter-chips mt-sm" id="imTabs">${tabs.map(([k, l, n, t]) => `<button class="fchip ${p.tab === k ? 'active' : ''}" data-tab="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('')}</div>
       <div class="vc-plan-list">${this.list(p)}</div>
@@ -2744,7 +2756,6 @@ Views.import = {
     </div>`;
     $('#imClear').addEventListener('click', () => { this.plan = null; box.innerHTML = ''; });
     $('#imTabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { p.tab = b.dataset.tab; this.show(); } });
-    const fi = $('#imFines'); if (fi) fi.addEventListener('change', () => { p.fines = fi.checked; this.show(); });
 
     $('#imGo').addEventListener('click', () => this.apply());
   },
@@ -2757,9 +2768,7 @@ Views.import = {
       return { rows: upd, add: 0, upd: upd.length };
     }
     if (p.mode === 'csv') return { rows: p.rows.map(r => { const o = Object.assign({}, r); delete o._row; return o; }), add: L.new.length, upd: L.changed.length };
-    const ch = new Set(L.renewed.map(x => x.r.chassis_no)); if (p.fines) L.fines.forEach(x => ch.add(x.r.chassis_no));
-    const rows = L.new.map(x => x.r).concat(p.rows.filter(r => ch.has(r.chassis_no))).map(r => { const o = Object.assign({}, r); delete o._row; return o; });
-    return { rows, add: L.new.length, upd: ch.size };
+    return { rows: [], add: 0, upd: 0 };
   },
   list(p) {
     const L = p.lists, k = p.tab, max = 300;
@@ -2768,11 +2777,7 @@ Views.import = {
     const nm = r => U.esc([r.make, r.model].filter(Boolean).join(' ') + (r.model_year ? ' ' + r.model_year : ''));
     if (k === 'errors') return tbl(['Row', 'Problem'], p.errors.map(e => `<tr><td>${e.row || ''}</td><td>${U.esc(e.error)}</td></tr>`));
     if (k === 'new') return tbl(['Plate', 'Vehicle', 'Chassis No', 'Registration expiry', 'Fines'], L.new.map(({ r }) => `<tr><td>${pl(r)}</td><td>${nm(r)}</td><td class="mono small">${U.esc(r.chassis_no)}</td><td>${U.fmtDate(r.reg_expiry_date) || '—'}</td><td class="right">${r.fines_amount ? U.money(r.fines_amount) : '—'}</td></tr>`));
-    if (k === 'renewed') return tbl(['Plate', 'Vehicle', 'Expiry now', 'Expiry in file', 'Issue in file'], L.renewed.map(({ r, v }) => `<tr><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td><span class="chg-old">${U.fmtDate(v.reg_expiry_date) || '—'}</span></td><td><span class="chg-new">${U.fmtDate(r.reg_expiry_date) || '—'}</span></td><td>${U.fmtDate(r.reg_issue_date) || '—'}</td></tr>`));
-    if (k === 'fines') return tbl(['Plate', 'Vehicle', 'Fines now', 'Fines in file'], L.fines.map(({ r, v }) => `<tr><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td class="right"><span class="chg-old">${U.money(v.fines_amount || 0)} (${v.fines_count || 0})</span></td><td class="right"><span class="chg-new">${U.money(r.fines_amount || 0)} (${r.fines_count || 0})</span></td></tr>`));
-    if (k === 'plate') return tbl(['Vehicle', 'Plate in the fleet', 'Plate in the file', 'Chassis No'], L.plate.map(({ r, v }) => `<tr><td>${U.esc(V.title(v))}</td><td>${pl(v)}</td><td>${pl(r)}</td><td class="mono small">${U.esc(v.chassis_no)}</td></tr>`));
     if (k === 'same') return tbl(['Plate', 'Vehicle', 'Chassis No'], L.same.map(({ v }) => `<tr><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td class="mono small">${U.esc(v.chassis_no)}</td></tr>`));
-    if (k === 'missing') return `<p class="small muted" style="margin-bottom:8px">These active vehicles are not in the file. They are <b>not changed</b> — if a car has left the fleet, set its status to Sold / Inactive.</p>` + tbl(['Plate', 'Vehicle', 'Status', 'Chassis No'], L.missing.map(({ v }) => `<tr class="click" data-open-vehicle="${v.id}"><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td>${R.status(v.status, true)}</td><td class="mono small">${U.esc(v.chassis_no)}</td></tr>`));
     if (p.mode === 'salik') {
       const tag = x => `<span class="mono small">${U.esc(x || '—')}</span>`;
       if (k === 'set' || k === 'account' || k === 'same') return tbl(['Plate', 'Vehicle', 'Salik tag', 'Account'], L[k].map(({ r, v }) => `<tr><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td>${k === 'set' ? `<span class="chg-new">${tag(r.salik_tag_id)}</span>` : tag(r.salik_tag_id)}</td><td>${k === 'account' ? `<span class="chg-old">${U.esc(v.salik_account_no || '—')}</span> → <span class="chg-new">${U.esc(r.salik_account_no)}</span>` : U.esc(r.salik_account_no || v.salik_account_no || '—')}</td></tr>`));
@@ -2788,7 +2793,7 @@ Views.import = {
   async apply() {
     const p = this.plan, s = this.toSend();
     if (!s.rows.length) return;
-    if (!(await Modal.confirm('Apply this file?', `${s.add} new vehicle${s.add === 1 ? '' : 's'} will be added and ${s.upd} updated${p.mode === 'rta' ? ' (registration dates' + (p.fines ? ' and fines' : '') + ' only)' : p.mode === 'salik' ? ' (Salik tag and account only)' : ''}. No vehicle is deleted.`, 'Apply'))) return;
+    if (!(await Modal.confirm('Apply this file?', `${s.add} new vehicle${s.add === 1 ? '' : 's'} will be added and ${s.upd} updated${p.mode === 'salik' ? ' (Salik tag and account only)' : ''}. No vehicle is deleted.`, 'Apply'))) return;
     const btn = $('#imGo'); btn.disabled = true;
     if (p.mode === 'salik' && p.lists.moved.length) {
       // a tag can belong to one car only: take it off the old car first

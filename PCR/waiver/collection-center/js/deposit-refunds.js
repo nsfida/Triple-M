@@ -124,7 +124,10 @@ export function createDepositRefunds(app) {
     })();
     return loading;
   }
+  // v117: a refund of a PRS rental (integration ON) shows the number of its own contract
+  const isPrs = r => r.source === 'prs';
   function enrich(r) {
+    if (isPrs(r)) r.contract_no = String(r.prs_no || r.contract_no).replace(/^CNo-?/i, '');
     const s = settings();
     const close = r.close_date ? String(r.close_date).slice(0, 10) : null;
     r.due_date = close ? addDays(close, Number(s.refund_after_days) || 30) : null;
@@ -288,13 +291,29 @@ export function createDepositRefunds(app) {
       <input type="date" data-rng="from" value="${esc(r ? r.from : '')}" aria-label="From"><i>–</i><input type="date" data-rng="to" value="${esc(r ? r.to : '')}" aria-label="To">
       ${r ? `<small>${shown} of ${total}</small><button type="button" class="dpr-range-x" data-rng="clear" title="All dates" aria-label="All dates">×</button>` : ''}</div>`;
   }
+  // v117: source and refund status (only while the PRS integration is ON)
+  const prsFilter = { source: '', status: '' };
+  function prsToolbar() {
+    if (!(app.prsOn && app.prsOn())) return '';
+    const o = (v, l, cur) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`;
+    return `<div class="dpr-range on"><span>Source</span><select data-prsf="source">${o('', 'All', prsFilter.source)}${o('prs', 'PRS', prsFilter.source)}${o('caryaati', 'Caryaati', prsFilter.source)}</select><span>PRS status</span><select data-prsf="status">${o('', 'All', prsFilter.status)}${['Pending', 'Partially Refunded', 'Refunded', 'On Hold', 'Cancelled / Not Eligible'].map(x => o(x, x, prsFilter.status)).join('')}</select></div>`;
+  }
+  function prsCard(r) {
+    const p = r.prs; if (!p) return '';
+    return `<div class="dpr-orig"><div class="dpr-orig-st"><span class="dpr-chip violet">PRS</span><span class="dpr-chip ${{ Refunded: 'green', Pending: 'amber', 'Partially Refunded': 'blue', 'On Hold': 'amber' }[p.status] || 'slate'}">${esc(p.status)}</span><span>The rental account is the source of these figures.</span></div>
+      <dl class="dpr-kv"><dt>Contract</dt><dd><a href="../rentals/#/agreements/id/${p.agreement_id}" target="_blank" rel="noopener">${esc(p.agreement_no)} ↗</a> · closed ${dmy(String(p.closed || '').slice(0, 10))}</dd><dt>Registration</dt><dd class="dpr-mono">${esc(p.plate || '—')}</dd><dt>Original deposit</dt><dd>AED ${money(p.received)}</dd>
+      <dt>Used for charges</dt><dd>AED ${money(p.adjusted)}</dd><dt>Refunded before</dt><dd>AED ${money(p.refunded)}</dd><dt>Remaining deposit</dt><dd>AED ${money(p.held)}</dd><dt>Still outstanding</dt><dd>AED ${money(p.balance)}</dd><dt>Can be refunded</dt><dd><b>AED ${money(['Refunded', 'Cancelled / Not Eligible'].includes(p.status) ? 0 : r.refund_amount)}</b></dd></dl>
+      <p class="dpr-help">“Mark refunded” here also posts the refund (and takes the outstanding charges from the deposit) in the PRS rental, once. No cash entry is made in Received.</p></div>`;
+  }
   function buildTable() {
     const host = pane.querySelector('#rfTable');
     if (!host || !window.PCR) return;
     const { DataTable } = window.PCR;
     const inStageList = rows.filter(r => inStage(r, stage));
     const rr = rangeStages.includes(stage) ? rangeOf(rfRange) : null;
-    const list = rr ? inStageList.filter(r => { const d = String(r.refunded_at || '').slice(0, 10); return d && d >= rr.from && d <= rr.to; }) : inStageList;
+    const prsF = app.prsOn && app.prsOn() ? prsFilter : { source: '', status: '' };
+    const dated = rr ? inStageList.filter(r => { const d = String(r.refunded_at || '').slice(0, 10); return d && d >= rr.from && d <= rr.to; }) : inStageList;
+    const list = dated.filter(r => (!prsF.source || (isPrs(r) ? 'prs' : 'caryaati') === prsF.source) && (!prsF.status || (r.prs && r.prs.status === prsF.status)));
     const dueCell = r => {
       if (!r.due_date) return '<span class="dpr-muted">—</span>';
       const d = r.days_to_due;
@@ -317,7 +336,8 @@ export function createDepositRefunds(app) {
     };
     const contactCell = r => `${r.customer ? `<span class="dpr-chip ${r.customer.matched_by === 'linked' ? 'teal' : 'blue'}" title="Customers Base">CB</span>` : ''}${r.c_email ? '<span class="dpr-ico" title="' + esc(r.c_email) + '">✉</span>' : '<span class="dpr-ico off" title="No email">✉</span>'}${r.c_mobile ? '<span class="dpr-ico" title="' + esc(r.c_mobile) + '">✆</span>' : '<span class="dpr-ico off" title="No mobile">✆</span>'}${r.emailed_at ? '<span class="dpr-chip green">emailed</span>' : ''}${r.whatsapp_at ? '<span class="dpr-chip green">WhatsApp</span>' : ''}`;
     const cols = [
-      { key: 'contract_no', label: 'Contract', numeric: true, html: r => `<b class="dpr-mono">${r.contract_no}</b>${r.batch_no ? `<span class="dpr-sub">file ${esc(r.batch_no)}</span>` : ''}` },
+      ...(app.prsOn && app.prsOn() ? [{ key: 'source', label: 'Source', html: r => `<span class="dpr-chip ${isPrs(r) ? 'violet' : 'blue'}">${isPrs(r) ? 'PRS' : 'Caryaati'}</span>${r.prs ? `<span class="dpr-sub">${esc(r.prs.status)}</span>` : ''}`, get: r => (isPrs(r) ? 'PRS' : 'Caryaati') }] : []),
+      { key: 'contract_no', label: 'Contract', numeric: true, html: r => `<b class="dpr-mono">${esc(r.contract_no)}</b>${isPrs(r) ? '<span class="dpr-chip violet">PRS</span>' : ''}${r.batch_no ? `<span class="dpr-sub">file ${esc(r.batch_no)}</span>` : ''}` },
       { key: 'customer_name', label: 'Customer', html: r => `<span class="dpr-name">${esc(r.customer_name)}</span>${r.refund_type && r.refund_type !== 'deposit' ? `<span class="dpr-chip violet dpr-type">${esc(RTYPE[r.refund_type] || r.refund_type)}</span>` : ''}<span class="dpr-sub">${esc(r.vehicle)}</span>` },
       { key: 'open_date', label: 'Opened', type: 'date', html: r => r.open_date ? dmy(r.open_date) : '<span class="dpr-muted">—</span>', sortGet: r => r.open_date || '' },
       { key: 'close_date', label: 'Closed', type: 'date', html: r => r.close_date ? dmy(r.close_date) : '<span class="dpr-chip blue">open</span>', sortGet: r => r.close_date || '9999' },
@@ -337,7 +357,7 @@ export function createDepositRefunds(app) {
       <button class="btn btn-xs" data-bulk="hold">On hold</button>` : '';
     table = new DataTable(host, {
       title: 'Deposit refunds', exportName: `deposit_refunds_${stage}${rr ? `_${rr.from}_${rr.to}` : ''}`, rowKey: r => r.id, selectable: can.edit, bulk: bulkHtml, pageSize: 50, psKey: 'rf_ps',
-      toolbar: rangeToolbar(inStageList.length, list.length),
+      toolbar: rangeToolbar(inStageList.length, list.length) + prsToolbar(),
       sort: stage === 'owes' ? { key: 'owe_next', dir: 'asc' } : stage === 'due' ? { key: 'due_date', dir: 'asc' } : stage === 'waiting' ? { key: 'due_date', dir: 'asc' } : { key: 'close_date', dir: 'desc' },
       columns: cols, onRowClick: r => open(r.id),
       emptyText: stage === 'due' ? 'No deposit is due for refund right now.' : rr ? 'No refund in this period.' : 'Nothing here.'
@@ -349,6 +369,7 @@ export function createDepositRefunds(app) {
       if (el.dataset.rng === 'mode') setRange(el.value === 'custom' ? { mode: 'custom', from: (rangeOf(rfRange) || {}).from || today(), to: (rangeOf(rfRange) || {}).to || today() } : { mode: el.value });
       else { const cur = rangeOf(rfRange) || {}; const nx = { mode: 'custom', from: cur.from || '', to: cur.to || '' }; nx[el.dataset.rng] = el.value; if (nx.from && nx.to && nx.from > nx.to) [nx.from, nx.to] = [nx.to, nx.from]; setRange(nx); }
     });
+    host.querySelectorAll('[data-prsf]').forEach(x => { x.onchange = () => { prsFilter[x.dataset.prsf] = x.value; render(); }; });
     host.addEventListener('click', event => { if (event.target.closest('[data-rng="clear"]')) { event.stopPropagation(); setRange({ mode: 'all' }); } }, true);
     host.addEventListener('click', event => {
       const b = event.target.closest('[data-bulk]'); if (!b) return;
@@ -417,7 +438,7 @@ export function createDepositRefunds(app) {
       await load('autofill');
       reconcile(true);
       const inFile = new Set(out.map(x => String(x.contract_no)));
-      const gone = rows.filter(r => ['open', 'approved', 'requested', 'on_hold'].includes(r.status) && !inFile.has(String(r.contract_no)));
+      const gone = rows.filter(r => ['open', 'approved', 'requested', 'on_hold'].includes(r.status) && !isPrs(r) && !inFile.has(String(r.contract_no)));
       app.showToast(`Caryaati report imported: ${res.new} new, ${res.updated} updated, ${res.unchanged} unchanged.${gone.length ? ` ${gone.length} refund${gone.length === 1 ? ' is' : 's are'} not in this report — check ${gone.length === 1 ? 'it' : 'them'}.` : ''}`);
       if (gone.length && can.edit) openReview(gone, file.name, inFile.size);
     } catch (e) {
@@ -445,8 +466,8 @@ export function createDepositRefunds(app) {
   let draft = null;
   // the original transaction as it stands on the refund (with where it was found)
   function originalCard(r, info, pays) {
-    let st = MATCH[r.source_kind === 'manual' ? 'manual' : info.status || r.match_status] || null;
-    if (info.status === 'none' && (r.txn_date || r.card_no || r.original_amount)) st = MATCH.manual;   // entered by hand: not "no receiving entry"
+    let st = r.source_kind === 'prs' ? ['teal', 'PRS receipt'] : MATCH[r.source_kind === 'manual' ? 'manual' : info.status || r.match_status] || null;
+    if (r.source_kind !== 'prs' && info.status === 'none' && (r.txn_date || r.card_no || r.original_amount)) st = MATCH.manual;   // entered by hand: not "no receiving entry"
     if (st && info.status === 'review' && pays.length && pays.every(p => p.basis === 'amount') && !(r.txn_date || r.card_no || r.original_amount)) st = ['rose', 'No linked payment'];
     const rec = info.received, k = info.contract || r.contract || {};
     const has = r.txn_date || r.card_no || r.original_amount;
@@ -581,7 +602,7 @@ export function createDepositRefunds(app) {
 
       <section class="dpr-sec"><h4>1 · Deposit payment <small>what the bank form needs</small></h4>
         ${info.error ? `<div class="dpr-warn">The payment search is not available: ${esc(info.error)}${/cc_refund_payments|Could not find/i.test(info.error) ? ' — run migrations/SQL_018.sql in Supabase.' : ''}</div>` : ''}
-        ${originalCard(r, info, pays)}
+        ${prsCard(r)}${originalCard(r, info, pays)}
         ${pays.length ? `<div class="dpr-found">${pays.map((p, i) => `<button type="button" class="dpr-pay ${isCurPay(p, r) ? 'on' : ''} ${p.usedBy ? 'used' : ''} ${weakPay(p) ? 'weak' : ''}" data-pay="${i}" ${editable ? '' : 'disabled'}>
             <span class="dpr-chip ${p.how === 'card' ? 'indigo' : p.how === 'link' ? 'violet' : 'slate'}">${HOW[p.how] || p.how}</span>
             <b>AED ${money(p.amount)}</b>${p.usedBy ? `<span class="dpr-chip rose" title="This payment was already used for the deposit refund of CN ${p.usedBy.contract_no}">${esc(usedLabel(p.usedBy))}</span>` : ''}${p.exact ? '<span class="dpr-chip green">Deposit</span>' : p.small ? '<span class="dpr-chip amber">Not the deposit</span>' : p.basis === 'earlier' ? '<span class="dpr-chip blue">Earlier rental</span>' : weakPay(p) ? '<span class="dpr-chip rose dpr-weakchip" title="No contract number, no customer name, not the same card — only the amount and the date are close">Not linked to this customer</span>' : ''}${p.exact && p.basis === 'earlier' && p.from_cn ? `<span class="dpr-chip blue">from CN ${esc(p.from_cn)}</span>` : ''}<span class="dpr-pay-when">${dmy(p.date)}</span>
@@ -589,7 +610,7 @@ export function createDepositRefunds(app) {
             <small>${esc((p.sources || [p.src]).join(' + '))}${p.deposit ? ` · Fine Deposit ${money(p.deposit)}` : ''}${p.split ? ` · paid in several card transactions: ${esc(p.split)}` : ''}${p.name ? ` · ${esc(p.name)}` : ''}${p.auth_from ? ' · auth from the bank POS report' : ''}</small>
             <small class="${p.exact || (p.score >= 8 && !p.small) || /^The Received row of that payment/.test(payWhy(p, r)) ? '' : 'dpr-warn-t'}">${payWhy(p, r)}${p.ref && p.basis !== 'earlier' && ![p.arn, p.rrn, p.auth].includes(p.ref) ? ` · ${esc(String(p.ref).replace(/^CN\s*[\d/ ,]+·\s*/, '').slice(0, 70))}` : ''}</small></button>`).join('')}</div>
           <p class="dpr-help">${pays.every(weakPay) ? `<b class="dpr-weak-t">Nothing in the reports is linked to contract ${esc(r.contract_no)} or to this customer.</b> ${pays.length === 1 ? 'This payment was' : 'These payments were'} found only by the same amount around the opening date — it can be another customer’s payment. Use it only after checking (card slip / card ending with the customer).` : pays.length === 1 ? 'Click the payment to use it.' : `${pays.length} payments found${pays[0].exact ? ' — the deposit payment is first' : ''}. Click another one to use it instead: its card, auth code and ARN are filled in.`} Searched in every imported Caryaati, bank POS and payment-link report and in Received, whatever their date.</p>`
-          : r.card_no || (r.pay_channel && r.pay_channel !== 'card') ? `<p class="dpr-help">Entered by hand${r.source_note ? ` · ${esc(r.source_note)}` : ''}.</p>` : `<div class="dpr-warn"><b>No receiving entry found</b> for ${esc(titleCase(r.customer_name))} (contract ${esc(r.contract_no)}): nothing in Received, the Caryaati receipts or the bank POS / payment-link reports with this contract number, the customer’s name or a card used on this contract. Payments of other customers with the same amount are not shown.<br><b>Please import the reports of the day the customer paid</b> (Received → Import: Caryaati, bank POS and payment-link reports) — the payment is matched by itself. Searched: ${esc(searchDays(r))}. Or enter it below by hand.</div>`}
+          : r.card_no || (r.pay_channel && r.pay_channel !== 'card') ? `<p class="dpr-help">${r.source_kind === 'prs' ? 'Taken from the PRS rental' : 'Entered by hand'}${r.source_note ? ` · ${esc(r.source_note)}` : ''}.</p>` : `<div class="dpr-warn"><b>No receiving entry found</b> for ${esc(titleCase(r.customer_name))} (contract ${esc(r.contract_no)}): nothing in Received, the Caryaati receipts or the bank POS / payment-link reports with this contract number, the customer’s name or a card used on this contract. Payments of other customers with the same amount are not shown.<br><b>Please import the reports of the day the customer paid</b> (Received → Import: Caryaati, bank POS and payment-link reports) — the payment is matched by itself. Searched: ${esc(searchDays(r))}. Or enter it below by hand.</div>`}
         <div class="dpr-grid">
           <label class="sp-field"><span>Paid by</span><select id="rfChannel" ${editable ? '' : 'disabled'}>${[['card', 'Card (POS)'], ['link', 'Payment link'], ['cash', 'Cash'], ['bank', 'Bank transfer']].map(([v, l]) => `<option value="${v}" ${(r.pay_channel || 'card') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label class="sp-field"><span>Date of transaction</span><input id="rfTxnDate" type="date" value="${esc(r.txn_date ? String(r.txn_date).slice(0, 10) : '')}" ${editable ? '' : 'disabled'}></label>

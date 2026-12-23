@@ -41,9 +41,11 @@ const STATUS = {
   invoiced:  ['Invoiced', 't-violet', 'Invoice made — e-mail the customer'],
   emailed:   ['E-mailed', 't-indigo', 'Customer told — waiting for payment'],
   paid:      ['Paid', 't-green', 'Paid'],
+  ext:       ['Paid by Customer to Relevant Department', 't-teal', 'The customer paid the department himself — not a PRS receipt'],   // v117
   waived:    ['Waived', 't-slate', 'Not charged to the customer'],
   cancelled: ['Cancelled', 't-slate', 'Cancelled']
 };
+const stOf = r => (r.ext_paid ? STATUS.ext : STATUS[r.status]);
 const MATCH = { auto: ['Matched', 't-green'], manual: ['By hand', 't-teal'], ambiguous: ['Two rentals', 't-rose'], between: ['Between rentals', 't-amber'],
   no_rental: ['No rental', 't-amber'], unknown_vehicle: ['Unknown plate', 't-rose'], no_time: ['No time', 't-rose'], none: ['—', 't-slate'] };
 const settings = () => Object.assign({ from: 'Premium Car Rentals DMCC <contact@pcr.ae>', cc: 'billing@pcr.ae; mo@pcr.ae', sign_name: 'Zafar Yousuf', sign_title: 'Accounts Team / Collection',
@@ -383,7 +385,7 @@ async function importDarb(file) {
   if (Prog.on) return Toast.warn('An import is already running.');
   try {
     Prog.show('Reading the DARB report'); Prog.step('read', `Reading ${file.name}`); await tick();
-    const [lib, mod] = await Promise.all([pdfjsLib(), import(new URL('./darb.js?v=116', document.baseURI).href)]);
+    const [lib, mod] = await Promise.all([pdfjsLib(), import(new URL('./darb.js?v=117', document.baseURI).href)]);
     const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
     const rep = await mod.parseDarbPdf(pdf);
     Prog.hide();
@@ -619,7 +621,7 @@ function renderList(el, kind) {
     { key: 'customer_name', label: 'Customer · contract', html: custCell, get: r => `${r.customer_name} ${r.contract_no || ''}` },
     { key: 'report_fee', label: 'Fine', align: 'right', numeric: true, html: r => `${money(r.fine_amount)}${Number(r.rta_fee) ? `<span class="tr-sub">+ RTA ${money(r.rta_fee)}</span>` : ''}`, get: r => Number(r.report_fee) },
     { key: 'total', label: 'To charge', align: 'right', numeric: true, html: r => `<b>${money(r.total)}</b>`, get: r => Number(r.total) },
-    { key: 'status', label: 'Status', html: statusCell, get: r => STATUS[r.status][0] }
+    { key: 'status', label: 'Status', html: statusCell, get: r => stOf(r)[0] }
   ] : [
     { key: 'trip_at', label: 'Date & time', html: r => `<span class="mono">${dmyhm(r.trip_at)}</span>`, get: r => r.trip_at || '' },
     { key: 'gate', label: 'Toll gate · parking', html: r => `${r.service === 'parking' ? '<span class="tr-svc">Parking</span>' : r.service === 'darb' ? '<span class="tr-svc">DARB</span>' : ''}${esc(r.gate)}<span class="tr-sub">${esc(r.direction)}</span>`, get: r => `${r.service === 'parking' ? 'Parking ' : r.service === 'darb' ? 'DARB ' : ''}${r.gate}` },
@@ -628,7 +630,7 @@ function renderList(el, kind) {
     { key: 'amount', label: 'Amount', align: 'right', numeric: true, html: r => money(r.amount), get: r => Number(r.amount) },
     { key: 'total', label: 'To charge', align: 'right', numeric: true, html: r => `<b>${money(r.total)}</b>`, get: r => Number(r.total) },
     { key: 'txn_id', label: 'Transaction', html: r => `<span class="mono tr-sub" style="margin:0">${esc(r.txn_id)}</span>` },
-    { key: 'status', label: 'Status', html: statusCell, get: r => STATUS[r.status][0] }
+    { key: 'status', label: 'Status', html: statusCell, get: r => stOf(r)[0] }
   ];
   const edit = S.can[kind] && S.can[kind].edit;
   const bulk = edit ? `<button class="btn btn-xs btn-primary" data-bulk="invoice">Make invoices</button><button class="btn btn-xs" data-bulk="email">E-mail</button>${kind === 'fines' ? '<button class="btn btn-xs" data-bulk="send">Send to customer</button><button class="btn btn-xs" data-bulk="remind">Payment reminder</button>' : ''}
@@ -673,7 +675,7 @@ function custCell(r) {
   return `<span class="tr-name">${esc(r.customer_name)}</span><span class="tr-sub">${r.contract_no ? `CN ${r.contract_no}` : r.agreement_no ? esc(r.agreement_no) : ''}${r.company_name ? ` · ${esc(r.company_name)}` : ''}${r.match_kind === 'manual' ? ' · by hand' : ''}</span>`;
 }
 function statusCell(r) {
-  const s = STATUS[r.status] || ['?', 't-slate'];
+  const s = stOf(r) || ['?', 't-slate'];
   const fu = S.fu && S.fu.get(r.id), rem = fu ? fu.items.filter(x => x.status !== 'cancelled' && x.channel === 'email' && x.step > 0).length : 0;
   return `<span class="chip ${s[1]}">${s[0]}</span>${r.invoice_no ? `<span class="tr-sub mono">${esc(r.invoice_no)}</span>` : ''}${r.emailed_at ? `<span class="tr-sub">e-mailed ${dmy(r.emailed_at)}${rem ? ` · ${rem} reminder${rem === 1 ? '' : 's'}` : ''}</span>` : ''}${r.dp_state === 'cleared' ? '<span class="tr-sub tr-dp">Paid to Dubai Police</span>' : ''}${r.category === 'nonpayable' ? '<span class="tr-sub tr-np">Ticket Status No</span>' : ''}`;
 }
@@ -708,7 +710,7 @@ async function openRecord(kind, id) {
 function renderRecord(kind, r) {
   const fines = kind === 'fines';
   const edit = S.can[kind] && S.can[kind].edit;
-  const s = STATUS[r.status], m = MATCH[r.match_kind] || MATCH.none;
+  const s = stOf(r), m = MATCH[r.match_kind] || MATCH.none;
   const cu = r.customer || null, k = r.contract || null;
   const email = r.email || (cu && cu.email) || '';
   const cands = Array.isArray(r.candidates) ? r.candidates : [];
@@ -760,7 +762,7 @@ function renderRecord(kind, r) {
     </div>`;
   const foot = edit ? `
     ${r.status === 'review' || r.status === 'assigned' ? `<button class="btn btn-sm ghost" data-act="waive">Waive</button>` : ''}
-    ${['paid', 'waived'].includes(r.status) ? '<button class="btn btn-sm ghost" data-act="reopen">Reopen</button>' : ''}
+    ${r.ext_paid ? `<a class="btn btn-sm" href="../rentals/#/agreements/id/${r.agreement_id}" target="_blank" rel="noopener" title="This status is changed in the customer rental account, tab Salik & fines">Open the rental account ↗</a>` : ['paid', 'waived'].includes(r.status) ? '<button class="btn btn-sm ghost" data-act="reopen">Reopen</button>' : ''}
     <span class="spacer"></span>
     ${fines ? '<button class="btn btn-sm" data-act="ticket">⬇ Ticket PDF</button>' : ''}
     ${r.invoice_id ? '<button class="btn btn-sm" data-act="pdf">⬇ Invoice</button>' : ''}

@@ -153,6 +153,7 @@ export function createAccountPanel(app) {
     password: () => ({ icon: ICONS.key, title: 'Password', subtitle: 'Change the password you sign in with' }),
     types: () => ({ icon: ICONS.tag, title: 'Payment types', subtitle: 'Types available in the TYPE column' }),
     users: () => ({ icon: ICONS.users, title: 'Users & access', subtitle: 'User IDs, names and what each user can do in both modules' }),
+    prs: () => ({ icon: ICONS.building, title: app.prs.title, subtitle: 'Administrators only' }),
     company: () => ({ icon: ICONS.building, title: 'Company & messages', subtitle: 'Used in customer refund emails, WhatsApp messages and PDF reports' }),
     user: () => ({ icon: ICONS.users, title: editing?.mode === 'create' ? 'New user' : (editing?.name || 'User'), subtitle: editing?.mode === 'create' ? 'Create a sign-in for a person' : 'Edit access, password and status' })
   };
@@ -168,6 +169,7 @@ export function createAccountPanel(app) {
     if (!user) return;
     if (SHARED[nextView]) { window.location.href = SHARED[nextView]; return; }
     if ((nextView === 'types' || nextView === 'company') && !canSet()) nextView = 'home';
+    if (nextView === 'prs' && !isOwner()) nextView = 'home';
     show(nextView);
     if (!panel.open) panel.showModal();
   }
@@ -210,7 +212,8 @@ export function createAccountPanel(app) {
 
   // ---- Views --------------------------------------------------------------------
   function render() {
-    const renderers = { home: renderHome, profile: renderProfile, crop: renderCrop, password: renderPassword, types: renderTypes, users: renderUsers, user: renderUser, company: renderCompany };
+    const renderers = { home: renderHome, profile: renderProfile, crop: renderCrop, password: renderPassword, types: renderTypes, users: renderUsers, user: renderUser, company: renderCompany, prs: () => app.prs.renderSettings(body, back()) };
+    body.onclick = null; body.onchange = null;   // v117: the integration card has its own clicks
     renderers[view]();
   }
 
@@ -245,6 +248,7 @@ export function createAccountPanel(app) {
       <div class="sp-toolbar"><span class="sp-section-label">ADMINISTRATOR</span></div>
       <div class="ap-nav-list">
         ${linkRow(SHARED.users, ICONS.users, 'Users &amp; access', 'One user list for every module · detailed permissions')}
+        ${navRow('prs', ICONS.gear, 'PRS Collection &amp; Refund Integration', app.prs.summary())}
       </div>` : ''}
       <div class="ap-signout"><button class="sp-btn" type="button" data-action="signout">${ICONS.out} Sign out</button></div>`;
   }

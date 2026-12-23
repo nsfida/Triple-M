@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '116';   // set by the build (cache-busting)
+const ASSET_V = '117';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -879,6 +879,7 @@ const PERM_MODULES = [
     ['ra.reservations', 'Reservations', 'Bookings before finalisation (delete = cancel a reservation)', ['view', 'add', 'edit', 'delete']],
     ['ra.agreements', 'Rental agreements', 'Finalise (add), correct, extend / renew, close (edit), cancel (delete), print', ['view', 'add', 'edit', 'delete', 'export']],
     ['ra.payments', 'Payments', 'Post payments (add) and reverse them (edit)', ['view', 'add', 'edit']],
+    ['ra.fine_direct', 'Fines paid by the customer', 'Fines the customer paid straight to the department: mark (add), change the details (edit), revert (delete), see details and proof (view)', ['view', 'add', 'edit', 'delete']],
     ['ra.rates', 'Agreed rate', 'Agree a rate other than the vehicle rate, change it on renewal / correction', ['edit']],
     ['ra.settings', 'Settings', 'Renewal reminders, e-mail sender, Cc and signature', ['view', 'edit']]] }
 ];
@@ -912,8 +913,8 @@ function legacyPerms(u) {
   if (cc.received === 'edit') Object.assign(o, { 'tr.fines': mgr ? ['view', 'edit', 'import', 'export'] : ['view', 'edit', 'export'], 'tr.salik': mgr ? ['view', 'edit', 'import', 'export'] : ['view', 'edit', 'export'], 'tr.settings': mgr ? ['view', 'edit'] : ['view'] });
   else if (cc.received === 'view') Object.assign(o, { 'tr.fines': ['view'], 'tr.salik': ['view'], 'tr.settings': ['view'] });
   // Reservations & Rental Agreements (SQL_017): from the Vehicles Center / Received level
-  if (u.vc_access === 'edit' || cc.received === 'edit') Object.assign(o, { 'ra.reservations': mgr ? ['view', 'add', 'edit', 'delete'] : ['view', 'add', 'edit'], 'ra.agreements': mgr ? ['view', 'add', 'edit', 'delete', 'export'] : ['view', 'add', 'edit', 'export'], 'ra.payments': mgr ? ['view', 'add', 'edit'] : ['view', 'add'], 'ra.settings': mgr ? ['view', 'edit'] : ['view'] }, mgr ? { 'ra.rates': ['edit'] } : {});
-  else if (u.vc_access === 'view' || cc.received === 'view') Object.assign(o, { 'ra.reservations': ['view'], 'ra.agreements': ['view'], 'ra.payments': ['view'], 'ra.settings': ['view'] });
+  if (u.vc_access === 'edit' || cc.received === 'edit') Object.assign(o, { 'ra.reservations': mgr ? ['view', 'add', 'edit', 'delete'] : ['view', 'add', 'edit'], 'ra.agreements': mgr ? ['view', 'add', 'edit', 'delete', 'export'] : ['view', 'add', 'edit', 'export'], 'ra.payments': mgr ? ['view', 'add', 'edit'] : ['view', 'add'], 'ra.fine_direct': mgr ? ['view', 'add', 'edit', 'delete'] : ['view', 'add'], 'ra.settings': mgr ? ['view', 'edit'] : ['view'] }, mgr ? { 'ra.rates': ['edit'] } : {});
+  else if (u.vc_access === 'view' || cc.received === 'view') Object.assign(o, { 'ra.reservations': ['view'], 'ra.agreements': ['view'], 'ra.payments': ['view'], 'ra.fine_direct': ['view'], 'ra.settings': ['view'] });
   if (Object.keys(o).length) Object.assign(o, { 'cu.customers': mgr ? ['view', 'add', 'edit', 'import', 'export'] : ['view', 'add', 'edit'], 'cu.companies': ['view', 'add', 'edit'], 'cu.activity': ['view'] });
   return o;
 }

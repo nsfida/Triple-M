@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Collection Center · PRS</title>
   <meta name="description" content="Cash Vault, Expenses, Received, daily collections reconciliation and reports">
-  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=116">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=117">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=116">
-  <link rel="stylesheet" href="css/cc.css?v=116">
+  <link rel="stylesheet" href="../assets/css/core.css?v=117">
+  <link rel="stylesheet" href="css/cc.css?v=117">
   <script>
     try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
@@ -18,7 +18,7 @@
 <body class="cc-page">
 
   <div id="boot" class="boot">
-    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=116" alt="PRS"></div>
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=117" alt="PRS"></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -44,6 +44,7 @@
         <a href="#received" class="tab-button" data-tab="received"><svg viewBox="0 0 24 24"><use href="#i-in"/></svg><span>Received</span></a>
         <a href="#reports" class="tab-button" data-tab="reports"><svg viewBox="0 0 24 24"><use href="#i-pie"/></svg><span>Reports</span></a>
         <a href="#refunds" class="tab-button hidden" data-tab="refunds"><svg viewBox="0 0 24 24"><use href="#i-swap"/></svg><span>Refunds</span></a>
+        <a href="#sources" class="tab-button hidden" data-tab="sources"><svg viewBox="0 0 24 24"><use href="#i-in"/></svg><span>All sources</span><i class="prs-nav-n" id="prsNavCount" hidden></i></a>
         <div id="navApps" class="nav-apps"></div>
         <div class="nav-group">System</div>
         <a href="#settings" id="navSettings" class="nav-app"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg><span>Settings</span></a>
@@ -289,6 +290,7 @@
 
             <section id="reportsPane" class="pane reports-pane hidden" aria-label="Reports"></section>
             <section id="depositRefundsPane" class="pane dpr-pane hidden" aria-label="Deposit refunds"></section>
+            <section id="prsPane" class="pane dpr-pane hidden" aria-label="Receivings of every source"></section>
           </div>
         </div>
 
@@ -511,6 +513,17 @@
       <footer id="refundPanelFooter" class="ri-footer dpr-footer"></footer>
     </div>
   </dialog>
+  <dialog id="prsPanel" class="cash-side-panel staff-panel prs-panel" aria-labelledby="prsPanelTitle">
+    <div class="cash-side-panel-shell">
+      <header class="sp-header">
+        <div class="sp-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21"><use href="#i-swap"/></svg></div>
+        <div class="sp-title"><h2 id="prsPanelTitle"></h2><p id="prsPanelSub" class="sp-sub"></p></div>
+        <button id="closePrsPanel" class="sp-close" type="button" aria-label="Close">×</button>
+      </header>
+      <div id="prsPanelBody" class="cash-side-panel-content sp-body"></div>
+      <footer id="prsPanelFoot" class="ri-footer prs-foot" hidden></footer>
+    </div>
+  </dialog>
   <dialog id="accountPanel" class="cash-side-panel staff-panel app-panel" aria-labelledby="accountPanelTitle">
     <div class="cash-side-panel-shell">
       <header class="sp-header">
@@ -540,9 +553,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../assets/js/core.js?v=116"></script>
-  <script src="js/shell.js?v=116"></script>
-  <script src="../rentals/docs.js?v=116" defer></script>
-  <script type="module" src="js/app.js?v=116"></script>
+  <script src="../assets/js/core.js?v=117"></script>
+  <script src="js/shell.js?v=117"></script>
+  <script src="../rentals/docs.js?v=117" defer></script>
+  <script type="module" src="js/app.js?v=117"></script>
 </body>
 </html>
