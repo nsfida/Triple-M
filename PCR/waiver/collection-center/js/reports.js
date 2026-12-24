@@ -1548,7 +1548,7 @@ export function createReports(app) {
     { k: 'rFabRef', label: 'Refunds', tip: 'Card refunds the bank took out of the settlement (bank POS report). Already taken off in FAB' },
     { k: 'rLink', label: 'Link', tip: 'Payment link: what the provider really pays (after charges and after the refunds in the next column)' },
     { k: 'rLinkRef', label: 'Refunds', tip: 'Refunds the provider takes out of the link payout (payment-link report). Already taken off in Link' },
-    { k: 'rTotal', label: 'Total', cls: 'b', tip: 'FAB + Link = what really reaches the bank (the refunds are already taken off in both)' },
+    { k: 'rTotal', label: 'Total', cls: 'b', tip: 'FAB + Link = what really reaches the bank (the refunds are already taken off in both). On a day with only refunds that column shows 0.00 and the refund is taken off here' },
     { k: 'eFab', label: 'FAB', tip: 'Card machine sales in the bank POS report (gross)', grp: 1 },
     { k: 'eLink', label: 'Link', tip: 'Payment-link payments in the link report (gross)' },
     { k: 'eTotal', label: 'Total', cls: 'b' },
@@ -1575,16 +1575,19 @@ export function createReports(app) {
       const lnk = t && t.linkReport != null;
       const has = Boolean(pos || lnk);
       const posRef = pos ? Math.abs(t.refundsNet || 0) : 0;
-      const rFab = pos ? (t.posNet || 0) : null;   // v122: what really arrives — the report's net already has the refunds taken out
+      const nFab = pos ? (t.posNet || 0) : null;   // v122: what really arrives — the report's net already has the refunds taken out
       // v105: refunds of BOTH reports — the bank's (out of the POS settlement) and the payment-link report's (the provider
       // takes their net out of the link payout). Link = what the provider really pays = net of the day's link sales − the
       // net of its refunds; Refund adds them back so Total / Charges still compare the day's sales. v119: the refunds are shown apart, in their own column (negative). v122: FAB and Link are what is received AFTER those refunds; Total = FAB + Link.
       const linkRef = lnk ? Math.abs(t.linkRefundsNet || 0) : 0;
       const rFabRef = pos ? -posRef : null, rLinkRef = lnk ? -linkRef : null;
-      const rLink = lnk ? (t.linkNet || 0) - linkRef : null;
+      const nLink = lnk ? (t.linkNet || 0) - linkRef : null;
+      // v123: a day on which more was refunded than collected (e.g. only refunds) shows 0.00 received, never a minus: the refund stands in
+      // Refunds and is in the Total. The Grand Total is worked out with the real figures (nFab / nLink), so FAB + Link = Total there.
+      const rFab = nFab == null ? null : Math.max(0, nFab), rLink = nLink == null ? null : Math.max(0, nLink);
       const eFab = pos ? t.posReport : null;
       const eLink = lnk ? t.linkReport : null;
-      const rSales = has ? (rFab || 0) + posRef + (rLink || 0) + linkRef : null;   // paid for the day's sales: what the charges are worked out with
+      const rSales = has ? (nFab || 0) + posRef + (nLink || 0) + linkRef : null;   // paid for the day's sales: what the charges are worked out with
       const rTotal = has ? rSales - posRef - linkRef : null;
       const eTotal = has ? (eFab || 0) + (eLink || 0) : null;
       // compare like with like: only the channels whose report is in
@@ -1599,7 +1602,7 @@ export function createReports(app) {
         open: (book.open || 0) + (book.staffOpen || 0), avail: book.open || 0, staffBal: book.staffOpen || 0, cash: day.cash, card: day.card, link: day.link, bank: day.bank, other: day.other,
         total: day.cash + day.card + day.link + day.bank + day.other, nonrev: day.nonRev || 0,
         expense: book.out, banked: book.staff, balance: book.close, diff: book.diff, counted: book.counted,
-        rFab, rFabRef, rLink, rLinkRef, rTotal, eFab, eLink, eTotal,
+        rFab, rFabRef, rLink, rLinkRef, rTotal, eFab, eLink, eTotal, nFab, nLink,
         rdiff: has ? eTotal - carCompare : null, charges, pct: has && carCompare ? charges / carCompare : null, compare: has ? carCompare : 0,
         due: linkGross && !paid ? linkGross : 0,
         missing: !has && (cardAll || linkAll) ? true : false,
@@ -1613,6 +1616,7 @@ export function createReports(app) {
     const sum = key => rows.reduce((total, row) => total + (row[key] || 0), 0);
     const totals = {};
     ['cash', 'card', 'link', 'bank', 'other', 'total', 'nonrev', 'expense', 'banked', 'rFab', 'rFabRef', 'rLink', 'rLinkRef', 'rTotal', 'eFab', 'eLink', 'eTotal', 'rdiff', 'charges', 'due'].forEach(key => { totals[key] = sum(key); });
+    totals.rFab = Math.max(0, sum('nFab')); totals.rLink = Math.max(0, sum('nLink'));   // v123
     const compared = rows.reduce((total, row) => total + (row.compare || 0), 0);
     totals.pct = compared ? totals.charges / compared : null;
     totals.open = rows.length ? rows[0].open : 0;
@@ -2115,7 +2119,7 @@ export function createReports(app) {
         </table>
       </div>
       <div class="sm-foot"><span id="summarySelectionSum" class="selection-sum hidden" aria-live="polite"></span></div>
-      <p class="sm-note"><b>Click</b> a cell for where the figure comes from · <b>drag</b> (or Shift+click) to select cells, <b>Ctrl+C</b> to copy · <b>▾</b> in a heading filters like Excel. <span class="sm-filtnote" id="smFiltNote"></span> Received in bank: FAB and Link are after refunds, Total = FAB + Link. Charges = (Card + Link) − (FAB + Link received, refunds added back); % = charges ÷ (Card + Link); Diff. = reports − (Card + Link). Green rows are Sundays.${s.rows.some(row => row.missing) ? ' “no report”: import that day’s three reports in Received → Import.' : ''}</p>`;
+      <p class="sm-note"><b>Click</b> a cell for where the figure comes from · <b>drag</b> (or Shift+click) to select cells, <b>Ctrl+C</b> to copy · <b>▾</b> in a heading filters like Excel. <span class="sm-filtnote" id="smFiltNote"></span> Received in bank: FAB and Link are after refunds, Total = FAB + Link; a day with only refunds shows 0.00 and the refund comes off the Total. Charges = (Card + Link) − (FAB + Link received, refunds added back); % = charges ÷ (Card + Link); Diff. = reports − (Card + Link). Green rows are Sundays.${s.rows.some(row => row.missing) ? ' “no report”: import that day’s three reports in Received → Import.' : ''}</p>`;
     smFilterApi = attachTableFilters(pane.querySelector('.sm-table'), smFilters, {
       text: td => td.textContent.replace(/\s+/g, ' ').trim(),
       sortKey: (value, col) => (col === 0 && value !== BLANK ? (s.rows.find(row => smCell(row, SM_COLS[0]).replace(/<[^>]+>/g, '') === value)?.date || value) : null),

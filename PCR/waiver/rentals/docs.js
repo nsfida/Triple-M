@@ -23,7 +23,9 @@ const TERMS_EN = p => [
   'PRE-MATURE CONTRACT, EARLY TERMINATION FEE - AED 400 DAILY/WEEKLY & AED 800 FOR MONTHLY (+ VAT).',
   'If the car key is lost or damaged, the customer is liable to pay the insurance excess mentioned in the contract.',
   `Less Fuel Charge for Every 5%: AED ${p.fuel} | Excess Kilometer AED ${p.km} / Per KM (+ VAT).`,
-  'Customers may purchase a Collision Damage Waiver (CDW) for an additional fee. In the event of any accident or damage to the vehicle, a valid police report is mandatory for the CDW coverage to apply.'
+  'Customers may purchase a Collision Damage Waiver (CDW) for an additional fee. In the event of any accident or damage to the vehicle, a valid police report is mandatory for the CDW coverage to apply.',
+  // v123: term 14 — the insurance excess (it was a line under the total): one basic line; AED 0.00 while the customer pays CDW
+  `Insurance Excess amount in case of an accident or damage to the vehicle: AED ${p.excess} + VAT.`
 ];
 const TERMS_AR = p => [
   'في حالة عدم الدفع من قبل المستأجر، يُلغى الخصم الممنوح وتُسترد رسوم الإيجار الفعلية بالطرق القانونية.',
@@ -38,12 +40,18 @@ const TERMS_AR = p => [
   'إنهاء العقد قبل موعده: رسوم الإنهاء المبكر 400 درهم للعقود اليومية والأسبوعية و800 درهم للعقود الشهرية (+ ضريبة القيمة المضافة).',
   'في حال فقدان مفتاح السيارة أو تلفه، يلتزم العميل بدفع قيمة التحمل التأميني المذكورة في العقد.',
   `رسوم نقص الوقود: ${p.fuel} درهم لكل 5٪ | الكيلومترات الزائدة: ${p.km} درهم لكل كيلومتر (+ ضريبة القيمة المضافة).`,
-  'يمكن للعملاء شراء إعفاء من أضرار التصادم (CDW) مقابل رسوم إضافية. وفي حال وقوع أي حادث أو ضرر للمركبة، يُشترط تقديم تقرير شرطة ساري المفعول لتطبيق تغطية الإعفاء.'
+  'يمكن للعملاء شراء إعفاء من أضرار التصادم (CDW) مقابل رسوم إضافية. وفي حال وقوع أي حادث أو ضرر للمركبة، يُشترط تقديم تقرير شرطة ساري المفعول لتطبيق تغطية الإعفاء.',
+  `قيمة التحمل التأميني في حال وقوع حادث أو ضرر للمركبة: ${p.excess} درهم + ضريبة القيمة المضافة.`
 ];
 // the standard terms as editable templates: {fuel} and {km} are filled with this contract's own rates
-const TERMS_DEFAULT = TERMS_EN({ fuel: '{fuel}', km: '{km}' }).map((en, i) => ({ en, ar: TERMS_AR({ fuel: '{fuel}', km: '{km}' })[i] }));
-const fillTerm = (t, p) => String(t || '').replace(/\{fuel\}/g, money(p.fuel)).replace(/\{km\}/g, money(p.km)).replace(/\{excess\}/g, money(p.excess));
-const termsOf = (list, p) => (Array.isArray(list) && list.some(t => String(t.en || '').trim() || String(t.ar || '').trim()) ? list : TERMS_DEFAULT)
+const TERM_P = { fuel: '{fuel}', km: '{km}', excess: '{excess}' };
+const TERMS_DEFAULT = TERMS_EN(TERM_P).map((en, i) => ({ en, ar: TERMS_AR(TERM_P)[i] }));
+const EXCESS_TERM = TERMS_DEFAULT[TERMS_DEFAULT.length - 1];
+// v123: own terms (Settings) saved before without the insurance excess get it as the last term: an agreement always states it
+const withExcess = list => (list.some(t => /\{excess\}/.test(`${t.en || ''}${t.ar || ''}`)) ? list : [...list, EXCESS_TERM]);
+const fillTerm = (t, p) => (Number(p.excess) ? String(t || '') : String(t || '').replace(/(\{excess\})(\s*درهم)?\s*\+\s*(?:VAT|ضريبة القيمة المضافة)/g, '$1$2'))   // nothing to pay: no “+ VAT”
+  .replace(/\{fuel\}/g, money(p.fuel)).replace(/\{km\}/g, money(p.km)).replace(/\{excess\}/g, money(p.excess));
+const termsOf = (list, p) => withExcess((Array.isArray(list) ? list : []).some(t => String(t.en || '').trim() || String(t.ar || '').trim()) ? list : TERMS_DEFAULT)
   .filter(t => String(t.en || '').trim() || String(t.ar || '').trim()).map(t => ({ en: fillTerm(t.en, p), ar: fillTerm(t.ar, p) }));
 const ACK = 'I have read and agreed the terms and conditions on both sides of this agreement and confirm that if payment to be made by credit card my signature below shall constitute authority to debit my credit card company with the total amount due. I also agree to pay charges for traffic and other violations.';
 const ACK_AR = 'لقد قرأت الشروط والأحكام الواردة على جانبي هذه الاتفاقية ووافقت عليها، وأؤكد أنه في حال الدفع ببطاقة الائتمان فإن توقيعي أدناه يشكل تفويضاً لشركة بطاقة الائتمان الخاصة بي بخصم المبلغ الإجمالي المستحق. كما أوافق على دفع رسوم مخالفات المرور وغيرها من المخالفات.';
@@ -60,7 +68,7 @@ const per = b => ({ day: 'day', week: 'week', month: 'month' })[b] || b;
 const asc = s => String(s == null ? '' : s).replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF]/g, '').replace(/\s+/g, ' ').trim();
 const cat = (a, b) => daysOf(a, b) < 30 ? 'Short-term (daily / weekly)' : 'Monthly';
 const rent = (a, b, basis, rate) => Math.round(Number(rate || 0) * daysOf(a, b) / ({ day: 1, week: 7, month: 30 }[basis] || 1) * 100) / 100;
-const TERMS = TERMS_EN({ fuel: money(18.25), km: money(0.5) });
+const TERMS = TERMS_EN({ fuel: money(18.25), km: money(0.5), excess: money(1500) });
 const vat5 = n => Math.round(Number(n || 0) * 5) / 100;
 const phone = s => s ? '+' + String(s).replace(/^\+/, '') : '';
 // v106: a free-days invoice (value line + 100% discount line) shown as ONE line: the days, their value, no charge
@@ -90,9 +98,30 @@ function invLines(inv, a) {
 // insurance excess (AED, + VAT): the vehicle's own amount, else the standard one (Rentals → Settings), else 1,500
 // v80: CDW (full insurance) on the rental → no insurance excess for the customer
 const CDW_RE = /(^|[^a-z])s?cdw([^a-z]|$)|full\s*insurance|collision\s*damage/i;
-const hasCdw = a => { const inv = (a.invoices || []).filter(i => i.status === 'issued');
+// v123: a reservation goes by its own charges (its invoice may be from before CDW was added or taken off)
+const hasCdw = a => { const res = !('version' in a) && !!a.res_no && !a.returned_at, inv = res ? [] : (a.invoices || []).filter(i => i.status === 'issued');
   const lines = inv.length ? inv.flatMap(i => i.lines || []) : (a.extras || []);
   return lines.filter(x => CDW_RE.test(x.label || '')).reduce((t, x) => t + Number(x.amount || 0), 0) > 0.005; };
+// v123: CDW period by period — the first period and every renewal: covered when CDW was bought for it (its invoice, its extras, or a charge
+// added while it runs). → [{from, to, cdw}], neighbours with the same answer joined. o.proposed: a renewal sent to the customer before it is paid.
+function cdwPeriods(a, o = {}) {
+  const T16 = v => String(v || '').slice(0, 16).replace(' ', 'T'), p = o.proposed || null, isCdw = x => CDW_RE.test(x.label || '');
+  const dubai = v => { const d = new Date(v); return isNaN(d) ? T16(v) : new Date(d.getTime() + 4 * 3600e3).toISOString().slice(0, 16); };
+  if (o.cdw != null) return [{ from: T16(a.open_at), to: T16(p ? p.to_at : a.close_at), cdw: !!o.cdw }];
+  const sum = l => (l || []).filter(isCdw).reduce((t, x) => t + Number(x.amount || 0), 0);
+  if (!('version' in a) && a.res_no && !a.returned_at) return [{ from: T16(a.open_at), to: T16(a.close_at), cdw: sum(a.extras) > 0.005 }];   // a reservation: its own charges
+  const ren = (a.renewals || []).filter(r => r.status === 'active' && !(p && p.id === r.id)).concat(p && p.to_at ? [{ id: p.id, from_at: p.from_at || a.close_at, to_at: p.to_at, extras: p.extras, invoice_id: p.invoice_id }] : [])
+    .sort((x, y) => T16(x.from_at).localeCompare(T16(y.from_at)));
+  const per = [{ from: T16(a.open_at), to: T16(ren.length ? ren[0].from_at : a.close_at), n: 0 }].concat(ren.map(r => ({ id: r.id, inv: r.invoice_id, x: r.extras, from: T16(r.from_at), to: T16(r.to_at), n: 0 })));
+  const inv = (a.invoices || []).filter(i => i.status === 'issued');
+  inv.forEach(i => { const n = sum(i.lines); if (!n) return;
+    const at = T16(i.period_from) || dubai(i.created_at || i.invoice_date);
+    const own = per.find(q => q.id != null && (q.id === i.renewal_id || q.inv === i.id)) || (i.kind === 'rental' ? per[0] : per.filter(q => q.from <= at).pop() || per[0]);
+    own.n += n; });
+  per.forEach((q, k) => { if (k && !inv.some(i => i.id === q.inv || i.renewal_id === q.id)) q.n += sum(q.x); });   // a renewal without its invoice here yet
+  if (!inv.length) per[0].n += sum(a.extras);
+  return per.reduce((l, q) => { const c = q.n > 0.005, last = l[l.length - 1]; if (last && last.cdw === c) last.to = q.to; else l.push({ from: q.from, to: q.to, cdw: c }); return l; }, []);
+}
 const excessOf = (a, o = {}) => { const x = [o.excess, (a.vehicle || {}).insurance_excess, o.excessDefault].find(n => n != null && n !== '' && Number(n) > 0); return x != null ? Number(x) : 1500; };
 
 // the company logo drawn at its own proportions inside a box (never stretched or cut)
@@ -246,16 +275,15 @@ function agreementLayout(J, a, o, S, TS = 1) {
   const rh = fs(11.2);
   // VAT on its own row; the refundable deposit is listed after the total (it is not part of it)
   // the refundable deposit is part of the amount charged at the start (renewals: already held, not charged again);
-  // the insurance excess is only shown — it is charged only after an accident, so it is not in the total
+  // the insurance excess is not a charge of the rental: it stands in the terms (term 14, v123)
   const totAll = p ? Number(p.total || total) : total, vatAmt = Math.round((totAll - taxable) * 100) / 100;
-  const dep = Number(a.deposit || 0), cdw = hasCdw(a) || !!o.cdw, excess = cdw ? 0 : excessOf(a, o);
+  const dep = Number(a.deposit || 0);
   // v108: old balance of the customer's earlier rentals (live) — its own row, added to the total; the parts below it
   const ob = !p && o.oldBalance && Number(o.oldBalance.amount) > 0.005 ? o.oldBalance : null, obAmt = ob ? Number(ob.amount) : 0;
   rows.concat([['VAT 5%', 'ضريبة القيمة المضافة 5%', '', vatAmt],
     p ? ['Deposit (held, refundable)', 'تأمين مسترد', '', dep] : ['Deposit (refundable)', 'تأمين مسترد', '', dep]],
     ob ? [['Old Balance', 'الرصيد السابق', '', obAmt], [`${ob.parts} · ${(ob.contracts || []).join(', ')}`, '', '', '', 'note']] : [], [
-    [p ? 'Total (Inc. VAT)' : ob ? 'Total (Inc. VAT, Deposit & Old Bal.)' : 'Total (Inc. VAT & Deposit)', 'المجموع', '', p ? totAll : totAll + dep + obAmt, 'tot'],
-    ['Insurance Excess', 'قيمة التحمل التأميني', '', cdw ? '0.00 (CDW)' : `${money(excess)} + VAT`]]).forEach(r => {
+    [p ? 'Total (Inc. VAT)' : ob ? 'Total (Inc. VAT, Deposit & Old Bal.)' : 'Total (Inc. VAT & Deposit)', 'المجموع', '', p ? totAll : totAll + dep + obAmt, 'tot']]).forEach(r => {
     if (r[4] === 'note') {   // v108: one line of small text across the row (what the old balance is made of)
       const nl = wrap(String(r[0] || ''), chw - 6, fs(5.4)).slice(0, 3), nh = Math.max(rh * 0.8, nl.length * fs(6.4) + fs(3));
       rect(cx0, yc, chw, nh, [253, 246, 235]); nl.forEach((t, i) => T(t, cx0 + 3, yc + fs(6) + i * fs(6.4), { size: fs(5.4), color: LABEL })); yc += nh; return; }
@@ -294,7 +322,8 @@ function agreementLayout(J, a, o, S, TS = 1) {
   aal.forEach((l, i) => AR(l, R - 4, y + fs(7.5) + (al.length + i) * fs(7.6), { size: fs(6.3) }));
   y += ah + fs(5);
   // terms: English left, Arabic right — every clause, same numbering
-  const pol = { fuel: a.fuel_rate ?? 18.25, km: a.extra_km_rate ?? 0.5, excess: hasCdw(a) || o.cdw ? 0 : excessOf(a, o) };
+  // v123: the excess is 0 while the customer pays CDW: the period the contract runs to (the last renewal, else the rental) decides
+  const cdw = cdwPeriods(a, o).pop().cdw, pol = { fuel: a.fuel_rate ?? 18.25, km: a.extra_km_rate ?? 0.5, excess: cdw ? 0 : excessOf(a, o) };
   const terms = termsOf(o.terms, pol);
   y = bar('Terms and Conditions', 'الشروط والأحكام', L, y, CW);
   const colW = (CW - 14) / 2, tfs = fs(5.9) * TS, tlh = fs(6.9) * TS;
@@ -1230,5 +1259,5 @@ function quotationPdf(J, q, o = {}) {
   doc.setProperties({ title: `Quotation ${q.quote_no}`, author: CO.name });
   return doc;
 }
-root.RaDocs = { freeLines, quotationPdf, hasCdw, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, excessOf, agreementPdf, invoicePdf, receiptPdf, workOrderPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, letterHtml, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
+root.RaDocs = { freeLines, quotationPdf, hasCdw, cdwPeriods, trafficPdf, trafficPdfAll, partyBoxes, TERMS_DEFAULT, withExcess, excessOf, agreementPdf, invoicePdf, receiptPdf, workOrderPdf, settlementPdf, billingPdf, billingRows, renewalEmail, mailCard, letterHtml, eml, money, dt, d8, daysOf, hours, rent, cat, CO, TERMS };
 })(window);

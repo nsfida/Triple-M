@@ -363,7 +363,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=122', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=123', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -1990,7 +1990,7 @@ async function resForm(id, preset = {}) {
   function syncRate() {
     if (!F.basisTouched) { F.rate_basis = autoBasis(); nm('rate_basis').value = F.rate_basis; }
     if (!F.rateTouched || !rateOk) F.rate = vehRate();
-    nm('rate').value = F.rate != null ? F.rate : '';
+    const rb = nm('rate'); if (!(F.rateTouched && document.activeElement === rb)) rb.value = F.rate != null ? F.rate : '';   // v123: never rewritten while it is typed ("140." became "140")
     const vr = vehRate();
     q('#raRateHint').innerHTML = F.vehicle ? (vr ? `Vehicle rate: AED ${money(vr)} per ${F.rate_basis}${F.rate != null && Number(F.rate) !== vr ? ' · <b>agreed rate differs</b>' : ''}` : `<span class="ra-warn-t">The vehicle has no ${F.rate_basis} rate — enter the agreed rate</span>`) : 'Choose the vehicle';
     depositRule();
@@ -2146,7 +2146,7 @@ async function resForm(id, preset = {}) {
       const ct = $('[data-ctime]', dr); if (ct) ct.textContent = `Closes at ${tm}, the opening time — rentals run in 24 h`;
       syncRate(); summary(); allowText(); clearTimeout(vehTimer); vehTimer = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400);
     }
-    if (t.name === 'rate') { F.rate = t.value === '' ? null : Number(t.value); F.rateTouched = true; syncRate(); summary(); }
+    if (t.name === 'rate') { if (t.validity.badInput) return; F.rate = t.value === '' ? null : Number(t.value); F.rateTouched = true; syncRate(); summary(); }
     if (t.name === 'deposit') { F.deposit = Number(t.value || 0); F.depTouched = true; summary(); paintDepSrc(); }
     if (t.dataset && t.dataset.ds) {   // v93 deposit sources
       const v = t.type === 'checkbox' ? t.checked : t.value;
@@ -3493,7 +3493,7 @@ async function mailRenewal(a, ren, quiet, att) {
   if (att.salik && hasPk) files.push({ name: `${a.agreement_no} parking.pdf`, mime: 'application/pdf', bytes: pdf(D().trafficPdf(J, a, { kind: 'parking', filter: 'unpaid', account: acc, logo: lg, arabic: ar })) });
   if (att.fines && hasFn) files.push({ name: `${a.agreement_no} traffic fines (tickets).pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, account: acc, only: 'fines', pay: ln ? { url: ln.link_url } : null })) });
   if (att.statement) files.push({ name: `${a.agreement_no} statement of account.pdf`, mime: 'application/pdf', bytes: pdf(D().settlementPdf(J, a, { logo: lg, ledger: L, account: acc, pay: ln ? { url: ln.link_url } : null })) });
-  if (att.agreement) files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, Object.assign(await agrOpts(a), { brand: true, logo: lg, proposed: { to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar })).doc.output('arraybuffer')) });
+  if (att.agreement) files.push({ name: `${a.agreement_no} rental agreement (renewal).pdf`, mime: 'application/pdf', bytes: new Uint8Array(D().agreementPdf(J, a, Object.assign(await agrOpts(a), { brand: true, logo: lg, proposed: { id: ren.id, from_at: ren.from_at, extras: ren.extras, invoice_id: ren.invoice_id, to_at: ren.to_at, rate: ren.rate, rate_basis: ren.rate_basis, total: ren.total }, officer: s.officer, arabic: ar })).doc.output('arraybuffer')) });
   const opened = await openEml({ to, subject: m.subject, html: m.html, text: m.text, name: `Renewal ${a.agreement_no} ${a.customer.name}`, customerId: a.customer_id, customer: a.customer.name }, files);
   await API.call('ra_mark_emailed', { p_id: a.id, p_renewal: ren.id, p_summary: `Renewal billing e-mail ${opened ? 'opened in Outlook' : 'downloaded'}${to ? ' for ' + to : ' (no e-mail address)'} · ${files.length} attachment(s)` });
   try { await API.call('ra_billing_mark', { p_id: a.id }); } catch (e) { /* SQL_034 not run yet */ }
@@ -3895,10 +3895,13 @@ async function downloadInvoice(inv, a) {
 // options shared by every agreement print: terms and standard insurance excess (Settings), the issue dates of the
 // customer's documents and the vehicle's insurance excess (live, for agreements saved before they were kept)
 async function agrOpts(a) {
-  const st = settings(), o = { terms: Array.isArray(st.terms) ? st.terms : null, excessDefault: Number(st.excess_default) || 1500 };
+  const o = {};
   o.oldBalance = await oldBalanceOf(a);   // v108: old balance of earlier rentals, when it is on this rental
   const cid = (a.customer || {}).id || a.customer_id, vid = (a.vehicle || {}).id || a.vehicle_id;
-  if (cid || vid) { try { const x = await API.call('ra_print_extra', { p_customer: cid ? Number(cid) : null, p_vehicle: vid ? Number(vid) : null }); if (x) { o.customerExtra = x.customer || {}; if (x.insurance_excess != null) o.excess = Number(x.insurance_excess); } } catch (e) { /* SQL_037 not run yet */ } }
+  if (cid || vid) { try { const x = await API.call('ra_print_extra', { p_customer: cid ? Number(cid) : null, p_vehicle: vid ? Number(vid) : null }); if (x) { o.customerExtra = x.customer || {}; if (x.insurance_excess != null) o.excess = Number(x.insurance_excess); if (x.settings && !Object.keys(S.settings || {}).length) S.settings = x.settings; } } catch (e) { /* SQL_037 not run yet */ } }
+  // v123: only Reservations was opened so far → the settings are not loaded yet (own terms, standard excess, officer)
+  if (!Object.keys(S.settings || {}).length && can('ra.agreements')) { try { S.settings = (await API.call('ra_agreements_list', { p_f: { view: 'today', limit: 1 } })).settings || {}; } catch (e) { /* the standard terms */ } }
+  const st = settings(); o.terms = Array.isArray(st.terms) ? st.terms : null; o.excessDefault = Number(st.excess_default) || 1500;
   // issue dates still missing (SQL_037 not run, or an older saved copy): read them from the Customers Base record
   const c = Object.assign({}, a.customer || {}, o.customerExtra || {});
   if (cid && !(c.passport_issue && (c.eid_issue || !c.eid_no) && (c.dl_issue || !c.dl_no) && (c.idl_issue || !c.idl_no))) {
@@ -3942,7 +3945,7 @@ function renderSettings(el) {
       <label class="field ra-wide"><span>Text</span><textarea class="input ra-msgbody" id="tplBody" rows="12" ${ed ? '' : 'disabled'}></textarea></label>
       <small class="muted ra-wide">Fields filled in automatically: {name} {agreement_no} {res_no} {vehicle} {plate} {open_at} {close_at} {returned_at} {balance} {due_list} {balance_line} {renewal_total} {last_payment} {pay_text} {docs} {phone} {sign}. ${ed ? '<button type="button" class="btn btn-xs ghost" id="tplReset">Back to the standard text</button>' : ''}</small></div>
     <h3>Rental agreement — terms and conditions</h3>
-    <p class="muted">Printed on every agreement, English on the left and Arabic on the right, numbered in this order. <b>{fuel}</b>, <b>{km}</b> and <b>{excess}</b> are filled with the contract's fuel charge, excess km rate and insurance excess. The print makes the terms smaller when needed, so they always fit on the one page.</p>
+    <p class="muted">Printed on every agreement, English on the left and Arabic on the right, numbered in this order. <b>{fuel}</b>, <b>{km}</b> and <b>{excess}</b> are filled with the contract's fuel charge, excess km rate and insurance excess (the vehicle's own amount, else the standard one, else AED 1,500). The insurance excess term is always printed; it shows AED 0.00 when the customer pays CDW. The print makes the terms smaller when needed, so they always fit on the one page.</p>
     <div id="raTerms" class="ra-terms"></div>
     ${ed ? '<div class="ra-terms-act"><button type="button" class="btn btn-sm ghost" id="raTermAdd">+ Add a term</button><button type="button" class="btn btn-sm ghost" id="raTermStd">Back to the standard terms</button><button type="button" class="btn btn-sm ghost" id="raTermPrev">Preview agreement</button></div>' : ''}
     <h3>Rules</h3><p class="muted">One rental day = 24 hours (days = hours ÷ 24, rounded up). Under 30 rental days = short-term (daily), 30 rental days or more = monthly. Rent = agreed rate × days ÷ 1 / 7 / 30. Allowed km: short-term = km per day × days; monthly = km per 30 days × days ÷ 30. Excess km and fuel (each 5 % or part of it) are charged at closing, plus VAT 5%. The agreed rate is kept on each reservation / contract and never follows later changes of the vehicle rates.</p>
@@ -3956,7 +3959,7 @@ function renderSettings(el) {
   const rs = $('#tplReset', el); if (rs) rs.onclick = () => { delete tpl[tk.value]; showTpl(); };
   // terms editor
   const std = D().TERMS_DEFAULT;
-  let terms = (Array.isArray(s.terms) && s.terms.length ? s.terms : std).map(t => ({ en: t.en || '', ar: t.ar || '' }));
+  let terms = D().withExcess(Array.isArray(s.terms) && s.terms.length ? s.terms : std).map(t => ({ en: t.en || '', ar: t.ar || '' }));
   const tbox = $('#raTerms', el);
   const paintTerms = () => {
     tbox.innerHTML = terms.map((t, i) => `<div class="ra-term" data-ti="${i}"><span class="ra-term-n">${i + 1}</span>

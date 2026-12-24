@@ -18,6 +18,13 @@ const ROOT = (function () {
 })();
 const PCR_ROOT = () => ROOT;
 
+// v123: turning the mouse wheel scrolls the page, never the figure: browsers step the number box that has the focus
+// (140 → 139.99). The box is left before that happens; what was typed stays.
+window.addEventListener('wheel', e => {
+  const t = document.activeElement;
+  if (t && t.tagName === 'INPUT' && t.type === 'number' && (t === e.target || t.contains(e.target))) t.blur();
+}, { capture: true, passive: true });
+
 // v121: date boxes tell the page about a date only when it is complete. While someone types, the browser reports every
 // key (year 0002, 0020 …); lists were filtered, and rows saved, with a half typed date. Typed dates are now passed on when
 // the box is left, on Enter, or after a pause; dates picked in the calendar at once. A two-digit year (26) becomes 2026.
@@ -57,7 +64,7 @@ const PCR_ROOT = () => ROOT;
   }));
   on('focusout', e => { if (isDate(e.target)) commit(e.target, true); });
 })();
-const ASSET_V = '122';   // set by the build (cache-busting)
+const ASSET_V = '123';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES

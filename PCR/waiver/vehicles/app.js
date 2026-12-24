@@ -174,6 +174,10 @@ const V = {
     const f = t => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(t || '')); return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : ''; };
     return short ? `${b.res_no} · ${b.customer || ''}${b.overdue ? ' · delivery overdue' : ''}` : `${b.res_no} for ${b.customer || ''} · ${f(b.open_at)} → ${f(b.close_at)}${b.overdue ? ' · delivery overdue' : ''}`;
   },
+  // v123: an open work order puts a free car on "Under maintenance" by itself; a rented car stays Rented and is under maintenance as well
+  also: v => v.status === 'rented' && +v.wo_open > 0,
+  is: (v, st) => v.status === st || (st === 'maintenance' && V.also(v)),
+  statusText: v => `${(STATUS[v.status] || {}).label || v.status}${V.also(v) ? ' · Under maintenance' : ''}`,
   enrich(v) {
     // a reservation holds the car now (SQL_040 "booking"): shown as Reserved — the stored status stays "available"
     if (v.status_db) v.status = v.status_db;
@@ -462,6 +466,7 @@ const Cards = {
 
 /* ------------------------------ renderers ------------------------------ */
 const R = {
+  vstatus(v, sm) { return R.status(v.status, sm) + (V.also(v) ? ` <span class="chip ${sm ? 'sm ' : ''}t-amber" title="Work order open">Under maintenance</span>` : ''); },   // v123: both for a rented car
   status(s, sm) { const x = STATUS[s] || { label: s || '—', tone: 'slate' }; return `<span class="chip ${sm ? 'sm ' : ''}t-${x.tone}">${U.esc(x.label)}</span>`; },
   wo(s) { const x = WO_STATUS[s] || { label: s, tone: 'slate' }; return `<span class="chip sm t-${x.tone}">${U.esc(x.label)}</span>`; },
   prio(p) { const x = PRIORITY[p] || PRIORITY.normal; return `<span class="chip sm plain t-${x.tone}">${x.label}</span>`; },
@@ -632,7 +637,7 @@ const App = {
     const draw = () => {
       box.innerHTML = results.length ? results.map((v, i) => `<div class="gs-item ${i === idx ? 'active' : ''}" data-id="${v.id}">
           <span class="avatar vc-av">${icon('car')}</span><div style="min-width:0"><b>${U.esc(v.plate)} · ${U.esc(V.title(v))}</b><small class="mono">${U.esc(v.chassis_no)}${v.salik_tag_id ? ' · Salik ' + U.esc(v.salik_tag_id) : ''}</small></div>
-          <span class="stage">${R.status(v.status, true)}</span></div>`).join('') : '<div class="gs-empty">No matching vehicle</div>';
+          <span class="stage">${R.vstatus(v, true)}</span></div>`).join('') : '<div class="gs-empty">No matching vehicle</div>';
     };
     inp.addEventListener('input', U.debounce(() => {
       const q = inp.value.trim().toLowerCase();
@@ -743,7 +748,7 @@ Views.dashboard = {
         ${this.kpi('t-indigo', 'car', 'Active fleet', U.int(act.length), `${U.int(all.length)} on record · ${U.int(off.length)} off-fleet`, '#/fleet', 'active')}
         ${this.kpi('t-green', 'check', 'Available', U.int(by('available')), `${by('reserved') ? `${by('reserved')} reserved · ` : ''}ready to rent`, '#/fleet', 'available')}
         ${this.kpi('t-blue', 'key', 'Rented', U.int(by('rented')), `<div class="progress" style="margin-top:6px"><span style="width:${util}%"></span></div><small>${util}% of the active fleet</small>`, '#/fleet', 'rented')}
-        ${this.kpi('t-amber', 'wrench', 'Off the road', U.int(by('maintenance') + by('accident') + by('confiscated')), `${by('maintenance')} maintenance · ${by('accident')} accident · ${by('confiscated')} confiscated`, '#/fleet', 'offroad')}
+        ${this.kpi('t-amber', 'wrench', 'Off the road', U.int(by('maintenance') + by('accident') + by('confiscated')), `${by('maintenance')} maintenance · ${by('accident')} accident · ${by('confiscated')} confiscated${act.some(V.also) ? ` · also ${act.filter(V.also).length} rented under maintenance` : ''}`, '#/fleet', 'offroad')}
         ${this.kpi('t-rose', 'calendar', 'Registration', U.int(expired.length + due.length), `<span class="chip sm t-rose">${expired.length} expired</span><span class="chip sm t-amber">${due.length} within ${g.reg_alert_days}d</span>`, '#/registrations')}
         ${this.kpi('t-orange', 'receipt', 'Traffic fines', `<small>${g.currency}</small>${U.compact(fines)}`, `${U.plural(finesV.length, 'vehicle')} · ${U.int(U.sum(finesV, v => +v.fines_count))} fines`, '#/registrations', null, 'fines')}
         ${this.kpi('t-violet', 'wrench', 'Service &amp; work orders', U.int(svc), `<span class="chip sm t-rose">${act.filter(v => v.svc.state === 'over').length} overdue</span><span class="chip sm t-amber">${act.filter(v => ['due', 'soon'].includes(v.svc.state)).length} due / soon</span><span class="chip sm t-sky">${woOpen.length} open order${woOpen.length === 1 ? '' : 's'}</span>`, can('vc.maintenance') ? '#/maintenance' : '#/workorders')}
@@ -838,7 +843,7 @@ const FleetCols = {
   make: { key: 'make', label: 'Make', hidden: true },
   model: { key: 'model', label: 'Model', hidden: true },
   year: { key: 'model_year', label: 'Year', hidden: true },
-  status: { key: 'status', label: 'Status', get: v => STATUS[v.status] ? STATUS[v.status].label : v.status, html: v => `${R.status(v.status, true)}<span class="cell-sub">${v.booking && v.status_db ? U.esc(V.bookingText(v.booking, true)) : v.status_note ? U.esc(v.status_note) : 'since ' + U.fmtDate(new Date(v.status_since))}</span>`, sortGet: v => Object.keys(STATUS).indexOf(v.status) },
+  status: { key: 'status', label: 'Status', get: v => V.statusText(v), html: v => `${R.vstatus(v, true)}<span class="cell-sub">${v.booking && v.status_db ? U.esc(V.bookingText(v.booking, true)) : v.status_note ? U.esc(v.status_note) : 'since ' + U.fmtDate(new Date(v.status_since))}</span>`, sortGet: v => Object.keys(STATUS).indexOf(v.status) },
   reg: { key: 'reg_expiry_date', label: 'Registration', get: v => v.reg_expiry_date, html: R.reg, type: 'date', sortGet: v => v.reg_expiry_date || '9999', xlabel: 'Registration expiry' },
   fleetNo: { key: 'fleet_no', label: 'Fleet No', hidden: true },
   salik: { key: 'salik_tag_id', label: 'Salik tag', html: v => v.salik_tag_id ? `<span class="mono small">${U.esc(v.salik_tag_id)}</span>` : '<span class="muted">—</span>' },
@@ -861,7 +866,7 @@ const FleetCols = {
 
 Views.fleet = {
   chips() {
-    const all = State.vehicles, act = V.active(), n = s => all.filter(v => v.status === s).length;
+    const all = State.vehicles, act = V.active(), n = s => all.filter(v => V.is(v, s)).length;
     const c = [['active', 'Active fleet', act.length, 'indigo']];
     Object.keys(STATUS).forEach(s => { const k = n(s); if (k) c.push([s, STATUS[s].label, k, STATUS[s].tone]); });
     c.push(['offroad', 'Off the road', act.filter(v => ['maintenance', 'accident', 'confiscated'].includes(v.status)).length, 'amber']);
@@ -906,7 +911,7 @@ Views.fleet = {
     if (chip === 'active') rows = rows.filter(v => v.active);
     else if (chip === 'offroad') rows = rows.filter(v => v.active && ['maintenance', 'accident', 'confiscated'].includes(v.status));
     else if (chip === 'service') rows = rows.filter(v => v.service_due);
-    else if (chip !== 'all') rows = rows.filter(v => v.status === chip);
+    else if (chip !== 'all') rows = rows.filter(v => V.is(v, chip));
     if (f.make) rows = rows.filter(v => V.name(v) === f.make);
     if (f.reg) rows = rows.filter(v => (f.reg === 'none' ? !v.reg_expiry_date : v.reg_state === f.reg));
     if (f.loc) rows = rows.filter(v => (v.location || '') === f.loc);
@@ -1097,7 +1102,7 @@ const Drawer = {
         <button class="icon-btn ghost close" id="drClose">${icon('x')}</button>
         <div class="dr-id"><span class="avatar vc-av t-${st.tone}">${icon('car')}</span>
           <div><h2>${U.esc(V.title(v))}</h2><p>${R.plate(v)}<span class="mono">${U.esc(v.chassis_no)}</span>${v.fleet_no ? `<span class="tag">Fleet ${U.esc(v.fleet_no)}</span>` : ''}</p></div></div>
-        <div class="dr-chips">${R.status(v.status)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.active && v.svc.state !== 'ok' ? PCR.Service.chip(v.svc, true).replace('chip sm', 'chip') : ''}</div>
+        <div class="dr-chips">${R.vstatus(v)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.active && v.svc.state !== 'ok' ? PCR.Service.chip(v.svc, true).replace('chip sm', 'chip') : ''}</div>
         <div class="dr-actions">
           ${can('ra.reservations', 'add') ? ((v.status_db || v.status) === 'available' && v.salik_tag_id
             ? `<a class="btn btn-sm btn-primary" id="drReserve" href="../rentals/#/reservations/new/vehicle/${v.id}" title="Open a new reservation with this vehicle chosen">${icon('calendar')}Create reservation</a>`
@@ -1166,7 +1171,7 @@ const Drawer = {
           <dt>Chassis No</dt><dd><span class="copy-line"><span class="mono">${U.esc(v.chassis_no)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(v.chassis_no)}" title="Copy chassis">${icon('copy')}</button></span></dd>
           ${v.fleet_no ? `<dt>Fleet No</dt><dd>${U.esc(v.fleet_no)}</dd>` : ''}
           ${[v.body_type, v.fuel_type, v.transmission, v.seats ? v.seats + ' seats' : ''].some(Boolean) ? `<dt>Specs</dt><dd>${U.esc([v.body_type, v.fuel_type, v.transmission, v.seats ? v.seats + ' seats' : ''].filter(Boolean).join(' · '))}</dd>` : ''}
-          <dt>Status</dt><dd>${R.status(v.status, true)} <span class="muted">since ${U.fmtTS(v.status_since)}</span></dd>
+          <dt>Status</dt><dd>${R.vstatus(v, true)} <span class="muted">since ${U.fmtTS(v.status_since)}</span></dd>
           ${v.location ? `<dt>Location</dt><dd>${U.esc(v.location)}</dd>` : ''}
           <dt>Registration</dt><dd>${v.reg_expiry_date ? `${U.fmtDate(v.reg_issue_date) || '—'} → <b>${U.fmtDate(v.reg_expiry_date)}</b>` : '—'}</dd>
           <dt>Insurance</dt><dd>${U.esc(v.insurance_company || '—')}${v.insurance_expiry ? ` · to ${U.fmtDate(v.insurance_expiry)}` : ''}</dd>
@@ -1503,7 +1508,7 @@ const WO = {
           <div class="wo-handle"><div class="rr-seg wo-seg" id="woHandle">${seg('company', 'We arrange it')}${seg('customer', 'Customer goes himself')}</div>
             <label class="switch" id="woReplBox"><input type="checkbox" id="woRepl" ${d.need_replacement ? 'checked' : ''} ${dis}><i></i><span>Customer needs a <b>replacement car</b></span></label></div>
           <label class="field mt-sm" id="woReplNote"><span>Replacement note</span><input class="input" id="woReplTxt" value="${U.esc(d.replacement_note || '')}" placeholder="Exchange it from the rental when the car is ready" ${dis}></label>
-          ${act ? `<label class="switch mt-sm"><input type="checkbox" id="woMaint" ${d.set_maintenance ? 'checked' : ''} ${dis}><i></i><span>Car is off the road: <b>Under maintenance</b> while this order is open (a rented car stays Rented)</span></label>` : ''}</div>
+          ${act ? `<p class="small muted mt-sm">${icon('info')} While this order is open the car is <b>Under maintenance</b> by itself. A rented car stays <b>Rented</b> and shows Under maintenance as well.</p>` : ''}</div>
         <div class="panel"><h4>${icon('building')}Workshop &amp; staff</h4>
           <div class="wo-g2">${inp('woVendor', 'Workshop / vendor', d.vendor, 'list="woVendors"')}${inp('woVContact', 'Workshop contact', d.vendor_contact)}${inp('woReported', 'Reported by', d.reported_by || (w ? '' : (State.user.full_name || State.user.username)))}${inp('woAssigned', 'Assigned to', d.assigned_to)}</div>
           <datalist id="woVendors">${[...new Set(State.wos.map(x => x.vendor).filter(Boolean))].map(x => `<option value="${U.esc(x)}">`).join('')}</datalist>
@@ -1578,7 +1583,7 @@ const WO = {
             vendor: $('#woVendor', m).value, vendor_contact: $('#woVContact', m).value, reported_by: $('#woReported', m).value, assigned_to: $('#woAssigned', m).value,
             handling, need_replacement: handling === 'company' && $('#woRepl', m).checked, replacement_note: $('#woReplTxt', m).value, second_reason: ackSecond.trim(),
             discount: $('#woDisc', m).value, vat_rate: $('#woVat', m).value, invoice_ref: $('#woInv', m).value, notes: $('#woNotes', m).value,
-            set_maintenance: $('#woMaint', m) ? $('#woMaint', m).checked : !!d.set_maintenance,
+            set_maintenance: true,   // v123: always
             items: $$('#woItems tr', m).map(tr => ({ kind: $('.wi-kind', tr).value, desc: $('.wi-desc', tr).value.trim(), qty: $('.wi-qty', tr).value, price: $('.wi-price', tr).value })).filter(x => x.desc)
           }, $('#woFinal', m) ? { final_cost: $('#woFinal', m).value } : {}, extra || {});
           const bs = $$('#woSave,#woSavePrint', m); bs.forEach(b => { b.disabled = true; });
