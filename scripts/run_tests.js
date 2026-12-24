@@ -37,8 +37,8 @@ const PUBLIC_TEST_FILES = [
   "tests/admin-workspace-2026-12-01.test.js",
   "tests/team-access-2026-12-01.test.js",
   "tests/marketing-map-2026-12-01.test.js",
+  "tests/jarvis-2026-12-23.test.js",
   "tests/seo-geo-2026-12-01.test.js",
-  "tests/origin-motion-2026-12-02.test.js",
   "tests/seo-quality.test.js",
   "tests/user-backup-restore.test.js",
   "tests/public-repository.test.js"

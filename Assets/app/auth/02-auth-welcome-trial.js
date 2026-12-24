@@ -539,6 +539,7 @@ function doLogout(){
   state.sessionUser = null;
   state.permissions = [];
   try { window.TriplemInventoryV2?.reset?.(); } catch (_) {}
+  try { window.TriplemJarvis?.reset?.(); } catch (_) {}
   try { window.resetTriplemAiState?.({ keepMessages: false }); } catch (_) {}
   state.secretPinPreferenceId = null;
   state.secretPinHash = "";
@@ -955,6 +956,7 @@ async function completeAuthenticatedUnlock(user, sessionToken, { remember = fals
   }
   updateGuestModeUi();
   try { await window.refreshTriplemAiAccessState?.({ force: true }); } catch (_) {}
+  try { void window.TriplemJarvis?.refresh?.(); } catch (_) {}
   applyPermissionGates();
   // Re-bind Web Push after the custom Triplem VIP session is fully unlocked.
   // Permission is never requested here; an existing granted subscription is only re-associated securely.
