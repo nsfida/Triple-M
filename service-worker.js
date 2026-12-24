@@ -1,4 +1,4 @@
-/* Triplem VIP Web Push Service Worker — v123; static asset cache v191-windows-push1.
+/* Triplem VIP Web Push Service Worker — v123; static asset cache v193-audit1.
  *
  * Offline support (2026-11): the HTML app shell and the pinned CDN libraries are
  * kept so the workspace can be reopened without internet. Supabase API, auth and
@@ -8,7 +8,7 @@
 "use strict";
 
 const STATIC_CACHE_PREFIX = "triplem-static-";
-const STATIC_CACHE = `${STATIC_CACHE_PREFIX}v191-windows-push1`;
+const STATIC_CACHE = `${STATIC_CACHE_PREFIX}v193-audit1`;
 const CACHEABLE_DESTINATIONS = new Set(["script", "style", "image", "font"]);
 // Version-pinned third-party libraries and fonts referenced by the pages.
 const PINNED_CDN_HOSTS = new Set(["cdn.jsdelivr.net", "cdnjs.cloudflare.com", "fonts.googleapis.com", "fonts.gstatic.com"]);
@@ -249,6 +249,18 @@ self.addEventListener("push", event => {
   })());
 });
 
+/** Asks an open window to show the target itself. Older pages do not answer; they are navigated as before. */
+function askWindowToOpen(client, url) {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(false), 900);
+    try {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = event => { clearTimeout(timer); resolve(event.data?.ok === true); };
+      client.postMessage({ type: "TRIPLEM_PUSH_OPEN", url }, [channel.port2]);
+    } catch (_) { clearTimeout(timer); resolve(false); }
+  });
+}
+
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   event.waitUntil((async () => {
@@ -259,11 +271,45 @@ self.addEventListener("notificationclick", event => {
       try {
         const current = new URL(client.url);
         if (current.origin === self.location.origin) {
+          // Focus first (it needs the click), then let the page switch by itself: reloading an open
+          // workspace would throw away a form that is being filled in.
+          const focused = "focus" in client ? await client.focus().catch(() => client) : client;
+          if (await askWindowToOpen(client, targetUrl)) return focused;
           if ("navigate" in client && client.url !== targetUrl) await client.navigate(targetUrl);
-          if ("focus" in client) return client.focus();
+          return focused;
         }
       } catch (_) {}
     }
     return self.clients.openWindow(targetUrl);
   })());
+});
+
+/**
+ * The browser replaced this device's push subscription on its own. Without this the device would
+ * stay silent until somebody opens Triplem VIP again. The page keeps what is needed in PUSH_META
+ * (public addresses and this device's own subscription; no session, no account data).
+ */
+const PUSH_META_CACHE = "triplem-push-meta-v1";
+const PUSH_META_KEY = "/__triplem_push_meta";
+self.addEventListener("pushsubscriptionchange", event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(PUSH_META_CACHE);
+    const meta = await (await cache.match(PUSH_META_KEY))?.json().catch(() => null);
+    const before = event.oldSubscription?.toJSON?.() || {};
+    const oldEndpoint = before.endpoint || meta?.endpoint, oldAuth = before.keys?.auth || meta?.auth;
+    let next = event.newSubscription || await self.registration.pushManager.getSubscription();
+    if (!next) {
+      const key = event.oldSubscription?.options?.applicationServerKey || meta?.vapid;
+      if (!key) return;
+      next = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    }
+    const json = next.toJSON();
+    if (!meta?.url || !oldEndpoint || !oldAuth || !json.endpoint || json.endpoint === oldEndpoint) return;
+    const response = await fetch(meta.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "apikey": meta.key, "Authorization": `Bearer ${meta.key}` },
+      body: JSON.stringify({ action: "subscription_rotate", old_endpoint: oldEndpoint, old_auth: oldAuth, endpoint: json.endpoint, p256dh: json.keys?.p256dh, auth: json.keys?.auth })
+    });
+    if (response.ok) await cache.put(PUSH_META_KEY, new Response(JSON.stringify({ ...meta, endpoint: json.endpoint, auth: json.keys?.auth })));
+  })().catch(() => {}));
 });

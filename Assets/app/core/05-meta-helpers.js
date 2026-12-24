@@ -289,11 +289,11 @@ function applyOptimisticExpenseLazySummaryForRows(rows, sign = 1){
     if (!amt) continue;
     const next = { ...prev };
     if (rowType === "TOPUP") {
-      next.topup_total = finiteMoney(prev.topup_total) + amt;
+      next.topup_total = exactMoney(finiteMoney(prev.topup_total) + amt);
     } else {
-      next.spend_total = finiteMoney(prev.spend_total) + amt;
+      next.spend_total = exactMoney(finiteMoney(prev.spend_total) + amt);
     }
-    next.balance = finiteMoney(next.opening_balance) + finiteMoney(next.topup_total) - finiteMoney(next.spend_total);
+    next.balance = exactMoney(finiteMoney(next.opening_balance) + finiteMoney(next.topup_total) - finiteMoney(next.spend_total));
     state.expenseLazy.summaryByGroupId.set(gid, next);
     touched = true;
   }
@@ -646,11 +646,13 @@ function expenseOverviewWalletCardHtml(a){
   const addressLine = a.btcAddress
     ? `<span class="expense-wallet-address mono" title="${escapeHtml(a.btcAddress)}">${escapeHtml(a.btcAddress)}</span>`
     : "";
+  // Names are read from data attributes, never written into the script text: a wallet name such as
+  // x');code() would otherwise run when somebody else presses the button.
   const walletEditBtn = teamCanShowEdit("entries")
     ? `<button class="tiny ghost" title="Edit wallet" aria-label="Edit wallet" onclick="openEditModal('${escapeHtml(a.principal?.id || '')}')"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>`
     : "";
   const walletDeleteBtn = teamCanShowDelete("entries")
-    ? `<button class="tiny danger" title="Delete wallet" aria-label="Delete wallet" onclick="deleteExpenseWallet('${escapeHtml(a.group_id)}', '${escapeHtml(a.person_name || 'Wallet')}')"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>`
+    ? `<button class="tiny danger" title="Delete wallet" aria-label="Delete wallet" data-wallet="${escapeHtml(a.group_id)}" data-wallet-name="${escapeHtml(a.person_name || 'Wallet')}" onclick="deleteExpenseWallet(this.dataset.wallet, this.dataset.walletName)"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>`
     : "";
   const actions = isBtcLive
     ? `
@@ -661,7 +663,7 @@ function expenseOverviewWalletCardHtml(a){
     : `
         <button class="tiny ghost ev2-act ev2-act--in" onclick="openExpenseModal('topup', '${escapeHtml(a.group_id)}')"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i>Receive</button>
         <button class="tiny ghost ev2-act ev2-act--out" onclick="openExpenseModal('expense', '${escapeHtml(a.group_id)}')"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i>Spend</button>
-        <button class="tiny ghost ev2-act ev2-act--move" onclick="openTransferModal('${escapeHtml(a.group_id)}', '${escapeHtml(a.person_name || 'Wallet')}', '${escapeHtml(a.currency)}')"><i class="fa-solid fa-right-left" aria-hidden="true"></i>Transfer</button>
+        <button class="tiny ghost ev2-act ev2-act--move" data-wallet="${escapeHtml(a.group_id)}" data-wallet-name="${escapeHtml(a.person_name || 'Wallet')}" data-wallet-currency="${escapeHtml(a.currency)}" onclick="openTransferModal(this.dataset.wallet, this.dataset.walletName, this.dataset.walletCurrency)"><i class="fa-solid fa-right-left" aria-hidden="true"></i>Transfer</button>
         <button class="tiny ghost walletDownloadPdfBtn" title="Download wallet transactions PDF" aria-label="Download wallet transactions PDF" onclick="downloadExpenseAccountPDF('${escapeHtml(a.group_id)}')"><i class="fa-solid fa-file-pdf"></i></button>
         ${walletEditBtn}
         ${walletDeleteBtn}
@@ -843,7 +845,7 @@ function renderOverviewCards(tab = getActiveTabKey()){
         <div class="overview-card-actions" style="margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap;">
           <button class="tiny ghost" onclick="activate('given')">View Given</button>
           <button class="tiny ghost" onclick="activate('taken')">View Taken</button>
-          <button class="tiny ghost" onclick="downloadCurrencyPDF('${currency}')"><i class="fa-solid fa-file-pdf"></i></button>
+          <button class="tiny ghost" data-currency="${escapeHtml(currency)}" onclick="downloadCurrencyPDF(this.dataset.currency)"><i class="fa-solid fa-file-pdf"></i></button>
         </div>
       </div>
     `;

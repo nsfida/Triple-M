@@ -25,6 +25,10 @@
   const SEQ_KEY = "triplem-inv2-offline-seq-v1";
   const DONE_KEY = "triplem-inv2-synced-v1";
   const ownerKey = () => { const u = (typeof state !== "undefined" ? state : null)?.sessionUser; return u ? (u.team_owner_id || u.id) : ""; };
+  // The person who made the sale. A colleague on the same till never sends it in their own name.
+  const actorKey = () => String((typeof state !== "undefined" ? state : null)?.sessionUser?.id || "");
+  const isMine = q => !q.actor || q.actor === actorKey();   // sales of an earlier release have no person
+  const isSignInError = e => /session expired|session is invalid|authentication required|jwt expired/i.test(String(e?.message || e || ""));
   const S = { db: null, syncing: null, timer: 0, backoff: 0, mem: { catalog: new Map(), queue: new Map() }, broken: false };
 
   // ---- storage -------------------------------------------------------------------------------
@@ -163,7 +167,7 @@
       e.isLimitedAccess = true;
       throw e;
     }
-    const item = { op, owner: ownerKey(), created_at: new Date().toISOString(), payload, summary, status: "waiting", attempts: 0, last_error: "", sent: !!summary.sent };
+    const item = { op, owner: ownerKey(), actor: actorKey(), actor_name: String(state?.sessionUser?.display_name || state?.sessionUser?.username || "").slice(0, 80), created_at: new Date().toISOString(), payload, summary, status: "waiting", attempts: 0, last_error: "", sent: !!summary.sent };
     await put("queue", item);
     await noteSale(payload.location_id, payload);
     announce();
@@ -180,7 +184,7 @@
       let sent = 0, failed = 0, network = false;
       const rows = await queueAll();
       for (const q of rows) {
-        if (q.status === "error" && !manual) continue;
+        if (!isMine(q) || (q.status === "error" && !manual)) continue;
         try {
           const r = await I().rpc("app_inv2_sale_save", { p_client_op_id: q.op, p_sale: q.payload });
           await del("queue", q.op);
@@ -189,6 +193,8 @@
           window.dispatchEvent(new CustomEvent("triplem:inv2-synced", { detail: { offline_no: q.payload.offline_no, result: r } }));
         } catch (e) {
           if (isNetworkError(e)) { network = true; q.attempts++; q.last_error = ""; await put("queue", q); break; }
+          // Signed out meanwhile: nothing is wrong with the sale, it waits for the next sign-in.
+          if (isSignInError(e)) { q.last_error = "Sign in again to sync."; await put("queue", q); failed++; break; }
           // The server refused it: keep it on the device with the reason, for the owner to see.
           q.status = "error"; q.attempts++; q.last_error = String(e?.message || e).slice(0, 300); await put("queue", q); failed++;
         }
@@ -226,7 +232,7 @@
       wide: true,
       body: rows.length ? `<div class="inv2-sync-list">${rows.map(q => `<div class="inv2-sync-row ${q.status}">
           <span><strong>${esc(q.payload.offline_no)}</strong><small>${esc(I().dateTime(q.created_at))} · ${q.payload.lines.length} line${q.payload.lines.length === 1 ? "" : "s"}${q.summary?.customer ? ` · ${esc(q.summary.customer)}` : ""}</small>
-            ${q.status === "error" ? `<small class="bad">Not accepted: ${esc(q.last_error)}</small>` : q.attempts ? `<small class="warn">Tried ${q.attempts} time${q.attempts === 1 ? "" : "s"}; waiting for the connection</small>` : ""}</span>
+            ${!isMine(q) ? `<small class="warn">Waiting for ${esc(q.actor_name || "the colleague who sold it")} to sign in here</small>` : q.status === "error" ? `<small class="bad">Not accepted: ${esc(q.last_error)}</small>` : q.attempts ? `<small class="warn">Tried ${q.attempts} time${q.attempts === 1 ? "" : "s"}; waiting for the connection</small>` : ""}</span>
           <strong>${esc(I().money(q.summary?.total || 0))}</strong>
           <button type="button" class="inv2-icon-btn small" data-reprint="${esc(q.op)}" title="Reprint provisional receipt" aria-label="Reprint provisional receipt"><i class="fa-solid fa-receipt" aria-hidden="true"></i></button></div>`).join("")}</div>
           ${c.error ? `<p class="inv2-note">A sale the server did not accept stays here with the reason. Fix the reason (for example re-open the location or restore the product) and press Sync now. It is never deleted automatically.</p>` : ""}`

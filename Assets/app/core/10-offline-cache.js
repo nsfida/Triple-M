@@ -47,7 +47,11 @@
   }
 
   function ownerScope(){
-    try { return String((typeof currentOwnerId === "function" && currentOwnerId()) || state.sessionUser?.id || ""); }
+    // Per person, not per company: team members may see different modules of the same company.
+    try {
+      const owner = String((typeof currentOwnerId === "function" && currentOwnerId()) || state.sessionUser?.id || ""), person = String(state.sessionUser?.id || "");
+      return owner && person && person !== owner ? `${owner}:${person}` : owner;
+    }
     catch (_) { return ""; }
   }
 

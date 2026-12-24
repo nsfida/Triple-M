@@ -219,8 +219,8 @@
     },
     {
       "path": "Assets/style/75-account-panels.css",
-      "bytes": 43728,
-      "sha256": "c36d3c31e7b1cb71bec68eeaca31c8ea4cdf1c6d77563bc8050135d9f06fc6ee"
+      "bytes": 46361,
+      "sha256": "eb2867b84444ebda054d4635102bc1add682049d64146cbc3b39a79fcda54320"
     },
     {
       "path": "Assets/style/76-menu-system.css",
@@ -243,6 +243,6 @@
       "sha256": "6bcca35d379fc7e2346442d78b9e90166c2465f305adea085fac9e9faae0b31c"
     }
   ],
-  "bytes": 1130826,
-  "sha256": "988c1ffe60cdb14fb5fcba9f229e2cb0c90104bd2f347d881b08bc773e47f289"
+  "bytes": 1133459,
+  "sha256": "cd9a909465c634f3186c654929bb8417237d9976462dff15742b48ce6bb2f83c"
 }

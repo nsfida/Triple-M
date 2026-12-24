@@ -11,6 +11,11 @@
  *    exists; duplicate-key responses are re-checked by id.
  *  - Operations carry a status: pending, failed (needs attention), conflict
  *    (server copy changed after the offline edit). Nothing is silently dropped.
+ *  - Every operation remembers the person who made it (actorId). In a team account a colleague who
+ *    signs in on the same device never sends, sees or changes it: the server records the signed-in
+ *    person as the author, and permissions are personal. It waits until that person signs in again;
+ *    only the company account itself may take it over, on purpose, in the review panel.
+ *  - An edit made while its record is being sent is kept as a change of its own (see "rev").
  *  - Stored format stays version 1 so entries queued by the previous release
  *    are still read and synced after this update.
  */
@@ -47,8 +52,22 @@ function isConnectivityFailure(error){
 function isOfflineSyncAuthFailure(error){
   const status = Number(error?.status || 0);
   const message = String(error?.message || error || "");
+  if (error?.isPermissionRefusal === true) return false;
   if (status === 401) return true;
   return /session expired|session is invalid|authentication required|jwt expired/i.test(message);
+}
+
+/**
+ * The database answers "401" both for an ended session and for a record this person may not write
+ * (row-level security). Ask once whether the session still works: if it does, it is a refusal of
+ * this one change and must not stop everything else that is waiting.
+ */
+async function markOfflinePermissionRefusal(error){
+  if (!/row-level security|permission denied/i.test(String(error?.message || "")) || !state.sessionToken) return;
+  try {
+    const session = await supabaseRpc("app_validate_session", {});
+    if (session && session.ok !== false) error.isPermissionRefusal = true;
+  } catch (_) {}
 }
 
 function isDuplicateKeyFailure(error){
@@ -185,6 +204,15 @@ function offlineQueueOwnerId(){
   catch (_) { return String(state.sessionUser?.team_owner_id || state.sessionUser?.id || ""); }
 }
 
+function offlineActorId(){
+  return String(state.sessionUser?.id || "");
+}
+
+/** Operations of an earlier release have no actor; they belong to whoever is signed in, as before. */
+function offlineOperationIsMine(operation){
+  return !operation?.actorId || String(operation.actorId) === offlineActorId();
+}
+
 function sanitizeOfflineLedgerRow(row){
   const allowed = [
     "id", "group_id", "direction", "entry_kind", "person_name", "currency",
@@ -242,6 +270,9 @@ function newOfflineOperation(fields){
     version: OFFLINE_QUEUE_VERSION,
     operationId: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
+    actorId: offlineActorId(),
+    actorName: String(state.sessionUser?.display_name || state.sessionUser?.username || "").slice(0, 80),
+    rev: 0,
     attempts: 0,
     nextAttemptAt: 0,
     lastError: "",
@@ -347,19 +378,23 @@ function queueOfflineLedgerPatch(id, body, entry, label = "Entry", options = {})
   snapshot.id = targetId;
   if (!offlinePayloadIsSafe(snapshot)) return false;
   const ok = mutateOfflineQueue(queue => {
-    const ownerOps = queue.filter(item => item.ownerId === ownerId);
+    const ownerOps = queue.filter(item => item.ownerId === ownerId && offlineOperationIsMine(item));
     const pendingInsert = ownerOps.find(item => item.type === "ledger-insert"
       && offlineOperationStatus(item) === "pending"
       && (item.rows || []).some(row => String(row?.id || "") === targetId));
     if (pendingInsert) {
       const row = pendingInsert.rows.find(r => String(r?.id || "") === targetId);
       Object.assign(row, sanitizeOfflineLedgerRow({ ...row, ...patchBody }));
+      // Remembered separately too: if the first copy is on its way right now, this part still has to follow.
+      pendingInsert.rev = Number(pendingInsert.rev || 0) + 1;
+      pendingInsert.late = [...(pendingInsert.late || []), { rev: pendingInsert.rev, id: targetId, body: patchBody, entry: snapshot }].slice(-50);
       return true;
     }
     const pendingPatch = ownerOps.find(item => item.type === "ledger-patch"
       && offlineOperationStatus(item) === "pending"
       && String(item.targetId || "") === targetId);
     if (pendingPatch) {
+      pendingPatch.rev = Number(pendingPatch.rev || 0) + 1;
       pendingPatch.body = { ...(pendingPatch.body || {}), ...patchBody };
       pendingPatch.entry = { ...(pendingPatch.entry || {}), ...snapshot };
       pendingPatch.label = String(label || pendingPatch.label || "Entry").slice(0, 80);
@@ -387,7 +422,50 @@ function queueOfflineLedgerPatch(id, body, entry, label = "Entry", options = {})
 
 function queuedOperationsForCurrentOwner(){
   const ownerId = offlineQueueOwnerId();
-  return ownerId ? readOfflineQueue().filter(item => item.ownerId === ownerId) : [];
+  return ownerId ? readOfflineQueue().filter(item => item.ownerId === ownerId && offlineOperationIsMine(item)) : [];
+}
+
+/** Changes that colleagues of the same company made on this device and that wait for them. */
+function offlineOperationsOfColleagues(){
+  const ownerId = offlineQueueOwnerId();
+  return ownerId && !isGuestMode() ? readOfflineQueue().filter(item => item.ownerId === ownerId && !offlineOperationIsMine(item)) : [];
+}
+
+/** The company account (never another member) may save a colleague's waiting changes in its own name. */
+function takeOverOfflineOperations(actorId){
+  if (state.sessionUser?.team_owner_id || !actorId) return 0;
+  const ids = offlineOperationsOfColleagues().filter(op => String(op.actorId) === String(actorId)).map(op => op.operationId);
+  ids.forEach(id => {
+    const op = readOfflineQueue().find(item => item.operationId === id);
+    if (op) patchOfflineOperation(id, { actorId: offlineActorId(), actorName: String(state.sessionUser?.display_name || state.sessionUser?.username || "").slice(0, 80), takenOverFrom: op.actorName || op.actorId, status: "pending", attempts: 0, nextAttemptAt: 0 });
+  });
+  updateOfflineSyncStatus();
+  return ids.length;
+}
+
+/**
+ * The operation was sent. If the person changed the record while it was on its way, the stored
+ * operation is newer than what was sent: keep that part as a change of its own instead of removing it.
+ * It follows directly after our own write, so our own newer server copy is not a conflict.
+ */
+function finishOfflineOperation(sent){
+  const current = readOfflineQueue().find(item => item.operationId === sent.operationId);
+  if (!current || Number(current.rev || 0) === Number(sent.rev || 0)) return removeOfflineOperation(sent.operationId);
+  if (current.type === "ledger-patch") return patchOfflineOperation(sent.operationId, { forceApply: true, attempts: 0, nextAttemptAt: 0, lastError: "" });
+  const byRecord = new Map();
+  (current.late || []).filter(item => Number(item.rev) > Number(sent.rev || 0)).forEach(item => {
+    const known = byRecord.get(item.id);
+    byRecord.set(item.id, { body: { ...(known?.body || {}), ...item.body }, entry: { ...(known?.entry || {}), ...item.entry } });
+  });
+  return mutateOfflineQueue(queue => {
+    const index = queue.findIndex(item => item.operationId === sent.operationId);
+    if (index < 0) return false;
+    queue.splice(index, 1, ...[...byRecord].map(([id, item]) => ({
+      ...newOfflineOperation({ ownerId: current.ownerId, type: "ledger-patch", label: current.label, targetId: id, body: item.body, entry: item.entry, baseUpdatedAt: "", forceApply: true, entityIds: [id] }),
+      actorId: current.actorId || offlineActorId(), actorName: current.actorName || ""
+    })));
+    return true;
+  });
 }
 
 function getOfflineTableRows(table){
@@ -452,13 +530,16 @@ function updateOfflineSyncStatus(){
   const count = document.getElementById("offlineSyncCount");
   try { window.TriplemOfflineCache?.refreshBanner?.(); } catch (_) {}
   if (!button || !count) return;
-  const visible = !!state.unlocked && pending.length > 0;
+  const colleagues = offlineOperationsOfColleagues();
+  const visible = !!state.unlocked && (pending.length > 0 || colleagues.length > 0);
   button.classList.toggle("hide", !visible);
   button.classList.toggle("is-syncing", !!state.offlineSync.syncing);
   button.classList.toggle("is-error", (summary.failed + summary.conflict > 0 || !!state.offlineSync.lastError) && !state.offlineSync.syncing);
-  count.textContent = String(pending.length);
+  count.textContent = String(pending.length || colleagues.length);
   let title;
-  if (state.offlineSync.syncing) {
+  if (!pending.length && colleagues.length) {
+    title = "Changes of a colleague are waiting on this device. Click for details.";
+  } else if (state.offlineSync.syncing) {
     title = `Synchronizing ${pending.length} pending operation${pending.length === 1 ? "" : "s"}`;
   } else if (summary.conflict || summary.failed) {
     const parts = [];
@@ -722,7 +803,7 @@ async function syncOfflineQueue(options = {}){
     if (options.force) return status === "pending" || options.includeAttention === true || (requestedIds.size > 0);
     return status === "pending" && Number(operation.nextAttemptAt || 0) <= Date.now();
   };
-  const due = readOfflineQueue().filter(item => item.ownerId === ownerId && matchesRequested(item) && isDue(item));
+  const due = readOfflineQueue().filter(item => item.ownerId === ownerId && offlineOperationIsMine(item) && matchesRequested(item) && isDue(item));
   if (!due.length) {
     updateOfflineSyncStatus();
     if (options.userInitiated && requestedIds.size && !hasPendingOfflineEntity([...requestedIds][0])) {
@@ -759,12 +840,13 @@ async function syncOfflineQueue(options = {}){
           else throw new Error("Unsupported offline operation.");
 
           if (operation.type === "ledger-insert") markDbSnapshotRows((operation.rows || []).filter(Boolean));
-          removeOfflineOperation(operation.operationId);
+          finishOfflineOperation(operation);
           markOfflineOperationSyncedInMemory(operation);
           result.synced += 1;
           if (!result.firstLabel) result.firstLabel = operation.label || "Entry";
         } catch (error) {
           entityIds.forEach(id => blockedEntities.add(id));
+          await markOfflinePermissionRefusal(error);
           const message = String(error?.message || error || "Synchronization failed").slice(0, 500);
           if (isConnectivityFailure(error)) {
             const attempts = Number(operation.attempts || 0) + 1;
@@ -830,6 +912,7 @@ async function syncOfflineQueue(options = {}){
   if (outcome.attention > 0) {
     showEntryConfirmation(`${outcome.attention} offline change${outcome.attention === 1 ? "" : "s"} need${outcome.attention === 1 ? "s" : ""} your review. Open the sync indicator for details.`, "warning", { duration: 5200 });
   }
+  if (outcome.synced > 0 && !state.offlineSync.authBlocked && queuedOperationsForCurrentOwner().some(item => offlineOperationStatus(item) === "pending" && !item.nextAttemptAt && item.forceApply)) scheduleOfflineSync(600);
   const next = queuedOperationsForCurrentOwner()
     .filter(item => offlineOperationStatus(item) === "pending")
     .map(item => Number(item.nextAttemptAt || 0))
@@ -885,15 +968,27 @@ function renderOfflineSyncPanel(){
   if (head) {
     head.textContent = operations.length
       ? `${summary.pending} waiting · ${summary.failed} could not sync · ${summary.conflict} need review${navigator.onLine ? "" : " · You are offline"}`
-      : "Everything on this device is saved to the database.";
+      : offlineOperationsOfColleagues().length ? "Your own changes are saved. A colleague's changes are waiting." : "Everything on this device is saved to the database.";
   }
   if (!list) return;
+  const waiting = new Map();
+  offlineOperationsOfColleagues().forEach(op => {
+    const known = waiting.get(op.actorId) || { name: op.actorName || "A team member", count: 0 };
+    known.count += 1;
+    waiting.set(op.actorId, known);
+  });
+  const colleagueHtml = [...waiting].map(([actorId, item]) => `<div class="offline-panel-item">
+      <div class="offline-panel-item-main"><strong>${offlineEscape(item.name)}</strong>
+        <span>${item.count === 1 ? "1 change" : `${item.count} changes`}</span>
+        <span class="offline-panel-status">Saved in this person's name when they sign in here again.</span></div>
+      ${state.sessionUser?.team_owner_id ? "" : `<div class="offline-panel-item-actions"><button type="button" class="btn ghost tiny" data-offline-op-action="take-over" data-offline-op-id="${offlineEscape(actorId)}">Save in my name</button></div>`}
+    </div>`).join("");
   if (!operations.length) {
-    list.innerHTML = `<p class="offline-panel-empty">No unsynced changes.</p>`;
+    list.innerHTML = colleagueHtml || `<p class="offline-panel-empty">No unsynced changes.</p>`;
     return;
   }
   const typeText = { "ledger-insert": "New entry", "table-insert": "New entry", "ledger-patch": "Edit" };
-  list.innerHTML = operations.map(op => {
+  list.innerHTML = colleagueHtml + operations.map(op => {
     const status = offlineOperationStatus(op);
     const statusText = status === "conflict" ? "Needs review" : status === "failed" ? "Could not sync" : (op.lastError ? "Retrying" : "Waiting");
     const actions = status === "conflict"
@@ -954,6 +1049,9 @@ function openOfflineSyncPanel(){
       else if (action === "keep") {
         if (!confirm("Apply your offline change on top of the newer server version? The other device's change to the same fields will be replaced.")) return;
         work = retryOfflineOperation(id, { forceApply: true });
+      } else if (action === "take-over") {
+        if (!confirm("Save this colleague's changes now? The history will show your name, not theirs.")) return;
+        if (takeOverOfflineOperations(id)) work = syncOfflineQueue({ force: true, userInitiated: true });
       } else if (action === "discard") {
         if (!confirm("Discard this unsynced change? It will be removed from this device and cannot be recovered.")) return;
         discardOfflineOperation(id);

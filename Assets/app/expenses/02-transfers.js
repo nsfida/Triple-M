@@ -157,7 +157,7 @@ async function updateExpenseTransfer(form){
   if (!Number.isFinite(amount) || amount <= 0) throw new Error("Please enter a valid amount greater than zero.");
   if (!date) throw new Error("Please select a date.");
   const available = Number(fromAccount.balance || 0) + Number(expenseEntry.action_amount || 0);
-  if (amount > available) throw new Error(`Insufficient balance. Available including this transfer: ${formatReportAmount(available, fromAccount.currency)}`);
+  if (exceedsMoney(amount, available)) throw new Error(`Insufficient balance. Available including this transfer: ${formatReportAmount(available, fromAccount.currency)}`);
   const cross = fromAccount.currency !== toAccount.currency;
   if (cross && (!Number.isFinite(conversionRate) || conversionRate <= 0)) throw new Error("Please enter a valid conversion rate for this cross-currency transfer.");
   const rate = cross ? conversionRate : 1;
@@ -270,7 +270,7 @@ async function saveTransfer(form) {
   if (fromAccount.currency === "BTC" || toAccount.currency === "BTC") {
     throw new Error("BTC wallet transactions are loaded directly from the blockchain.");
   }
-  if (amount > fromAccount.balance) throw new Error(`Insufficient balance. Available: ${formatReportAmount(fromAccount.balance, fromAccount.currency)}`);
+  if (exceedsMoney(amount, fromAccount.balance)) throw new Error(`Insufficient balance. Available: ${formatReportAmount(fromAccount.balance, fromAccount.currency)}`);
   
   // Validate conversion rate for cross-currency transfers
   const isCrossCurrency = fromAccount.currency !== toAccount.currency;

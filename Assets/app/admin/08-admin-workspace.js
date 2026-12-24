@@ -43,6 +43,7 @@
     { id: "live-chat", cat: "support", icon: "fa-solid fa-headset", c: "#0891b2", title: "Live Chat routing", desc: "Who answers live chat, and the AI assistant switch.", btn: "adminLiveChatAgentsBtn" },
     { id: "chat-records", cat: "support", icon: "fa-solid fa-clock-rotate-left", c: "#475569", title: "Chat records", desc: "Past live chat conversations and transcripts.", btn: "adminLiveChatRecordsBtn" },
     { id: "push", cat: "support", icon: "fa-solid fa-paper-plane", c: "#7c3aed", title: "Push notifications", desc: "Send announcements to users' devices.", btn: "adminPushNotificationsBtn" },
+    { id: "alerts", cat: "support", icon: "fa-solid fa-tower-broadcast", c: "#ea580c", title: "Background alerts", desc: "Which of your devices receive administrator alerts, and which groups.", btn: "adminAlertsBtn" },
     { id: "marketing", cat: "growth", icon: "fa-solid fa-bullhorn", c: "#0e5a56", title: "Marketing workspace", desc: "Contacts, pipeline, follow-ups and outreach.", btn: "adminMarketingBtn", open: mkOpen("overview") },
     { id: "ai-sales", cat: "growth", icon: "fa-solid fa-robot", c: "#2563eb", title: "AI Sales department", desc: "Lead scores, AI drafts for approval, assistant and reports.", btn: "adminMarketingBtn", open: mkOpen("sales") },
     { id: "discovery", cat: "growth", icon: "fa-solid fa-wand-magic-sparkles", c: "#16a34a", title: "Business discovery", desc: "Find businesses by type and location.", btn: "adminMarketingBtn", open: mkOpen("find") },

@@ -226,10 +226,21 @@
     return `${browser} · ${platform}`;
   }
 
+  // For the service worker: lets it renew this device's subscription while no window is open
+  // (event "pushsubscriptionchange"). Public addresses and this device's own subscription only.
+  async function rememberForServiceWorker(keys) {
+    try {
+      const { base, key } = getConfigBase();
+      const cache = await caches.open("triplem-push-meta-v1");
+      await cache.put("/__triplem_push_meta", new Response(JSON.stringify({ url: `${base}/functions/v1/${FUNCTION_NAME}`, key, vapid: stateLocal.config?.vapid_public_key || "", endpoint: keys.endpoint, auth: keys.auth })));
+    } catch (_) {}
+  }
+
   async function registerSubscriptionAsVisitor(subscription) {
     if (!subscription) throw new Error("Push subscription is unavailable.");
     const keys = subscriptionKeys(subscription);
     if (!keys.endpoint || !keys.p256dh || !keys.auth) throw new Error("Browser push subscription is incomplete.");
+    rememberForServiceWorker(keys);
     return invoke("visitor_register", {
       visitor_token: visitorToken(),
       endpoint: keys.endpoint,
@@ -310,6 +321,7 @@
     if (typeof window.supabaseRpc !== "function") throw new Error("Database connection is unavailable.");
     const keys = subscriptionKeys(subscription);
     if (!keys.endpoint || !keys.p256dh || !keys.auth) throw new Error("Browser push subscription is incomplete.");
+    rememberForServiceWorker(keys);
     return window.supabaseRpc("app_register_push_subscription", {
       p_endpoint: keys.endpoint,
       p_p256dh: keys.p256dh,
@@ -1027,6 +1039,7 @@
     if (adminSecurityKeyLocked()) return { ok: false, queued: false, locked: true };
     stateLocal.adminInboxLastFlushAt = Date.now();
     stateLocal.adminInboxFlushPromise = invoke("admin_inbox_flush", { limit: 20 })
+      .then(result => { stateLocal.adminBackground = result?.background === true; return result; })
       .catch(error => {
         if (/security key/i.test(String(error?.message || error || ""))) {
           stateLocal.adminInboxKeyBlocked = true;
@@ -1046,6 +1059,8 @@
   const ADMIN_INBOX_FLUSH_READ_GAP_MS = 60000;
   function scheduleAdminInboxFlush(options = {}) {
     if (adminSecurityKeyLocked()) return false;
+    // The database sends these alerts by itself (migration 257): nothing to ask for from this page.
+    if (stateLocal.adminBackground) return false;
     const elapsed = Date.now() - Number(stateLocal.adminInboxLastFlushAt || 0);
     const mutating = options?.mutating !== false;
     if (!mutating && elapsed < ADMIN_INBOX_FLUSH_READ_GAP_MS) return false;

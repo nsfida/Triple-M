@@ -269,6 +269,10 @@ const CANONICAL_MIGRATION_FILES = [
   "251_marketing_ai_sales_department.sql",
   "252_team_access_v2.sql",
   "253_marketing_map_and_backup.sql",
+  "254_fix_asset_summary_after_team_access.sql",
+  "255_jarvis_assistant.sql",
+  "256_jarvis_knowledge.sql",
+  "257_admin_background_push_and_hardening.sql",
 ];
 
 /** Prefix key used for uniqueness: "001", "001a", "038", … */

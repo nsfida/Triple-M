@@ -349,7 +349,7 @@
     if (account.currency === "BTC") throw new Error("BTC wallet balances and transactions are loaded directly from the blockchain.");
     if (account.currency !== currency) throw new Error("Selected wallet currency does not match the installment currency.");
     const sold = type === "sold";
-    if (!sold && value > Number(account.balance||0)) throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance,account.currency)}.`);
+    if (!sold && exceedsMoney(value, account.balance)) throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance,account.currency)}.`);
     const noteLabel = sold ? (initial ? "Installment advance received" : "Installment received") : (initial ? "Installment down payment" : "Installment payment");
     const payload = { group_id:walletGroupId,direction:"taken",entry_kind:"partial",person_name:account.person_name,currency:account.currency,principal_amount:null,action_amount:value,loan_date:account.principal?.loan_date||date,action_date:date,
       notes:upsertExpenseMetaInNote(`${noteLabel} — ${planName}`,{accountType:account.accountType,rowType:sold?"TOPUP":"EXPENSE",itemName:planName,expenseType:sold?"Installment Received":"Installment Payment"}) };
@@ -384,7 +384,7 @@
       if (!(upfront>0)) throw new Error(`Enter an ${type==="sold"?"advance received":"down payment"} before selecting a wallet, or choose Skip wallet entry.`);
       const account=getExpenseAccounts({applyUiFilters:false}).find(a=>a.group_id===walletId); if(!account) throw new Error("Selected wallet was not found.");
       if(account.currency!==payload.currency) throw new Error("Selected wallet currency does not match the installment currency.");
-      if(type==="bought"&&upfront>account.balance) throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance,account.currency)}.`);
+      if(type==="bought"&&exceedsMoney(upfront,account.balance)) throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance,account.currency)}.`);
     }
     const rows=[payload];
     if(upfront>0) rows.push({group_id:groupId,direction,installment_plan_type:type,entry_kind:"partial",person_name:payload.person_name,currency:payload.currency,principal_amount:null,action_amount:upfront,loan_date:payload.loan_date,action_date:payload.loan_date,notes:upsertInstallmentMetaInNote(type==="sold"?"Advance received":"Down payment",{paymentType:"down_payment"})});
@@ -402,7 +402,7 @@
     const currentRemaining=Number(scheduled?plan.schedule.remainingTotal:plan.remaining||0);
     if(!(amt>0)||!dt) throw new Error("Enter a valid amount and date.");
     if(amt>currentRemaining+0.00000001) throw new Error(`Amount (${moneyText(amt,plan.currency)}) exceeds remaining balance (${moneyText(currentRemaining,plan.currency)}).`);
-    if(walletId){ const account=getExpenseAccounts({applyUiFilters:false}).find(a=>a.group_id===walletId); if(!account) throw new Error("Selected wallet was not found."); if(account.currency!==plan.currency) throw new Error("Selected wallet currency does not match the installment currency."); if(type==="bought"&&amt>account.balance) throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance,account.currency)}.`); }
+    if(walletId){ const account=getExpenseAccounts({applyUiFilters:false}).find(a=>a.group_id===walletId); if(!account) throw new Error("Selected wallet was not found."); if(account.currency!==plan.currency) throw new Error("Selected wallet currency does not match the installment currency."); if(type==="bought"&&exceedsMoney(amt,account.balance)) throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance,account.currency)}.`); }
     let applied=amt, notes=nt;
     if(scheduled){ const allocation=allocateInstallmentPayment(plan.schedule,amt); if(!(allocation.applied>0)) throw new Error("No open installments to apply this amount to."); if(allocation.leftover>0.00000001) throw new Error(`Amount exceeds open installments by ${moneyText(allocation.leftover,plan.currency)}.`); applied=allocation.applied; notes=upsertInstallmentMetaInNote(nt,{allocation:formatInstallmentAllocation(allocation.allocations)}); }
     else notes=normalizeInstallmentNote(nt,true);

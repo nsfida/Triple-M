@@ -1475,6 +1475,27 @@ async function downloadInventoryReceiptPDF(entryId){
 const SALE_DRAFT_STORAGE_KEY = "triplem-inventory-sale-draft-v1";
 const SALE_DRAFTS_LIBRARY_KEY = "triplem-inventory-sale-drafts-v2";
 
+/**
+ * Drafts hold customer details, so they belong to the person who is signed in. Earlier releases kept
+ * them under one name for every account on the device: the first account that opens Inventory after
+ * the update receives them (copied; the old item is kept but not shown to anybody else).
+ */
+const SALE_DRAFT_LEGACY_OWNER_KEY = "triplem-inventory-sale-drafts-legacy-owner";
+function saleDraftKey(base){
+  const uid = String(state?.sessionUser?.id || "");
+  if (!uid) return base + ":guest";
+  const key = `${base}:${uid}`;
+  try {
+    const legacy = localStorage.getItem(base);
+    if (legacy !== null && localStorage.getItem(key) === null) {
+      const owner = localStorage.getItem(SALE_DRAFT_LEGACY_OWNER_KEY);
+      if (!owner) localStorage.setItem(SALE_DRAFT_LEGACY_OWNER_KEY, uid);
+      if (!owner || owner === uid) localStorage.setItem(key, legacy);
+    }
+  } catch (_) {}
+  return key;
+}
+
 function createEmptySaleDraft(){
   return {
     id: (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : `draft-${Date.now()}`,
@@ -1512,9 +1533,12 @@ function cloneSaleDraft(draft){
   return JSON.parse(JSON.stringify(draft || createEmptySaleDraft()));
 }
 
+const saleDraftPersonChanged = () => state.saleDraftPerson !== String(state?.sessionUser?.id || "guest");
+
 function loadSaleDraftLibrary(){
+  if (saleDraftPersonChanged()) loadSaleDraftFromStorage();
   try {
-    const raw = localStorage.getItem(SALE_DRAFTS_LIBRARY_KEY);
+    const raw = localStorage.getItem(saleDraftKey(SALE_DRAFTS_LIBRARY_KEY));
     if (!raw) {
       state.saleDrafts = Array.isArray(state.saleDrafts) ? state.saleDrafts : [];
       return state.saleDrafts;
@@ -1529,13 +1553,19 @@ function loadSaleDraftLibrary(){
 
 function persistSaleDraftLibrary(){
   try {
-    localStorage.setItem(SALE_DRAFTS_LIBRARY_KEY, JSON.stringify(state.saleDrafts || []));
+    localStorage.setItem(saleDraftKey(SALE_DRAFTS_LIBRARY_KEY), JSON.stringify(state.saleDrafts || []));
   } catch (_) {}
 }
 
 function loadSaleDraftFromStorage(){
+  if (saleDraftPersonChanged()) {
+    // Somebody else is signed in now: nothing of the previous person may stay on screen.
+    state.saleDraftPerson = String(state?.sessionUser?.id || "guest");
+    state.saleDraft = null;
+    state.saleDrafts = [];
+  }
   try {
-    const raw = localStorage.getItem(SALE_DRAFT_STORAGE_KEY);
+    const raw = localStorage.getItem(saleDraftKey(SALE_DRAFT_STORAGE_KEY));
     if (!raw) {
       if (!state.saleDraft?.id) state.saleDraft = createEmptySaleDraft();
       return;
@@ -1571,11 +1601,12 @@ function persistSaleDraft(){
   try {
     const draft = ensureSaleDraftShape();
     draft.updatedAt = new Date().toISOString();
-    localStorage.setItem(SALE_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    localStorage.setItem(saleDraftKey(SALE_DRAFT_STORAGE_KEY), JSON.stringify(draft));
   } catch (_) {}
 }
 
 function ensureSaleDraftShape(){
+  if (saleDraftPersonChanged()) loadSaleDraftFromStorage();
   if (!state.saleDraft || typeof state.saleDraft !== "object") {
     state.saleDraft = createEmptySaleDraft();
   }

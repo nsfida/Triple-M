@@ -54,7 +54,7 @@ async function createWalletEntryForInstallmentDownPayment(walletGroupId, amount,
   if (!account) throw new Error("Selected wallet was not found.");
   if (account.currency === "BTC") throw new Error("BTC wallet balances and transactions are loaded directly from the blockchain.");
   if (account.currency !== currency) throw new Error("Selected wallet currency does not match the installment currency.");
-  if (value > Number(account.balance || 0)) {
+  if (exceedsMoney(value, account.balance)) {
     throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance, account.currency)}.`);
   }
 
@@ -135,12 +135,12 @@ async function createPrincipal(form){
     const account = getExpenseAccounts({ applyUiFilters: false }).find(a => a.group_id === walletId);
     if (!account) throw new Error("Selected wallet was not found.");
     if (account.currency !== payload.currency) throw new Error("Selected wallet currency does not match the installment currency.");
-    if (downPayment > account.balance) throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance, account.currency)}.`);
+    if (exceedsMoney(downPayment, account.balance)) throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance, account.currency)}.`);
   } else if (walletId && direction === "given") {
     const account = getExpenseAccounts({ applyUiFilters: false }).find(a => a.group_id === walletId);
     if (account) {
       if (account.currency !== payload.currency) throw new Error("Selected wallet currency does not match the loan currency.");
-      if (payload.principal_amount > account.balance) throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance, account.currency)}.`);
+      if (exceedsMoney(payload.principal_amount, account.balance)) throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance, account.currency)}.`);
     }
   }
 
@@ -239,7 +239,7 @@ async function createPayment(form){
     const account = getExpenseAccounts({ applyUiFilters: false }).find(a => a.group_id === walletId);
     if (account) {
       if (account.currency !== principalEntry.currency) throw new Error("Selected wallet currency does not match the loan currency.");
-      if (totalAmount > account.balance) throw new Error(`Insufficient wallet balance for this repayment. Available: ${formatReportAmount(account.balance, account.currency)}.`);
+      if (exceedsMoney(totalAmount, account.balance)) throw new Error(`Insufficient wallet balance for this repayment. Available: ${formatReportAmount(account.balance, account.currency)}.`);
     }
   }
 

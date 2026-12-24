@@ -1304,7 +1304,7 @@ function buildExpenseAccountsUnfiltered(){
       let openingBalance = finiteMoney(principal?.principal_amount);
       let addedMoney = topups.reduce((sum, row) => sum + finiteMoney(row.action_amount), 0);
       let spentMoney = spends.reduce((sum, row) => sum + finiteMoney(row.action_amount), 0);
-      let balance = openingBalance + addedMoney - spentMoney;
+      let balance = exactMoney(openingBalance + addedMoney - spentMoney);
 
       // Prefer the lazy aggregate whenever it exists. Expense mutations update
       // this summary optimistically before the database write begins, so using it
@@ -4623,7 +4623,7 @@ async function saveExpenseEntry(form){
   if (itemExists && itemIntent !== "new_distinct" && knownItem?.name && nameLower !== currentItemName) itemName = knownItem.name;
   forgetExpenseItemLookups();
   const availableForEdit = account.balance + Number(currentEntry?.action_amount || 0);
-  if (amount > (currentEntry ? availableForEdit : account.balance)) {
+  if (exceedsMoney(amount, currentEntry ? availableForEdit : account.balance)) {
     const available = currentEntry ? availableForEdit : account.balance;
     throw new Error(`Insufficient balance. Available: ${formatReportAmount(available, account.currency)}.`);
   }

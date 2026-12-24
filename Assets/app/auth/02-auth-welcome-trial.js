@@ -1571,7 +1571,7 @@ function validateInventoryWallet(walletGroupId, currency, amount, mode){
   if (!account) throw new Error("Selected wallet was not found.");
   if (account.currency === "BTC") throw new Error("BTC wallet balances and transactions are loaded directly from the blockchain.");
   if (account.currency !== currency) throw new Error("Selected wallet currency does not match the inventory currency.");
-  if (mode === "deduct" && Number(amount || 0) > Number(account.balance || 0)){
+  if (mode === "deduct" && exceedsMoney(amount, account.balance)){
     throw new Error(`Insufficient wallet balance. Available: ${formatReportAmount(account.balance, account.currency)}.`);
   }
   return account;

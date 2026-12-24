@@ -47,6 +47,10 @@
   const ownerId = () => { try { return (typeof currentOwnerId === "function" && currentOwnerId()) || ""; } catch (_) { return ""; } };
   const token = () => String(session()?.sessionToken || "").trim();
   const signedIn = () => !!token() && !!ownerId();
+  // Files are uploaded in the name of the person who chose them, never by a colleague who signs in
+  // on the same device. Files queued by an earlier release have no person and behave as before.
+  const personId = () => { try { return String(state?.sessionUser?.id || ""); } catch (_) { return ""; } };
+  const isMine = it => !it.actorId || it.actorId === personId();
   const notice = (msg, type = "info") => { try { if (typeof showEntryConfirmation === "function") showEntryConfirmation(msg, type); } catch (_) {} };
   const isUuid = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || ""));
 
@@ -348,7 +352,7 @@
   async function runQueue() {
     const owner = ownerId();
     if (!owner || !signedIn() || navigator.onLine === false) return;
-    const items = (await qAll(owner)).sort((a, b) => a.createdAt - b.createdAt);
+    const items = (await qAll(owner)).filter(isMine).sort((a, b) => a.createdAt - b.createdAt);
     if (!items.length) return;
     const cfg = await clientConfig(true);
     if (!cfg.enabled) { schedule(BACKOFF[4]); return; }
@@ -706,7 +710,7 @@
       uploadIds.push(id);
       await qPut({
         id, kind: "upload", ownerId: owner, module: ref.module, recordId: ref.id.toLowerCase(), name: it.file.name || "Photo",
-        mime: r.mime, blob: r.blob, createdAt: Date.now(), attempts: 0, nextAt: Date.now() + 1500,
+        mime: r.mime, blob: r.blob, actorId: personId(), createdAt: Date.now(), attempts: 0, nextAt: Date.now() + 1500,
         meta: {
           original_name: String(it.file.name || "").slice(0, 200), original_mime: r.originalMime || it.file.type || r.mime, original_size: r.originalSize || it.file.size,
           original_width: r.originalWidth ?? null, original_height: r.originalHeight ?? null,
@@ -718,7 +722,7 @@
     for (const attId of snap.removed) {
       const ex = snap.existing.find(a => a.id === attId);
       if (ex?.local) { await qDelete(ex.id); continue; } // never uploaded: just drop it
-      await qPut({ id: uuid(), kind: "delete", ownerId: owner, attachmentId: attId, module: ref.module, recordId: ref.id.toLowerCase(), after: uploadIds, createdAt: Date.now(), attempts: 0 });
+      await qPut({ id: uuid(), kind: "delete", ownerId: owner, actorId: personId(), attachmentId: attId, module: ref.module, recordId: ref.id.toLowerCase(), after: uploadIds, createdAt: Date.now(), attempts: 0 });
     }
     await refreshLocalPending();
     changed();

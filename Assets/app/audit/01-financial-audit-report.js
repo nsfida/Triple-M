@@ -74,9 +74,14 @@
   }
 
   function initializeModuleSelection(){
-    if(stateAudit.selectionInitialized) return;
+    // Everything the signed-in person may see. The page prepares this section before anybody has
+    // signed in, when nothing is permitted yet; that must not count as a choice, and neither may the
+    // choice of a person who used this page before.
+    const person=(()=>{try{return String(state?.sessionUser?.id||"");}catch(_){return "";}})();
+    if(stateAudit.selectionInitialized&&stateAudit.selectionPerson===person) return;
     stateAudit.selectedModules=new Set(AUDIT_MODULES.filter(moduleAllowed));
-    stateAudit.selectionInitialized=true;
+    stateAudit.selectionPerson=person;
+    stateAudit.selectionInitialized=stateAudit.selectedModules.size>0;
   }
 
   function selectedModules(){

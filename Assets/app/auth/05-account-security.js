@@ -282,7 +282,7 @@
       const btn=e.currentTarget; setError(modal,"verifiedRecoveryIdentityError","");
       try { const full=safe(modal.querySelector("#verifiedRecoveryName")?.value).trim(), email=safe(modal.querySelector("#verifiedRecoveryEmail")?.value).trim(), mobile=safe(modal.querySelector("#verifiedRecoveryMobile")?.value).trim(); if(!full||!email||!mobile) throw new Error("Enter your registered full name, email address and mobile number."); btn.disabled=true;
         const result=await rpc("app_account_self_recovery_identity_verify",{p_username:username,p_email:email,p_mobile:mobile,p_full_name:full});
-        if(!result?.ok || !result?.challenge_token) throw new Error("The supplied account details could not be verified.");
+        if(!result?.ok || !result?.challenge_token) throw new Error(result?.error||"The supplied account details could not be verified.");
         renderRecoveryMethods(modal,{username,challengeToken:result.challenge_token,methods:Array.isArray(result.methods)?result.methods:[],protectedAccount:!!result.protected_account,displayName:result.display_name||username});
       } catch(err){setError(modal,"verifiedRecoveryIdentityError",err?.message||"The supplied account details could not be verified.");} finally {if(btn?.isConnected)btn.disabled=false;}
     };

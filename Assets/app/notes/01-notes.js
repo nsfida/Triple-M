@@ -1407,11 +1407,8 @@ async function loadNotesFromDatabase(options = {}) {
   }
 }
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
-}
+// escapeHtml() is the one in auth/01-auth-session.js. A second version stood here until 2026-12-24;
+// it did not escape quotation marks and, being loaded later, replaced the safe one everywhere.
 
 function btcCollectRecipientOutputs(signingWallet) {
   const rows = btcGetRecipientRows();

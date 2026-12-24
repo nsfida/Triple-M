@@ -197,7 +197,9 @@
     local.openTimer = setInterval(() => {
       if (signedInUserId()) {
         clearInterval(local.openTimer); local.openTimer = null;
-        setTimeout(run, 400); // let the workspace finish rendering after sign-in
+        // The welcome step opens the start page at its end; a target opened earlier would be undone.
+        const ready = window.TriplemPushOpen?.ready;
+        if (ready) ready().then(run, run); else setTimeout(run, 400);
       } else if (Date.now() - started > OPEN_TARGET_WAIT_MS) {
         clearInterval(local.openTimer); local.openTimer = null;
       }

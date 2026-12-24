@@ -584,6 +584,20 @@ function finiteMoney(value, fallback = 0) {
 }
 
 /**
+ * Result of adding or subtracting amounts, without the tiny remainders of binary arithmetic
+ * (0.7 + 0.1 = 0.7999999999999999). Eight decimals, the precision of the database.
+ */
+function exactMoney(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Number(n.toFixed(8)) : 0;
+}
+
+/** True when an amount is really more than what is available; the full balance is always allowed. */
+function exceedsMoney(amount, available) {
+  return exactMoney(amount) > exactMoney(available);
+}
+
+/**
  * Resolve VAT-on flag from stored meta.
  * true/false = explicit [VATP:1|0]; null = legacy/missing → infer from rate/amount.
  */

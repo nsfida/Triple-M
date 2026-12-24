@@ -60,8 +60,15 @@
   }
 
   function ownerKey(prefix) {
-    const uid = state?.session?.user?.id || state?.user?.id || "local";
-    return `${prefix}:${uid}`;
+    const uid = state?.sessionUser?.id || "local";
+    const key = `${prefix}:${uid}`;
+    // Earlier releases kept everybody's codes on this device under one name. Copy them once for
+    // the person who is signed in; the old copy stays where it is.
+    try {
+      const old = `${prefix}:local`;
+      if (uid !== "local" && localStorage.getItem(key) === null && localStorage.getItem(old) !== null) localStorage.setItem(key, localStorage.getItem(old));
+    } catch (_) {}
+    return key;
   }
 
   function isOnline() {
@@ -219,7 +226,7 @@
     if (!isOnline() || typeof supabaseRpc !== "function") return 0;
     const queue = loadSyncQueue();
     if (!queue.length) return 0;
-    const remaining = [];
+    const done = new Set();
     let synced = 0;
     for (const item of queue) {
       try {
@@ -234,13 +241,11 @@
         const res = typeof unwrapRpcJson === "function"
           ? unwrapRpcJson(await supabaseRpc("app_upsert_goods_barcode", args))
           : await supabaseRpc("app_upsert_goods_barcode", args);
-        if (res?.ok === false) remaining.push(item);
-        else synced += 1;
-      } catch (_) {
-        remaining.push(item);
-      }
+        if (res?.ok !== false) { done.add(JSON.stringify(item)); synced += 1; }
+      } catch (_) {}
     }
-    saveSyncQueue(remaining);
+    // Read again: a code scanned while this was running must stay in the queue.
+    saveSyncQueue(loadSyncQueue().filter(item => !done.has(JSON.stringify(item))));
     if (synced > 0) {
       scannerUi.status = `Synced ${synced} barcode${synced === 1 ? "" : "s"} from offline queue`;
       paintScannerChrome();
