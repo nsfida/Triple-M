@@ -1544,16 +1544,16 @@ export function createReports(app) {
     { k: 'balance', label: 'Balance', cls: 'b', tip: 'Available Cash at the start of the day + Cash + W/D & Sold paid in cash − Expense − Banked = cash that should be in the vault (compared with the cash count)' },
     { k: 'diff', label: 'Difference', cls: 'red', tip: 'Cash Vault count − Balance (only on days with a cash count)' },
     // v119: receipts and refunds apart, per channel — a day with only a refund shows 0.00 received and the refund
-    { k: 'rFab', label: 'FAB', tip: 'Card machine: what the bank paid for the sales of the day (after charges, before refunds)', grp: 1 },
-    { k: 'rFabRef', label: 'Refunds', tip: 'Card refunds the bank took out of the settlement (bank POS report)' },
-    { k: 'rLink', label: 'Link', tip: 'Payment link: what the provider pays for the payments of the day (after charges, before refunds)' },
-    { k: 'rLinkRef', label: 'Refunds', tip: 'Refunds the provider takes out of the link payout (payment-link report)' },
-    { k: 'rTotal', label: 'Total', cls: 'b', tip: 'FAB − refunds + Link − refunds = what really reaches the bank' },
+    { k: 'rFab', label: 'FAB', tip: 'Card machine: what really reaches the bank (after charges and after the refunds in the next column)', grp: 1 },
+    { k: 'rFabRef', label: 'Refunds', tip: 'Card refunds the bank took out of the settlement (bank POS report). Already taken off in FAB' },
+    { k: 'rLink', label: 'Link', tip: 'Payment link: what the provider really pays (after charges and after the refunds in the next column)' },
+    { k: 'rLinkRef', label: 'Refunds', tip: 'Refunds the provider takes out of the link payout (payment-link report). Already taken off in Link' },
+    { k: 'rTotal', label: 'Total', cls: 'b', tip: 'FAB + Link = what really reaches the bank (the refunds are already taken off in both)' },
     { k: 'eFab', label: 'FAB', tip: 'Card machine sales in the bank POS report (gross)', grp: 1 },
     { k: 'eLink', label: 'Link', tip: 'Payment-link payments in the link report (gross)' },
     { k: 'eTotal', label: 'Total', cls: 'b' },
     { k: 'rdiff', label: 'Diff.', cls: 'red', tip: 'Reports total − (Card + Link) in Received. 0.00 = everything matched' },
-    { k: 'charges', label: 'Charges', tip: '(Card + Link in Received) − (FAB + Link received in bank) = bank and link charges. Refunds are not part of it' },
+    { k: 'charges', label: 'Charges', tip: '(Card + Link in Received) − what was paid for the sales (FAB + Link received, with the refunds added back) = bank and link charges. Refunds are not part of it' },
     { k: 'pct', label: '%', tip: 'Charges ÷ (Card + Link in Received)' },
     { k: 'due', label: 'Link due', cls: 'green', tip: 'Link payments of the day whose weekly payout is not marked as received yet', grp: 1 }
   ];
@@ -1575,16 +1575,16 @@ export function createReports(app) {
       const lnk = t && t.linkReport != null;
       const has = Boolean(pos || lnk);
       const posRef = pos ? Math.abs(t.refundsNet || 0) : 0;
-      const rFab = pos ? (t.posNet || 0) + posRef : null;   // the report's net already has the refunds taken out
+      const rFab = pos ? (t.posNet || 0) : null;   // v122: what really arrives — the report's net already has the refunds taken out
       // v105: refunds of BOTH reports — the bank's (out of the POS settlement) and the payment-link report's (the provider
       // takes their net out of the link payout). Link = what the provider really pays = net of the day's link sales − the
-      // net of its refunds; Refund adds them back so Total / Charges still compare the day's sales. v119: shown apart — FAB and Link without refunds, each with its own Refunds column (negative).
+      // net of its refunds; Refund adds them back so Total / Charges still compare the day's sales. v119: the refunds are shown apart, in their own column (negative). v122: FAB and Link are what is received AFTER those refunds; Total = FAB + Link.
       const linkRef = lnk ? Math.abs(t.linkRefundsNet || 0) : 0;
       const rFabRef = pos ? -posRef : null, rLinkRef = lnk ? -linkRef : null;
-      const rLink = lnk ? (t.linkNet || 0) : null;
+      const rLink = lnk ? (t.linkNet || 0) - linkRef : null;
       const eFab = pos ? t.posReport : null;
       const eLink = lnk ? t.linkReport : null;
-      const rSales = has ? (rFab || 0) + (rLink || 0) : null;                      // paid for the day's sales: what the charges are worked out with
+      const rSales = has ? (rFab || 0) + posRef + (rLink || 0) + linkRef : null;   // paid for the day's sales: what the charges are worked out with
       const rTotal = has ? rSales - posRef - linkRef : null;
       const eTotal = has ? (eFab || 0) + (eLink || 0) : null;
       // compare like with like: only the channels whose report is in
@@ -1711,7 +1711,7 @@ export function createReports(app) {
     const pos = t.posReport != null, lnk = t.linkReport != null;
     const cardCh = pos ? day.card - (t.posNet || 0) - (t.refundsNet || 0) : null;
     const linkCh = lnk ? day.link - (t.linkNet || 0) : null;
-    let h = `<h5>Charges ${num(row.charges)} · ${row.pct == null ? '' : (row.pct * 100).toFixed(2) + '%'}</h5><p class="st-sub">(Card + Link in Received) − received in bank</p>`;
+    let h = `<h5>Charges ${num(row.charges)} · ${row.pct == null ? '' : (row.pct * 100).toFixed(2) + '%'}</h5><p class="st-sub">(Card + Link in Received) − received in bank, refunds added back</p>`;
     if (pos) h += `<div class="st-sec">Card machine</div>${tipRow('Received → Card', num(day.card))}${tipRow('− Paid by the bank (net)', num(t.posNet || 0))}${tipRow('− Refunds taken out', num(t.refundsNet || 0))}${tipRow('= Card charges', num(cardCh), 'strong')}${t.posFees != null ? tipRow('Bank fees in the report', num(t.posFees)) : ''}`;
     if (lnk) h += `<div class="st-sec">Payment link</div>${tipRow('Received → Link', num(day.link))}${tipRow('− Paid by the provider (net)', num(t.linkNet || 0))}${tipRow('= Link charges', num(linkCh), 'strong')}${t.linkFees != null ? tipRow('Provider fees in the report', num(t.linkFees)) : ''}`;
     if (t.posExtra) h += `<div class="st-sec">Other bank charges (in the card charges)</div>${(t.posExtraLines || []).map(c => tipRow(escapeHtml(c.label), num(c.cents))).join('')}${tipRow('= Other bank charges', num(t.posExtra), 'strong')}`;
@@ -2115,7 +2115,7 @@ export function createReports(app) {
         </table>
       </div>
       <div class="sm-foot"><span id="summarySelectionSum" class="selection-sum hidden" aria-live="polite"></span></div>
-      <p class="sm-note"><b>Click</b> a cell for where the figure comes from · <b>drag</b> (or Shift+click) to select cells, <b>Ctrl+C</b> to copy · <b>▾</b> in a heading filters like Excel. <span class="sm-filtnote" id="smFiltNote"></span> Charges = (Card + Link) − (FAB + Link received in bank, without refunds); % = charges ÷ (Card + Link); Diff. = reports − (Card + Link). Green rows are Sundays.${s.rows.some(row => row.missing) ? ' “no report”: import that day’s three reports in Received → Import.' : ''}</p>`;
+      <p class="sm-note"><b>Click</b> a cell for where the figure comes from · <b>drag</b> (or Shift+click) to select cells, <b>Ctrl+C</b> to copy · <b>▾</b> in a heading filters like Excel. <span class="sm-filtnote" id="smFiltNote"></span> Received in bank: FAB and Link are after refunds, Total = FAB + Link. Charges = (Card + Link) − (FAB + Link received, refunds added back); % = charges ÷ (Card + Link); Diff. = reports − (Card + Link). Green rows are Sundays.${s.rows.some(row => row.missing) ? ' “no report”: import that day’s three reports in Received → Import.' : ''}</p>`;
     smFilterApi = attachTableFilters(pane.querySelector('.sm-table'), smFilters, {
       text: td => td.textContent.replace(/\s+/g, ' ').trim(),
       sortKey: (value, col) => (col === 0 && value !== BLANK ? (s.rows.find(row => smCell(row, SM_COLS[0]).replace(/<[^>]+>/g, '') === value)?.date || value) : null),
