@@ -2146,3 +2146,31 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .cc-root .dpr-dth { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; cursor: pointer; } .cc-root .dpr-dth > span:not(.dpr-chip) { color: var(--muted); }
 .cc-root .dpr-dtg { display: grid; grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1.2fr); gap: 12px; align-items: center; } .cc-root .dpr-dtg small { display: block; font-size: 11px; color: var(--muted); } .cc-root .dpr-dtg b { font-size: 14px; } .cc-root .dpr-dtg > i { font-style: normal; color: var(--muted); } .cc-root .dpr-dtw { font-size: 11.8px; color: var(--muted); }
 .cc-root .dpr-stagebar .sp-btn-link { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--brand); font: 600 11.5px var(--font); cursor: pointer; }
+
+/* v121 · Cash Vault: check dates */
+.cc-root .cash-dates-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 10px; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--border)); border-radius: 12px; background: var(--amber-bg); font-size: 12.5px; }
+.cc-root .cash-dates-note.done { border-color: color-mix(in srgb, var(--green) 35%, var(--border)); background: var(--green-bg); }
+.cc-root .cash-dates-note[hidden] { display: none; }
+.cc-root .cash-dates-note > div { flex: 1 1 320px; }
+.cc-root dialog.cdr-panel { width: min(920px, 100vw); max-width: 100vw; }
+.cc-root .cdr-help { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+.cc-root .cdr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+.cc-root .cdr-all { margin-left: auto; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.cc-root .cdr-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+.cc-root .cdr-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12.5px; }
+.cc-root .cdr-table th { padding: 8px 10px; text-align: left; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.cc-root .cdr-table td { padding: 7px 10px; vertical-align: top; border-bottom: 1px solid var(--border); }
+.cc-root .cdr-table tr:last-child td { border-bottom: 0; }
+.cc-root .cdr-table .n { text-align: right; font-variant-numeric: tabular-nums; }
+.cc-root .cdr-table tr.chg td { background: color-mix(in srgb, var(--brand) 6%, transparent); }
+.cc-root .cdr-table tr.bad td { background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.cc-root .cdr-table tr.off { opacity: .6; }
+.cc-root .cdr-table td.was { text-decoration: line-through; color: var(--danger); }
+.cc-root .cdr-table small { display: block; font-size: 11px; color: var(--muted); }
+.cc-root .cdr-table small.cdr-err { color: var(--danger); max-width: 150px; }
+.cc-root .cdr-table .cdr-diff, .cc-root .cdr-chk { color: var(--amber); }
+.cc-root .cdr-table .why { min-width: 190px; font-size: 11.5px; color: var(--muted); }
+.cc-root .cdr-table input[type=date], .cc-root .cdr-table select { height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; max-width: 170px; }
+.cc-root .cdr-table select { display: block; margin: 4px 0 0 auto; font-size: 11px; }
+.cc-root .cdr-ok { display: grid; gap: 4px; padding: 30px 12px; text-align: center; font-size: 13px; } .cc-root .cdr-ok span { color: var(--muted); }
+.ask-list { margin: 8px 0 0; padding-left: 18px; max-height: 220px; overflow: auto; font-size: 12.5px; }

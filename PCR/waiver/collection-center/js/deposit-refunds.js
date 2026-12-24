@@ -380,7 +380,9 @@ export function createDepositRefunds(app) {
     host.addEventListener('change', event => {
       const el = event.target.closest('[data-rng]'); if (!el) return;
       if (el.dataset.rng === 'mode') setRange(el.value === 'custom' ? { mode: 'custom', from: (rangeOf(rfRange) || {}).from || today(), to: (rangeOf(rfRange) || {}).to || today() } : { mode: el.value });
-      else { const cur = rangeOf(rfRange) || {}; const nx = { mode: 'custom', from: cur.from || '', to: cur.to || '' }; nx[el.dataset.rng] = el.value; if (nx.from && nx.to && nx.from > nx.to) [nx.from, nx.to] = [nx.to, nx.from]; setRange(nx); }
+      else { const cur = rangeOf(rfRange) || {}; const nx = { mode: 'custom', from: cur.from || '', to: cur.to || '' }; nx[el.dataset.rng] = el.value; if (nx.from && nx.to && nx.from > nx.to) nx[el.dataset.rng === 'from' ? 'to' : 'from'] = el.value;
+        // v121: after the box is left (Tab goes on to the next one); the list is drawn again and the focus stays where it is
+        setTimeout(() => { const at = document.activeElement?.dataset?.rng; setRange(nx); if (at) host.querySelector(`[data-rng="${at}"]`)?.focus(); }, 0); }
     });
     host.querySelectorAll('[data-prsf]').forEach(x => { x.onchange = () => { prsFilter[x.dataset.prsf] = x.value; render(); }; });
     host.addEventListener('click', event => { if (event.target.closest('[data-rng="clear"]')) { event.stopPropagation(); setRange({ mode: 'all' }); } }, true);

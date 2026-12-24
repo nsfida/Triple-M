@@ -1,13 +1,14 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=120';
+import { createDepositRefunds } from './deposit-refunds.js?v=121';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=120';
+import { setupReceiptImport } from './receipt-import.js?v=121';
 import { createRefundMessenger } from './refunds.js?v=42';
 import { createReports } from './reports.js?v=38';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
 import { createAccountPanel } from './account-panel.js?v=21';
 import { createPrsIntegration } from './prs-integration.js?v=1';
-import { createRestore } from './restore.js?v=cc-3';
+import { createRestore, readCashSheet } from './restore.js?v=cc-4';
+import { createCashRepair } from './cash-repair.js?v=121';
 import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
 
 // Database access goes through the token-checked API of this project
@@ -1920,6 +1921,61 @@ function selectCashCountRow(clientId) {
   updateCashCountToolbar();
 }
 
+// v121: a question / a warning in the app's own window. list: short lines shown under the text.
+function askBox(title, text, ok = 'OK', { list = [], cancel = 'Cancel' } = {}) {
+  return new Promise(resolve => {
+    const box = document.createElement('dialog');
+    box.className = 'dpr-confirm';
+    box.innerHTML = `<form method="dialog"><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p>${list.length ? `<ul class="ask-list">${list.slice(0, 12).map(line => `<li>${escapeHtml(line)}</li>`).join('')}${list.length > 12 ? `<li>… and ${list.length - 12} more</li>` : ''}</ul>` : ''}<div class="dpr-confirm-actions">${cancel ? `<button type="submit" value="no" class="sp-btn" ${ok ? 'autofocus' : ''}>${escapeHtml(cancel)}</button>` : ''}<button type="submit" value="yes" class="sp-btn sp-btn-primary" ${cancel ? '' : 'autofocus'}>${escapeHtml(ok)}</button></div></form>`;
+    (document.querySelector('.cc-root.cc-workspace') || document.body).appendChild(box);
+    box.addEventListener('close', () => { resolve(box.returnValue === 'yes'); box.remove(); });
+    box.showModal();
+  });
+}
+
+// The date of a count: never a date that has a count already; a saved count is moved only after a confirmation.
+async function changeCashCountDate(row, input) {
+  const next = input.value, now = row.count_date;
+  if (next === now) return;
+  input.value = now;
+  if (!next) return;
+  if (next < '2015-01-01' || next > `${Number(localDateString().slice(0, 4)) + 1}-12-31`) { showToast(`${formatDmy(next)} is not a valid day for a cash count.`, true); return; }
+  if (cashCounts.some(item => item !== row && item.count_date === next)) {
+    await askBox(`${formatDmy(next)} already has a count`, `Each date can have only one count, so this count stays on ${formatDmy(now)}. Edit the count of ${formatDmy(next)} instead, or use “Check dates” when dates are mixed up.`, 'OK', { cancel: '' });
+    return;
+  }
+  if (!isBlankCashRow(row) && !(await askBox('Change the date of this count?', `The count of AED ${formatCashMoney(calculateCashCountCents(row) / 100)} moves from ${formatDmy(now)} to ${formatDmy(next)}. ${formatDmy(now)} will have no count.`, 'Change the date'))) return;
+  if (!cashCounts.includes(row) || cashCounts.some(item => item !== row && item.count_date === next)) return;
+  row.count_date = next;
+  row._dirty = true;
+  if (row.clientId === selectedCashClientId) { el('cashAsOfDate').value = next; onCashAsOfDateChange(); }
+  renderCashCounts();
+  setCashVaultStatus(UNSYNCED_TEXT, 'dirty');
+  scheduleAutosave('cash');
+}
+
+// What a paste into the daily counts would do to dates and saved counts (looked at before anything is changed).
+function checkCashPaste(columns, list, matrix, startRow, startCol) {
+  const dates = list.map(row => row.count_date), moved = [], over = [], pastedRows = new Set();
+  matrix.forEach((values, r) => {
+    const at = startRow + r, row = list[at]; let touched = false;
+    if (!row) dates[at] = dates[at] ?? null;
+    values.forEach((raw, c) => {
+      const column = columns[startCol + c], value = String(raw ?? '').trim();
+      if (column?.kind === 'date') {
+        const day = normalizePastedDate(value);
+        if (!day || day === dates[at]) return;
+        if (row && !isBlankCashRow(row)) moved.push(`${formatDmy(row.count_date)} → ${formatDmy(day)}`);
+        dates[at] = day; pastedRows.add(at);
+      } else if (column?.kind === 'quantity' && row?.id && /^\d*$/.test(value.replace(/,/g, '')) && Number(value.replace(/,/g, '')) !== Number(row[column.field] || 0)) touched = true;
+    });
+    if (touched && calculateCashCountCents(row)) over.push(`${formatDmy(row.count_date)} · AED ${formatCashMoney(calculateCashCountCents(row) / 100)}`);
+  });
+  const seen = new Map(); dates.forEach((day, i) => { if (day) seen.set(day, [...(seen.get(day) || []), i]); });
+  const twice = [...seen].filter(([, at]) => at.length > 1 && at.some(i => pastedRows.has(i))).map(([day]) => formatDmy(day));
+  return { twice, moved, over };
+}
+
 function handleCashCountInput(event) {
   const fieldInput = event.target.closest('[data-field]');
   if (!fieldInput) return;
@@ -1930,27 +1986,15 @@ function handleCashCountInput(event) {
   const field = fieldInput.dataset.field;
   const nextValue = fieldInput.value;
   if (isRowLocked(row, 'count_date')) { fieldInput.value = row[field] ?? ''; warnLockedEdit(); return; }
-  if (field === 'count_date' && nextValue) {
-    const duplicate = cashCounts.find(item => item.clientId !== row.clientId && item.count_date === nextValue);
-    if (duplicate) {
-      fieldInput.value = row.count_date;
-      showToast(`A cash count already exists for ${formatDateLabel(nextValue)}. Edit that existing row instead.`, true);
-      return;
-    }
-  }
+  if (field === 'count_date') { if (event.type === 'change') changeCashCountDate(row, fieldInput); return; }
   row[field] = nextValue;
   row._dirty = true;
   tr.classList.add('dirty-row');
   setCashVaultStatus(UNSYNCED_TEXT, 'dirty');
   const totalInput = tr.querySelector('.cash-row-total');
   if (totalInput) totalInput.value = formatCashMoney(calculateCashCountCents(row) / 100);
-  if (field === 'count_date' && row.clientId === selectedCashClientId && row.count_date) {
-    el('cashAsOfDate').value = row.count_date;
-    onCashAsOfDateChange();
-  } else {
-    // Instant: Cash Counted and the difference follow every keystroke.
-    updateCashCountedSummary();
-  }
+  // Instant: Cash Counted and the difference follow every keystroke.
+  updateCashCountedSummary();
   tr.classList.toggle('cash-current-date', row.count_date === workDate());
   updateCashCountToolbar();
   scheduleAutosave('cash');
@@ -2069,6 +2113,41 @@ function invalidateCashSummaries() {
   pruneLedgerCommits();
 }
 
+// ---- Daily counts: one count per date -------------------------------------------------
+// v121: changes kept on this device that would put two counts on one date can never be saved. They are set
+// aside (not deleted) and the saved counts are shown; "Check dates" compares both and corrects the dates.
+const cashAsideKey = () => `${pendingStorageKey()}:cash-aside`;
+function readCashAside() {
+  try { const v = JSON.parse(localStorage.getItem(cashAsideKey()) || 'null'); return Array.isArray(v?.rows) ? v.rows : []; } catch (_) { return []; }
+}
+function setAsideCashConflicts(list) {
+  const store = readPendingStore(), kept = store?.cash;
+  if (!Array.isArray(kept) || !kept.length) return;
+  const saved = new Map(list.map(row => [row.id, row])), owner = new Map(list.map(row => [row.count_date, row.id])), seen = new Set();
+  const clash = kept.some(item => {
+    if (!item || (item.id && !saved.has(item.id))) return false;
+    const day = item.count_date, moved = !item.id || saved.get(item.id).count_date !== day, twice = seen.has(day); seen.add(day);
+    return twice || !/^\d{4}-\d{2}-\d{2}$/.test(day || '') || day < '2015-01-01' || (moved && owner.has(day) && owner.get(day) !== item.id);
+  });
+  if (!clash) return;
+  try {
+    localStorage.setItem(cashAsideKey(), JSON.stringify({ at: Date.now(), rows: kept }));
+    localStorage.setItem(pendingStorageKey(), JSON.stringify({ ...store, cash: [] }));
+  } catch (_) { /* storage blocked: nothing is moved */ }
+}
+function paintCashNote(state = null) {
+  const box = el('cashDatesNote'), n = readCashAside().length;
+  if (!box) return;
+  const unsaved = cashCounts.filter(row => row._dirty && row._clash).length;
+  box.classList.toggle('done', Boolean(state?.changed));
+  if (state?.changed) {
+    box.innerHTML = `<div><b>${state.undone ? 'The last correction was undone.' : `${state.changed} daily count${state.changed === 1 ? '' : 's'} corrected.`}</b> <span>Check the list below.</span></div>${state.undo ? '<button type="button" class="button" data-cash-note="undo">Undo</button>' : ''}`;
+  } else if (n || unsaved) {
+    box.innerHTML = `<div><b>${n || unsaved} change${(n || unsaved) === 1 ? '' : 's'} to the daily counts could not be saved</b> <span>because two counts would be on the same date. ${n ? 'The list below shows the counts saved in the database.' : ''} PRS can suggest the right date for each count.</span></div><button type="button" class="button button-primary" data-cash-note="check">Check dates</button>`;
+  } else { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+}
+
 async function reloadCashCountRows() {
   const data = await fetchAllRows('cash_vault_counts', ['count_date', 'id']);
 
@@ -2079,11 +2158,13 @@ async function reloadCashCountRows() {
     _dirty: false,
     _isNew: false
   }));
+  setAsideCashConflicts(cashCounts);
   if (mergePendingFromStorage('cash', cashCounts)) {
     cashCounts.sort((a, b) => String(a.count_date).localeCompare(String(b.count_date)));
   }
   if (!cashCounts.some(row => row.clientId === selectedCashClientId)) selectedCashClientId = null;
   renderCashCounts();
+  paintCashNote();
   return cashCounts;
 }
 
@@ -2145,6 +2226,7 @@ async function saveCashCountChanges() {
         }
         if (result.error) {
           if (result.error.code === '23505') {
+            row._clash = true;
             throw new Error('A cash count already exists for this date. Edit the existing date row instead.');
           }
           throw result.error;
@@ -2166,6 +2248,7 @@ async function saveCashCountChanges() {
   });
 
   saveState.cash = false;
+  if (cashCounts.some(row => row._dirty && row._clash)) paintCashNote();
   updateCashCountToolbar();
   updateCashCountedSummary();
   if (failures.length) {
@@ -3166,6 +3249,18 @@ function applyGridPaste(config, payload) {
   }
 
   const modelRows = config.getRows();
+  if (config.autosaveKey === 'cash' && !payload.confirmed) {
+    const look = checkCashPaste(config.columns, modelRows, matrix, startRow, startCol);
+    if (look.twice.length) {
+      askBox('Nothing was pasted', `Each date can have only one count. After this paste ${look.twice.length === 1 ? 'this date' : 'these dates'} would be there twice:`, 'OK', { list: look.twice, cancel: '' });
+      return null;
+    }
+    if (look.moved.length || look.over.length > 1) {
+      askBox(look.moved.length ? 'Change the dates of saved counts?' : `Replace ${look.over.length} saved counts?`, look.moved.length ? 'These counts get another date:' : 'The notes and coins of these days are replaced:', look.moved.length ? 'Change the dates' : 'Replace', { list: look.moved.length ? look.moved : look.over })
+        .then(yes => { if (yes) applyGridPaste(config, { matrix, startRow, startCol, confirmed: true }); });
+      return null;
+    }
+  }
   let applied = 0;
   let skipped = 0;
   let lockedSkipped = 0;
@@ -3193,7 +3288,7 @@ function applyGridPaste(config, payload) {
         model[field] = compact;
       } else if (column.kind === 'date') {
         const parsedDate = normalizePastedDate(value);
-        if (value && !parsedDate) { skipped++; return; }
+        if ((value || config.autosaveKey === 'cash') && !parsedDate) { skipped++; return; }
         model[field] = parsedDate;
       } else if (column.kind === 'amount') {
         const parsedAmount = normalizePastedAmount(value);
@@ -4560,6 +4655,40 @@ const restorePanel = createRestore({
 });
 el('restoreButton')?.addEventListener('click', () => restorePanel.open());
 
+// v121: Cash Vault → Check dates
+const cashRepair = createCashRepair({
+  call: (name, args) => callApi(name, args),
+  showToast,
+  ask: askBox,
+  loadXLSX: () => import(new URL('./vendor/sheetjs/xlsx.js', import.meta.url).href),
+  readCashSheet: (XLSX, wb) => readCashSheet(XLSX, wb, CASH_COUNT_COLUMNS, CASH_QUANTITY_FIELDS),
+  canFix: () => canWrite && canEdit('cash_vault'),
+  screenRows: () => { const aside = readCashAside(); return aside.length ? aside : cashCounts.filter(row => row._dirty && !isBlankCashRow(row)); },
+  hasAside: () => readCashAside().length > 0 || cashCounts.some(row => row._dirty && row._clash),
+  dropAside: async () => { clearCashAside(); await reloadCashCountRows(); requestSync(0); },
+  onFixed: async state => { clearCashAside(); await reloadCashCountRows(); lastSyncError = ''; retryAttempt = 0; requestSync(0); setCashVaultStatus('All changes saved'); updateSyncIndicatorSoon(); paintCashNote(state); showToast(state.undone ? 'The last correction was undone.' : `${state.changed} daily count${state.changed === 1 ? '' : 's'} corrected.`); }
+});
+// The changes that could not be saved are dealt with: a copy stays on this device under another name.
+function clearCashAside() {
+  cashCounts.forEach(row => { row._dirty = false; });
+  try {
+    const aside = localStorage.getItem(cashAsideKey());
+    if (aside) { localStorage.setItem(`${cashAsideKey()}:done`, aside); localStorage.removeItem(cashAsideKey()); }
+    const store = readPendingStore(); if (store?.cash?.length) localStorage.setItem(pendingStorageKey(), JSON.stringify({ ...store, cash: [] }));
+  } catch (_) { /* storage blocked */ }
+}
+async function openCashRepair() {
+  // normal changes are saved first, so both sides are complete
+  if (!cashCounts.some(row => row._clash) && cashCounts.some(row => row._dirty && !isBlankCashRow(row))) await syncAll();
+  cashRepair.open();
+}
+el('checkCashDatesButton').addEventListener('click', openCashRepair);
+el('cashDatesNote').addEventListener('click', event => {
+  const act = event.target.closest('[data-cash-note]')?.dataset.cashNote;
+  if (act === 'check') openCashRepair();
+  if (act === 'undo') cashRepair.undo().catch(error => showToast(`Could not be undone: ${error.message}`, true));
+});
+
 const userStorageKey = name => `expense-vault:${name}:${currentUser?.id || currentUser?.label || 'user'}`;
 function collectionTypeMap() {
   try { return JSON.parse(localStorage.getItem(userStorageKey('collection-types')) || '{}') || {}; } catch (_) { return {}; }
@@ -4601,11 +4730,19 @@ setupReceiptImport({
       const res = await callApi('cc_bank_report_ingest', { p_report: { date: report.date, file: report.fileName || '',
         txns: list.map(t => ({ date: t.originalDate || t.date, card: t.cardNo, type: 'Payment-link refund', auth: t.auth, arn: t.arn, cents: t.cents, netCents: Number.isFinite(t.netCents) ? t.netCents : undefined, voided: false, refund: true })) } });
       const moved = res.refunded || [];
+      // v121: refunds saved earlier with another day (e.g. the day of the original payment) get the day of this report
+      let fixed = { refunds: 0 };
+      try {
+        fixed = await callApi('cc_refund_days_apply', { p_rows: list.map(t => ({ arn: t.arn || '', auth: t.auth || '', card: String(t.cardNo || ''), cents: Math.abs(t.cents) })), p_date: report.date, p_confirmed: report.dayFrom === 'confirmed by you' });
+      } catch (error) { fixed = { refunds: 0, error: error.message }; }
       logImport({ kind: 'link_refunds', files: [report.fileName || ''], period_from: report.date, period_to: report.date,
         counts: { refunds: list.length, stored: res.lines || 0, refunds_moved: moved.length }, details: { refunds: moved.map(r => r.contract_no) } });
-      showToast(moved.length ? `Payment-link report: ${list.length} refund${list.length === 1 ? '' : 's'} — ${moved.length} deposit refund${moved.length === 1 ? '' : 's'} moved to “Refunded”: ${moved.map(r => 'CN ' + r.contract_no).join(', ')}. Tell the customers from Refunds.`
-        : `Payment-link report: ${list.length} refund${list.length === 1 ? '' : 's'} kept for Refunds (no deposit refund matched automatically — see “Match bank refunds”).`);
-      try { depositRefunds.invalidate(); if (moved.length) depositRefunds.refresh(); } catch (_) { /* not ready */ }
+      const said = moved.length ? `Payment-link report: ${list.length} refund${list.length === 1 ? '' : 's'} — ${moved.length} deposit refund${moved.length === 1 ? '' : 's'} moved to “Refunded”: ${moved.map(r => 'CN ' + r.contract_no).join(', ')}. Tell the customers from Refunds.`
+        : `Payment-link report: ${list.length} refund${list.length === 1 ? '' : 's'} kept for Refunds (no deposit refund matched automatically — see “Match bank refunds”).`;
+      const dates = fixed.error ? ` The refund dates saved earlier could not be corrected: ${fixed.error}` : fixed.refunds ? ` ${fixed.refunds} refund${fixed.refunds === 1 ? '' : 's'} saved earlier now ${fixed.refunds === 1 ? 'has' : 'have'} the refund date ${formatDmy(report.date)}, also in Expenses and Reports.${fixed.note ? ` ${fixed.note}` : ''}` : '';
+      showToast(fixed.refunds && !moved.length ? `Payment-link report:${dates}` : said + dates, Boolean(fixed.error || fixed.note));
+      try { depositRefunds.invalidate(); if (moved.length || fixed.refunds) depositRefunds.refresh(); } catch (_) { /* not ready */ }
+      if (fixed.refunds) refundDatesChanged();
       return res;
     } catch (error) { showToast(`The payment-link refunds could not be stored: ${error.message}`, true); return null; }
   },
@@ -4713,6 +4850,7 @@ reports = createReports({
 });
 
 // Deposit refunds (v33) — Caryaati "To Refund" report → bank refund file → customer email
+async function refundDatesChanged() { try { reports?.invalidate(); if (!expensesLoaded) return; if (pendingChangeCount() > 0) await syncAll(); await loadExpenses(); } catch (_) { /* shown on the next refresh */ } }
 const depositRefunds = createDepositRefunds({
   call: callApi,
   today: () => localDateString(),
@@ -4726,7 +4864,7 @@ const depositRefunds = createDepositRefunds({
   ensureExpensesLoaded: async () => { if (canView('expenses')) await ensureExpensesLoaded(); },
   userName: () => currentUser?.name || currentUser?.label || '',
   // v120: a refund got another date — its entry in Expenses moved with it
-  onRefundDates: async () => { try { reports?.invalidate(); if (!expensesLoaded) return; if (pendingChangeCount() > 0) await syncAll(); await loadExpenses(); } catch (_) { /* shown on the next refresh */ } },
+  onRefundDates: () => refundDatesChanged(),
   prsOn: () => prsIntegration.enabled(),
   canSettings: () => canSettings(),
   getRefundSettings: () => ({ ...refundSettings }),

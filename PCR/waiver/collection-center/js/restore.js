@@ -58,6 +58,14 @@ const num = value => {
 const text = value => (value == null ? '' : String(value).trim());
 const cents = value => Math.round(num(value) * 100);
 
+// v121: the "Cash Vault" sheet of an Excel export as daily counts (also used by Cash Vault → Check dates)
+export function readCashSheet(XLSX, wb, columns, quantityFields) {
+  const real = wb.SheetNames.find(n => n.trim().toLowerCase() === 'cash vault'); if (!real) return null;
+  const matrix = XLSX.utils.sheet_to_json(wb.Sheets[real], { header: 1, raw: true, defval: null, blankrows: false }); if (!matrix.length) return [];
+  const head = matrix[0].map(keyOf), at = field => head.indexOf(keyOf(columns.find(c => c.field === field)?.label));
+  return matrix.slice(1).map(r => { const rec = { count_date: isoDate(r[at('count_date')]) }; quantityFields.forEach(f => { rec[f] = Math.max(0, Math.round(num(r[at(f)]))); }); return rec; }).filter(r => r.count_date);
+}
+
 export function createRestore(app) {
   const panel = document.getElementById('restorePanel');
   const body = document.getElementById('restoreBody');

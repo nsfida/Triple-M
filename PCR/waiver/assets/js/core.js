@@ -17,7 +17,47 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '120';   // set by the build (cache-busting)
+
+// v121: date boxes tell the page about a date only when it is complete. While someone types, the browser reports every
+// key (year 0002, 0020 …); lists were filtered, and rows saved, with a half typed date. Typed dates are now passed on when
+// the box is left, on Enter, or after a pause; dates picked in the calendar at once. A two-digit year (26) becomes 2026.
+(function dateGuard() {
+  const isDate = t => t && t.tagName === 'INPUT' && (t.type === 'date' || t.type === 'datetime-local' || t.type === 'month');
+  const st = new WeakMap(), get = t => { let x = st.get(t); if (!x) { x = { last: t.value, typing: false, held: false, tm: 0 }; st.set(t, x); } return x; };
+  const year = v => Number(v.slice(0, v.indexOf('-'))), whole = v => { const y = year(v); return y >= 1900 && y <= 2200; };
+  const commit = (t, leaving) => {
+    const x = get(t); clearTimeout(x.tm);
+    if (!x.held) { x.typing = x.typing && !leaving; return; }
+    let v = t.value;
+    if (v ? !whole(v) : t.validity.badInput) {
+      if (!leaving) return;                       // still typing
+      const y = v ? year(v) : 0, now = new Date().getFullYear();
+      if (v && y > 0 && y < 100) { t.value = String(2000 + y > now + 20 ? 1900 + y : 2000 + y) + v.slice(v.indexOf('-')); }
+      else t.value = x.last;                      // not a date: back to what it was
+      v = t.value;
+    }
+    x.held = false; if (leaving) x.typing = false;
+    if (v === x.last) return;
+    x.last = v;
+    t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const on = (type, fn) => window.addEventListener(type, fn, true);
+  on('focusin', e => { if (isDate(e.target)) { const x = get(e.target); x.last = e.target.value; x.typing = x.held = false; } });
+  on('keydown', e => {
+    const t = e.target; if (!isDate(t)) return;
+    if (e.key === 'Enter') { commit(t, true); return; }
+    if (/^\d$|^(Backspace|Delete|ArrowUp|ArrowDown)$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) get(t).typing = true;
+  });
+  on('pointerdown', e => { if (isDate(e.target)) get(e.target).typing = false; });
+  ['input', 'change'].forEach(type => on(type, e => {
+    const t = e.target; if (!isDate(t)) return; const x = get(t);
+    if (!e.isTrusted) { x.last = t.value; return; }
+    if (!x.typing && (t.value ? whole(t.value) : !t.validity.badInput)) { x.last = t.value; x.held = false; return; }
+    e.stopImmediatePropagation(); x.held = true; clearTimeout(x.tm); x.tm = setTimeout(() => commit(t, false), 1500);
+  }));
+  on('focusout', e => { if (isDate(e.target)) commit(e.target, true); });
+})();
+const ASSET_V = '121';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
