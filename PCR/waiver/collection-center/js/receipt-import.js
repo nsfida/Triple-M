@@ -17,9 +17,9 @@
  */
 
 import { parseRtaReceiptPdf } from './rta-receipt-parser.js?v=recon-8';
-import { createCollectionsImport } from './collections-import.js?v=119';
-import { createRefundsImport } from './refunds.js?v=41';
-import { parseDelimitedText, isCaryaatiRows, parseCaryaati, isLinkReportRows, parseLinkReport, isBankPosPdf, parseBankPosPdf } from './daily-reports.js?v=recon-18';
+import { createCollectionsImport } from './collections-import.js?v=120';
+import { createRefundsImport } from './refunds.js?v=42';
+import { parseDelimitedText, isCaryaatiRows, parseCaryaati, isLinkReportRows, parseLinkReport, isBankPosPdf, parseBankPosPdf } from './daily-reports.js?v=recon-19';
 
 const PDFJS_URL = new URL('./vendor/pdfjs/pdf.min.js', import.meta.url).href;
 const PDFJS_WORKER_URL = new URL('./vendor/pdfjs/pdf.worker.min.js', import.meta.url).href;
@@ -140,6 +140,13 @@ export function setupReceiptImport(app) {
   const fileInput = document.getElementById('receiptImportFiles');
   const dropZone = document.getElementById('receiptDropZone');
   const fileList = document.getElementById('receiptFileList');
+  // v120: a payment-link report with refunds only has no day of its own — asked here when the other files do not say it
+  const linkAsk = document.createElement('div');
+  linkAsk.className = 'ld-ask';
+  linkAsk.hidden = true;
+  fileList.after(linkAsk);
+  let linkWait = null;            // { entry, report, days: { caryaati, bank } }
+  let otherDays = {};             // the days of the bank and Caryaati reports in this import
   const optionsBox = document.getElementById('receiptImportOptions');
   const receiptTable = document.getElementById('receiptImportReceipts');
   const entriesTable = document.getElementById('receiptImportEntries');
@@ -173,6 +180,7 @@ export function setupReceiptImport(app) {
   const collectionsAllowed = () => c.canAdd();
   const collections = createCollectionsImport({
     ...c,
+    linkWaiting: () => linkWait?.entry.name || '',
     canAddReceived: c.canAdd,
     isCashType: app.isCashType,
     editCutoffDate: app.editCutoffDate,
@@ -410,12 +418,71 @@ export function setupReceiptImport(app) {
       delete entry.file;
       render();
     }
+    settleLink();   // v120: all files are read — the other reports may say the day of the link refunds
+    render();
   }
+
+  /* v120 — the day of a link report that has only refunds. The three reports of an import are of the same day: the Caryaati and
+     bank reports say it, and the ARN of the refunds is the check. Everything agrees → used without asking; otherwise the most
+     likely day is suggested and the user confirms or changes it. Nothing is saved with the day of the original payment. */
+  function linkDay(report) {
+    const c = otherDays.caryaati, b = otherDays.bank, arn = report.arnDay || '', near = (x, y) => Math.abs(Date.parse(x) - Date.parse(y)) <= 86400000;
+    const why = [];
+    if (c) why.push(`Caryaati report ${dmyIso(c.from)}`);
+    if (b) why.push(`bank report ${dmyIso(b.from)}${b.to !== b.from ? ` – ${dmyIso(b.to)}` : ''}`);
+    if (arn) why.push(`bank reference (ARN) ${dmyIso(arn)}`);
+    const first = report.refunds.map(item => item.originalDate).sort().pop(), day = c ? c.from : b && b.from === b.to ? b.from : '';
+    const agree = Boolean(day) && (!c || !b || (day >= b.from && day <= b.to)) && (!arn || near(arn, day)) && day >= first;
+    const yesterday = (() => { const [y, m, d] = app.today().split('-').map(Number); return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10); })();
+    const guess = agree ? day : arn || (day >= first ? day : '') || (yesterday >= first ? yesterday : app.today());
+    return { day: guess, sure: agree, why, from: agree ? `from the ${[c && 'Caryaati', b && 'bank'].filter(Boolean).join(' and ')} report` : '', first, conflict: Boolean(day) && !agree };
+  }
+
+  function settleLink(day = '', from = '') {
+    if (!linkWait) { renderLinkAsk(); return; }
+    const found = linkDay(linkWait.report);
+    if (!day && !found.sure) { renderLinkAsk(found); return; }
+    const { entry, report } = linkWait;
+    report.date = day || found.day;
+    report.dates = [report.date];
+    report.dayFrom = from || found.from;
+    linkWait = null;
+    renderLinkAsk();
+    try { addCollectionsReport(entry, report); } catch (error) { entry.status = 'error'; entry.error = error?.message || 'Could not read this file.'; }
+  }
+
+  function renderLinkAsk(found = null) {
+    linkAsk.hidden = !(linkWait && found);
+    if (linkAsk.hidden) { linkAsk.innerHTML = ''; return; }
+    const { report } = linkWait, n = report.refunds.length, originals = [...new Set(report.refunds.map(item => item.originalDate))].sort().map(dmyIso);
+    linkAsk.innerHTML = `<div class="ld-text"><strong>On which day ${n === 1 ? 'was this refund' : `were these ${n} refunds`} made?</strong>
+        <span>The payment-link report has only refunds, so it shows the original payment (${escapeHtml(originals.slice(0, 3).join(', '))}${originals.length > 3 ? '…' : ''}), not the day of the refund. ${found.conflict ? `<b>The files do not agree:</b> ${escapeHtml(found.why.join(' · '))}.`
+          : found.why.length ? `Suggested from the ${escapeHtml(found.why.join(' · '))}.` : `Nothing in the file says it: ${escapeHtml(dmyIso(found.day))} is only a guess, please check.`}${otherDays.caryaati || otherDays.bank ? '' : ' Or add the bank or Caryaati report of that day.'}</span></div>
+      <div class="ld-form"><label><span>Refund date</span><input type="date" data-ld-date value="${escapeHtml(found.day)}" min="${escapeHtml(found.first)}" max="${escapeHtml(app.today())}"></label><button type="button" class="sp-btn sp-btn-primary" data-ld-ok>Use this date</button></div>`;
+  }
+  linkAsk.addEventListener('click', event => {
+    if (!event.target.closest('[data-ld-ok]') || !linkWait) return;
+    const day = linkAsk.querySelector('[data-ld-date]').value, first = linkDay(linkWait.report).first;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) { app.showToast('Choose the day of the refund.', true); return; }
+    if (day < first) { app.showToast(`The refund cannot be before the original payment (${dmyIso(first)}).`, true); return; }
+    if (day > app.today()) { app.showToast('The day of the refund cannot be in the future.', true); return; }
+    settleLink(day, 'confirmed by you');
+    render();
+  });
 
   function addCollectionsReport(entry, report) {
     const refundCount = report.kind === 'bank' ? (report.refunds?.length || 0) : 0;
     // A bank report that only carries refunds can be used by someone who may post Expenses.
     if (!collectionsAllowed() && !(refundCount && rtaAllowed())) throw new Error('Your access does not include importing into Received.');
+    if (report.kind === 'link') linkWait = null;                       // a newer link report replaces the waiting one
+    else otherDays[report.kind] = { from: report.date, to: report.dateTo || report.date };
+    if (report.kind === 'link' && report.refundOnly && !report.date) {
+      linkWait = { entry, report };
+      entry.kind = 'link';
+      entry.detail = `${KIND_LABEL.link} · ${report.refunds.length} refund${report.refunds.length === 1 ? '' : 's'}, no payments · day of the refund needed`;
+      activeTab = 'collections';
+      return;                                                          // settleLink() goes on with it after all files are read
+    }
     if (report.kind === 'bank' && app.ingestBankReport) app.ingestBankReport(report);
     // v102: refunds in the payment-link report (RRN 0, negative bill amount) → stored like bank refunds; the deposit
     // refund of that card / payment moves to "Refunded" by itself
@@ -437,7 +504,7 @@ export function setupReceiptImport(app) {
     const count = report.kind === 'caryaati' ? `${report.vouchers.length} vouchers`
       : report.kind === 'bank' ? `${report.txns.length - refundCount} payments${refundCount ? ` + ${refundCount} refund${refundCount === 1 ? '' : 's'}` : ''}`
         : `${report.txns.length} payments${report.refunds?.length ? ` + ${report.refunds.length} refund${report.refunds.length === 1 ? '' : 's'}` : ''}`;
-    entry.detail = `${KIND_LABEL[report.kind]} · ${dmyIso(report.date)} · ${count}`;
+    entry.detail = `${KIND_LABEL[report.kind]} · ${dmyIso(report.date)} · ${count}${report.dayFrom ? ` · refund day ${report.dayFrom}` : ''}`;
     entry.title = report.problems?.join('\n') || '';
     if (report.problems?.length) entry.detail += ' · ⚠ check';
     activeTab = 'collections';
@@ -562,7 +629,11 @@ export function setupReceiptImport(app) {
     event.preventDefault();
     readFiles(event.dataTransfer.files);
   });
-  dialog.addEventListener('close', () => { files = []; receipts = []; collections.reset(); refunds.reset(); });
+  dialog.addEventListener('close', () => {
+    if (linkWait) app.showToast('The refunds of the payment-link report were not imported: the day of the refund was not confirmed.', true);
+    linkWait = null; otherDays = {}; renderLinkAsk();
+    files = []; receipts = []; collections.reset(); refunds.reset();
+  });
 
   return { open };
 }

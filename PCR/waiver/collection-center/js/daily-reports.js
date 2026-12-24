@@ -304,6 +304,19 @@ export function isLinkReportRows(rows) {
   return Boolean(findHeader(rows, ['Order Id', 'Txn Amount']) || findHeader(rows, ['Order Id', 'Card No']));
 }
 
+/* v120: the day in an ARN (acquirer reference number, 23 digits): digits 8–11 are the last digit of the year and the day of the
+   year the bank processed the line — 74093596355… = 2026, day 355 = 21/12/2026. '' when it is not a real ARN. */
+export function arnDate(arn, today = new Date()) {
+  const match = /^\d{7}(\d)(\d{3})\d{12}$/.exec(String(arn ?? '').trim());
+  if (!match) return '';
+  const day = Number(match[2]), limit = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) + 86400000;
+  if (day < 1 || day > 366) return '';
+  let year = Math.floor(today.getFullYear() / 10) * 10 + Number(match[1]);
+  if (Date.UTC(year, 0, day) > limit) year -= 10;
+  const date = new Date(Date.UTC(year, 0, day));
+  return date.getUTCFullYear() === year && limit - date.getTime() < 1100 * 86400000 ? date.toISOString().slice(0, 10) : '';
+}
+
 export function contractFromReference(text) {
   const value = String(text ?? '');
   const match = /(?:c\s*\.?\s*n\s*\.?\s*o?|contract|cont)\s*(?:no\.?|number)?\s*[#:.\-]?\s*(\d{3,8})/i.exec(value)
@@ -383,7 +396,13 @@ export function parseLinkReport(rows, fileName = '') {
     });
   });
   if (!txns.length && !refunds.length) throw new Error('The payment-link report has no payments.');
-  const dates = txns.length ? txns.map(txn => txn.date) : refunds.map(txn => txn.date);
+  // v120: only refunds, no payment — the report has NO day of its own (its dates are the original payments). The import takes
+  // the day from the other reports or the ARN, or asks (receipt-import.js); arnDay is what the ARNs say, '' when they differ.
+  if (!txns.length) {
+    const days = [...new Set(refunds.map(item => arnDate(item.arn)))];
+    return { kind: 'link', fileName, date: '', dates: [], refundOnly: true, arnDay: days.length === 1 && days[0] >= refunds.map(item => item.originalDate).sort().pop() ? days[0] : '', txns, refunds, problems };
+  }
+  const dates = txns.map(txn => txn.date);
   return { kind: 'link', fileName, date: mostCommon(dates), dates: [...new Set(dates)].sort(), txns, refunds, problems };
 }
 

@@ -104,6 +104,7 @@ export function createDepositRefunds(app) {
 
   // ---- data -------------------------------------------------------------------------------
   let autoDone = false;
+  let dates = [];   // v120: refunds whose day is the day of the original payment (cc_refund_date_checks)
   let moves = [];   // v119: the same deposit on an older and a newer contract (cc_refund_moves)
   async function load(force = false) {
     if (loading && !force) return loading;
@@ -117,6 +118,7 @@ export function createDepositRefunds(app) {
         }
         const data = await app.call('cc_refunds_list');
         can = data.can || can;
+        try { dates = can.edit ? await app.call('cc_refund_date_checks') || [] : []; } catch (e) { dates = []; }
         try { moves = can.edit ? await app.call('cc_refund_moves') || [] : []; } catch (e) { moves = []; }
         rows = (data.rows || []).map(enrich); lastImport = data.last_import || null; missing = false; loadError = '';
       } catch (e) {
@@ -269,6 +271,7 @@ export function createDepositRefunds(app) {
       ${kpis()}
       <div class="dpr-stages" role="tablist">${STAGES.map(([k, label, hint]) => k === 'owes' ? [k, `Deduction more than ${kLabel(bigLimit())}`, `Deductions over AED ${money(bigLimit())} — send the balance notice, reminders and a follow-up`] : [k, label, hint]).map(([k, label, hint]) => `<button type="button" role="tab" class="dpr-stage ${stage === k ? 'on' : ''}" data-stage="${k}" title="${esc(hint)}">${label}<i>${counts[k]}</i></button>`).join('')}</div>
       <p class="dpr-hint">${esc(stage === 'owes' ? `Deductions over AED ${money(bigLimit())} — these are not in “Due now”. Send the balance notice, then a reminder after ${settings().owe_remind_days} days and a final follow-up ${settings().owe_follow_days} days later (Email & settings).` : (STAGES.find(x => x[0] === stage) || [])[2] || '')}</p>
+      ${dates.length && can.edit ? `<div class="dpr-dup"><span><b>${dates.length} refund${dates.length === 1 ? ' has a date' : 's have dates'} to check.</b> The date of the original payment was taken as the refund date, or day and month are changed over. PRS suggests the right date.</span><button type="button" class="sp-btn sp-btn-primary" data-rf="dates">Review ${dates.length}</button></div>` : ''}
       ${moves.length && can.edit ? `<div class="dpr-dup"><span><b>${moves.length} refund${moves.length === 1 ? ' is' : 's are'} in the list twice.</b> The same customer has the same deposit on a newer contract. Join them so each deposit is refunded once.</span><button type="button" class="sp-btn sp-btn-primary" data-rf="moves">Review ${moves.length}</button></div>` : ''}
       <div id="rfTable"></div>`;
     buildTable();
@@ -462,6 +465,44 @@ export function createDepositRefunds(app) {
       app.showToast(e.missing ? 'Run migrations/SQL_014.sql in Supabase first.' : `Import failed: ${e.message}`, true);
     }
   }
+  // v120: the day a refund was made — suggested, confirmed or changed here. The refund, the card refund in Reports and the entry in
+  // Expenses get the same date (cc_refund_date_set). Answers the number saved.
+  function askDates(list) {
+    return new Promise(resolve => {
+      panelMode = 'dates'; currentId = null; let done = false; const one = list.length === 1;
+      panelTitle.textContent = one ? 'Date of the refund' : 'Refund dates to check';
+      panelSub.textContent = one ? `${titleCase(list[0].name || '')}${list[0].contract ? ` · CN ${list[0].contract}` : ''}` : `${list.length} refunds — the suggested date can be changed`;
+      panelBody.innerHTML = `<p class="dpr-help">Ticked refunds get the date shown here, also in Reports and in Expenses. ${list.some(x => x.told) ? 'Customers who were already told are marked: send them the corrected message if you wish.' : ''}</p>
+        <div class="dpr-rvlist">${list.map((x, i) => `<div class="dpr-dt" data-dt="${i}"><label class="dpr-dth"><input type="checkbox" data-dton checked><b>${esc(titleCase(x.name || 'Customer not known'))}</b><span>${x.contract ? `CN ${esc(x.contract)} · ` : ''}AED ${money(x.amount)} · ****${esc(x.card || '')}${x.auth ? ` · auth ${esc(x.auth)}` : ''}</span>${x.told ? '<span class="dpr-chip amber">customer already told</span>' : ''}</label>
+          <div class="dpr-dtg"><div><small>Refund date now</small><b class="${x.suggest !== x.now ? 'dpr-neg' : ''}">${dmy(x.now)}</b>${x.original && x.now === x.original ? '<small>= the original payment</small>' : ''}</div><i aria-hidden="true">→</i>
+            <label class="sp-field"><span>Refund date</span><input type="date" data-dtd value="${esc(x.suggest || x.now)}" min="${esc(x.original || '')}" max="${today()}"></label></div>
+          ${x.why ? `<small class="dpr-dtw">Suggested ${esc(x.why)}.</small>` : ''}
+          ${x.orig_suggest ? `<label class="dpr-dtw"><input type="checkbox" data-dto checked> Also correct the original payment date: <b>${dmy(x.orig_now)}</b> → <b>${dmy(x.orig_suggest)}</b> (day and month were changed over; the report says ${dmy(x.orig_suggest)})</label>` : ''}</div>`).join('')}</div>`;
+      panelFoot.innerHTML = '<button type="button" class="sp-btn" data-dtx="stop">Later</button><span class="dpr-spacer"></span><button type="button" class="sp-btn sp-btn-primary" data-dtx="ok"></button>';
+      const items = () => [...panelBody.querySelectorAll('[data-dt]')], ok = panelFoot.querySelector('[data-dtx="ok"]');
+      const paint = () => { const n = items().filter(el => { const on = el.querySelector('[data-dton]').checked; el.classList.toggle('on', on); return on; }).length; ok.textContent = one ? 'Save the date' : `Save ${n}`; ok.disabled = !n; };
+      const end = v => { if (done) return; done = true; panel.removeEventListener('close', onClose); panelFoot.removeEventListener('click', onFoot); panelBody.onchange = null; if (panel.open) panel.close(); setTimeout(() => resolve(v), 40); };
+      let saved = 0; const onClose = () => end(saved);
+      const onFoot = async e => {
+        const b = e.target.closest('[data-dtx]'); if (!b) return; e.stopPropagation();
+        if (b.dataset.dtx === 'stop') return end(saved);
+        ok.disabled = true; ok.textContent = 'Saving…'; const bad = [], notes = [];
+        for (const el of items().filter(y => y.querySelector('[data-dton]').checked)) {
+          const x = list[+el.dataset.dt], day = el.querySelector('[data-dtd]').value, o = el.querySelector('[data-dto]');
+          try {
+            const r = await app.call('cc_refund_date_set', { p_refund: x.refund_id || null, p_line: x.line_id || null, p_date: day || null, p_original: o && o.checked ? x.orig_suggest : null });
+            saved += 1; if (r.note) notes.push(r.note); el.remove();
+          } catch (err) { bad.push(`${x.contract ? 'CN ' + x.contract + ': ' : ''}${err.message}`); }
+        }
+        app.onRefundDates?.();
+        if (bad.length) { app.showToast(bad.join(' · '), true); paint(); return; }
+        app.showToast(`${saved} refund date${saved === 1 ? '' : 's'} saved.${notes.length ? ' ' + [...new Set(notes)].join(' ') : ''}`, !!notes.length); end(saved);
+      };
+      panelBody.onclick = null; panelBody.onchange = paint; panelFoot.addEventListener('click', onFoot); paint();
+      if (!panel.open) panel.showModal();
+      panel.addEventListener('close', onClose);
+    });
+  }
   // the list of deposits that moved to a newer contract; answers the number moved, 0 = none, null = stopped
   function askMoves(list, why, fileName) {
     return new Promise(resolve => {
@@ -649,8 +690,9 @@ export function createDepositRefunds(app) {
         <div class="dpr-money neg"><span>Deductions</span><strong id="rfDedTotal">${neg(r.deductions_total)}</strong><small>${draft.deductions.length} item${draft.deductions.length === 1 ? '' : 's'}</small></div>
         <div class="dpr-money pos"><span>Refund</span><strong id="rfRefundTotal">${money(r.refund_amount)}</strong><small>${r.pay_channel === 'link' ? 'via payment link' : r.pay_channel === 'cash' ? 'in cash' : r.pay_channel === 'bank' ? 'by bank transfer' : 'to the card'}</small></div>
       </div>
-      <div class="dpr-stagebar"><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage]}</span><span>${esc(stageNote)}</span>
+      <div class="dpr-stagebar"><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage]}</span><span>${esc(stageNote)}${r.refunded_at && can.edit ? ' <button type="button" class="sp-btn-link" data-rf="chgdate" title="Correct the day of the refund">Change date</button>' : ''}</span>
         <label class="dpr-typesel" title="Type of refund"><span>Type</span><select id="rfType" ${editable ? '' : 'disabled'}>${Object.entries(RTYPE).map(([k, l]) => `<option value="${k}" ${(r.refund_type || 'deposit') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+      ${r.refunded_at && dates.some(x => Number(x.refund_id) === Number(r.id)) ? `<div class="dpr-warn">Check the date before you tell the customer: ${(x => x.suggest !== x.now ? `<b>${dmy(x.now)}</b> is the original payment, the refund was probably made on <b>${dmy(x.suggest)}</b> (${esc(x.why || '')}).` : `the original payment date <b>${dmy(x.orig_now)}</b> should be <b>${dmy(x.orig_suggest)}</b>.`)(dates.find(x => Number(x.refund_id) === Number(r.id)))}${can.edit ? ' <button type="button" class="sp-btn" data-rf="chgdate">Check the date</button>' : ''}</div>` : ''}
 
       <section class="dpr-sec"><h4>1 · Deposit payment <small>what the bank form needs</small></h4>
         ${info.error ? `<div class="dpr-warn">The payment search is not available: ${esc(info.error)}${/cc_refund_payments|Could not find/i.test(info.error) ? ' — run migrations/SQL_018.sql in Supabase.' : ''}</div>` : ''}
@@ -885,6 +927,10 @@ export function createDepositRefunds(app) {
           app.showToast('Matched with the bank refund.'); renderRefund(saved); loadHistory(r.id); render();
         } catch (e) { app.showToast(e.message, true); }
         return;
+      }
+      if (event.target.closest('[data-rf="chgdate"]')) {   // v120: the day of the refund, with the suggestion when there is one
+        const f = dates.find(x => Number(x.refund_id) === Number(r.id)) || { refund_id: r.id, line_id: r.refund_line_id, contract: r.prs_no || r.contract_no, name: r.customer_name, amount: r.refund_amount_bank ?? r.refund_amount, card: last4Of(r.refund_card || r.card_no || ''), auth: r.refund_auth, now: String(r.refunded_at).slice(0, 10), suggest: String(r.refunded_at).slice(0, 10), told: !!(r.emailed_at || r.whatsapp_at) };
+        panel.close(); setTimeout(async () => { const n = await askDates([f]); if (n) await load('autofill'); open(r.id); }, 60); return;
       }
       if (event.target.closest('[data-rf="manualref"]')) { markRefundedManual(r); return; }
     };
@@ -1780,6 +1826,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     if (a === 'bankfile') openBankFile();
     if (a === 'linkfile') openBankFile(null, 'link');
     if (a === 'match') matchBank();
+    if (a === 'dates') askDates(dates).then(async n => { if (n) await load('autofill'); });
     if (a === 'moves') askMoves(moves, 'dup').then(async n => { if (n) { await load('autofill'); reconcile(true); } });
     if (a === 'helper') openHelper();
     if (a === 'inbox') openInbox();

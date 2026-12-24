@@ -1,8 +1,8 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=119';
+import { createDepositRefunds } from './deposit-refunds.js?v=120';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=119';
-import { createRefundMessenger } from './refunds.js?v=41';
+import { setupReceiptImport } from './receipt-import.js?v=120';
+import { createRefundMessenger } from './refunds.js?v=42';
 import { createReports } from './reports.js?v=38';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
 import { createAccountPanel } from './account-panel.js?v=21';
@@ -4626,6 +4626,7 @@ setupReceiptImport({
   addExpenseEntries,
   fixExpenseAmount,
   workDate,
+  today: () => localDateString(),
   editCutoffDate,
   isDateEditable,
   formatDmy,
@@ -4724,6 +4725,8 @@ const depositRefunds = createDepositRefunds({
   ensureReceivedLoaded: async () => { if (canView('received')) await ensureReceivedLoaded(); },
   ensureExpensesLoaded: async () => { if (canView('expenses')) await ensureExpensesLoaded(); },
   userName: () => currentUser?.name || currentUser?.label || '',
+  // v120: a refund got another date — its entry in Expenses moved with it
+  onRefundDates: async () => { try { reports?.invalidate(); if (!expensesLoaded) return; if (pendingChangeCount() > 0) await syncAll(); await loadExpenses(); } catch (_) { /* shown on the next refresh */ } },
   prsOn: () => prsIntegration.enabled(),
   canSettings: () => canSettings(),
   getRefundSettings: () => ({ ...refundSettings }),

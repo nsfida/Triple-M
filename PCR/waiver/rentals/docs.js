@@ -72,6 +72,21 @@ function freeLines(inv) {
   return [{ label: `Free days (complimentary) · ${days} day${days === 1 ? '' : 's'}`, qty: days, rate: 0, amount: 0, vat: true, free: true,
     detail: `${m ? `${m[1]} to ${m[2]} · ` : ''}value AED ${money(value)} · 100% discount, no charge` }];
 }
+// v120: the rent invoice of a reservation / rental with free days also lists them (days and period as on the agreement, AED 0).
+// Only shown: the saved invoice, its lines and totals stay as they are; read from the rental at the moment of printing.
+function freeInfo(inv, a) {
+  const n = Number(a && a.free_days || 0);
+  if (!(n > 0) || !a.close_at || inv.kind !== 'rental' || inv.status === 'void' || Number(inv.total) < 0 || (inv.head && inv.head !== 'rent')) return null;
+  const fr = (a.renewals || []).filter(r => r.status === 'active').sort((x, y) => String(x.from_at).localeCompare(String(y.from_at)))[0];
+  const to = String(fr ? fr.from_at : a.close_at).slice(0, 16).replace(' ', 'T');
+  return { days: n, from: minusDays(to, n), to };
+}
+function invLines(inv, a) {
+  const ls = freeLines(inv), f = freeInfo(inv, a);
+  if (!f || ls.some(l => l.free)) return ls;
+  let at = 0; ls.forEach((l, i) => { if (/^(rent|discount)/i.test(l.label || '')) at = i + 1; });
+  return [...ls.slice(0, at), { label: `Free days (${f.days})`, detail: `${dt(f.from)} - ${dt(f.to)} · complimentary, no charge`, qty: f.days, rate: 0, amount: 0, vat: true, free: true }, ...ls.slice(at)];
+}
 // insurance excess (AED, + VAT): the vehicle's own amount, else the standard one (Rentals → Settings), else 1,500
 // v80: CDW (full insurance) on the rental → no insurance excess for the customer
 const CDW_RE = /(^|[^a-z])s?cdw([^a-z]|$)|full\s*insurance|collision\s*damage/i;
@@ -225,7 +240,7 @@ function agreementLayout(J, a, o, S, TS = 1) {
     ['Other Charges', 'رسوم الخدمات الإضافية', '', ex.filter(e => !known.test(e.label || '')).reduce((s, e) => s + Number(e.amount), 0)], ['CDW', 'ضرر المواجهة', '', pick(/cdw|collision/i)],
     ['Deposit Waiver', 'التنازل عن الودائع', '', pick(/waiver/i)]];
   if (pick(/discount/i)) rows.push(['Discount', 'الخصم', '', pick(/discount/i)]);
-  if (fd) rows.splice(1, 0, [`Free Days (${fd})`, 'أيام مجانية', `${dt(payEnd)} - ${dt(a.close_at)}`, 0]);
+  if (fd) rows.splice(1, 0, [`Free Days (${fd})`, 'أيام مجانية', [`${dt(payEnd)} -`, dt(a.close_at)], 0]);
   const taxable = rows.reduce((s, r) => s + r[3], 0), total = taxable + (p ? vat5(rentAmt) : vat5(rentAmt) + ex.reduce((s, e) => s + (e.vat === false ? 0 : vat5(e.amount)), 0));
   let yc = bar('Rental Charges Information', 'معلومات الرسوم', cx0, y, chw);
   const rh = fs(11.2);
@@ -244,10 +259,19 @@ function agreementLayout(J, a, o, S, TS = 1) {
     if (r[4] === 'note') {   // v108: one line of small text across the row (what the old balance is made of)
       const nl = wrap(String(r[0] || ''), chw - 6, fs(5.4)).slice(0, 3), nh = Math.max(rh * 0.8, nl.length * fs(6.4) + fs(3));
       rect(cx0, yc, chw, nh, [253, 246, 235]); nl.forEach((t, i) => T(t, cx0 + 3, yc + fs(6) + i * fs(6.4), { size: fs(5.4), color: LABEL })); yc += nh; return; }
-    const last = r[4] === 'tot'; rect(cx0, yc, chw, rh, last ? [236, 241, 248] : null);
-    T(r[0], cx0 + 3, yc + rh - fs(3.4), { size: fs(6.3), bold: last }); AR(r[1], cx0 + chw * 0.62, yc + rh - fs(3.3), { size: fs(5.4), color: LABEL });
-    if (r[2]) T(r[2], cx0 + chw * 0.64, yc + rh - fs(3.4), { size: fs(5.4), color: LABEL });
-    T(typeof r[3] === 'number' ? money(r[3]) : r[3], cx0 + chw - 3, yc + rh - fs(3.4), { size: fs(6.6), align: 'right', bold: last }); yc += rh; });
+    const last = r[4] === 'tot', amt = typeof r[3] === 'number' ? money(r[3]) : r[3];
+    // v120: the small text (rate, free-day dates) stays between the Arabic label and the amount: a period goes on two lines, and it gets smaller if needed
+    let sub = r[2] ? [].concat(r[2]) : [], sz = fs(5.4);
+    if (sub.length) {
+      doc.setFont('helvetica', last ? 'bold' : 'normal'); doc.setFontSize(fs(6.6)); const room = chw * 0.36 - 3 - doc.getTextWidth(asc(amt)) - fs(4);
+      const wide = () => { doc.setFont('helvetica', 'normal'); doc.setFontSize(sz); return Math.max(...sub.map(t => doc.getTextWidth(asc(t)))); };
+      while (sz > fs(3.8) && wide() > room) sz -= 0.1;
+    }
+    const h = sub.length > 1 ? rh + (sub.length - 1) * fs(5.6) : rh, mid = yc + (h - rh) / 2 + rh;
+    rect(cx0, yc, chw, h, last ? [236, 241, 248] : null);
+    T(r[0], cx0 + 3, mid - fs(3.4), { size: fs(6.3), bold: last }); AR(r[1], cx0 + chw * 0.62, mid - fs(3.3), { size: fs(5.4), color: LABEL });
+    sub.forEach((t, i) => T(t, cx0 + chw * 0.64, (sub.length > 1 ? yc + rh - fs(3.8) + i * fs(5.8) : mid - fs(3.4)), { size: sz, color: LABEL }));
+    T(amt, cx0 + chw - 3, mid - fs(3.4), { size: fs(6.6), align: 'right', bold: last }); yc += h; });
   y = Math.max(yv, yc) + fs(5);
   // vehicle replacement history (only when the vehicle was exchanged)
   const exch = o.exchanges || a.exchanges || [];
@@ -389,9 +413,10 @@ function invoicePdf(J, inv, a, o = {}) {
     });
     y += bh + f(8);
     // the rental this invoice is for: vehicle, period, kind
+    const free = freeInfo(inv, a);
     const rent = [[v.plate, v.make, v.model, v.model_year].filter(Boolean).join(' '),
       inv.period_from ? (inv.period_to < inv.period_from ? `Returned ${dt(inv.period_to)} · paid until ${dt(inv.period_from)}` : `${dt(inv.period_from)} – ${dt(inv.period_to)}`) : '',
-      inv.period_from && !(inv.period_to < inv.period_from) ? `${daysOf(inv.period_from, inv.period_to)} day(s)` : '', kindTxt, inv.head && inv.head !== 'rent' ? (HEAD_NAME[inv.head] || inv.head) : ''].filter(Boolean).join(' · ');
+      inv.period_from && !(inv.period_to < inv.period_from) ? `${daysOf(inv.period_from, inv.period_to)} day(s)${free ? ` + ${free.days} free` : ''}` : '', kindTxt, inv.head && inv.head !== 'rent' ? (HEAD_NAME[inv.head] || inv.head) : ''].filter(Boolean).join(' · ');
     if (rent) { T('RENTAL', L, y + f(2), { bold: true, size: f(6.4), color: SOFT }); T(rent, L + f(40), y + f(2), { size: f(7.4), max: R - L - f(40) }); y += f(10); }
     y += f(5);
     const cQ = 380, cR = 440, cV = 490;
@@ -401,7 +426,7 @@ function invoicePdf(J, inv, a, o = {}) {
     // full-page mode only (a very long invoice): continue on a new page, footer on every page
     const brk = (need, head) => { if (H !== HALF.FULL || y + need <= H - 30) return; halfFoot(doc, K, H, `${inv.invoice_no} · continued on the next page`); doc.addPage(); y = 36; if (head) thead(); };
     thead();
-    freeLines(inv).forEach((l, i) => {
+    invLines(inv, a).forEach((l, i) => {
       const det = K.wrap(l.detail || '', cQ - L - 40, f(6)), h = f(12) + det.length * f(7.2);
       brk(h, true);
       if (i % 2) { doc.setFillColor(246, 247, 250); doc.rect(L, y, R - L, h, 'F'); }

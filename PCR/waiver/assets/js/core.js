@@ -17,7 +17,7 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
-const ASSET_V = '119';   // set by the build (cache-busting)
+const ASSET_V = '120';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES

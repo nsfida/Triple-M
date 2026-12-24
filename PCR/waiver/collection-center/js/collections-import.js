@@ -8,7 +8,7 @@
  * and can be downloaded as Excel.
  */
 
-import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-18';
+import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-19';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -412,8 +412,8 @@ export function createCollectionsImport(app, { section, footer }) {
       ${REPORT_SLOTS.map(slot => {
         const report = reports[slot.kind];
         return `<div class="cl-slot ${report ? 'on' : 'off'}"><span class="im-badge ${slot.css}">${slot.badge}</span>
-          <div><strong>${slot.label}</strong><small>${report ? `${escapeHtml(report.fileName)} · ${escapeHtml(dateOf(report))}` : `Missing (${slot.file}): ${slot.role}`}</small></div>
-          <span class="cl-slot-state">${report ? '✓' : slot.kind === 'bank' ? 'Optional — only if there were card-machine sales' : slot.kind === 'link' ? 'Optional — only if there were link payments' : 'Needed'}</span></div>`;
+          <div><strong>${slot.label}</strong><small>${report ? `${escapeHtml(report.fileName)} · ${escapeHtml(dateOf(report))}` : slot.kind === 'link' && app.linkWaiting?.() ? `${escapeHtml(app.linkWaiting())} · set the refund date above` : `Missing (${slot.file}): ${slot.role}`}</small></div>
+          <span class="cl-slot-state">${report ? '✓' : slot.kind === 'bank' ? 'Optional — only if there were card-machine sales' : slot.kind === 'link' && app.linkWaiting?.() ? 'Refund date needed' : slot.kind === 'link' ? 'Optional — only if there were link payments' : 'Needed'}</span></div>`;
       }).join('')}
     </div>`;
   }
