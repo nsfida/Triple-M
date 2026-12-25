@@ -171,3 +171,15 @@ test("no general style of the app can colour the assistant (rows, fields, button
   const lum = h => { const f = i => { const x = parseInt(h.slice(i, i + 2), 16) / 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }; return .2126 * f(1) + .7152 * f(3) + .0722 * f(5); };
   for (const m of css.matchAll(/\.is-primary\{background:linear-gradient\((#[0-9a-f]{6}),/g)) assert.ok(1.05 / (lum(m[1]) + .05) >= 4.5, `white text on ${m[1]} is hard to read`);
 });
+test("speech requests keep the documented form, refusals keep their reason", () => {
+  const v = read("Assets/app/jarvis/40-jarvis-voice.js"); assert.match(v, /testHearing/); assert.match(v, /playing\.size \? 900 : 160/); assert.match(v, /localService/);      // few requests; the device voice takes over without sending text away
+  assert.match(read("Assets/app/jarvis/50-jarvis-ui.js"), /data-act="voice-browser"/);      // another recognition only after a click
+  if (!cloud) return; const s = read(dir + "voice.ts"), i = read(dir + "index.ts");
+  assert.doesNotMatch(s, /language_hints|not available at the moment/); assert.match(s, /language_codes: \[CODE\[known\]\]/); assert.match(s, /input: \[sound\]/); assert.match(s, /type: "audio", data: b64\(audio\), mime_type/); assert.match(s, /gemini-transcribe-1/);
+  assert.match(s, /tried\(w\.model, none\(\), false\)/); assert.match(i, /spoken\(u, p, mode, "speech_in"\)/); assert.match(i, /spoken\(u, p, mode, "speech_out"\)/); assert.doesNotMatch(read(dir + "agent.ts"), /"Indexing failed"/);
+});
+test("listening follows the person, not the room", () => {
+  const v = read("Assets/app/jarvis/40-jarvis-voice.js"); assert.match(v, /autoGainControl: false/); assert.doesNotMatch(v, /autoGainControl: true/); assert.match(v, /near \* part/); assert.match(v, /loud < near \* 0\.42/); assert.match(v, /det\.peak \* 0\.35/);
+  assert.match(v, /V\.once = !V\.wake && keep\.get\(TALK\) !== "on"/); assert.match(v, /session\+\+; release\(\); V\.mode = "off"; V\.reply = true/); assert.match(v, /det\.idle >= \(V\.once \? 300 : 3000\)/);      // one question per press; no endless listening
+  const u = read("Assets/app/jarvis/50-jarvis-ui.js"); for (const a of ["voice-send", "voice-keep"]) assert.ok(u.includes(`data-act="${a}"`) && u.includes(`case "${a}"`), a);
+});

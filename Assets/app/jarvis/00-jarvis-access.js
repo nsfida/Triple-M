@@ -8,7 +8,7 @@
  */
 (function (global) {
   "use strict";
-  const V = "20261225-c2";
+  const V = "20261225-c3";
   const FILES = ["10-jarvis-brain.js", "20-jarvis-actions.js", "30-jarvis-core.js", "35-jarvis-cloud.js", "40-jarvis-voice.js", "45-jarvis-orb.js", "50-jarvis-ui.js", "55-jarvis-pages.js"].map(f => `Assets/app/jarvis/${f}`);
   const ADMIN = "Assets/app/jarvis/60-jarvis-admin.js", CSS = "Assets/jarvis/jarvis.css", ICON = "Assets/logo/icons/home/jarvis.svg";
   const st = () => (typeof state !== "undefined" ? state : null);

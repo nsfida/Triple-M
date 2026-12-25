@@ -31,6 +31,8 @@
     return r;
   }
   const call = async (action, data = {}, opt) => { try { return await (await post({ action, ...data }, opt)).json(); } catch (e) { if (e.code === "region" && move(e.region)) return await (await post({ action, ...data }, opt)).json(); throw e; } };
+  /** Sound to text and text to sound. If the provider refuses the place of the server, once more from the other place. */
+  const voice = async (body, opt) => { try { return await post(body, opt); } catch (e) { if (e.code === "region" && move(e.region)) return post(body, opt); throw e; } };
   async function follow(body, signal, on) {
     const r = await post({ ...body, tz: tz(), store: C.store(), lang: document.documentElement.lang || "en" }, { signal }), reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", end = null;
     for (;;) { const { done, value } = await reader.read(); if (value) buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf("\n\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 2); if (l.startsWith("data: ")) { const ev = JSON.parse(l.slice(6)); if (ev.e === "error" && ev.code === "region" && move(ev.region)) { reader.cancel().catch(() => {}); return follow(body, signal, on); } if (["done", "waiting", "continue", "error"].includes(ev.e)) end = ev; on(ev); } } if (done) break; }
@@ -147,5 +149,5 @@
     throw new Error("Pictures, PDF, Word, Excel, CSV and text files can be read.");
   }
 
-  global.TriplemJarvisCloud = { run, decide, stop, call, post, readFile, NAME, FULL };
+  global.TriplemJarvisCloud = { run, decide, stop, call, post, voice, readFile, NAME, FULL };
 })(window);
