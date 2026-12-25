@@ -1040,7 +1040,7 @@
   window.openTriplemAiSettingsModal = openTriplemAiSettingsModal;
   window.openTriplemAiRecord = openTriplemAiRecord;
   window.openTriplemAiDraft = openAiDraft;
-  window.finalizeTriplemAiDraftNative = finalizeAiDraftNative; // JARVIS saves confirmed records with the same rules
+  window.finalizeTriplemAiDraftNative = finalizeAiDraftNative; // Triplem's Jarvis saves confirmed records with the same rules
   window.aiOriginBadgeHtml = aiOriginBadgeHtml;
   window.isTriplemAiOrigin = isAiOriginRecord;
   window.isTriplemAiCreatedNote = value => /\[AI_CREATED\]/i.test(String(value || ""));

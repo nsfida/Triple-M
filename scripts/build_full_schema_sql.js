@@ -273,6 +273,7 @@ const CANONICAL_MIGRATION_FILES = [
   "255_jarvis_assistant.sql",
   "256_jarvis_knowledge.sql",
   "257_admin_background_push_and_hardening.sql",
+  "258_triplems_jarvis_cloud.sql",
 ];
 
 /** Prefix key used for uniqueness: "001", "001a", "038", … */

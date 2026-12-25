@@ -1,4 +1,4 @@
-/* Triplem VIP · JARVIS microphone: turns the device's sound into 16 kHz, 16-bit mono pieces of 40 ms. */
+/* Triplem VIP · Triplem's Jarvis microphone: turns the device's sound into 16 kHz, 16-bit mono pieces of 40 ms. */
 class JarvisMic extends AudioWorkletProcessor {
   constructor() { super(); this.step = sampleRate / 16000; this.pos = 0; this.prev = 0; this.sum = 0; this.n = 0; this.out = new Int16Array(640); this.len = 0; this.energy = 0; }
   push(v) {

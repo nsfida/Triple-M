@@ -1,4 +1,4 @@
-/* Triplem VIP · JARVIS actions (2026-12-23)
+/* Triplem VIP · Triplem's Jarvis, actions in the app (2026-12-25)
  *
  * The part that works inside the app. It never decides what is allowed: the server prepared,
  * authorised and logged the task first (app_jarvis_action_prepare / _confirm) and checks in the
@@ -23,7 +23,7 @@
     await ensureSectionDataLoaded(section, { force: true });
     if (!state.loadedLedgerScopes.has(ledgerScopeForSection(section))) throw new Error(`The ${{ given: "loans", taken: "loans" }[section] || section} could not be loaded. Please try again.`);
   }
-  // The currency chosen at the top of the page only filters the screen. JARVIS answers about all records.
+  // The currency chosen at the top of the page only filters the screen. Triplem's Jarvis answers about all records.
   const entries = () => state.entries.filter(e => !hasDeletedTag(e.notes) && !isEntryInRecycleBin(e.id));
   function plans() {
     const list = entries().filter(e => hasInstallmentTag(e.notes) && !hasGoodsTag(e.notes) && !hasExpenseAccountTag(e.notes));
@@ -84,9 +84,9 @@
 
   // ---- changes -----------------------------------------------------------------------------------
   function ready() {
-    if (navigator.onLine === false) throw new Error("You are offline. JARVIS saves changes only while connected, and never later on its own.");
+    if (navigator.onLine === false) throw new Error("You are offline. Triplem's Jarvis saves changes only while connected, and never later on its own.");
     if (typeof isGuestMode === "function" && isGuestMode()) throw new Error("Changes are not possible in guest mode.");
-    if (typeof isBackupMode === "function" && isBackupMode()) throw new Error("A backup file is open. Close it before JARVIS changes records.");
+    if (typeof isBackupMode === "function" && isBackupMode()) throw new Error("A backup file is open. Close it before Triplem's Jarvis changes records.");
     if (S()?.offlineSync?.offlineSession) throw new Error("This is an offline session. Sign in online first.");
   }
   async function wallets() {
@@ -159,7 +159,7 @@
 
   /**
    * When the connection breaks during a save, the app normally keeps the record on the device and sends it
-   * later. A change that JARVIS makes must not arrive later on its own, so it is refused here, taken off
+   * later. A change that Triplem's Jarvis makes must not arrive later on its own, so it is refused here, taken off
    * the screen again and reported as not saved.
    */
   async function perform(tool, id, a) {
@@ -172,7 +172,7 @@
       if (refused.length) {
         forget(refused);
         if (tool === "transfer_money") {
-          let clean = false; try { await supabaseRpc("app_soft_delete_my_expense_transactions", { p_ids: [id] }); clean = true; } catch (x) { clean = /not found/i.test(String(x?.message)); console.warn("JARVIS undo", x); }
+          let clean = false; try { await supabaseRpc("app_soft_delete_my_expense_transactions", { p_ids: [id] }); clean = true; } catch (x) { clean = /not found/i.test(String(x?.message)); console.warn("Triplem's Jarvis undo", x); }
           await refresh("expenses"); throw new Error(clean ? "The connection broke, so the transfer was not made. No wallet was changed." : "The connection broke during the transfer. Please check both wallets in Expenses.");
         }
         await refresh("expenses");
@@ -193,7 +193,7 @@
       case "installment_payment": return installmentPayment(id, a);
       case "add_asset": { const r = await native(id, "asset", "assets", a); return r; }
       case "add_note": return native(id, "note", "notes", a);
-      default: throw new Error("JARVIS cannot do this in the app.");
+      default: throw new Error("Triplem's Jarvis cannot do this in the app.");
     }
   }
 
@@ -207,7 +207,7 @@
         if (typeof invalidateDashboardSummary === "function") invalidateDashboardSummary({ refreshIfVisible: true });
         if (typeof renderAll === "function") renderAll();
       } else if (module === "notes" && typeof loadNotesFromDatabase === "function") await loadNotesFromDatabase({ force: true });
-    } catch (e) { console.warn("JARVIS: the screen could not be refreshed", e); }
+    } catch (e) { console.warn("Triplem's Jarvis: the screen could not be refreshed", e); }
   }
   function forget(ids) { const s = new Set(ids); state.entries = state.entries.filter(e => !s.has(e.id)); }
 
@@ -224,7 +224,7 @@
   }
 
   // ---- files --------------------------------------------------------------------------------------------
-  const safeName = s => String(s || "JARVIS report").replace(/[^\p{L}\p{N} _.-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "JARVIS report";
+  const safeName = s => String(s || "Report").replace(/[^\p{L}\p{N} _.-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Report";
   function download(blob, name) { const a = document.createElement("a"), u = URL.createObjectURL(blob); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
   function csv(table) {
     // a leading = + - @ would run as a formula in a spreadsheet, except for plain numbers
@@ -239,9 +239,63 @@
     const doc = new global.jspdf.jsPDF({ orientation: table.columns.length > 6 ? "landscape" : "portrait" });
     try { if (typeof loadCustomFontsForPdf === "function") await loadCustomFontsForPdf(doc); } catch (_) {}
     const font = doc.getFont().fontName;
-    doc.setFontSize(14); doc.text(String(title || "Report").slice(0, 90), 14, 16); doc.setFontSize(9); doc.text(`Triplem VIP, prepared by JARVIS on ${new Date().toLocaleString("en-GB")}`, 14, 22);
+    doc.setFontSize(14); doc.text(String(title || "Report").slice(0, 90), 14, 16); doc.setFontSize(9); doc.text(`Triplem VIP, prepared by Triplem's Jarvis on ${new Date().toLocaleString("en-GB")}`, 14, 22);
     doc.autoTable({ startY: 27, head: [table.columns], body: table.rows.map(r => r.map(v => typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: v % 1 ? 2 : 0 }) : String(v ?? ""))), styles: { fontSize: 8, cellPadding: 1.8, font }, headStyles: { fillColor: [40, 48, 62] }, columnStyles: Object.fromEntries(table.columns.map((_, i) => [i, { halign: table.rows.every(r => typeof r[i] === "number" || r[i] === "" || r[i] == null) ? "right" : "left" }])) });
     doc.save(`${name}.pdf`); return `${name}.pdf`;
+  }
+
+  // ---- reports of the agent: text with tables as PDF, Excel or CSV ------------------------------------------------------
+  const plain = md => String(md || "").replace(/^#{1,6}\s*/gm, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|\W)[*_]([^*_\n]+)[*_](?=\W|$)/g, "$1$2").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^\s*[-*]\s+/gm, "• ");
+  const numeric = v => typeof v === "number" ? v : typeof v === "string" && /^-?\d{1,15}(\.\d+)?$/.test(v) && !/^0\d/.test(v) ? Number(v) : null;
+  async function exportReport(format, rep) {
+    const name = `${safeName(rep.title)} ${today()}`, tables = (rep.tables || []).filter(t => t.columns?.length);
+    if (format === "csv") { if (!tables.length) throw new Error("This report has no table."); download(new Blob([tables.map(t => (t.title ? `${t.title}\r\n` : "") + csv(t).replace(/^\ufeff/, "")).join("\r\n\r\n").replace(/^/, "\ufeff")], { type: "text/csv;charset=utf-8" }), `${name}.csv`); return `${name}.csv`; }
+    if (format === "xlsx") { const sheets = tables.map(t => ({ name: t.title, columns: t.columns, rows: t.rows })); if (rep.text) sheets.unshift({ name: "Report", columns: [rep.title], rows: plain(rep.text).split("\n").map(l => [l]) }); download(await workbook(sheets), `${name}.xlsx`); return `${name}.xlsx`; }
+    if (!global.jspdf?.jsPDF) throw new Error("The PDF module is not loaded. Check the connection or choose Excel.");
+    const doc = new global.jspdf.jsPDF({ orientation: tables.some(t => t.columns.length > 6) ? "landscape" : "portrait" }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(); try { if (typeof loadCustomFontsForPdf === "function") await loadCustomFontsForPdf(doc); } catch (_) {}
+    const font = doc.getFont().fontName; let y = 18; doc.setFontSize(16); for (const l of doc.splitTextToSize(rep.title, W - 28)) { doc.text(l, 14, y); y += 7; } doc.setFontSize(9); doc.setTextColor(110); doc.text(`Triplem VIP, prepared by Triplem's Jarvis on ${new Date().toLocaleString("en-GB")}`, 14, y); doc.setTextColor(20); y += 8; doc.setFontSize(10.5);
+    for (const l of doc.splitTextToSize(plain(rep.text), W - 28)) { if (y > H - 14) { doc.addPage(); y = 16; } doc.text(l, 14, y); y += 5.2; }
+    for (const t of tables) { y += 5; if (y > H - 34) { doc.addPage(); y = 16; } if (t.title) { doc.setFontSize(12); doc.text(String(t.title).slice(0, 100), 14, y); y += 3; } doc.autoTable({ startY: y, head: [t.columns], body: t.rows.map(r => r.map(v => { const n = numeric(v); return n == null ? String(v ?? "") : n.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: n % 1 ? 2 : 0 }); })), styles: { fontSize: 8, cellPadding: 1.8, font }, headStyles: { fillColor: [10, 60, 110] }, columnStyles: Object.fromEntries(t.columns.map((_, i) => [i, { halign: t.rows.length && t.rows.every(r => r[i] === "" || r[i] == null || numeric(r[i]) != null) ? "right" : "left" }])) }); y = doc.lastAutoTable.finalY + 4; }
+    doc.save(`${name}.pdf`); return `${name}.pdf`;
+  }
+  const xmlText = s => String(s ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])), colName = i => { let s = ""; for (i++; i; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
+  /** A small, clean Excel file: numbers as numbers, everything else as text (so nothing can run as a formula). */
+  async function workbook(sheets) {
+    await script("Assets/app/lib/fflate-0.8.2.min.js", () => global.fflate); const used = new Set(), names = sheets.map((s, i) => { let n = String(s.name || `Table ${i + 1}`).replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 28) || `Table ${i + 1}`; while (used.has(n.toLowerCase())) n = n.slice(0, 26) + (i + 1); used.add(n.toLowerCase()); return n; }), enc = s => new TextEncoder().encode(s), head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const cell = (v, r, c, st) => { const n = st ? null : numeric(v), ref = colName(c) + r; return v == null || v === "" ? "" : n != null ? `<c r="${ref}"${n % 1 ? ' s="2"' : ""}><v>${n}</v></c>` : `<c r="${ref}" t="inlineStr"${st ? ' s="1"' : ""}><is><t xml:space="preserve">${xmlText(v)}</t></is></c>`; };
+    const files = { "[Content_Types].xml": enc(`${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`),
+      "_rels/.rels": enc(`${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
+      "xl/workbook.xml": enc(`${head}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names.map((n, i) => `<sheet name="${xmlText(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`),
+      "xl/_rels/workbook.xml.rels": enc(`${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`),
+      "xl/styles.xml": enc(`${head}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="4" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`) };
+    sheets.forEach((s, i) => { const w = s.columns.map((c, k) => Math.min(60, Math.max(10, String(c).length + 2, ...s.rows.slice(0, 200).map(r => String(r[k] ?? "").length + 2)))); files[`xl/worksheets/sheet${i + 1}.xml`] = enc(`${head}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${w.map((x, k) => `<col min="${k + 1}" max="${k + 1}" width="${x}" customWidth="1"/>`).join("")}</cols><sheetData><row r="1">${s.columns.map((c, k) => cell(c, 1, k, true)).join("")}</row>${s.rows.map((r, n) => `<row r="${n + 2}">${r.map((v, k) => cell(v, n + 2, k)).join("")}</row>`).join("")}</sheetData></worksheet>`); });
+    return new Blob([global.fflate.zipSync(files)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+
+  // ---- tables of Excel and CSV files, for exact calculation ---------------------------------------------------------------------
+  function parseCsv(text) {
+    const first = text.slice(0, 4000).split(/\r?\n/)[0] || "", sep = ["\t", ";", ",", "|"].map(c => [c, first.split(c).length]).sort((a, b) => b[1] - a[1])[0][0], rows = []; let row = [], cell = "", q = false;
+    for (let i = 0; i < text.length; i++) { const c = text[i]; if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; } else if (c === '"' && !cell.trim()) { q = true; cell = ""; } else if (c === sep) { row.push(cell.trim()); cell = ""; } else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell.trim()); rows.push(row); row = []; cell = ""; } else cell += c; }
+    if (cell || row.length) { row.push(cell.trim()); rows.push(row); } return rows;
+  }
+  /** Finds the heading row, names empty headings, removes empty rows. */
+  function shape(name, grid) {
+    const filled = r => r.filter(v => v !== "" && v != null).length, width = Math.max(0, ...grid.slice(0, 60).map(filled)); if (width < 1) return null; let h = grid.slice(0, 30).findIndex(r => filled(r) >= Math.max(1, Math.ceil(width * 0.6)) && r.filter(v => v !== "" && v != null).every(v => typeof v === "string" && !/^-?[\d.,]+$/.test(v))); if (h < 0) h = -1;
+    const n = Math.min(100, Math.max(...grid.slice(Math.max(0, h)).map(r => r.length))), seen = {}, columns = Array.from({ length: n }, (_, i) => { let c = h >= 0 ? String(grid[h][i] ?? "").replace(/\s+/g, " ").trim().slice(0, 80) : ""; if (!c) c = `Column ${colName(i)}`; const k = c.toLowerCase(); seen[k] = (seen[k] || 0) + 1; return seen[k] > 1 ? `${c} (${seen[k]})` : c; });
+    const rows = grid.slice(h + 1).filter(filled).map(r => Array.from({ length: n }, (_, i) => typeof r[i] === "string" ? r[i].slice(0, 500) : r[i] ?? "")); if (rows.length > 20000) throw new Error("This table has more than 20,000 rows. Please split the file."); return rows.length ? { name, columns, rows } : null;
+  }
+  async function readTables(file) {
+    const n = file.name.toLowerCase(), buf = new Uint8Array(await file.arrayBuffer());
+    if (/\.(csv|tsv)$/.test(n)) { let t = new TextDecoder("utf-8").decode(buf); if (t.includes("\ufffd")) t = new TextDecoder("windows-1256").decode(buf); const s = shape(file.name, parseCsv(t.replace(/^\ufeff/, ""))); return s ? [s] : []; }
+    await script("Assets/app/lib/fflate-0.8.2.min.js", () => global.fflate); let total = 0;
+    const zip = global.fflate.unzipSync(buf, { filter: f => { total += f.originalSize; if (total > 150 * 1024 * 1024) throw new Error("The file is too large when unpacked."); return /^xl\/(workbook|sharedStrings|styles|worksheets\/sheet\d+)\.xml$/.test(f.name); } }), get = k => zip[k] ? xml(zip[k]) : null;
+    const shared = get("xl/sharedStrings.xml"), strings = shared ? all(shared, "si").map(si => all(si, "t").filter(t => t.parentNode.localName !== "rPh").map(t => t.textContent).join("")) : [], st = get("xl/styles.xml"), custom = {}; if (st) all(st, "numFmt").forEach(f => { custom[f.getAttribute("numFmtId")] = f.getAttribute("formatCode") || ""; });
+    const xfs = st ? all(all(st, "cellXfs")[0] || st, "xf").map(x => { const id = +x.getAttribute("numFmtId"), code = (custom[id] || "").replace(/"[^"]*"|\[[^\]]*\]|\\./g, ""); return id >= 14 && id <= 17 || id === 22 || id >= 27 && id <= 36 || /[dy]/i.test(code) || /m/i.test(code) && /[dy]/i.test(code); }) : [];
+    const wb = get("xl/workbook.xml"), names = wb ? all(wb, "sheet").map(s => s.getAttribute("name")) : [], old = wb && all(wb, "workbookPr")[0]?.getAttribute("date1904") === "1", iso = v => new Date((old ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30)) + Math.floor(v) * 864e5).toISOString().slice(0, 10), out = [];
+    for (const [i, k] of Object.keys(zip).filter(x => x.includes("worksheets")).sort((a, b) => parseInt(a.match(/\d+/)) - parseInt(b.match(/\d+/))).entries()) {
+      const grid = all(xml(zip[k]), "row").slice(0, 20100).map(r => { const line = []; all(r, "c").forEach((c, p) => { const ref = /^([A-Z]+)/.exec(c.getAttribute("r") || ""), at = ref ? [...ref[1]].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1 : p, v = all(c, "v")[0]?.textContent, t = c.getAttribute("t"); if (at > 200) return; line[at] = t === "s" ? strings[+v] ?? "" : t === "inlineStr" ? all(c, "t").map(x => x.textContent).join("") : v == null || v === "" ? "" : t === "str" ? v : t === "b" ? (v === "1" ? "yes" : "no") : t === "e" ? "" : xfs[+c.getAttribute("s")] && +v > 0 && +v < 2958466 ? iso(+v) : Number(v); }); return Array.from(line, x => typeof x === "string" ? x.trim() : x ?? ""); });
+      const s = shape(names[i] || `Sheet ${i + 1}`, grid); if (s) out.push(s);
+    } return out;
   }
 
   // ---- text of a document (read in the browser, nothing leaves the account) ---------------------------------
@@ -257,7 +311,7 @@
       pdfjs.GlobalWorkerOptions.workerSrc = new URL("Assets/app/lib/pdfjs-4.10.38/pdf.worker.min.mjs", document.baseURI).href;
       const doc = await pdfjs.getDocument({ data: buf, isEvalSupported: false }).promise, out = [];
       for (let i = 1; i <= Math.min(doc.numPages, 300); i++) { const c = await (await doc.getPage(i)).getTextContent(); let y = null, line = ""; const lines = []; for (const it of c.items) { if (y !== null && Math.abs(it.transform[5] - y) > 3) { lines.push(line); line = ""; } line += (line && !line.endsWith(" ") ? " " : "") + it.str; y = it.transform[5]; } lines.push(line); out.push(`[Page ${i}]\n${lines.join("\n")}`); }
-      const text = out.join("\n\n"); if (text.replace(/\[Page \d+\]|\s/g, "").length < 20) throw new Error("This PDF contains only pictures of pages, no text. JARVIS cannot read scanned pages."); return text;
+      const text = out.join("\n\n"); if (text.replace(/\[Page \d+\]|\s/g, "").length < 20) throw new Error("This PDF contains only pictures of pages, no text. Triplem's Jarvis cannot read scanned pages."); return text;
     }
     if (/\.(docx|xlsx)$/.test(name)) {
       await script("Assets/app/lib/fflate-0.8.2.min.js", () => global.fflate);
@@ -266,7 +320,7 @@
       const shared = zip["xl/sharedStrings.xml"] ? all(xml(zip["xl/sharedStrings.xml"]), "si").map(si => all(si, "t").map(t => t.textContent).join("")) : [], names = zip["xl/workbook.xml"] ? all(xml(zip["xl/workbook.xml"]), "sheet").map(s => s.getAttribute("name")) : [];
       return Object.keys(zip).filter(k => k.includes("worksheets")).sort((a, b) => parseInt(a.match(/\d+/)) - parseInt(b.match(/\d+/))).map((k, i) => `[Sheet ${names[i] || i + 1}]\n` + all(xml(zip[k]), "row").slice(0, 5000).map(r => all(r, "c").map(c => { const v = all(c, "v")[0]?.textContent; return c.getAttribute("t") === "s" ? shared[+v] ?? "" : c.getAttribute("t") === "inlineStr" ? all(c, "t").map(t => t.textContent).join("") : v ?? ""; }).join(", ")).join("\n")).join("\n\n");
     }
-    throw new Error("JARVIS reads PDF, Word (.docx), Excel (.xlsx), CSV and text files.");
+    throw new Error("Triplem's Jarvis reads PDF, Word (.docx), Excel (.xlsx), CSV and text files.");
   }
   /** Pieces of about 1,500 characters that end at a line or sentence. */
   function chunks(text) {
@@ -275,6 +329,6 @@
     return out;
   }
 
-  global.TriplemJarvisActions = { wallets, loans, appRead: (t, a) => t === "installments" ? installments(a) : accounting(a), openSection, sectionName, perform, refresh, forget, openRecord, exportTable, csv, documentText, chunks, ready };
+  global.TriplemJarvisActions = { wallets, loans, appRead: (t, a) => t === "installments" ? installments(a) : accounting(a), openSection, sectionName, perform, refresh, forget, openRecord, exportTable, exportReport, workbook, readTables, parseCsv, shape, csv, documentText, chunks, ready };
   if (typeof module === "object" && module.exports) module.exports = global.TriplemJarvisActions;
 })(typeof window !== "undefined" ? window : globalThis);

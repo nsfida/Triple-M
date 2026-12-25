@@ -53,7 +53,7 @@
     { id: "storage", cat: "files", icon: "fa-solid fa-hard-drive", c: "#0891b2", title: "Storage management", desc: "Storage per account, photos, compression and clean-up.", btn: "adminStorageMgmtBtn" },
     { id: "file-storage", cat: "files", icon: "fa-solid fa-cloud-arrow-up", c: "#f97316", title: "File storage (Cloudflare R2)", desc: "Where receipts, invoices and documents are stored.", btn: "adminFileStorageBtn" },
     { id: "backup", cat: "system", icon: "fa-solid fa-shield-halved", c: "#16a34a", title: "Backup & restore", desc: "System backup and restore, and data downloads.", view: "backup", gate: "adminBackupWrap" },
-    { id: "jarvis", cat: "system", icon: "fa-solid fa-microphone-lines", c: "#334155", title: "JARVIS Control Center", desc: "Who may use JARVIS, training, skills, voice and engine.", btn: "adminJarvisBtn" },
+    { id: "jarvis", cat: "system", icon: "fa-solid fa-microphone-lines", c: "#334155", title: "Triplem's Jarvis", desc: "Who may use it, AI access, training, skills, connections, usage and security.", btn: "adminJarvisBtn" },
     { id: "security-key", cat: "system", icon: "fa-solid fa-lock", c: "#dc2626", title: "Admin Security Key", desc: "Lock or unlock protected administrator tools.", btn: "adminSecurityKeyBtn" },
     { id: "card-payments", cat: "system", icon: "fa-regular fa-credit-card", c: "#2563eb", title: "Card payments", desc: "Switch Paddle card payments on or off.", btn: "adminCardPaymentsBtn" }
   ];

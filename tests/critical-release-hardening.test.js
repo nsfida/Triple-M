@@ -54,7 +54,7 @@ test("production builder excludes SQL bundles and fingerprints local JS/CSS from
   assert.equal(build.isExcluded("Assets/app/MODULES.md"), true);
   assert.equal(build.isExcluded("Assets/logo/test.png"), true);
   assert.equal(build.isExcluded("Assets/app/insurance/01-insurance.js"), false);
-  assert.equal(build.getStaticCacheName(), "triplem-static-v193-audit1");
+  assert.equal(build.getStaticCacheName(), "triplem-static-v194-jarvis1");
 
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "triplem-build-fingerprint-"));
   try {
@@ -132,7 +132,7 @@ test("release security policy and cache identifiers cover the critical changes",
   assert.match(index, /01-insurance\.js\?v=20261124-ins244b/);
   const sw = read("service-worker.js");
   assert.match(sw, /STATIC_CACHE_PREFIX = "triplem-static-"/);
-  assert.match(sw, /\$\{STATIC_CACHE_PREFIX\}v193-audit1/);
+  assert.match(sw, /\$\{STATIC_CACHE_PREFIX\}v194-jarvis1/);
 });
 
 

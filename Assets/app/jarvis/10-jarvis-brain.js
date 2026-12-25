@@ -1,4 +1,4 @@
-/* Triplem VIP · JARVIS brain (2026-12-23)
+/* Triplem VIP · Triplem's Jarvis, instant understanding (2026-12-25)
  *
  * Pure logic without page, network or database access, so it can be tested on its own:
  *   understand()   what the person wants: one of the known requests with period, amount, names ...
@@ -202,7 +202,7 @@
    * ctx.last = the previous request (same shape), ctx.skills = [{id,name,triggers}], ctx.main = Main Admin.
    */
   function understand(text, ctx = {}) {
-    const today = ctx.today || new Date(), raw = String(text || "").trim(), t0 = norm(raw).replace(/^(hey |ok |okay |hi |hello )?(jarvis|jarwis|جاروس|جارفس|جاروِس)[,: ]*/i, "").trim();
+    const today = ctx.today || new Date(), raw = String(text || "").trim(), t0 = norm(raw).replace(/^(hey |ok |okay |hi |hello )?(triple ?m'?s? |triplem'?s? )?(jarvis|jarwis|جاروس|جارفس|جاروِس)[,: ]*/i, "").trim();
     const t = t0 || norm(raw), lang = language(raw), p = period(t, today), last = ctx.last || null, amts = amounts(t);
     const hit = (intent, args = {}, extra = {}) => ({ intent, args, period: extra.period === undefined ? p : extra.period, lang, confidence: extra.confidence || 0.9, text: raw, ...extra });
     if (!t0 || /^(jarvis|hey|yes|yeah|ok|okay)$/.test(t0)) return hit("greet");
@@ -221,7 +221,7 @@
 
     // 3. memory and training
     let m;
-    if ((m = /^(?:please )?(?:remember|note) (?:that |this:? )?(.{4,})$/i.exec(raw.replace(/^(hey |ok )?jarvis[,: ]*/i, "").trim())) && !R.remind.test(t)) return hit("remember", { body: m[1].replace(/[.]+$/, "") }, { confidence: 1 });
+    if ((m = /^(?:please )?(?:remember|note) (?:that |this:? )?(.{4,})$/i.exec(raw.replace(/^(hey |ok )?(triplem'?s? )?jarvis[,: ]*/i, "").trim())) && !R.remind.test(t)) return hit("remember", { body: m[1].replace(/[.]+$/, "") }, { confidence: 1 });
     if (/^(forget|delete) (that|this|what|everything|my memory|all memor)/.test(t)) return hit("forget", { all: /everything|all/.test(t), query: tidy(t.replace(/^(forget|delete)/, "")) });
     if (/what do you (remember|know) about me|show (my )?memor/.test(t)) return hit("memories");
     if (ctx.main && (/\b(your|the) (previous|last) answer (was|is) (wrong|incorrect|not correct)\b/.test(t) || /^(that'?s|that is|this is) (wrong|incorrect|not (right|correct))[,.: ]/.test(t))) return hit("teach", { kind: "correction", body: raw });
@@ -265,7 +265,7 @@
 
     // 6. changes
     const verbAdd = /\b(add|record|enter|save|create|log|put|new|make|likho|darj|dalo|daalo|daal)\b|شامل کر|درج کر|لکھو|اضف|سجل|انشئ/.test(t);
-    if (R.remind.test(t) && !/\b(show|list|what|which|my) .{0,12}reminders?\b/.test(t)) return hit("act", { tool: "add_reminder", message: raw.replace(/^(hey |ok )?jarvis[,: ]*/i, "").replace(/^(please )?(remind me|set a reminder|create a reminder|add a reminder|make a reminder)( to| about| that| for)?/i, "").replace(/\s*\b(on |by )?(today|tomorrow|day after tomorrow|next (week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/ig, "").replace(/\s*\b(on )\d{1,2}(st|nd|rd|th)?( of)? [a-z]+( \d{4})?\b/ig, "").replace(/\s*\bat \d{1,2}(:\d{2})?\s*(am|pm)?\b/ig, "").replace(/^\s*to\s+/i, "").replace(/[.\s]+$/, "").trim(), day: oneDay(t, today, true), clock: clock(t) });
+    if (R.remind.test(t) && !/\b(show|list|what|which|my) .{0,12}reminders?\b/.test(t)) return hit("act", { tool: "add_reminder", message: raw.replace(/^(hey |ok )?(triplem'?s? )?jarvis[,: ]*/i, "").replace(/^(please )?(remind me|set a reminder|create a reminder|add a reminder|make a reminder)( to| about| that| for)?/i, "").replace(/\s*\b(on |by )?(today|tomorrow|day after tomorrow|next (week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/ig, "").replace(/\s*\b(on )\d{1,2}(st|nd|rd|th)?( of)? [a-z]+( \d{4})?\b/ig, "").replace(/\s*\bat \d{1,2}(:\d{2})?\s*(am|pm)?\b/ig, "").replace(/^\s*to\s+/i, "").replace(/[.\s]+$/, "").trim(), day: oneDay(t, today, true), clock: clock(t) });
     if (/\b(transfer|move)\b.{0,40}\b(from|to)\b|منتقل|حول /.test(t) && amts.length) { const f = /\bfrom ([a-z\u0600-\u06FF0-9 &'\-]+?)(?= to |$)/.exec(t), g = /\bto ([a-z\u0600-\u06FF0-9 &'\-]+?)(?= from | on |$)/.exec(t); return hit("act", { tool: "transfer_money", amount: amts[0].value, from_wallet: f ? wn(f[1]) : "", to_wallet: g ? wn(g[1]) : "", day: oneDay(t, today) }); }
     if (/^(delete|remove|حذف|احذف|مٹا)/.test(t) && (R.spend.test(t) || /\b(it|that|this|last|exp-)/.test(t))) return hit("act", { tool: "delete_expense", query: tidy(t.replace(/^(delete|remove)/, "")), ref: (/exp-[0-9a-f]{6,10}/.exec(t) || [""])[0], amount: amts[0]?.value });
     if (/^(restore|undelete|bring back)/.test(t) && !/backup/.test(t)) return hit("act", { tool: "restore_expense", query: tidy(t.replace(/^(restore|undelete|bring back)/, "")) });
@@ -275,7 +275,7 @@
     if (/\b(paid (me )?back|repaid|received back|returned|repayment)\b/.test(t) && amts.length) return hit("act", { tool: "loan_repayment", amount: amts[0].value, person: person(t), direction: /\b(paid me|repaid me|received|gave me back|returned (it )?to me|paid back to me)\b/.test(t) ? "given" : /\bi (paid|repaid|returned)\b/.test(t) ? "taken" : "", day: oneDay(t, today), wallet: walletAfter(t, person(t)) });
     if ((/\bi (lent|gave|borrowed|took)\b/.test(t) || verbAdd && R.loan.test(t)) && amts.length) return hit("act", { tool: "add_loan", amount: amts[0].value, currency: amts[0].currency || currencyOf(t), person: person(t), direction: /\b(lent|gave|given|lend)\b/.test(t) ? "given" : /\b(borrowed|took|taken|from)\b/.test(t) ? "taken" : "", day: oneDay(t, today), wallet: walletAfter(t, person(t)) });
     if (verbAdd && R.inst.test(t) && amts.length) { const c = /(\d{1,3})\s*(?:monthly\s*)?(?:instal?lments?|months?)/.exec(t); return hit("act", { tool: "add_installment_plan", amount: (amts.find(a => !c || a.value !== +c[1]) || amts[0]).value, currency: amts[0].currency || currencyOf(t), installment_count: c ? +c[1] : undefined, name: person(t) || tidy(t.replace(/\b(add|new|create|plan|monthly)\b/g, " ")), day: oneDay(t, today) }); }
-    if ((verbAdd || /^note(:| that| down| this)/.test(t0.replace(/\s+/g, " ")) || /^(please )?note[:,]/i.test(raw.replace(/^(hey |ok )?jarvis[,: ]*/i, ""))) && R.note.test(t) && !R.how.test(t)) return hit("act", { tool: "add_note", content: raw.replace(/^(hey |ok )?jarvis[,: ]*/i, "").replace(/^(please )?(add|create|make|save|write|new|take)?( me)?( a| an)?( new)? ?note( that| saying| about| to| down)?:?/i, "").trim() });
+    if ((verbAdd || /^note(:| that| down| this)/.test(t0.replace(/\s+/g, " ")) || /^(please )?note[:,]/i.test(raw.replace(/^(hey |ok )?(triplem'?s? )?jarvis[,: ]*/i, ""))) && R.note.test(t) && !R.how.test(t)) return hit("act", { tool: "add_note", content: raw.replace(/^(hey |ok )?(triplem'?s? )?jarvis[,: ]*/i, "").replace(/^(please )?(add|create|make|save|write|new|take)?( me)?( a| an)?( new)? ?note( that| saying| about| to| down)?:?/i, "").trim() });
     if (verbAdd && R.asset.test(t) && amts.length) return hit("act", { tool: "add_asset", name: tidy(t.replace(/\b(add|new|asset|worth|bought|price|value)\b/g, " ")), amount: amts[0].value, currency: amts[0].currency || currencyOf(t), day: oneDay(t, today) });
     if (amts.length && (/\b(add|put|deposit|received|receive|got)\b.{0,40}\b(money|to|into|in|income|salary|deposit)\b/.test(t) && !R.spend.test(t) && !/\bfor\b/.test(t) || /\b(top ?up|add money|deposit)\b|پیسے جمع|رقم جمع|ايداع/.test(t))) return hit("act", { tool: "add_money", amount: amts[0].value, currency: amts[0].currency, wallet: walletAfter(t), day: oneDay(t, today) });
     if (amts.length && (verbAdd && R.spend.test(t) || /^(i |maine |main ne )?(spent|paid|bought|purchased)\b/.test(t) || /\b(expense|kharcha)\b.{0,20}\d/.test(t) && !R.how.test(t))) {
@@ -494,7 +494,7 @@
       case "reminders": { const r = data.pending || []; return r.length ? { text: `You have ${r.length} pending reminder${r.length === 1 ? "" : "s"}. Next: ${r[0].message || "Reminder"}, ${String(r[0].remind_at).slice(0, 16).replace("T", " ")}.`, table: { columns: ["When", "Reminder"], rows: r.map(x => [String(x.remind_at).slice(0, 16).replace("T", " "), x.message || ""]) } } : { text: say("You have no pending reminders.", "کوئی یاددہانی باقی نہیں ہے۔", "لا توجد تذكيرات معلقة.") }; }
       case "notifications": { const r = data.rows || []; return { text: num(data.unread) ? `You have ${data.unread} unread notification${num(data.unread) === 1 ? "" : "s"}.` : say("You have no unread notifications.", "کوئی نئی اطلاع نہیں ہے۔", "لا توجد إشعارات غير مقروءة."), ...(r.length ? { table: { columns: ["Date", "Title", "Read"], rows: r.map(x => [dt(x.date), x.title, x.read ? "Yes" : "No"]) } } : {}) }; }
       case "account": return { text: `You are signed in as ${data.name}${data.company ? ` (${data.company})` : ""} on the ${data.plan} plan${data.expires ? `, valid until ${dt(data.expires)}` : " without an end date"}.${data.read_only ? " The account is read-only at the moment." : ""}` };
-      case "admin": return { text: `There are ${data.accounts} accounts: ${data.full} on a full plan and ${data.trial} on trial, plus ${data.team_members} team members. ${data.trials_ending_7_days} trial${num(data.trials_ending_7_days) === 1 ? " ends" : "s end"} within 7 days, and ${data.new_30_days} account${num(data.new_30_days) === 1 ? " was" : "s were"} created in the last 30 days. JARVIS is on for ${data.jarvis_users} user${num(data.jarvis_users) === 1 ? "" : "s"} besides you.` };
+      case "admin": return { text: `There are ${data.accounts} accounts: ${data.full} on a full plan and ${data.trial} on trial, plus ${data.team_members} team members. ${data.trials_ending_7_days} trial${num(data.trials_ending_7_days) === 1 ? " ends" : "s end"} within 7 days, and ${data.new_30_days} account${num(data.new_30_days) === 1 ? " was" : "s were"} created in the last 30 days. Triplem's Jarvis is on for ${data.jarvis_users} user${num(data.jarvis_users) === 1 ? "" : "s"} besides you.` };
       case "drive": return { text: "Here is the Triplem Drive overview." };
       default: return { text: "" };
     }

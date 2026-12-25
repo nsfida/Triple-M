@@ -10,7 +10,7 @@
  */
 (function (global) {
   "use strict";
-  const TARGETS = ["admin-notifications", "messages", "live-chat"];   // drive and security-recovery read their own address
+  const TARGETS = ["admin-notifications", "messages", "live-chat", "jarvis"];   // drive and security-recovery read their own address
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const WAIT_MS = 15 * 60 * 1000;
   let run = 0;
@@ -78,6 +78,7 @@
     if (mine !== run) return false;
     if (target === "admin-notifications") return openAdminNotifications(mine);
     if (target === "messages") return openMessages(query.get("inquiry"));
+    if (target === "jarvis") { const run = query.get("run"); await until(() => global.TriplemJarvis?.enabled?.(), 8000); if (!global.TriplemJarvis?.enabled?.()) return openBell(); await global.TriplemJarvis.open(UUID.test(run || "") ? { run } : {}); return true; }
     if (target === "live-chat") return openBell();
     if (target === "security-recovery") { global.openTrustedRecoveryApprovalById?.(query.get("request")); return true; }
     if (target === "drive") {
@@ -93,7 +94,7 @@
     try { url = new URL(location.href); } catch (_) { return; }
     if (!TARGETS.includes(url.searchParams.get("push"))) return;
     const wanted = url.href;
-    ["push", "inquiry"].forEach(key => url.searchParams.delete(key));
+    ["push", "inquiry", ...(url.searchParams.get("push") === "jarvis" ? ["run"] : [])].forEach(key => url.searchParams.delete(key));
     try { history.replaceState(history.state, "", url.pathname + (url.searchParams.toString() ? `?${url.searchParams}` : "") + url.hash); } catch (_) {}
     openTarget(wanted).catch(() => {});
   }
