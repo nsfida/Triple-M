@@ -51,25 +51,25 @@ test("the till queue survives restarts and resends with the same operation id", 
   const js = read(OFF);
   assert.match(js, /indexedDB/);
   assert.match(js, /triplem-inv2-offline-v1/);
-  assert.match(js, /p_client_op_id: q\.op, p_sale: q\.payload/);
+  assert.match(js, /I\(\)\.rpc\(fn, \{ p_client_op_id: q\.op, \[arg\]: q\.payload \}\)/);
   // a sale is removed from the device only after the server accepted it
-  assert.match(js, /const r = await I\(\)\.rpc\("app_inv2_sale_save"[^\n]*\n\s*await del\("queue", q\.op\);/);
+  assert.match(js, /const r = await send\(q\);\n\s*await del\("queue", q\.op\);/);
   // refusals stay on the device with the reason
-  assert.match(js, /q\.status = "error"; q\.attempts\+\+; q\.last_error/);
+  assert.match(js, /q\.status = "error"; q\.last_error = [^\n]*; await saveQ\(q\)/);
   // no polling: retries only after a failed attempt, with a growing delay
   assert.doesNotMatch(js, /setInterval\(/);
   assert.match(js, /Math\.min\(S\.backoff \? S\.backoff \* 2 : 5000, 300000\)/);
   // a workspace opened offline counts as offline until the app has re-checked the sign-in
-  assert.match(js, /state\.offlineSync\?\.offlineSession/);
+  assert.match(js, /offlineSync\?\.offlineSession/);
 });
 
 test("the POS falls back to the device and honours the owner's block option", () => {
   const pos = read("Assets/app/inventory-v2/06-pos.js");
-  assert.match(pos, /if \(!isOnline\(\)\) return completeOffline\(opId, body, T, pays, false\)/);
+  assert.match(pos, /if \(!isOnline\(\)\) return await completeOffline\(op, body, T, clean, c, false\)/);
   // a lost reply re-sends the same operation, so the server saves it once
-  assert.match(pos, /isNetworkError\(e\) && !c\.id && !c\.source_id\) return completeOffline\(opId, body, T, pays, true\)/);
+  assert.match(pos, /isTransient\(e\) && !c\.id && !c\.source_id && !c\.ex && !storeCredit\) return await completeOffline\(op, body, T, clean, c, true\)/);
   assert.match(pos, /offline_sale_policy === "block"/);
-  assert.match(pos, /p_client_op_id: opId/);
+  assert.match(pos, /p_client_op_id: op,/);
   const html = read("index.html");
   assert.match(html, /inventory-v2\/12-offline\.js\?v=/);
   assert.ok(html.indexOf("inventory-v2/12-offline.js") > html.indexOf("inventory-v2/06-pos.js"));

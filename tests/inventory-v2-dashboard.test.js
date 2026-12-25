@@ -39,13 +39,13 @@ test("the attachment registry keeps every existing module and rule from migratio
 test("the dashboard loads once per opening, keeps offline figures and shows no sample data", () => {
   const js = read("Assets/app/inventory-v2/05-dashboard.js");
   assert.match(js, /register\("dashboard"/);
-  assert.match(js, /rpc\("app_inv2_dashboard", \{ p_location_id:/);
-  assert.equal((js.match(/rpc\("app_inv2_dashboard"/g) || []).length, 1);
+  assert.match(js, /rpc\("app_inv2_overview", \{ p: \{ location_id:/);
+  assert.equal((js.match(/rpc\("app_inv2_overview"/g) || []).length, 1);
   assert.doesNotMatch(js, /setInterval|setTimeout\([^)]*load/);
   assert.doesNotMatch(js, /John Smith|\$8,450|RetailPOS|Hold Order/);
-  assert.match(js, /Saved figures from/);
-  assert.match(js, /try \{ return JSON\.parse\(localStorage\.getItem\(CACHE\)/);
-  assert.match(read("index.html"), /<script defer src="Assets\/app\/inventory-v2\/05-dashboard\.js\?v=\d{8}-inv2p\d+"><\/script>/);
+  assert.match(js, /Figures of /);
+  assert.match(js, /Off\(\)\.kvSet\(key\(\), d\)/);
+  assert.match(read("index.html"), /<script defer src="Assets\/app\/inventory-v2\/05-dashboard\.js\?v=\d{8}-(?:inv2p|inv)\d+[a-z]?"><\/script>/);
 });
 
 test("product photos use the shared attachment service under the inventory_product module", () => {

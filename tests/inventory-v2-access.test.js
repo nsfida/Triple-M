@@ -29,8 +29,8 @@ test("migration 215 is additive and keeps Inventory V1 untouched", { skip: hasMi
 
 test("the app loads Inventory 2.0 and hooks it into home, navigation, sign-out and the Edit user window", () => {
   const html = read("index.html");
-  assert.match(html, /<script defer src="Assets\/app\/inventory-v2\/00-access\.js\?v=\d{8}-inv2p\d+"><\/script>/);
-  assert.match(html, /<script defer src="Assets\/app\/inventory-v2\/01-shell\.js\?v=\d{8}-inv2p\d+"><\/script>/);
+  assert.match(html, /<script defer src="Assets\/app\/inventory-v2\/00-access\.js\?v=\d{8}-(?:inv2p|inv)\d+[a-z]?"><\/script>/);
+  assert.match(html, /<script defer src="Assets\/app\/inventory-v2\/01-shell\.js\?v=\d{8}-(?:inv2p|inv)\d+[a-z]?"><\/script>/);
   const nav = read("Assets/app/ui/01-render-navigation.js");
   assert.match(nav, /if \(key === "goods" && window\.TriplemInventoryV2\?\.v1Hidden\?\.\(\)\) return false;/);
   assert.match(nav, /window\.TriplemInventoryV2\?\.decorateHome\?\.\(grid\)/);
@@ -47,8 +47,8 @@ test("the app loads Inventory 2.0 and hooks it into home, navigation, sign-out a
 test("the shell asks the server on every open, shows no sample data and protects unsaved work", () => {
   const js = read("Assets/app/inventory-v2/01-shell.js");
   assert.match(js, /supabaseRpc\("app_inv2_context"/);
-  assert.equal((js.match(/data-inv2-view="\$\{n\.key\}"/g) || []).length, 1);
-  for (const label of ["Dashboard", "POS Terminal", "Orders / Sales", "Products", "Inventory / Stock", "Purchases", "Customers", "Suppliers", "Invoices & Receipts", "Outstanding Balances", "Reports", "Settings"]) assert.ok(js.includes(`label: "${label}"`), label);
+  assert.equal((js.match(/<button type="button" class="inv2-nav-item" data-inv2-view="\$\{n\.key\}"/g) || []).length, 1);
+  for (const label of ["Dashboard", "Point of Sale", "Sales", "Invoices", "Receipts", "Returns & Refunds", "Cash Register", "Products", "Categories", "Stock Management", "Purchases", "Labels & Barcodes", "Customers", "Suppliers", "Outstanding Balances", "Reports & Analytics", "Activity History", "Settings"]) assert.ok(js.includes(`label: "${label}"`), label);
   assert.doesNotMatch(js, /\$8,450|John Smith|RetailPOS|Fresh Milk/);
   assert.match(js, /You have unsaved changes in Inventory 2\.0/);
   const access = read("Assets/app/inventory-v2/00-access.js");

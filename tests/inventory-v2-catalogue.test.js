@@ -54,9 +54,9 @@ test("migration 217 is additive, append-only and isolated per business", { skip:
 test("the Phase 3 screens load and register with the shell", () => {
   const html = read("index.html");
   for (const f of ["02-core", "03-products", "04-stock"]) {
-    assert.match(html, new RegExp(`<script defer src="Assets/app/inventory-v2/${f}\\.js\\?v=\\d{8}-inv2p\\d+"></script>`), f);
+    assert.match(html, new RegExp(`<script defer src="Assets/app/inventory-v2/${f}\\.js\\?v=\\d{8}-(?:inv2p|inv)\\d+[a-z]?"></script>`), f);
   }
-  assert.match(read("Assets/app/inventory-v2/02-core.js"), /sh\.register\("settings"/);
+  assert.match(read("Assets/app/inventory-v2/22-settings.js"), /register\("settings"/);
   assert.match(read("Assets/app/inventory-v2/03-products.js"), /register\("products"/);
   assert.match(read("Assets/app/inventory-v2/04-stock.js"), /register\("stock"/);
   for (const f of ["02-core", "03-products", "04-stock"]) {

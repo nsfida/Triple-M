@@ -34,7 +34,7 @@
     if (I().needsSetup(el)) return;
     const loc = I().activeLocations().find(l => l.id === I().location());
     el.innerHTML = `
-      <div class="inv2-section-head inv2-head-row"><h1><i class="fa-solid fa-warehouse" aria-hidden="true"></i> Inventory / Stock <small>${esc(loc ? loc.name : "All locations")}</small></h1>
+      <div class="inv2-section-head inv2-head-row"><h1><i class="fa-solid fa-warehouse" aria-hidden="true"></i> Stock Management <small>${esc(loc ? loc.name : "All locations")}</small></h1>
         ${I().canEdit() ? `<div class="inv2-actions">
           <button type="button" class="inv2-btn primary" data-op="add"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add stock</button>
           <button type="button" class="inv2-btn" data-op="transfer"${I().activeLocations().length < 2 ? " disabled title=\"Add a second outlet or warehouse in Settings first\"" : ""}><i class="fa-solid fa-right-left" aria-hidden="true"></i> Transfer</button>
@@ -252,8 +252,10 @@
   }
 
   async function openProduct(productId) {
-    const sh = Shell();
-    sh.show("stock", { force: true });
+    const p = await I().rpc("app_inv2_product_get", { p_id: productId }).catch(() => null), v = p?.variants || [];
+    if (v.length === 1) return history({ variant_id: v[0].id, name: p.name, variant_name: v[0].name });
+    if (!v.length) return Shell().show("stock", { force: true });
+    const d = I().dialog({ title: p.name, subtitle: "Choose a variant", body: `<div class="inv2-pick-list">${v.map((x, i) => `<button type="button" data-v="${i}"><span><strong>${esc(x.name || p.name)}</strong></span><span>${I().qty(x.stock_total)}</span></button>`).join("")}</div>`, onOpen(f) { f.querySelectorAll("[data-v]").forEach(b => b.addEventListener("click", () => { const x = v[b.dataset.v]; d.close(true); history({ variant_id: x.id, name: p.name, variant_name: x.name }); })); } });
   }
 
   function init() { Shell()?.register("stock", { render }); }

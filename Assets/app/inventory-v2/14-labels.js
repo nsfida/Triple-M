@@ -185,17 +185,21 @@
         </section>
       </div>`;
     const q = el.querySelector("[data-q]"), res = el.querySelector("[data-results]"); let t = 0, seq = 0;
-    q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(async () => {
+    // Enter (also from a scanner) searches at once and takes the product when only one fits.
+    const find = async enter => {
       const term = q.value.trim(); const my = ++seq;
       if (!term) { res.hidden = true; return; }
       let rows = [];
       try { rows = await I().rpc("app_inv2_pos_items", { p_search: term, p_category_id: null, p_location_id: null, p_limit: 12 }); } catch (e) { rows = []; }
       if (my !== seq) return;
+      const take = i => { add(el, { variant_ids: [rows[i].variant_id] }); q.value = ""; res.hidden = true; q.focus(); };
+      if (enter && rows.length === 1) return take(0);
       res.hidden = false;
       res.innerHTML = rows.length ? rows.map((r, i) => `<button type="button" data-pick="${i}"><span dir="auto"><strong>${esc(r.name)}${r.variant_name ? ` - ${esc(r.variant_name)}` : ""}</strong><small>${esc([r.sku, r.barcode].filter(Boolean).join(" · "))}</small></span><span>${esc(I().money(r.sell_price))}</span></button>`).join("") : `<p class="inv2-note">No products found.</p>`;
-      res.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => { add(el, { variant_ids: [rows[Number(b.dataset.pick)].variant_id] }); q.value = ""; res.hidden = true; q.focus(); }));
-    }, 220); });
-    q.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); res.querySelector("[data-pick]")?.click(); } if (e.key === "Escape") res.hidden = true; });
+      res.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => take(Number(b.dataset.pick))));
+    };
+    q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(find, 220, false); });
+    q.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(t); find(true); } if (e.key === "Escape") res.hidden = true; });
     el.querySelector('[data-src="in_stock"]').addEventListener("click", () => add(el, { in_stock: true, location_id: I().location() || null }, "everything in stock"));
     el.querySelector('[data-src="purchase"]').addEventListener("click", () => pickPurchase(el));
     el.querySelector("[data-cat]")?.addEventListener("change", e => { if (e.target.value) { add(el, { category_id: e.target.value }); e.target.value = ""; } });

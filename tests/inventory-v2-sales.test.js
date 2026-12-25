@@ -53,7 +53,7 @@ test("every new table is in System Backup and User Backup", { skip: skipSql }, (
 test("the Phase 5 screens load and register with the shell", () => {
   const html = read("index.html");
   for (const f of ["06-pos", "07-parties", "08-sales", "09-purchases", "10-print", "11-settings-sales"]) {
-    assert.match(html, new RegExp(`<script defer src="Assets/app/inventory-v2/${f}\\.js\\?v=\\d{8}-inv2p\\d+"></script>`), f);
+    assert.match(html, new RegExp(`<script defer src="Assets/app/inventory-v2/${f}\\.js\\?v=\\d{8}-(?:inv2p|inv)\\d+[a-z]?"></script>`), f);
     const js = read(`Assets/app/inventory-v2/${f}.js`);
     assert.doesNotMatch(js, /setInterval/, f);
     assert.doesNotMatch(js, /John Smith|\$8,450|RetailPOS/, f);
@@ -61,26 +61,28 @@ test("the Phase 5 screens load and register with the shell", () => {
   assert.match(read("Assets/app/inventory-v2/06-pos.js"), /register\("pos"/);
   assert.match(read("Assets/app/inventory-v2/07-parties.js"), /register\("customers"[\s\S]*register\("suppliers"/);
   const sales = read("Assets/app/inventory-v2/08-sales.js");
-  for (const v of ["orders", "documents", "outstanding"]) assert.match(sales, new RegExp(`register\\("${v}"`));
+  for (const v of ["orders", "outstanding"]) assert.match(sales, new RegExp(`register\\("${v}"`));
+  for (const v of ["invoices", "receipts", "returns"]) assert.match(read("Assets/app/inventory-v2/19-invoices.js"), new RegExp(`register\\("${v}"`));
   assert.match(read("Assets/app/inventory-v2/09-purchases.js"), /register\("purchases"/);
 });
 
 test("payments use one operation id per payment window, so a retry never charges twice", () => {
   const pos = read("Assets/app/inventory-v2/06-pos.js");
   const pay = pos.slice(pos.indexOf("function payDialog()"), pos.indexOf("function doneDialog("));
-  assert.match(pay, /const opId = I\(\)\.opId\(\);/);
-  assert.match(pay, /p_client_op_id: opId/);
+  assert.match(pay, /const op = uid\(\)/);
+  assert.match(pay, /await complete\(op, pays/);
+  assert.match(pay, /p_client_op_id: op,/);
   for (const [f, fn] of [["08-sales", "returnDialog"], ["09-purchases", "editor"], ["09-purchases", "receiveDialog"], ["07-parties", "paymentDialog"]]) {
     const js = read(`Assets/app/inventory-v2/${f}.js`);
     const body = js.slice(js.indexOf(`function ${fn}(`));
-    assert.match(body.slice(0, 600), /const opId = I\(\)\.opId\(\);/, `${f}:${fn}`);
+    assert.match(body.slice(0, 1200), /\bop(?:Id)? = I\(\)\.opId\(\)/, `${f}:${fn}`);
   }
 });
 
 test("printing uses the Windows app print path first, then a hidden frame; receipts follow the paper width", () => {
   const js = read("Assets/app/inventory-v2/10-print.js");
-  assert.match(js, /window\.TriplemDesktop\?\.printHtml\?\.\(html\)/);
-  assert.match(js, /@page\{size:\$\{w\}mm auto;margin:0\}/);
+  assert.match(js, /window\.TriplemDesktop\?\.printHtml\?\.\(fitted\)/);
+  assert.match(js, /@page\{size:\$\{w\}mm 297mm;margin:0\}/);
   assert.match(js, /@page\{size:A4;margin:14mm\}/);
   assert.match(js, /dir="auto"/);
   assert.doesNotMatch(js, /window\.open\(/);
@@ -88,5 +90,5 @@ test("printing uses the Windows app print path first, then a hidden frame; recei
 
 test("one-item lists from the server stay lists", () => {
   const core = read("Assets/app/inventory-v2/02-core.js");
-  assert.match(core, /const LIST_RPCS = new Set\(\["app_inv2_pos_items", "app_inv2_movements"\]\);/);
+  assert.match(core, /const LIST_RPCS = new Set\(\["app_inv2_pos_items", "app_inv2_movements"/);
 });

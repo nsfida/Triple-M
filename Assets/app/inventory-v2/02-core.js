@@ -20,11 +20,22 @@
   // ---- server --------------------------------------------------------------------------------
   // These functions return a JSON list. The shared RPC helper turns a one-item list into the item itself,
   // so the list is restored here (otherwise a single product or movement would look like "nothing").
-  const LIST_RPCS = new Set(["app_inv2_pos_items", "app_inv2_movements"]);
+  const LIST_RPCS = new Set(["app_inv2_pos_items", "app_inv2_movements", "app_inv2_registers", "app_inv2_register_save", "app_inv2_staff_list", "app_inv2_staff_save", "app_inv2_reorder", "app_inv2_similar_products", "app_inv2_approvers", "app_inv2_products_export", "app_inv2_offline_docs"]);
+  // Rules the server answers with a code, so the app can react (ask a manager, open the register ...).
+  const CODED = /^(NEEDS_APPROVAL|REGISTER_REQUIRED|REGISTER_CLOSED|REGISTER_OPEN|CHANGED_MEANWHILE|APPROVAL_EXPIRED)(?::([a-z_]+))?:\s*([\s\S]+)$/;
+  function coded(e) {
+    const m = CODED.exec(String(e?.message || e || "")); if (!m) return e;
+    const x = new Error(m[3]); x.code = m[1]; x.perm = m[2] || ""; return x;
+  }
   async function rpc(name, args = {}) {
     if (typeof supabaseRpc !== "function") throw new Error("Not connected");
-    const r = await supabaseRpc(name, args, { offlineCache: false });
+    let r; try { r = await supabaseRpc(name, args, { offlineCache: false }); } catch (e) {
+      if (window.TriplemInv2Offline?.isNetworkError(e)) { const x = new Error("No connection to the server. This works again when you are back online."); x.network = true; x.cause = e; throw x; }
+      if (/could not find the function|PGRST202/i.test(String(e?.message || "")) && Number(D.boot?.version || 0) < 259) throw new Error("The database update 259 is not installed yet.");
+      throw coded(e);
+    }
     if (LIST_RPCS.has(name)) return Array.isArray(r) ? r : (r && typeof r === "object" ? [r] : []);
+    if (name === "app_inv2_duplicates") return !Array.isArray(r) ? [] : r.length && !Array.isArray(r[0]) ? [r] : r;
     return r;
   }
   const opId = () => (crypto?.randomUUID ? crypto.randomUUID() : `op-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
@@ -35,15 +46,19 @@
   async function loadBoot(force = false) {
     if (D.boot && !force) return D.boot;
     if (!D.boot) D.boot = readCache();
-    if (navigator.onLine === false) return D.boot;
-    D.boot = await rpc("app_inv2_bootstrap");
+    if (navigator.onLine === false) { readLocation(); paintOutlets(); booted(); return D.boot; }
+    try { D.boot = await rpc("app_inv2_bootstrap"); }
+    catch (e) { if (D.boot && window.TriplemInv2Offline?.isNetworkError(e)) { readLocation(); paintOutlets(); booted(); return D.boot; } throw e; }
     writeCache(D.boot);
-    try { D.location = JSON.parse(localStorage.getItem(LOC_KEY) || "{}")[ownerKey()] || ""; } catch (_) { D.location = ""; }
-    if (D.location && !(D.boot.locations || []).some(l => l.id === D.location && l.is_active)) D.location = "";
-    paintOutlets();
+    readLocation(); paintOutlets(); booted();
     return D.boot;
   }
-  function setBoot(b) { D.boot = b; writeCache(b); paintOutlets(); }
+  function readLocation() {
+    try { D.location = JSON.parse(localStorage.getItem(LOC_KEY) || "{}")[ownerKey()] || ""; } catch (_) { D.location = ""; }
+    if (D.location && !(D.boot?.locations || []).some(l => l.id === D.location && l.is_active)) D.location = "";
+  }
+  function setBoot(b) { D.boot = b; writeCache(b); paintOutlets(); booted(); }
+  function booted() { window.dispatchEvent(new CustomEvent("triplem:inv2-boot")); }
 
   const settings = () => D.boot?.settings || null;
   const currency = () => settings()?.currency || preferredCurrency();
@@ -66,6 +81,30 @@
   const canEdit = () => !!D.boot?.can_edit;
   const canDelete = () => !!D.boot?.can_delete;
   const isOwner = () => !!D.boot?.is_owner;
+  /** Database part of the retail upgrade (migration 259) is installed. */
+  const upgraded = () => Number(D.boot?.version || 0) >= 259;
+  /** What the signed-in person may do. The server checks the same again. */
+  function can(key) {
+    const p = D.boot?.perms; if (p && typeof p[key] === "boolean") return p[key];
+    if (isOwner()) return true;
+    if (key === "edit_prices") return !!settings()?.staff_price_change; if (key === "view_costs" || key === "view_profits") return !!settings()?.staff_view_costs;
+    if (["void", "registers_manage", "activity"].includes(key)) return canDelete(); if (key === "settings") return false;
+    return ["reports", "printers"].includes(key) || canEdit();
+  }
+  const maxDiscount = () => (D.boot?.max_discount != null ? Number(D.boot.max_discount) : isOwner() ? 100 : Number(settings()?.staff_max_discount_pct ?? 10));
+  /** Shared settings of the business: config("tax", "default_rate", 5). */
+  function config(section, key, fallback) { const c = settings()?.config?.[section]; if (key === undefined) return c ?? fallback; const v = c?.[key]; return v === undefined || v === null || v === "" ? fallback : v; }
+  const TZ = { AED: "Asia/Dubai", SAR: "Asia/Riyadh", PKR: "Asia/Karachi", INR: "Asia/Kolkata" };
+  const timezone = () => config("timezone") || TZ[settings()?.currency] || "UTC";
+  /** The business day (not the UTC day): between midnight and 4 am a sale in Dubai belongs to the new day. */
+  // Read from the parts, not from the text: on the Arabic and Urdu pages dates are written in another order.
+  function today(at = new Date()) {
+    try {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: timezone(), year: "numeric", month: "2-digit", day: "2-digit", numberingSystem: "latn", calendar: "gregory" }).formatToParts(at).map(x => [x.type, x.value]));
+      const d = `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`; if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+    } catch (_) {}
+    return at.toISOString().slice(0, 10);
+  }
 
   function setLocation(id) {
     D.location = id || "";
@@ -85,10 +124,11 @@
     }
   }
 
+  const FMT = {};
   // ---- formatting ------------------------------------------------------------------------------
   function money(v, cur = currency()) {
     const n = Number(v || 0);
-    try { return new Intl.NumberFormat(undefined, { style: "currency", currency: cur, maximumFractionDigits: 2 }).format(n); }
+    try { return (FMT[cur] ||= new Intl.NumberFormat(undefined, { style: "currency", currency: cur, maximumFractionDigits: 2 })).format(n); }
     catch (_) { return `${cur} ${n.toFixed(2)}`; }
   }
   const qty = v => { const n = Number(v || 0); return Number.isInteger(n) ? String(n) : n.toFixed(3).replace(/0+$/, "").replace(/\.$/, ""); };
@@ -139,7 +179,13 @@
       wrap.remove(); Shell().setDirty(false);
     };
     wrap.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => close()));
-    wrap.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); close(); } });
+    wrap.addEventListener("keydown", e => {
+      if (e.key === "Tab") {                                                     // the keyboard stays inside the open window
+        const els = [...wrap.querySelectorAll("button, input, select, textarea, a[href], summary")].filter(x => !x.disabled && x.offsetParent !== null); if (!els.length) return;
+        const first = els[0], last = els[els.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
     form.addEventListener("submit", async e => {
       e.preventDefault();
       if (!onSubmit) return;
@@ -229,89 +275,8 @@
     return true;
   }
 
-  // ---- dashboard figures ------------------------------------------------------------------------
-  async function enhanceDashboard(el) {
-    if (!settings()) {
-      // First visit by the owner: go straight to the short setup.
-      if (isOwner() && D.boot) { renderSetup(el); return; }
-      const banner = el.querySelector(".inv2-setup-banner div");
-      if (banner && isOwner()) banner.innerHTML = `<strong>Welcome to Inventory 2.0.</strong> Complete the short setup to start adding products. <button type="button" class="inv2-link" data-go-setup>Set up now</button>`;
-      el.querySelector("[data-go-setup]")?.addEventListener("click", () => Shell().show("settings", { force: true }));
-      return;
-    }
-    try {
-      const s = D.summary && D.summary.loc === D.location ? D.summary : { loc: D.location, ...(await rpc("app_inv2_stock_summary", { p_location_id: D.location || null })) };
-      D.summary = s;
-      const tiles = el.querySelectorAll(".inv2-summary-grid .inv2-sum strong");
-      if (tiles.length === 4) { tiles[0].textContent = String(s.products); tiles[1].textContent = String(s.low); tiles[2].textContent = String(s.out); tiles[3].textContent = money(s.value); }
-      const kpis = el.querySelectorAll(".inv2-kpi");
-      if (kpis[2]) { kpis[2].querySelector(".inv2-kpi-value").textContent = String(s.products); kpis[2].querySelector(".inv2-kpi-hint").textContent = s.products ? `${s.low} low · ${s.out} out of stock` : "No products yet"; }
-      const banner = el.querySelector(".inv2-setup-banner div");
-      if (banner) banner.innerHTML = `<strong>Products and stock are live.</strong> Sales, customers and the POS arrive in the next updates; the sales figures stay empty until then. Your Inventory V1 records are not affected.`;
-      if (s.expiring_30d) el.querySelector(".inv2-summary")?.insertAdjacentHTML("beforeend", `<p class="inv2-note"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> ${s.expiring_30d} batch${s.expiring_30d === 1 ? "" : "es"} expire within 30 days.</p>`);
-    } catch (e) { /* figures stay "—" when offline */ }
-  }
-
-  // ---- settings ------------------------------------------------------------------------------
-  async function renderSettings(el) {
-    await loadBoot();
-    if (needsSetup(el)) return;
-    const s = settings();
-    const owner = isOwner();
-    const locs = D.boot.locations || [];
-    el.innerHTML = `
-      <div class="inv2-section-head"><h1><i class="fa-solid fa-gear" aria-hidden="true"></i> Settings</h1></div>
-      <div class="inv2-settings-grid">
-        <section class="inv2-card">
-          <div class="inv2-card-head"><h2>Business</h2></div>
-          <form class="inv2-form-grid" data-biz novalidate>
-            <label class="inv2-field">Type of business<select class="inv2-input" name="business_type"${owner ? "" : " disabled"}>${BUSINESS_TYPES.map(([k, v]) => `<option value="${k}"${k === s.business_type ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
-            <label class="inv2-field">Currency<input class="inv2-input" value="${esc(s.currency)}" disabled><small>Fixed after setup.</small></label>
-            <label class="inv2-field">Costing method<input class="inv2-input" value="Moving weighted average" disabled><small>FIFO will be offered in a later update.</small></label>
-            <label class="inv2-field">Default location<select class="inv2-input" name="default_location_id"${owner ? "" : " disabled"}>${locs.filter(l => l.is_active).map(l => `<option value="${esc(l.id)}"${l.id === s.default_location_id ? " selected" : ""}>${esc(l.name)}</option>`).join("")}</select></label>
-            <label class="inv2-field">When stock would go below zero<select class="inv2-input" name="negative_stock_policy"${owner ? "" : " disabled"}>
-              <option value="warn"${s.negative_stock_policy === "warn" ? " selected" : ""}>Warn the cashier</option>
-              <option value="block"${s.negative_stock_policy === "block" ? " selected" : ""}>Block the sale</option>
-              <option value="allow"${s.negative_stock_policy === "allow" ? " selected" : ""}>Allow and report</option></select><small>Applies to sales (POS update).</small></label>
-            <label class="inv2-field">Offline sales<select class="inv2-input" name="offline_sale_policy"${owner ? "" : " disabled"}>
-              <option value="allow"${s.offline_sale_policy === "allow" ? " selected" : ""}>Allow and report shortfalls</option>
-              <option value="block"${s.offline_sale_policy === "block" ? " selected" : ""}>Block when known stock is too low</option></select></label>
-            ${owner ? `<div class="wide inv2-form-actions"><button type="submit" class="inv2-btn primary">Save business settings</button></div>` : `<p class="inv2-note wide">Only the business owner can change these.</p>`}
-          </form>
-        </section>
-        <section class="inv2-card">
-          <div class="inv2-card-head"><h2>Outlets &amp; warehouses</h2>${canEdit() ? `<button type="button" class="inv2-btn small" data-add-loc><i class="fa-solid fa-plus" aria-hidden="true"></i> Add</button>` : ""}</div>
-          <ul class="inv2-list">${locs.map(l => `<li class="${l.is_active ? "" : "muted"}"><span class="inv2-list-icon"><i class="fa-solid ${l.kind === "warehouse" ? "fa-warehouse" : "fa-store"}" aria-hidden="true"></i></span>
-            <div><strong>${esc(l.name)}</strong><small>${l.kind === "warehouse" ? "Warehouse" : "Outlet"}${l.id === s.default_location_id ? " · default" : ""}${l.is_active ? "" : " · closed"}${l.code ? ` · ${esc(l.code)}` : ""}</small></div>
-            ${canEdit() ? `<button type="button" class="inv2-icon-btn small" data-edit-loc="${esc(l.id)}" aria-label="Edit ${esc(l.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>` : ""}</li>`).join("")}</ul>
-        </section>
-        <section class="inv2-card">
-          <div class="inv2-card-head"><h2>Categories</h2>${canEdit() ? `<button type="button" class="inv2-btn small" data-add-cat><i class="fa-solid fa-plus" aria-hidden="true"></i> Add</button>` : ""}</div>
-          ${(D.boot.categories || []).length ? `<ul class="inv2-list">${D.boot.categories.map(c => `<li class="${c.is_active ? "" : "muted"}"><span class="inv2-list-icon">${iconHtml(c.icon_id || "general/category")}</span><div><strong>${esc(c.name)}</strong><small>${c.products} product${c.products === 1 ? "" : "s"}${c.is_active ? "" : " · hidden"}</small></div>
-            ${canEdit() ? `<button type="button" class="inv2-icon-btn small" data-edit-cat="${esc(c.id)}" aria-label="Edit ${esc(c.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>` : ""}</li>`).join("")}</ul>` : `<p class="inv2-note">Categories are created as you add products, or add them here.</p>`}
-        </section>
-        <section class="inv2-card">
-          <div class="inv2-card-head"><h2>Units</h2>${canEdit() ? `<button type="button" class="inv2-btn small" data-add-unit><i class="fa-solid fa-plus" aria-hidden="true"></i> Add</button>` : ""}</div>
-          <div class="inv2-chips">${(D.boot.units || []).map(u => `<span class="inv2-chip" title="${esc(u.name)}">${esc(u.code)} <small>${esc(u.name)}${u.allow_decimal ? " · decimals" : ""}</small></span>`).join("")}</div>
-          <p class="inv2-note">Pack, box and carton sizes are set per product (for example 1 carton = 12 pieces).</p>
-        </section>
-      </div>`;
-    el.querySelector("[data-biz]")?.addEventListener("submit", async e => {
-      e.preventDefault(); const f = e.currentTarget; const b = f.querySelector("button[type=submit]"); b.disabled = true;
-      try { setBoot(await rpc("app_inv2_settings_save", { p_settings: { business_type: f.business_type.value, default_location_id: f.default_location_id.value, negative_stock_policy: f.negative_stock_policy.value, offline_sale_policy: f.offline_sale_policy.value } })); Shell().toast("Settings saved."); }
-      catch (ex) { Shell().toast(ex.message || String(ex)); }
-      finally { b.disabled = false; }
-    });
-    el.querySelector("[data-add-loc]")?.addEventListener("click", () => locationDialog(null, el));
-    el.querySelectorAll("[data-edit-loc]").forEach(b => b.addEventListener("click", () => locationDialog(locs.find(l => l.id === b.dataset.editLoc), el)));
-    el.querySelector("[data-add-cat]")?.addEventListener("click", () => categoryDialog(null, el));
-    el.querySelectorAll("[data-edit-cat]").forEach(b => b.addEventListener("click", () => categoryDialog(D.boot.categories.find(c => c.id === b.dataset.editCat), el)));
-    el.querySelector("[data-add-unit]")?.addEventListener("click", () => unitDialog(el));
-    // Receipts, team rules and the Accounting link (phase 5) add their own cards.
-    try { window.TriplemInv2SettingsSales?.render(el, { rerender: () => renderSettings(el) }); } catch (e) { console.error(e); }
-  }
-
-  function locationDialog(loc, el) {
+  // ---- dialogs used by the settings centre and the categories section ---------------------------------
+  function locationDialog(loc, el, after) {
     dialog({
       title: loc ? "Edit location" : "Add outlet or warehouse",
       body: `<div class="inv2-form-grid">
@@ -323,12 +288,12 @@
       async onSubmit(f) {
         if (!f.name.value.trim()) throw new Error("Enter a name.");
         await rpc("app_inv2_location_save", { p_id: loc?.id || null, p_name: f.name.value.trim(), p_kind: f.kind.value, p_code: f.code.value, p_address: f.address.value, p_is_active: loc ? f.active.checked : true });
-        await loadBoot(true); renderSettings(el);
+        await loadBoot(true); after?.();
       }
     });
   }
 
-  function categoryDialog(cat, el) {
+  function categoryDialog(cat, el, after) {
     let icon = cat?.icon_id || "";
     dialog({
       title: cat ? "Edit category" : "Add category",
@@ -340,12 +305,12 @@
       async onSubmit(f) {
         if (!f.name.value.trim()) throw new Error("Enter a name.");
         await rpc("app_inv2_category_save", { p_id: cat?.id || null, p_name: f.name.value.trim(), p_icon_id: icon || null, p_parent_id: null, p_is_active: cat ? f.active.checked : true });
-        await loadBoot(true); renderSettings(el);
+        await loadBoot(true); after?.();
       }
     });
   }
 
-  function unitDialog(el) {
+  function unitDialog(el, after) {
     dialog({
       title: "Add unit",
       body: `<div class="inv2-form-grid">
@@ -355,7 +320,7 @@
       async onSubmit(f) {
         if (!f.code.value.trim() || !f.name.value.trim()) throw new Error("Enter a code and a name.");
         await rpc("app_inv2_unit_save", { p_id: null, p_code: f.code.value.trim(), p_name: f.name.value.trim(), p_allow_decimal: f.dec.checked });
-        await loadBoot(true); renderSettings(el);
+        await loadBoot(true); after?.();
       }
     });
   }
@@ -365,14 +330,14 @@
     const sh = Shell();
     if (!sh) return;
     sh.onReady(async () => { try { await loadBoot(true); } catch (e) { if (!D.boot) throw e; } });
-    sh.register("settings", { render: renderSettings });
-    sh.register("dashboard:after", { render: el => { enhanceDashboard(el); } });
   }
 
   window.TriplemInv2 = {
     rpc, opId, loadBoot, setBoot, settings, currency, activeLocations, location, setLocation, canEdit, canDelete, isOwner,
+    upgraded, can, maxDiscount, config, today, timezone, coded,
     money, qty, dateTime, esc, icons, iconHtml, iconFile, iconPicker, dialog, needsSetup, invalidateSummary: () => { D.summary = null; },
-    boot: () => D.boot
+    boot: () => D.boot, cachedBoot: () => { if (!D.boot) { D.boot = readCache(); if (D.boot) { readLocation(); booted(); } } return D.boot; },
+    categoryDialog, locationDialog, unitDialog, currencyOptions, BUSINESS_TYPES
   };
   if (window.TriplemInventoryV2Shell) init(); else document.addEventListener("DOMContentLoaded", init);
 })();

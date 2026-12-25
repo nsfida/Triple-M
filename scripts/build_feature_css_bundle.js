@@ -54,7 +54,8 @@ const sources = [
   "Assets/style/76-menu-system.css",
   "Assets/style/77-marketing.css",
   "Assets/style/78-admin-workspace.css",
-  "Assets/style/79-team-access.css"
+  "Assets/style/79-team-access.css",
+  "Assets/style/80-inventory-retail.css"
 ];
 
 const output = path.join(root, "Assets/style/app.feature.bundle.css");

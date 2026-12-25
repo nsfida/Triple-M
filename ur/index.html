@@ -30,7 +30,7 @@
   <meta name="format-detection" content="telephone=no" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <!-- Compatibility-aware CSP baseline. Also deploy the response headers in _headers; meta CSP cannot set frame-ancestors. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self' https://triplem.vip; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://cdn.paddle.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com https://cdn.paddle.com; img-src 'self' data: blob: https:; font-src 'self' data: https://cdnjs.cloudflare.com https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.coingecko.com https://api.country.is https://blockchair.com https://blockstream.info https://www.googletagmanager.com https://www.google-analytics.com https://region1.google-analytics.com https://huggingface.co https://*.huggingface.co https://cdn-lfs.huggingface.co https://cas-bridge.xethub.hf.co https://*.paddle.com http://127.0.0.1:8765 https://overpass-api.de https://overpass.private.coffee https://maps.mail.ru https://nominatim.openstreetmap.org; worker-src 'self' blob:; manifest-src 'self' https://triplem.vip; media-src 'self' data: blob: https:; frame-src 'self' https://*.paddle.com; upgrade-insecure-requests" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self' https://triplem.vip; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://cdn.paddle.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com https://cdn.paddle.com; img-src 'self' data: blob: https:; font-src 'self' data: https://cdnjs.cloudflare.com https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.coingecko.com https://api.country.is https://blockchair.com https://blockstream.info https://www.googletagmanager.com https://www.google-analytics.com https://region1.google-analytics.com https://huggingface.co https://*.huggingface.co https://cdn-lfs.huggingface.co https://cas-bridge.xethub.hf.co https://*.paddle.com http://127.0.0.1:8765 http://127.0.0.1:17777 https://overpass-api.de https://overpass.private.coffee https://maps.mail.ru https://nominatim.openstreetmap.org; worker-src 'self' blob:; manifest-src 'self' https://triplem.vip; media-src 'self' data: blob: https:; frame-src 'self' https://*.paddle.com; upgrade-insecure-requests" />
   <script>
     /* Clickjacking guard: CSP frame-ancestors and X-Frame-Options are ignored in
        <meta> tags and are not applied by every static host, so refuse to run
@@ -427,7 +427,7 @@
   -->
   <!-- Deferred runtime is declared in <head> so downloads begin during HTML parsing; execution order and post-parse semantics remain unchanged. -->
   <!-- i18n:scripts (English / العربية / اردو; the Arabic and Urdu pages add their dictionary before these) -->
-  <script defer src="/Assets/i18n/ur.js?v=12f0bce6ded3"></script>
+  <script defer src="/Assets/i18n/ur.js?v=f799a23dac9b"></script>
   <script defer src="/Assets/app/i18n/00-i18n-core.js?v=20261116-i18n002"></script>
   <script defer src="/Assets/app/i18n/01-i18n-runtime.js?v=20261116-i18n001"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -553,20 +553,28 @@
   <script defer src="/Assets/app/jarvis/00-jarvis-access.js?v=20261225-c3"></script>
   <script defer src="/Assets/app/core/12-test-account.js?v=20261114-test002"></script>
   <script defer src="/Assets/app/core/13-app-visible.js?v=20261114-appon001"></script>
-  <script defer src="/Assets/app/inventory-v2/01-shell.js?v=20261111-inv2p8"></script>
-  <script defer src="/Assets/app/inventory-v2/02-core.js?v=20261110-inv2p61"></script>
-  <script defer src="/Assets/app/inventory-v2/03-products.js?v=20261110-inv2p61"></script>
-  <script defer src="/Assets/app/inventory-v2/04-stock.js?v=20261110-inv2p61"></script>
-  <script defer src="/Assets/app/inventory-v2/05-dashboard.js?v=20261110-inv2p61"></script>
-  <script defer src="/Assets/app/inventory-v2/06-pos.js?v=20261110-inv2p61"></script>
-  <script defer src="/Assets/app/inventory-v2/07-parties.js?v=20261110-inv2p61"></script>
-  <script defer src="/Assets/app/inventory-v2/08-sales.js?v=20261110-inv2p61"></script>
-  <script defer src="/Assets/app/inventory-v2/09-purchases.js?v=20261111-inv2p8"></script>
-  <script defer src="/Assets/app/inventory-v2/10-print.js?v=20261111-inv2p8"></script>
-  <script defer src="/Assets/app/inventory-v2/11-settings-sales.js?v=20261110-inv2p61"></script>
-  <script defer src="/Assets/app/inventory-v2/12-offline.js?v=20261110-inv2p61&amp;al=20261224"></script>
-  <script defer src="/Assets/app/inventory-v2/13-reports.js?v=20261111-inv2p8"></script>
-  <script defer src="/Assets/app/inventory-v2/14-labels.js?v=20261111-inv2p8"></script>
+  <script defer src="/Assets/app/inventory-v2/01-shell.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/02-core.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/03-products.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/04-stock.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/05-dashboard.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/06-pos.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/07-parties.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/08-sales.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/09-purchases.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/10-print.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/11-settings-sales.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/12-offline.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/13-reports.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/14-labels.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/15-tools.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/16-printer.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/17-scanner.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/18-register.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/19-invoices.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/20-activity.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/21-data.js?v=20261225-inv3b"></script>
+  <script defer src="/Assets/app/inventory-v2/22-settings.js?v=20261225-inv3b"></script>
   <script defer src="/Assets/app/backup/03-system-backup.js?v=20261117-sysbackup3&amp;sec=20261127-001"></script>
   <script defer src="/Assets/app/boot.js?v=20260906-currency001"></script>
 </head>

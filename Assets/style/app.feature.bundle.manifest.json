@@ -241,8 +241,13 @@
       "path": "Assets/style/79-team-access.css",
       "bytes": 7441,
       "sha256": "6bcca35d379fc7e2346442d78b9e90166c2465f305adea085fac9e9faae0b31c"
+    },
+    {
+      "path": "Assets/style/80-inventory-retail.css",
+      "bytes": 28382,
+      "sha256": "4cc595710923ac829340f0b9fb2d7f899faa26ad8ad65ec588f1528e1d334176"
     }
   ],
-  "bytes": 1133459,
-  "sha256": "cd9a909465c634f3186c654929bb8417237d9976462dff15742b48ce6bb2f83c"
+  "bytes": 1161905,
+  "sha256": "06e9ff43cece1cdcbd6b09187afea0e02050f14a21ad0b2e40d164ee0a72f210"
 }

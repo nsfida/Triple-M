@@ -1,60 +1,14 @@
-/* Triplem VIP Inventory 2.0 - Phase 5: Settings for selling.
- *
- * Business details printed on receipts and invoices, receipt width (58/80 mm),
- * team member price and discount rules, and the optional link to Accounting
- * (owner only): which accounts receive cash, card and bank money, receivables,
- * payables, inventory, sales, cost of goods sold and tax, plus anything waiting to post.
+/* Triplem VIP Inventory 2.0 - the optional link to Accounting (owner only): which accounts receive cash, card and bank
+ * money, receivables, payables, inventory, sales, cost of goods sold and tax, plus anything waiting to post.
  */
 (function () {
   "use strict";
   const I = () => window.TriplemInv2;
   const Shell = () => window.TriplemInventoryV2Shell;
-  const Pr = () => window.TriplemInv2Print;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const KEYS = [["cash", "Cash received", "asset"], ["card", "Card payments", "asset"], ["bank", "Bank, cheque and wallet", "asset"], ["receivable", "Customer balances (receivable)", "asset"],
     ["payable", "Supplier balances (payable)", "liability"], ["inventory", "Inventory (stock asset)", "asset"], ["sales", "Sales", "income"], ["cogs", "Cost of goods sold", "expense"],
     ["output_tax", "Tax on sales (output)", "liability"], ["input_tax", "Tax on purchases (input)", "asset"], ["purchases_expense", "Purchases of services / non-stock", "expense"]];
-
-  function render(el, { rerender }) {
-    const grid = el.querySelector(".inv2-settings-grid");
-    if (!grid) return;
-    const s = I().settings(), owner = I().isOwner();
-    const dis = owner ? "" : " disabled";
-    grid.insertAdjacentHTML("beforeend", `
-      <section class="inv2-card" data-sales-settings>
-        <div class="inv2-card-head"><h2>Receipts &amp; invoices</h2><button type="button" class="inv2-btn small" data-test-print><i class="fa-solid fa-receipt" aria-hidden="true"></i> Test print</button></div>
-        <form class="inv2-form-grid" data-rcpt novalidate>
-          <label class="inv2-field wide">Business name on documents<input class="inv2-input" name="business_name" maxlength="120" value="${esc(s.business_name || "")}" placeholder="${esc(Shell().context()?.business_name || "")}" dir="auto"${dis}></label>
-          <label class="inv2-field">Phone<input class="inv2-input" name="business_phone" maxlength="40" value="${esc(s.business_phone || "")}"${dis}></label>
-          <label class="inv2-field">Tax number (TRN)<input class="inv2-input" name="tax_number" maxlength="40" value="${esc(s.tax_number || "")}"${dis}><small>Shown as "Tax invoice" when tax is charged.</small></label>
-          <label class="inv2-field wide">Address<textarea class="inv2-input" name="business_address" rows="2" maxlength="300" dir="auto"${dis}>${esc(s.business_address || "")}</textarea></label>
-          <label class="inv2-field">Receipt paper<select class="inv2-input" name="receipt_width"${dis}><option value="80"${s.receipt_width !== "58" ? " selected" : ""}>80 mm</option><option value="58"${s.receipt_width === "58" ? " selected" : ""}>58 mm</option></select><small>Any thermal printer with a Windows or browser driver.</small></label>
-          <label class="inv2-field">Receipt footer<input class="inv2-input" name="receipt_footer" maxlength="200" value="${esc(s.receipt_footer || "")}" placeholder="Thank you for your business." dir="auto"${dis}></label>
-          <label class="inv2-field wide">Invoice terms (A4)<textarea class="inv2-input" name="invoice_terms" rows="2" maxlength="1000" placeholder="e.g. Goods once sold are exchangeable within 7 days with the receipt." dir="auto"${dis}>${esc(s.invoice_terms || "")}</textarea></label>
-          <h3 class="inv2-sub wide">Team members at the POS</h3>
-          <label class="inv2-check wide"><input type="checkbox" name="staff_price_change"${s.staff_price_change ? " checked" : ""}${dis}> Team members may change selling prices</label>
-          <label class="inv2-field">Largest discount team members may give<span class="inv2-input-group"><input class="inv2-input" name="staff_max_discount_pct" type="number" min="0" max="100" step="0.5" value="${esc(s.staff_max_discount_pct ?? 10)}"${dis}><span class="inv2-unit">%</span></span></label>
-          ${owner ? `<div class="wide inv2-form-actions"><button type="submit" class="inv2-btn primary">Save</button></div>` : `<p class="inv2-note wide">Only the business owner can change these.</p>`}
-        </form>
-      </section>
-      <section class="inv2-card" data-acct-card><div class="inv2-card-head"><h2>Accounting</h2></div><div data-acct><div class="inv2-loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i></div></div></section>`);
-    const form = grid.querySelector("[data-rcpt]");
-    form.addEventListener("submit", async e => {
-      e.preventDefault(); const b = form.querySelector("button[type=submit]"); b.disabled = true;
-      try {
-        const fields = ["business_name", "business_phone", "tax_number", "business_address", "receipt_width", "receipt_footer", "invoice_terms", "staff_max_discount_pct"];
-        const body = Object.fromEntries(fields.map(k => [k, form[k].value])); body.staff_price_change = form.staff_price_change.checked;
-        I().setBoot(await I().rpc("app_inv2_settings_save", { p_settings: body })); Shell().toast("Settings saved.");
-      } catch (ex) { Shell().toast(ex.message || String(ex)); } finally { b.disabled = false; }
-    });
-    grid.querySelector("[data-test-print]").addEventListener("click", () => {
-      const now = new Date().toISOString();
-      Pr().print(Pr().receiptHtml({ doc_type: "sale", doc_no: "TEST-000000", status: "completed", completed_at: now, location: { name: (I().activeLocations()[0] || {}).name }, cashier: Shell().context()?.user_name,
-        lines: [{ description: "Test item", qty: 1, unit_price: 10, discount: 0, line_total: 10 }, { description: "منتج تجريبي (Arabic test)", qty: 2, unit_price: 2.5, discount: 0, line_total: 5 }],
-        subtotal: 15, tax_total: 0, total: 15, payments: [{ method: "cash", amount: 20, direction: "in" }], change_given: 5 }));
-    });
-    loadAccounting(grid.querySelector("[data-acct]"), owner);
-  }
 
   async function loadAccounting(box, owner) {
     let a;
@@ -91,5 +45,5 @@
     });
   }
 
-  window.TriplemInv2SettingsSales = { render };
+  window.TriplemInv2SettingsSales = { accounting: (box) => loadAccounting(box, I().isOwner()) };
 })();

@@ -131,15 +131,15 @@
   const locName = id => id ? ((I().activeLocations?.() || []).find(l => l.id === id)?.name || "") : "All locations";
 
   // ---- view ---------------------------------------------------------------------------------
-  async function render(el) {
-    await I().loadBoot();
+  async function render(el, opts = {}) {
+    await I().loadBoot(); if (opts.kind && R[opts.kind]) S.kind = opts.kind;
     if (I().needsSetup(el)) return;
     if (S.loc === "" && I().location()) S.loc = I().location();
     const groups = [...new Set(Object.values(R).map(r => r.group))];
     const st = I().settings() || {};
     el.innerHTML = `
-      <div class="inv2-section-head inv2-head-row"><h1><i class="fa-solid fa-chart-column" aria-hidden="true"></i> Reports</h1>
-        <div class="inv2-head-actions"><button type="button" class="inv2-btn" data-csv><i class="fa-solid fa-file-csv" aria-hidden="true"></i> Export CSV</button>
+      <div class="inv2-section-head inv2-head-row"><h1><i class="fa-solid fa-chart-column" aria-hidden="true"></i> Reports &amp; Analytics</h1>
+        <div class="inv2-head-actions"><button type="button" class="inv2-btn" data-xlsx><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Excel</button><button type="button" class="inv2-btn" data-pdf><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> PDF</button><button type="button" class="inv2-btn" data-csv><i class="fa-solid fa-file-csv" aria-hidden="true"></i> Export CSV</button>
         <button type="button" class="inv2-btn primary" data-print><i class="fa-solid fa-print" aria-hidden="true"></i> Print</button></div></div>
       <nav class="inv2-rep-picker" aria-label="Choose a report">${groups.map(g => `<div class="inv2-rep-group"><span>${esc(g)}</span><div>${Object.entries(R).filter(([, r]) => r.group === g).map(([k, r]) =>
         `<button type="button" class="inv2-chip" data-kind="${k}" aria-pressed="${S.kind === k}"><i class="fa-solid ${r.icon}" aria-hidden="true"></i> ${esc(r.label)}</button>`).join("")}</div></div>`).join("")}</nav>
@@ -155,6 +155,8 @@
     }));
     el.querySelector("[data-print]").addEventListener("click", () => printReport());
     el.querySelector("[data-csv]").addEventListener("click", () => exportCsv());
+    el.querySelector("[data-xlsx]").addEventListener("click", () => exportXlsx().catch(e => Shell().toast(e.message)));
+    el.querySelector("[data-pdf]").addEventListener("click", async e => { if (!S.data) return; const b = e.currentTarget; b.disabled = true; try { I().download(await window.TriplemInv2Printer.pdfOf(reportHtml(), R[S.data.kind].label, { landscape: columns(S.data.kind, S.data).length > 7 }), fileName("pdf")); } catch (x) { Shell().toast(x.message); } finally { b.disabled = false; } });
     el.querySelector("[data-staffcost]")?.addEventListener("change", async e => {
       try { const r = await I().rpc("app_inv2_report_settings_save", { p: { staff_view_costs: e.target.checked } }); I().settings().staff_view_costs = !!r.staff_view_costs;
         Shell().toast(r.staff_view_costs ? "Team members can now see costs and profit." : "Costs and profit are hidden from team members."); }
@@ -265,6 +267,12 @@
       cols.map(([k, , type], i) => q(i === 0 ? "Total" : k in t && !["rate", "avg_cost", "sell_price", "min_stock", "days_left", "days_since", "avg_sale"].includes(k) ? fmt(t[k], type, true) : "")).join(",")
     ];
     return "\uFEFF" + lines.join("\r\n");
+  }
+  const fileName = ext => `${R[S.data.kind].label} ${S.data.from && R[S.data.kind].range ? `${S.data.from} to ` : ""}${S.data.to || I().today()}.${ext}`;
+  async function exportXlsx() {
+    if (!S.data) return; const d = S.data, cols = columns(d.kind, d), t = d.totals || {}, v = (x, type) => (numType(type) && x != null && x !== "" ? Math.round(Number(x) * 1000) / 1000 : x == null ? "" : String(fmt(x, type, true)));
+    const rows = [[R[d.kind].label], [periodText(d), locName(d.location_id)], cols.map(c => c[1]), ...sorted(d).map(r => cols.map(([k, , ty]) => v(r[k], ty))), cols.map(([k, , ty], i) => (i === 0 ? "Total" : k in t && !["rate", "avg_cost", "sell_price", "min_stock", "days_left", "days_since", "avg_sale"].includes(k) ? v(t[k], ty) : ""))];
+    I().download(await I().xlsx([{ name: R[d.kind].label, rows, freeze: 3, bold: [0, rows.length - 1] }]), fileName("xlsx"));
   }
   function exportCsv() {
     if (!S.data) return;

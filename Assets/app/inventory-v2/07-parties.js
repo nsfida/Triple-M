@@ -155,7 +155,7 @@
       body: `<div class="inv2-form-grid">
         <label class="inv2-field">Amount *<input class="inv2-input" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required value="${suggested ? esc(suggested.toFixed(2)) : ""}"></label>
         <label class="inv2-field">Method<select class="inv2-input" name="method">${Object.entries(Pr().METHOD).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
-        <label class="inv2-field">Date<input class="inv2-input" name="date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label>
+        <label class="inv2-field">Date<input class="inv2-input" name="date" type="date" value="${I().today()}"></label>
         <label class="inv2-field">Reference<input class="inv2-input" name="ref" maxlength="80" placeholder="Cheque or transfer number"></label>
         <label class="inv2-field wide">Notes<input class="inv2-input" name="notes" maxlength="300"></label>
       </div>

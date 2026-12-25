@@ -55,18 +55,18 @@
   }
 
   // ---- new order / receive goods -----------------------------------------------------------
-  function editor(action, after) {
+  function editor(action, after, seed = null) {
     const opId = I().opId();
     const receive = action === "receive";
     const locs = I().activeLocations();
-    let supplier = null, lines = [];
+    let supplier = seed?.supplier?.id ? seed.supplier : null, lines = (seed?.lines || []).map(it => ({ variant_id: it.variant_id, name: it.name, variant_name: it.variant_name, icon_id: it.icon_id, tracking: it.tracking || "none", qty: Number(it.qty || 1), cost: Number(it.cost || 0), tax_rate: Number(it.tax_rate || 0), batch_no: "", expiry_date: "", serials: "" }));
     const d = I().dialog({
       title: receive ? "Receive goods" : "New purchase order", subtitle: receive ? "Stock is added now and the supplier's balance goes up." : "Nothing is added to stock until the order is received.",
       wide: true, submitLabel: receive ? "Receive and save" : "Save order",
       body: `<div class="inv2-form-grid inv2-form-grid-3">
-          <div class="inv2-field">Supplier *<button type="button" class="inv2-input inv2-picker" data-sup>Choose a supplier…</button></div>
+          <div class="inv2-field">Supplier *<button type="button" class="inv2-input inv2-picker" data-sup>${esc(supplier?.name || "Choose a supplier…")}</button></div>
           <label class="inv2-field">Location<select class="inv2-input" name="loc">${locs.map(l => `<option value="${esc(l.id)}"${l.id === (I().location() || I().settings().default_location_id) ? " selected" : ""}>${esc(l.name)}</option>`).join("")}</select></label>
-          <label class="inv2-field">Date<input class="inv2-input" name="date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label>
+          <label class="inv2-field">Date<input class="inv2-input" name="date" type="date" value="${I().today()}"></label>
           ${receive ? `<label class="inv2-field">Supplier invoice no.<input class="inv2-input" name="ref" maxlength="60"></label><label class="inv2-field">Due date<input class="inv2-input" name="due" type="date"><small>Empty = supplier's terms</small></label>`
             : `<label class="inv2-field">Expected delivery<input class="inv2-input" name="expected" type="date"></label>`}
         </div>
@@ -114,17 +114,19 @@
           else if (!ex) lines.push({ variant_id: it.variant_id, name: it.name, variant_name: it.variant_name, icon_id: it.icon_id, tracking: it.tracking, qty: it.tracking === "imei" || it.tracking === "serial" ? 0 : 1, cost: Number(it.cost_price || 0), tax_rate: Number(it.tax_rate || 0), batch_no: "", expiry_date: "", serials: "" });
           draw(); scan.value = ""; sug.hidden = true; scan.focus();
         };
-        const search = async () => {
-          const q = scan.value.trim(); if (!q) { sug.hidden = true; return; }
+        let seq = 0;
+        const search = async (enter = false) => {
+          const q = scan.value.trim(), my = ++seq; if (!q) { sug.hidden = true; return; }
           const items = await I().rpc("app_inv2_pos_items", { p_search: q, p_category_id: null, p_location_id: null, p_limit: 8 }).catch(() => []);
-          if (items.length === 1 && /^\S{6,}$/.test(q)) { add(items[0]); return; }
+          if (my !== seq) return;
+          if (items.length === 1 && (enter || /^\S{6,}$/.test(q))) { add(items[0]); return; }
           sug.hidden = !items.length;
           sug.innerHTML = items.map((it, i) => `<button type="button" data-s="${i}"><span class="inv2-ico-tile sm">${I().iconHtml(it.icon_id || "general/package")}</span><span>${esc(it.name)}${it.variant_name ? ` <small>${esc(it.variant_name)}</small>` : ""}</span><small>${esc(I().money(it.cost_price))}</small></button>`).join("");
           sug.querySelectorAll("[data-s]").forEach(b => b.addEventListener("click", () => add(items[Number(b.dataset.s)])));
         };
         let t = 0;
-        scan.addEventListener("input", () => { clearTimeout(t); t = setTimeout(search, 250); });
-        scan.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(t); search(); } });
+        scan.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => search(), 250); });
+        scan.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(t); search(true); } });
         f.disc.addEventListener("input", totals);
         draw();
       },
@@ -197,7 +199,7 @@
     I().dialog({
       title: `Receive ${o.doc_no}`, subtitle: o.supplier?.name || "", wide: true, submitLabel: "Receive",
       body: `<div class="inv2-form-grid inv2-form-grid-3"><label class="inv2-field">Supplier invoice no.<input class="inv2-input" name="ref" maxlength="60"></label>
-          <label class="inv2-field">Date<input class="inv2-input" name="date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label>
+          <label class="inv2-field">Date<input class="inv2-input" name="date" type="date" value="${I().today()}"></label>
           <label class="inv2-field">Paid now<input class="inv2-input" name="paid" type="number" min="0" step="0.01" placeholder="0 = on account"></label>
           <label class="inv2-field">Paid by<select class="inv2-input" name="method">${Object.entries(Pr().METHOD).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></label></div>
         <div class="inv2-op-lines">${open.map((l, i) => `<div class="inv2-op-line" data-i="${i}"><div class="inv2-prod"><span class="inv2-ico-tile">${I().iconHtml(l.icon_id || "general/package", "md")}</span><span><strong>${esc(l.description)}</strong><small>Ordered ${I().qty(l.qty)} · received ${I().qty(l.received_qty)} · ${esc(I().money(l.unit_cost))}</small></span></div>
