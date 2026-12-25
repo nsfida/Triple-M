@@ -27,6 +27,7 @@ export function loadSession() {
 }
 export function clearSession() {
   try { localStorage.removeItem(STORE_KEY); sessionStorage.removeItem(STORE_KEY); } catch (_) { /* storage blocked */ }
+  try { window.PCR.Cache.clear(); } catch (_) { /* no kept lists */ }
 }
 
 let client = null;
@@ -57,6 +58,13 @@ function normaliseError(error) {
 }
 
 async function call(fn, params) {
+  // v125: lists are asked for through PCR.Sync, which receives only the rows this browser does not have yet
+  const sync = window.PCR && window.PCR.Sync;
+  if (sync && sync.wants(fn, params)) {
+    const raw = async (f, p) => { const r = await api().rpc(f, p); if (r.error) throw Object.assign(new Error(r.error.message || String(r.error)), { src: r.error }); return r.data; };
+    try { return { data: await sync.call(fn, params || {}, token(), raw), error: null }; }
+    catch (e) { return { data: null, error: normaliseError(e.src || e) }; }
+  }
   const { data, error } = await api().rpc(fn, Object.assign({ p_token: token() }, params || {}));
   return { data, error: normaliseError(error) };
 }
@@ -178,7 +186,10 @@ export function hasSession() { return Boolean(token()); }
 
 /** v33: any token-checked RPC (the session token is added) — returns the data or throws */
 export async function callApi(fn, params) {
-  const { data, error } = await api().rpc(fn, Object.assign({ p_token: token() }, params || {}));
+  const sync = window.PCR && window.PCR.Sync;
+  const { data, error } = sync && sync.wants(fn, params)
+    ? await sync.call(fn, params || {}, token(), async (f, p) => { const r = await api().rpc(f, p); if (r.error) throw r.error; return r.data; }).then(d => ({ data: d, error: null }), e => ({ data: null, error: e }))
+    : await api().rpc(fn, Object.assign({ p_token: token() }, params || {}));
   if (error) {
     const message = error.message || String(error);
     if (/SESSION_EXPIRED/.test(message)) { setTimeout(() => expiredHandler(), 0); throw new Error('Your session has expired. Please sign in again.'); }

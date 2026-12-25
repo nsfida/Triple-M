@@ -152,3 +152,8 @@
 @media (max-width: 640px) { .fs-chk { grid-template-columns: 18px 1fr; } .fs-chk span { grid-column: 2; } }
 /* v118: space between the cards of one page */
 .view > .card + .card, .view > .notice + .card, .view > .card + .notice { margin-top: 12px; }
+
+/* v125 · space in the database */
+#fsSpace { margin-top: 12px; }
+.us-sp { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; align-items: start; } .us-sp > div { min-width: 0; overflow-x: auto; } .us-spb { width: 26%; min-width: 60px; } .us-spb i { display: block; height: 6px; border-radius: 4px; background: var(--brand); opacity: .75; }
+.us-spn { padding: 0 16px 12px; margin: 0; } @media (max-width: 860px) { .us-sp { grid-template-columns: 1fr; } }

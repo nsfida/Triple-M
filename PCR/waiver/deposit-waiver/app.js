@@ -2219,6 +2219,7 @@ const App = {
     try {
       const [ds, cd, prs] = await Promise.all([API.call('dw_get_dataset'), API.call('dw_get_cardoo').catch(e => { if (!/not set up/i.test(e.message)) Toast.warn('Cardoo invoices not loaded', e.message); return null; }),
         API.call('dw_prs_waivers').catch(() => null)]);
+      State.loadError = null;
       State.prs = prs || [];   // PRS rentals with a deposit waiver (SQL_033); kept apart from the Caryaati data
       State.user = ds.user || State.user;
       State.cd = cd || { invoices: [], lines: [], settlements: [], missing: !cd };
@@ -2226,6 +2227,7 @@ const App = {
       if (manual) Toast.ok('Data reloaded from database');
     } catch (e) {
       if (!/session has expired/i.test(e.message)) Toast.err('Could not load data', e.message);
+      State.loadError = e.message;
       if (!State.ds) this.setData({ waivers: [], contracts: [], payments: [], bookings: [], claims: [], cases: [], settings: {} }, 'db', false);
     } finally { btn.disabled = false; btn.firstElementChild && (btn.firstElementChild.style.animation = ''); }
   },
@@ -3626,6 +3628,7 @@ Views.import = {
         <span class="spacer"></span>${n ? `<button class="btn btn-ghost" id="impClear">${icon('trash')}Clear files</button>` : ''}</div>
       <label class="dropzone" id="dz"><input type="file" id="dzInput" multiple accept=".xlsx,.xls,.xlsm,.csv,.pdf">
         <div class="dz-ico">${icon('upload')}</div><h3>Drop reports here, or click to browse</h3><p>The 6 reports (incl. Caryaati Customers), Cardoo 15-day invoices (PO PDF + booking_details Excel) and the Cardoo balance statement — any order, any file names</p></label>
+      <div class="mt" data-si-strip="contracts,customers"></div>
       <div id="freshness"></div>
       <div class="slots">${REPORT_ORDER.map((t, i) => this.slot(t, i)).join('')}</div>
       <div id="stPanel"></div>
@@ -3640,6 +3643,7 @@ Views.import = {
     $$('[data-pick]', el).forEach(b => b.addEventListener('click', e => { e.preventDefault(); const i = document.createElement('input'); i.type = 'file'; i.accept = '.xlsx,.xls,.xlsm,.csv'; i.onchange = () => this.files(i.files, b.dataset.pick); i.click(); }));
     $$('[data-rm]', el).forEach(b => b.addEventListener('click', () => { delete State.imports[b.dataset.rm]; State.prepared = null; this.build(el); }));
     const clr = $('#impClear', el); if (clr) clr.addEventListener('click', () => { State.imports = {}; State.prepared = null; this.build(el); });
+    if (PCR.Shared) PCR.Shared.strip($('[data-si-strip]', el), ['contracts', 'customers']);
     if (n) this.quality(el);
     STMT.panel(el);
     PO.panel(el);
@@ -3731,11 +3735,17 @@ Views.import = {
         </div></div>
       <div class="card mt"><div class="card-head"><div><h3>Clean-up &amp; validation</h3><p>What was detected and fixed while reading the files</p></div></div>
         <div class="card-body"><div class="quality">${issues.map(i => `<div class="q-row"><span class="lvl ${i.level}">${i.level === 'fix' ? 'fixed' : i.level}</span><span>${i.src ? `<b>${U.esc(i.src)}:</b> ` : ''}${U.esc(i.text)}</span></div>`).join('')}</div></div></div>
+      <div id="impShared"></div>
       <div class="sync-box mt"><div class="grow"><h3>${icon('database')} Ready to merge · ${U.int(totNew)} new · ${U.int(totUpd)} updated</h3><p class="muted small">Only the attached report(s) are merged in one transaction. Records not in these files are kept unchanged.</p>
           <div class="progress mt-sm" id="syncProg" hidden><span></span></div><small class="muted" id="syncMsg"></small></div>
         <div class="btn-group"><button class="btn" id="impLocal">${icon('eye')}Preview without saving</button>
         <button class="btn btn-primary btn-lg" id="impSync" ${canSync ? '' : 'disabled title="Your access does not include Import & Sync → Import"'}><span class="btn-label">${icon('upload')} Sync to database</span><span class="spinner"></span></button></div></div>
       ${canSync ? '' : `<div class="notice amber mt-sm">${icon('alert')}<span>You can preview the files, but your access does not allow syncing them. Ask an administrator (Users &amp; access → Deposit Waiver → Import &amp; Sync → Import).</span></div>`}`;
+    // v125: ContractDetails and CustomerData are used by other sections too — updated together with this one
+    const SH = PCR.Shared;
+    if (SH) ['contracts', 'customers'].forEach(k => { const im = State.imports[k]; if (!im || !im.norm) return;
+      if (!im.shared) { im.sharedEl = document.createElement('div'); im.sharedEl.className = 'mt'; im.shared = SH.box(im.sharedEl, { kind: k, file: im.file, from: 'dw' }); }
+      $('#impShared', el).appendChild(im.sharedEl); });
     $('#impLocal', el).addEventListener('click', () => {
       if (State.source === 'db') State.dbDs = State.ds;
       const merged = Engine.mergeLocal(JSON.parse(JSON.stringify(existing)), JSON.parse(JSON.stringify(prep.tables)));
@@ -3747,32 +3757,42 @@ Views.import = {
     });
     $('#impSync', el).addEventListener('click', () => this.sync(el));
   },
-  async sync(el) {
-    const prep = State.prepared; if (!prep) return;
+  /** send the prepared reports and merge them in one transaction; say(text, part 0…1) */
+  async push(prep, say) {
     const types = Object.keys(prep.tables);
-    const btn = $('#impSync', el), bar = $('#syncProg', el), msg = $('#syncMsg', el);
-    btn.classList.add('loading'); btn.disabled = true; bar.hidden = false;
     const files = types.map(t => ({ type: t, fileName: State.imports[t].file.name, size: State.imports[t].file.size, rows: State.imports[t].norm.rows.length, kept: prep.tables[t].length }));
     const summary = { mode: 'merge', preview: Object.fromEntries(Object.entries(prep.diff).map(([k, v]) => [k, { inserted: v.inserted, updated: v.updated, unchanged: v.unchanged }])),
       issues: types.flatMap(t => State.imports[t].norm.issues.map(i => `${t}: ${i.text}`)) };
     let batch = null;
     try {
-      msg.textContent = 'Starting import batch…';
+      say('Starting import batch…', 0);
       batch = await API.call('dw_sync_begin', { p_files: files, p_summary: summary });
       const chunks = [];
       types.forEach(t => { const rows = prep.tables[t]; if (!rows.length) chunks.push([t, []]); for (let i = 0; i < rows.length; i += CONFIG.CHUNK_SIZE) chunks.push([t, rows.slice(i, i + CONFIG.CHUNK_SIZE)]); });
       for (let i = 0; i < chunks.length; i++) {
         const [t, rows] = chunks[i];
-        msg.textContent = `Uploading ${REPORTS[t].label} (${i + 1}/${chunks.length})…`;
+        say(`Uploading ${REPORTS[t].label} (${i + 1}/${chunks.length})…`, i / (chunks.length + 1));
         await API.call('dw_sync_rows', { p_batch: batch, p_table: t, p_rows: rows });
-        bar.firstElementChild.style.width = ((i + 1) / (chunks.length + 1) * 100) + '%';
       }
-      msg.textContent = 'Merging in one transaction…';
+      say('Merging in one transaction…', chunks.length / (chunks.length + 1));
       const res = await API.call('dw_sync_merge', { p_batch: batch });
+      return { batch, res, line: Object.entries(res).map(([k, v]) => `${REPORTS[k].label}: +${v.inserted} new, ${v.updated} updated`).join(' · ') };
+    } catch (e) {
+      if (batch) { try { await API.call('dw_sync_abort', { p_batch: batch }); } catch (x) { /* ignore */ } }
+      throw e;
+    }
+  },
+  async sync(el) {
+    const prep = State.prepared; if (!prep) return;
+    const btn = $('#impSync', el), bar = $('#syncProg', el), msg = $('#syncMsg', el);
+    btn.classList.add('loading'); btn.disabled = true; bar.hidden = false;
+    try {
+      const { batch, res, line } = await this.push(prep, (t, p) => { msg.textContent = t; bar.firstElementChild.style.width = p * 100 + '%'; });
       bar.firstElementChild.style.width = '100%';
-      const line = Object.entries(res).map(([k, v]) => `${REPORTS[k].label}: +${v.inserted} new, ${v.updated} updated`).join(' · ');
       msg.textContent = 'Done — ' + line;
       Toast.ok('Reports merged into the database', line);
+      // customers first: contracts and cars of a new customer then find them
+      ['customers', 'contracts'].forEach(k => { const im = State.imports[k], v = res[k]; if (im && im.shared) im.shared.saved({ rows: im.norm.rows.length, text: v ? `${v.inserted} new, ${v.updated} updated` : '' }).then(() => im.shared.go()); });
       State.imports = {}; State.prepared = null; State.dbDs = null;
       await App.load(false);
       State.built = {};
@@ -3781,8 +3801,19 @@ Views.import = {
     } catch (e) {
       Toast.err('Sync failed — nothing was changed', e.message);
       msg.textContent = 'Failed: ' + e.message;
-      if (batch) { try { await API.call('dw_sync_abort', { p_batch: batch }); } catch (x) { /* ignore */ } }
     } finally { btn.classList.remove('loading'); btn.disabled = false; }
+  },
+  /** v125: a file uploaded in another section — read, compared and merged by the same code */
+  async auto(kind, file, say) {
+    if (!App.can('dw.import', 'import')) throw new Error('no permission to import here');
+    say('reading the file…'); await U.sleep(20);
+    const det = Engine.detectWorkbook(XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false, dense: false }), XLSX);
+    if (!det || det.type !== kind) throw new Error(`this is not the ${REPORTS[kind].label} report`);
+    const norm = Engine.normalize(kind, det, App.model.settings); det.rows = null; State.imports = { [kind]: { file, det, norm } };
+    say('comparing…'); await U.sleep(20); const prep = Engine.prepareSync({ [kind]: norm }, State.ds), n = prep.tables[kind].length;
+    if (!n) return { rows: norm.rows.length, text: 'Nothing to store: no contract in the file belongs to a waiver, booking or claim' };
+    const { res } = await this.push(prep, t => say(t.toLowerCase())), v = res[kind];
+    return { rows: norm.rows.length, text: `${U.int(v.inserted)} new · ${U.int(v.updated)} updated · ${U.int(v.unchanged)} same (of ${U.int(norm.rows.length)} in the file)` };
   },
   async showChanges(batch, res) {
     let rows = [];
@@ -4999,4 +5030,10 @@ if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => App.boot());
   else App.boot();
 }
+/* v125: files uploaded in another section are imported here by the same code */
+if (global.PCR.Shared) global.PCR.Shared.host('dw', {
+  ready: async () => { for (let i = 0; i < 400 && !(State.user && State.ds && App.model); i++) await U.sleep(150); if (!State.ds || State.loadError) throw new Error(State.loadError || 'the Deposit Waiver did not open'); if (!global.XLSX) throw new Error('the Excel library could not load'); },
+  run: (kind, file, say) => Views.import.auto(kind, file, say)
+});
+
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -225,7 +225,9 @@ const Views = {
           <p class="muted small mt">New files go to Storage right after they are uploaded. Each copy is read back and compared (SHA-256) before the database copy is cleared — a file is never only half moved. Database size now: ${kb(Number(st.db_size || 0))} of 500 MB.${st.trash ? ` · ${st.trash} deleted file(s) waiting to be removed from Storage.` : ''}</p>
           ${st.oldest_waiting ? `<p class="small mt">Oldest rental file still in the database: ${esc(when(st.oldest_waiting))}.</p>` : ''}
           <div class="us-move"><button class="btn btn-primary" id="fsMove" ${ready && (dbN || st.trash) ? '' : 'disabled'}>${icon('upload')}Move now</button><span class="muted small" id="fsMsg">${dbN ? `${dbN} file(s) · ${kb(dbB)} to move` : 'Everything is in Storage.'}</span></div>
-          <div class="us-prog" id="fsProg" hidden><i style="width:0%"></i></div><div id="fsErr"></div></div></div>`;
+          <div class="us-prog" id="fsProg" hidden><i style="width:0%"></i></div><div id="fsErr"></div></div></div>
+      <div id="fsSpace"></div>`;
+    Views.space($('#fsSpace', el), kb);
     const re = $('#fsRe', el); if (re) re.onclick = () => Views.files(el);
     const btn = $('#fsMove', el); if (!btn) return;
     btn.onclick = async () => {
@@ -245,6 +247,18 @@ const Views = {
       if (errs.length) $('#fsErr', el).innerHTML = `<div class="notice amber mt">${icon('alert')}<span>${errs.slice(0, 5).map(esc).join('<br>')}</span></div>`;
       setTimeout(() => Views.files(el), 1200);
     };
+  },
+  /* v125: what uses the space in the database (SQL_089) */
+  async space(box, kb) {
+    box.innerHTML = `<div class="card" style="padding:14px 16px">${window.PCR.Skel.lines([16, 22, 22, 22])}</div>`;
+    let d; try { d = await API.call('prs_space'); } catch (e) { box.innerHTML = /not set up|prs_space/i.test(e.message) ? `<div class="notice">${icon('info')}<span>Run migrations/SQL_089.sql to see what uses the space in the database.</span></div>` : ''; return; }
+    if (!box.isConnected) return;
+    const N = { ra: 'Rentals & Reservations', cc: 'Collection Center', cu: 'Customers Base', vc: 'Vehicles Center', tr: 'Traffic (fines, Salik)', dw: 'Deposit Waiver, users, sign-ins', ap: 'Attendance & Payroll', tb: 'Tools', sys: 'Supabase’s own tables' };
+    const LIM = 500 * 1048576, sum = d.areas.reduce((t, a) => t + a.bytes, 0), rest = Math.max(0, d.db - sum), A = d.areas.map(a => [N[a.area] || a.area, a.bytes, a.rows]).concat(rest > 65536 ? [['Database system', rest, null]] : []), top = Math.max(...A.map(a => a[1]));
+    box.innerHTML = `<div class="card"><div class="card-head"><h3>${icon('layers')}Space in the database</h3><span class="spacer"></span><span class="chip ${d.db > LIM * .8 ? 't-rose' : d.db > LIM * .6 ? 't-amber' : 't-green'}">${kb(d.db)} of 500 MB · ${Math.round(d.db / LIM * 100)}%</span></div>
+      <div class="card-body us-sp"><div><table class="tbl"><thead><tr><th>Section</th><th></th><th class="right">Size</th><th class="right">Records</th></tr></thead><tbody>${A.map(a => `<tr><td>${U.esc(a[0])}</td><td class="us-spb"><i style="width:${Math.max(1.5, a[1] / top * 100).toFixed(1)}%"></i></td><td class="right">${kb(a[1])}</td><td class="right muted">${a[2] == null ? '' : U.int(a[2])}</td></tr>`).join('')}</tbody></table></div>
+        <div><table class="tbl"><thead><tr><th>Largest tables</th><th class="right">Size</th><th class="right">Search indexes</th></tr></thead><tbody>${d.tables.slice(0, 9).map(t => `<tr><td class="mono small">${U.esc(t.t)}</td><td class="right">${kb(t.bytes)}</td><td class="right muted">${kb(t.idx)}</td></tr>`).join('')}</tbody></table></div></div>
+      <p class="muted small us-spn">500 MB is the limit of the Supabase Free plan. Files do not count here once they are in Storage.</p></div>`;
   },
   /* ---------------- users list ---------------- */
   users(el) {

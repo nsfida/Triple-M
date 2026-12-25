@@ -1661,7 +1661,9 @@ const Import = {
           <div>${icon('lock')}<span><b>Existing data is never overwritten.</b> For a customer already on file you can skip the row or only fill in fields that are still empty.</span></div>
           <div>${icon('alert')}<span><b>Incomplete rows are still imported</b> and marked incomplete, so you can finish them later under <a href="#/incomplete">Incomplete profiles</a>.</span></div>
         </div>
-      </div>`;
+      </div>
+      <div class="mt" data-si-strip="customers,contracts"></div>`;
+    if (PCR.Shared) PCR.Shared.strip($('[data-si-strip]', this.el), ['customers', 'contracts']);
     const inp = $('#impFile', this.el), dz = $('#impDrop', this.el);
     inp.addEventListener('change', () => inp.files[0] && this.read(inp.files[0]));
     ['dragover', 'dragenter'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
@@ -1693,9 +1695,25 @@ const Import = {
       const headers = table[0].map((h, i) => String(h || '').trim() || 'Column ' + (i + 1));
       const map = {};
       headers.forEach((h, i) => { const k = hkey(h); const f = FIELDS.find(x => x[2].includes(k)); if (f && !Object.values(map).includes(f[0])) map[i] = f[0]; });
-      S.imp = { step: 'map', file: file.name, headers, rows: table.slice(1), map };
+      S.imp = { step: 'map', src: file, file: file.name, headers, rows: table.slice(1), map };
       this.step2();
-    } catch (e) { if (dz) dz.classList.remove('busy'); Toast.err('Could not read the file', e.message); }
+    } catch (e) { if (dz) dz.classList.remove('busy'); this.readError = e.message; Toast.err('Could not read the file', e.message); }
+  },
+  /** v125: the CustomerData file came from another section — the same steps, with the choices the Review page starts with:
+   *  new customers are created, customers on file and possible duplicates are left as they are */
+  async auto(file, say) {
+    if (!canC('import')) throw new Error('no permission to import customers');
+    await Data.load(false);                                               // the newest list, so nobody is created twice
+    if (S.missingSql || S.loadError || S.partial || !S.rows) throw new Error(S.loadError || 'the customer list could not be loaded');
+    this.el = document.createElement('div'); S.imp = null; this.readError = null; say('reading the file…');
+    await this.read(file); const st = S.imp; if (!st) throw new Error(this.readError || 'the file could not be read');
+    const m = new Set(Object.values(st.map)); if (!m.has('name') || !m.has('caryaati_id')) throw new Error('this is not the CustomerData file');
+    say(`checking ${U.int(st.rows.length)} rows…`); await U.sleep(30); this.analyse(); const c = this.counts();
+    const t = setInterval(() => { const x = $('#runTxt', this.el); if (x) say(`importing ${x.textContent}`); }, 300);
+    try { if (c.send || c.licfix) await this.step4(); } finally { clearInterval(t); }
+    const n = { created: 0, failed: 0 }; if (st.results) st.results.forEach(r => { if (r.status in n) n[r.status]++; });
+    if (n.failed) throw new Error(`${U.int(n.failed)} of ${U.int(c.send)} new customers could not be saved — upload the file there to see why`);
+    return { rows: st.rows.length, check: c.maybe > 0, text: `${n.created ? U.plural(n.created, 'new customer') : 'No new customers'} · ${U.int(c.dup)} on file, unchanged${c.maybe ? ` · ${U.int(c.maybe)} possible duplicates to decide` : ''}${st.lic && st.lic.moved ? ` · ${U.int(st.lic.moved)} licences moved` : ''}` };
   },
   step2() {
     const st = S.imp;
@@ -1879,6 +1897,7 @@ const Import = {
           <button data-bulk="maybe:skip">Possible duplicates → Skip</button><button data-bulk="maybe:fill">Possible duplicates → Fill empty fields</button><button data-bulk="maybe:create">Possible duplicates → Create as new</button></div></div>` : ''}
       </div>
       <div id="impTable"></div>
+      <div id="impShared"></div>
       <div class="card cu-imp-go"><div class="grow"><b id="impSendN">${U.int(c.send)} rows will be sent</b><small class="muted">${U.int(c.new)} new · ${U.int(c.send - c.new)} existing customers to fill in · ${U.int(c.all - c.send)} skipped. Existing information is never overwritten.</small></div>
         <button class="btn btn-ghost" data-back>${icon('arrow-right')}Columns</button><button class="btn" data-report>${icon('xls')}Check report</button>
         <button class="btn btn-primary" data-go ${c.send || c.licfix ? '' : 'disabled'}>${icon('upload')}Import ${U.int(c.send)} rows${c.licfix ? ` · check ${U.int(c.licfix)} licences` : ''}</button></div>`;
@@ -1902,6 +1921,8 @@ const Import = {
     });
     const filtered = () => st.items.filter(it => st.filter === 'all' ? true : st.filter === 'incomplete' ? it.miss.length && this.willSend(it) : st.filter === 'issues' ? it.issues.length : it.status === st.filter);
     t.setRows(filtered());
+    // v125: the same file is used by the Deposit Waiver too
+    if (PCR.Shared && !PCR.EMBED && st.src && PCR.Shared.kindOf(st.headers) === 'customers') { if (!st.shared || !st.sharedEl) { st.sharedEl = document.createElement('div'); st.shared = PCR.Shared.box(st.sharedEl, { kind: 'customers', file: st.src, from: 'cu' }); } $('#impShared', this.el).appendChild(st.sharedEl); }
     const upd = () => { const n = this.counts(); $('#impSendN', this.el).textContent = `${U.int(n.send)} rows will be sent`; const g = $('[data-go]', this.el); g.disabled = !n.send && !n.licfix; g.innerHTML = `${icon('upload')}Import ${U.int(n.send)} rows${n.licfix ? ` · check ${U.int(n.licfix)} licences` : ''}`; };
     $('#impTable', this.el).addEventListener('change', e => { const s = e.target.closest('[data-dec]'); if (!s) return; const it = st.items.find(x => x.ref === s.dataset.dec); it.decision = s.value; upd(); });
     $$('[data-flt]', this.el).forEach(b => b.addEventListener('click', () => { st.filter = b.dataset.flt; $$('.fchip[data-flt]', this.el).forEach(x => x.classList.toggle('active', x.dataset.flt === st.filter)); t.page = 1; t.setRows(filtered()); }));
@@ -1948,6 +1969,7 @@ const Import = {
       }
     }
     st.step = 'done';
+    if (st.shared) { let made = 0; st.results.forEach(r => { if (r.status === 'created') made++; }); st.shared.saved({ rows: st.rows.length, text: `${made} new customers` }).then(() => st.shared.go()); }
     await Data.load();
     if (S.view === 'import') this.step5();
   },

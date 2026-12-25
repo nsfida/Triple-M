@@ -17,6 +17,8 @@ const ROOT = (function () {
   return s ? s.replace(/assets\/js\/core\.js(\?.*)?$/, '') : '/';
 })();
 const PCR_ROOT = () => ROOT;
+/** the page was opened inside another page of PRS to import a shared file (assets/js/shared-import.js) */
+const EMBED = (() => { try { return /[?&]import=1(&|$)/.test(location.search) && window.parent !== window && window.parent.location.origin === location.origin; } catch (e) { return false; } })();
 
 // v123: turning the mouse wheel scrolls the page, never the figure: browsers step the number box that has the focus
 // (140 → 139.99). The box is left before that happens; what was typed stays.
@@ -64,7 +66,7 @@ window.addEventListener('wheel', e => {
   }));
   on('focusout', e => { if (isDate(e.target)) commit(e.target, true); });
 })();
-const ASSET_V = '124';   // set by the build (cache-busting)
+const ASSET_V = '125';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -269,7 +271,10 @@ const API = {
     }
     return data;
   },
-  call(fn, params) { return this.rpc(fn, Object.assign({ p_token: this.token }, params || {})); },
+  call(fn, params) {
+    if (Sync.wants(fn, params)) return Sync.call(fn, params || {}, this.token, (f, p) => this.rpc(f, p));   // v125: only what changed is sent
+    return this.rpc(fn, Object.assign({ p_token: this.token }, params || {}));
+  },
   /** Start a page without waiting for the server: the user saved at sign-in (refreshed on every page) is used at once,
    *  the session is confirmed in the background. Ended session → onFail(); permissions changed → the page reloads.
    *  First visit, or a saved copy older than 12 h → waits for the server as before. Returns the user (or null). */
@@ -288,6 +293,7 @@ const API = {
   // Called when the server says the session has ended (each page may replace it)
   onExpired() { API.clearSession(); location.replace(PCR_ROOT() + '?expired=1'); },
   saveSession(s, remember) {
+    Cache.shut = false;
     try {
       const v = JSON.stringify(s);
       (remember ? localStorage : sessionStorage).setItem(STORE_KEY, v);
@@ -330,10 +336,83 @@ const Cache = {
     return this._db;
   },
   async get(key) { try { const db = await this.db(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(key); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch (e) { return undefined; } },
-  async set(key, val) { try { const db = await this.db(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(val, key); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch (e) { /* no storage: works without the cache */ } },
+  shut: false,   // signed out on this page: nothing more is written down
+  async set(key, val) { if (this.shut) return; try { const db = await this.db(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(val, key); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch (e) { /* no storage: works without the cache */ } },
   async del(key) { try { const db = await this.db(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(key); t.oncomplete = res; t.onerror = res; }); } catch (e) { /* */ } },
   /** all cached lists go when the user signs out */
-  async clear() { try { const db = await this.db(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; t.onerror = res; }); } catch (e) { /* */ } }
+  async clear() { this.shut = true; try { const db = await this.db(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; t.onerror = res; }); } catch (e) { /* */ } }
+};
+
+/* ---------- Sync (v125, SQL_089): large lists are asked for through prs_sync, which answers only with what is new ---------- */
+// The server works the list out again every time (same function, same permissions), cuts it into small blocks and leaves out the
+// blocks this browser already holds. Here the list is put together again, exactly as the function gives it. Pages do not notice.
+// The blocks are kept in the browser (IndexedDB) per user, and go at sign-out. Without SQL_089 or without storage: as before.
+const Sync = {
+  // reading functions whose answer can be large; [names of values that differ on every call] are left out of the key
+  FN: { cu_index_page: 0, cu_index_delta: ['p_since'], cu_ext_summary: 0, cu_rental_stats: 0, cu_archived: 0, cu_events: 0, cu_offers: 0, cu_doc_inbox: 0,
+    dw_get_dataset: 0, dw_get_cardoo: 0, dw_prs_waivers: 0, dw_notifications: ['p_since'], dw_list_batches: 0, dw_get_activity: 0, dw_get_changes: 0, prs_list_users: 0, prs_activity: 0,
+    ra_agreements_list: 0, ra_reservations_list: 0, ra_deposits_list: 0, ra_pay_inbox: 0, ra_quote_list: 0, ra_dashboard: 0, ra_reminders: 0, ra_renewal_board: 0, ra_timeline: 0, ra_link_candidates: 0,
+    vc_bootstrap: 0, vc_maint_data: 0, vc_work_orders: 0, vc_recent_events: 0, vc_reg_cards: 0, vc_reg_rentals_get: 0, vc_fines_summary: 0, vc_ins_emails: 0, vc_service_history_all: 0, vc_rta_open: 0, vc_maint_messages: 0,
+    tr_list: 0, tr_followups: 0, tr_fu_list: 0, tr_np_list: 0, tr_invoices: 0, tr_cy_send_list: 0, tb_parking_list: 0,
+    cc_query: 0, cc_refunds_list: 0, cc_refund_inbox: 0, tr_robot_status: 0, cc_refund_moves: 0, cc_refund_bank_matches: 0, cc_refund_date_checks: 0, cc_prs_overview: 0, cc_prs_received: 0, cc_day_refunds: 0, cc_recon_reviews: 0,
+    ap_staff_list: 0, ap_att_grid: 0, ap_day: 0, ap_dashboard: 0, ap_payroll_get: 0, ap_year_calendar: 0, ap_bill_list: 0, ap_audit: 0, ap_month_pay: 0 },
+  KEEP: 60, off: false, slow: {},
+  wants(fn, p) {
+    if (this.off || !(fn in this.FN) || this.slow[fn]) return false;
+    if (fn === 'cc_query') { const q = (p && p.p_req) || {}; if ((q.op || 'select') !== 'select') return false; }
+    const f = (p && p.p_f) || {}; if (f.q || (p && p.p_q)) return false;                                   // a typed search: small and never the same
+    return !(p && Array.isArray(p.p_ids) && p.p_ids.length > 50);
+  },
+  key(fn, p) {
+    const skip = this.FN[fn] || [], st = v => Array.isArray(v) ? v.map(st) : v && typeof v === 'object' ? Object.keys(v).sort().map(k => [k, st(v[k])]) : v;
+    const s = API.loadSession(); return `sy:${(s && s.user && s.user.username) || ''}:${fn}:${JSON.stringify(st(Object.fromEntries(Object.entries(p).filter(([k, v]) => !skip.includes(k) && v !== undefined))))}`;
+  },
+  rows(b) { return b.k ? b.r.map(r => { const o = {}; b.k.forEach((k, i) => { o[k] = r[i]; }); return o; }) : b.r; },
+  /** the answer put together from the blocks; values are copied, because pages change them */
+  build(r, blocks) {
+    const out = new Map(Object.entries(r.s));
+    Object.entries(r.n).forEach(([k, h]) => {
+      if (Array.isArray(h)) { const a = []; h[1].forEach(id => { const b = blocks[id]; if (!b) throw new Error('SYNC_GAP'); this.rows(b).forEach(x => a.push(x)); }); out.set(k, a); }
+      else { if (!blocks[h]) throw new Error('SYNC_GAP'); out.set(k, blocks[h].v); }
+    });
+    const enc = new TextEncoder(), len = new Map([...out.keys()].map(k => [k, enc.encode(k).length]));
+    const o = {}; [...out.keys()].sort((a, b) => len.get(a) - len.get(b) || (a < b ? -1 : 1)).forEach(k => { o[k] = out.get(k); });   // same order of names as the database gives
+    return r.w ? o.x : o;
+  },
+  async call(fn, params, token, rpc) {
+    const direct = () => rpc(fn, Object.assign({ p_token: token }, params));
+    const key = this.key(fn, params), kept = await Cache.get(key);
+    let r, old = null; try { old = typeof kept === 'string' ? JSON.parse(kept) : null; } catch (e) { /* unreadable: asked for again */ }
+    if (!old || !old.n || !old.b) old = { n: {}, b: {} };
+    try { r = await rpc('prs_sync', { p_token: token, p_fn: fn, p_args: params, p_have: Object.values(old.n).map(h => (Array.isArray(h) ? h[0] : h)).concat(Object.keys(old.b)) }); }
+    catch (e) {
+      const m = e.message || '';
+      if (/not set up yet|schema cache|prs_sync/i.test(m)) { this.off = true; return direct(); }              // SQL_089 has not been run
+      if (/statement timeout|canceling statement|cannot be read this way/i.test(m)) { this.slow[fn] = true; return direct(); }
+      throw e;
+    }
+    if (!r || !r.n || !r.b || !r.s) return direct();
+    // the block lists the server left out ("the same as you have") come from the kept copy
+    const n = {}; let gap = false;
+    Object.entries(r.n).forEach(([k, h]) => { if (typeof h === 'string' && h[0] === 'L') { const o = Object.values(old.n).find(x => Array.isArray(x) && x[0] === h); if (o) n[k] = o; else gap = true; } else n[k] = h; });
+    const all = Object.assign({}, old.b, r.b);
+    let out; try { if (gap) throw new Error('SYNC_GAP'); out = this.build({ w: r.w, s: r.s, n }, all); } catch (e) { await Cache.del(key); return direct(); }
+    if (Object.keys(r.b).length || JSON.stringify(n) !== JSON.stringify(old.n)) {
+      const b = {}; Object.values(n).forEach(h => (Array.isArray(h) ? h[1] : [h]).forEach(id => { b[id] = all[id]; }));    // blocks no longer used are dropped
+      if (Object.keys(n).length) this.keep(key, { n, b });
+    }
+    return out;
+  },
+  /** write it down (a copy: the page may already be changing the values) and keep only the newest lists */
+  keep(key, v) {
+    let txt; try { txt = JSON.stringify(v); } catch (e) { return; }
+    this.q = (this.q || Promise.resolve()).then(async () => {
+      await Cache.set(key, txt);
+      const l = (await Cache.get('sy#') || []).filter(k => k !== key); l.push(key);
+      while (l.length > this.KEEP) await Cache.del(l.shift());
+      await Cache.set('sy#', l);
+    }).catch(() => { /* no storage */ });
+  }
 };
 
 /* ---------- Files: kept in the private Storage bucket (SQL_041 + Edge Function prs-files) ---------- */
@@ -1229,6 +1308,7 @@ const Shell = {
     this.user = user || {}; Perms.current = this.user;
     this.switcher(); this.userCard();
     const na = $('#navApps'); if (na) na.innerHTML = '';
+    if (EMBED) return this.user;                          // v125: opened out of sight by a shared import: no notifications, no background work
     (window.requestIdleCallback || (f => setTimeout(f, 800)))(() => Brand.loadLogo());
     setTimeout(() => Files.sweep(), 6000);   // files still in the database move to Storage, a few at a time
     if (!this._keys) { this._keys = true; this.bindGlobal(); }
@@ -1455,5 +1535,5 @@ const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen
   } catch (e) { /* the logo stays */ }
 })();
 
-global.PCR = Object.assign({ ROOT, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Files, DataTable, Prefs, Exporter, Libs, LinkBatch, Service, vehicleUse, Contact, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, EMBED, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Sync, Files, DataTable, Prefs, Exporter, Libs, LinkBatch, Service, vehicleUse, Contact, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

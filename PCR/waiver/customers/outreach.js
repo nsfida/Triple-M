@@ -589,12 +589,14 @@ async function rentalCheckView(el) {
   el.innerHTML = '<div class="skeleton" style="height:120px"></div>';
   let sum; try { sum = await API.call('cu_ext_summary'); } catch (e) { el.innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`; return; }
   const imp = sum.imports[0];
-  el.innerHTML = `<div class="notice">${icon('info')}<span>Import the Caryaati <b>Contract Details</b> report (Reports → Contract Details, all statuses). PRS only uses it to know which customers have a rental <b>open in Caryaati</b>, when they last rented and how often — for document reminders and offers. It is kept apart: it does not create or change rentals, customers, Deposit Waiver or Traffic data. Import it again any time; contracts are updated by number.</span></div>
+  el.innerHTML = `<div class="notice">${icon('info')}<span>Import the Caryaati <b>Contract Details</b> report (Reports → Contract Details, all statuses). PRS only uses it to know which customers have a rental <b>open in Caryaati</b>, when they last rented and how often — for document reminders and offers. It does not create or change rentals or customers. The same file is used by the Deposit Waiver and the Vehicles Center: upload it once, in any of them. Import it again any time; contracts are updated by number.</span></div>
+    <div class="mt" data-si-strip="contracts"></div>
     <div class="kpis mt">${[['t-sky', 'database', 'Caryaati contracts', sum.total, imp ? 'last import ' + ago(imp.created_at) + ' · ' + esc(imp.created_by || '') : 'not imported yet'], ['t-green', 'key', 'Open in Caryaati', sum.open, `${U.int(sum.open_matched)} linked to a customer`],
       ['t-amber', 'alert', 'Open, not linked', sum.open - sum.open_matched, 'link them to the right customer below'], ['t-violet', 'people', 'Customers with history', sum.customers, 'matched by mobile + name, e-mail or name']].map(k => `<div class="card kpi ${k[0]}"><div class="kpi-top"><span class="kpi-ico">${icon(k[1])}</span><span class="kpi-label">${k[2]}</span></div><div class="kpi-value">${U.int(k[3])}</div><div class="kpi-sub">${k[4]}</div></div>`).join('')}</div>
     ${M.canC('import') ? `<div class="card mt"><div class="card-body co-imp"><label class="dropzone co-drop" id="coDrop"><input type="file" accept=".xls,.xlsx,.csv,.txt" hidden><b>${icon('upload')}Choose the Contract Details file</b><small>ContractDetails_YYYYMMDD.xls — tab separated or Excel</small></label><div id="coImpStat" class="muted"></div></div></div>` : ''}
     <div class="co-send mt"><a class="btn btn-sm" href="#/customers/all?rental=active">${icon('people')}Customers with an active rental</a><a class="btn btn-sm" href="#/customers/all?rental=caryaati">Active in Caryaati</a><a class="btn btn-sm" href="#/reminders">${icon('alert')}Their document reminders</a></div>
     <div id="coOpenT" class="mt"></div>`;
+  if (global.PCR.Shared) global.PCR.Shared.strip($('[data-si-strip]', el), ['contracts']);
   const t = new DataTable($('#coOpenT', el), { title: 'Open Caryaati contracts', exportName: 'caryaati_open_contracts', rowKey: r => r.contract_no, pageSize: 50,
     columns: [
       { key: 'contract_no', label: 'Contract', html: r => `<b class="mono">${r.contract_no}</b><small class="co-sub">${esc(r.rental_type || '')}</small>` },
@@ -610,31 +612,51 @@ async function rentalCheckView(el) {
   if (dz) { const inp = $('input', dz); inp.onchange = () => inp.files[0] && importFile(inp.files[0], el); dz.ondragover = e => e.preventDefault(); dz.ondrop = e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) importFile(f, el); }; }
   el.onclick = e => { const b = e.target.closest('[data-link]'); if (!b) return; e.stopPropagation(); linkDialog(sum.open_list.find(r => String(r.contract_no) === b.dataset.link), () => rentalCheckView(el)); };
 }
+/** the ContractDetails report as rows for the rental check */
+async function readExt(file) {
+  const tb = (await readTable(file)).filter(r => r && r.some(x => String(x).trim() !== ''));
+  const h = (tb[0] || []).map(x => String(x).trim().toLowerCase().replace(/[^a-z]/g, ''));
+  const col = (...names) => { for (const n of names) { const i = h.indexOf(n); if (i >= 0) return i; } return -1; };
+  const I = { no: col('contractno', 'contract', 'contractnumber'), name: col('customername', 'customer'), email: col('email'), mobile: col('mobile', 'mobileno'), vehicle: col('vehicle'), plate: col('carno', 'plate', 'plateno'),
+    pick: col('pickup', 'pickupdate'), drop: col('dropoff', 'dropoffdate', 'returndate'), days: col('days'), status: col('contractstatus', 'status'), type: col('rentaltype'), company: col('companyname'), total: col('totalamount'), bal: col('balance') };
+  if (I.no < 0 || I.status < 0 || I.name < 0) throw new Error('This is not the Caryaati Contract Details report (ContractNo., CustomerName and ContractStatus columns are needed).');
+  const g = (r, i) => (i >= 0 ? String(r[i] == null ? '' : r[i]).trim() : '');
+  const rows = tb.slice(1).map(r => ({ contract_no: g(r, I.no).replace(/\D/g, ''), customer_name: g(r, I.name), email: g(r, I.email), mobile: g(r, I.mobile), vehicle: g(r, I.vehicle), plate: g(r, I.plate),
+    pickup_at: cdt(g(r, I.pick)), dropoff_at: cdt(g(r, I.drop)), days: g(r, I.days).replace(/[^\d]/g, ''), status: g(r, I.status), rental_type: g(r, I.type), company_name: g(r, I.company),
+    total_amount: g(r, I.total).replace(/[^\d.-]/g, ''), balance: g(r, I.bal).replace(/[^\d.-]/g, '') })).filter(r => r.contract_no);
+  return { rows, open: rows.filter(r => /^open/i.test(r.status)).length, headers: tb[0] || [] };
+}
+async function saveExt(rows, name, say) {
+  let id = null, done = 0; const B = 400, n = { rows: rows.length, new: 0, changed: 0, counted: false };
+  for (let i = 0; i < rows.length; i += B) {
+    const part = rows.slice(i, i + B), last = i + B >= rows.length;
+    const r = await API.call('cu_ext_import', { p_import: id, p_file: name, p_rows: part, p_finish: last }); id = r.import_id; done += part.length;
+    if (r.new != null) { n.new += r.new; n.changed += r.changed; n.counted = true; }
+    say(`importing… ${U.int(done)} of ${U.int(rows.length)}`);
+  }
+  n.text = n.counted ? `${U.int(n.new)} new · ${U.int(n.changed)} changed · ${U.int(rows.length - n.new - n.changed)} same` : `${U.int(rows.length)} contracts`; return n;
+}
 async function importFile(file, el) {
-  const stat = $('#coImpStat', el), say = t => { if (stat) stat.innerHTML = t; };
+  const stat = $('#coImpStat', el), say = t => { if (stat) stat.innerHTML = t; }, SH = global.PCR.Shared;
   try {
     say('Reading the file…');
-    const tb = (await readTable(file)).filter(r => r && r.some(x => String(x).trim() !== ''));
-    const h = (tb[0] || []).map(x => String(x).trim().toLowerCase().replace(/[^a-z]/g, ''));
-    const col = (...names) => { for (const n of names) { const i = h.indexOf(n); if (i >= 0) return i; } return -1; };
-    const I = { no: col('contractno', 'contract', 'contractnumber'), name: col('customername', 'customer'), email: col('email'), mobile: col('mobile', 'mobileno'), vehicle: col('vehicle'), plate: col('carno', 'plate', 'plateno'),
-      pick: col('pickup', 'pickupdate'), drop: col('dropoff', 'dropoffdate', 'returndate'), days: col('days'), status: col('contractstatus', 'status'), type: col('rentaltype'), company: col('companyname'), total: col('totalamount'), bal: col('balance') };
-    if (I.no < 0 || I.status < 0 || I.name < 0) throw new Error('This is not the Caryaati Contract Details report (ContractNo., CustomerName and ContractStatus columns are needed).');
-    const g = (r, i) => (i >= 0 ? String(r[i] == null ? '' : r[i]).trim() : '');
-    const rows = tb.slice(1).map(r => ({ contract_no: g(r, I.no).replace(/\D/g, ''), customer_name: g(r, I.name), email: g(r, I.email), mobile: g(r, I.mobile), vehicle: g(r, I.vehicle), plate: g(r, I.plate),
-      pickup_at: cdt(g(r, I.pick)), dropoff_at: cdt(g(r, I.drop)), days: g(r, I.days).replace(/[^\d]/g, ''), status: g(r, I.status), rental_type: g(r, I.type), company_name: g(r, I.company),
-      total_amount: g(r, I.total).replace(/[^\d.-]/g, ''), balance: g(r, I.bal).replace(/[^\d.-]/g, '') })).filter(r => r.contract_no);
-    const open = rows.filter(r => /^open/i.test(r.status)).length;
-    if (!(await Modal.confirm(`Import ${U.int(rows.length)} Caryaati contracts?`, `${U.int(open)} open, ${U.int(rows.length - open)} closed. Used only to see which customers have an active rental — nothing else in PRS is changed.`, 'Import'))) { say(''); return; }
-    let id = null, done = 0; const B = 400;
-    for (let i = 0; i < rows.length; i += B) {
-      const part = rows.slice(i, i + B), last = i + B >= rows.length;
-      const r = await API.call('cu_ext_import', { p_import: id, p_file: file.name, p_rows: part, p_finish: last }); id = r.import_id; done += part.length;
-      say(`Importing… ${U.int(done)} of ${U.int(rows.length)}`);
-    }
-    O.statsAt = 0; Toast.ok(`${U.int(rows.length)} Caryaati contracts imported`, `${U.int(open)} open`); rentalCheckView(el);
+    const { rows, open, headers } = await readExt(file); let sh = null; const div = document.createElement('div');
+    const p = Modal.confirm(`Import ${U.int(rows.length)} Caryaati contracts?`, `${U.int(open)} open, ${U.int(rows.length - open)} closed. Here they are used only to see which customers have an active rental — nothing else in the Customers Base is changed.`, 'Import');
+    if (SH && SH.kindOf(headers) === 'contracts') { sh = SH.box(div, { kind: 'contracts', file, from: 'cu', only: false }); const m = $('#modal'), b = $('p.muted', m).parentElement; m.classList.remove('narrow'); div.className = 'mt'; b.appendChild(div); }
+    if (!(await p)) { say(''); return; }
+    const n = await saveExt(rows, file.name, t => say(U.esc(t[0].toUpperCase() + t.slice(1))));
+    if (sh) sh.saved(n).then(() => sh.go());
+    O.statsAt = 0; Toast.ok(`${U.int(rows.length)} Caryaati contracts imported`, `${U.int(open)} open · ${n.text}`); rentalCheckView(el);
   } catch (e) { say(''); Toast.err('Import failed', e.message); }
 }
+/* v125: files uploaded in another section are imported here by the same code */
+if (global.PCR.Shared) global.PCR.Shared.host('cu', {
+  ready: async () => { for (let i = 0; i < 400 && !(S.me && S.loaded); i++) await U.sleep(150); if (!S.me) throw new Error('the Customers Base did not open'); },
+  run: async (kind, file, say) => {
+    if (kind === 'customers') return M.Import.auto(file, say);
+    say('reading the file…'); const { rows } = await readExt(file); return saveExt(rows, file.name, say);
+  }
+});
 function linkDialog(r, after) {
   Modal.open({ title: `Link Caryaati contract ${r.contract_no}`, sub: `${esc(r.customer_name)} · ${esc(r.mobile || '')} · ${esc(r.email || '')}`, size: 'wide',
     body: `<label class="field"><span>Find the PRS customer</span><input class="input" name="q" value="${esc(r.customer_name)}"></label><div class="co-waq" data-res></div>`,
@@ -755,7 +777,7 @@ async function pollDocs(quiet) {
     lastDocN = n; try { localStorage.setItem('cu_docupd_seen', String(Date.now())); } catch (e) { /* */ }
   } catch (e) { /* no permission / offline */ }
 }
-document.addEventListener('DOMContentLoaded', () => { setTimeout(() => pollDocs(false), 2500); setInterval(() => pollDocs(false), 60000); });
+document.addEventListener('DOMContentLoaded', () => { if (global.PCR.EMBED) return; setTimeout(() => pollDocs(false), 2500); setInterval(() => { if (!document.hidden) pollDocs(false); }, 60000); });
 
 /* ------------------------------ register ------------------------------ */
 Object.assign(M.VIEW_META, {

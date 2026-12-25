@@ -1640,3 +1640,22 @@ mark.ct-x { background: var(--rose); color: #fff; border-radius: 4px; padding: 0
 .ux-b { display: block; height: 3px; margin: 3px 0 0 auto; border-radius: 2px; background: var(--brand); opacity: .55; min-width: 3px; } .ux tfoot td { background: var(--surface-2); font-weight: 700; border-top: 1px solid var(--border); }
 .ux-lk { border: 0; background: none; padding: 0; color: var(--brand); font: 600 11.4px var(--mono, monospace); cursor: pointer; }
 .panel:has(.ux-w) { min-width: 0; } :has(> .panel > .ux-w) { grid-template-columns: minmax(0, 1fr); } .ux-w { min-width: 0; max-width: 100%; }
+
+/* v125 · one upload updates every section */
+.si-box { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); padding: 8px 10px 9px; }
+.si-h, .si-sh { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12.2px; } .si-h > svg, .si-sh > svg { width: 14px; height: 14px; color: var(--brand); flex: none; } .si-h small, .si-sh small { color: var(--muted); font-size: 11px; }
+.si-h .spacer, .si-dh .spacer { flex: 1; } .mt-impg ~ [data-si-strip] { margin-bottom: 12px; }
+.si-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 6px; margin-top: 7px; }
+.si-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; } .si-row.off { opacity: .62; cursor: default; }
+.si-row input { flex: none; width: 15px; height: 15px; accent-color: var(--brand); } .si-ico { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--surface-3); color: var(--text-2); } .si-ico svg { width: 14px; height: 14px; }
+.si-t { flex: 1; min-width: 0; line-height: 1.25; } .si-t b { display: block; font-size: 12.2px; } .si-t small { display: block; font-size: 10.9px; color: var(--muted); } .si-row em { font-style: normal; flex: none; max-width: 46%; overflow: hidden; text-overflow: ellipsis; }
+.si-strip { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 8px 11px; } .si-sr { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 11.6px; } .si-sr > b { width: 96px; flex: none; font-weight: 600; } .si-sc { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.si-dock { position: fixed; right: 16px; bottom: 16px; z-index: 58; width: 340px; max-width: calc(100vw - 24px); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); overflow: hidden; }
+.si-dh { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--border); background: var(--surface-2); font-size: 12.4px; } .si-dl { max-height: 46vh; overflow: auto; }
+.si-l { display: flex; align-items: center; gap: 9px; padding: 8px 12px; } .si-l + .si-l { border-top: 1px solid var(--border); } .si-st { flex: none; width: 18px; height: 18px; display: grid; place-items: center; color: var(--muted); } .si-st svg { width: 15px; height: 15px; }
+.toasts { transition: bottom .15s; } body:has(> .si-dock) .toasts { bottom: 190px; }
+.si-l.ok .si-st { color: var(--green); } .si-l.warn .si-st { color: var(--amber); } .si-l.bad .si-st { color: var(--rose); } .si-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--brand); animation: spin .8s linear infinite; }
+.si-frame { position: fixed; left: -10000px; top: 0; width: 1280px; height: 800px; border: 0; visibility: hidden; pointer-events: none; }
+@media (max-width: 640px) { .si-row { flex-wrap: wrap; } .si-row em { max-width: 100%; margin-left: 55px; } .si-sr { align-items: flex-start; flex-direction: column; gap: 4px; } .si-dock { right: 12px; bottom: 12px; } }
+#modal .si-rows { grid-template-columns: minmax(0, 1fr); } .us-sp td.right { white-space: nowrap; }
+@media (max-width: 640px) { .si-t { flex: 1 1 60%; } } @media (max-width: 860px) { #freshness .pf-grid { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)) !important; } }

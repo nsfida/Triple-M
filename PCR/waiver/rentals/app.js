@@ -387,7 +387,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=124', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=125', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -4273,7 +4273,7 @@ async function boot() {
   $('#nav').addEventListener('click', () => $('#app').classList.remove('menu-open'));
   if (can('ra.reservations') && !location.hash.startsWith('#/reservations')) loadRes().catch(() => {});
   if (can('ra.agreements')) setTimeout(() => { if (!DP.d) API.call('ra_deposits_list', {}).then(d => { DP.d = d; depCount(d); }).catch(() => {}); }, 2500);
-  if (can('ra.payments')) { payCount(false); setInterval(() => payCount(true), 60000); }   // side by side with the page data
+  if (can('ra.payments')) { payCount(false); setInterval(() => { if (!document.hidden) payCount(true); }, 60000); }   // side by side with the page data
   const b = $('#boot'); if (b) { b.classList.add('out'); setTimeout(() => b.remove(), 350); }   // the page shows skeletons while it loads
   await route();
 }

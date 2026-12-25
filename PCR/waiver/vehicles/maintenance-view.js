@@ -178,13 +178,27 @@ const Imp = {
     this.box = box;
     box.innerHTML = `<div class="grid g-2 mt-impg"><label class="dropzone" id="imz"><input type="file" id="imf" multiple accept=".xls,.xlsx,.csv,.txt"><div class="dz-ico">${icon('upload')}</div><h3>Drop the Caryaati files here</h3><p>Maintenance Services Report and / or ContractDetails — together or one by one</p></label>
         <div class="mt-rules"><b>What happens</b><span>${icon('eye')}First a preview. Nothing is saved until you press Apply.</span><span>${icon('car')}Cars are matched by their plate; model and year must agree. No car is ever added.</span><span>${icon('shield')}Newer PRS data is never replaced. Rentals, reservations, customers and vehicle status are not changed.</span><span>${icon('refresh')}The same file can be uploaded again without double records.</span></div></div>
-      <div id="imBusy"></div><div id="imP"></div><div id="imLog"></div>`;
+      <div class="mt" data-si-strip="contracts"></div><div id="imBusy"></div><div id="imP"></div><div id="imLog"></div>`;
+    if (global.PCR.Shared) global.PCR.Shared.strip($('[data-si-strip]', box), ['contracts']);
     const z = $('#imz', box), f = $('#imf', box); f.onchange = () => { const l = [...f.files]; f.value = ''; if (l.length) this.take(l); };
     ['dragover', 'dragleave', 'drop'].forEach(t => z.addEventListener(t, e => { e.preventDefault(); z.classList.toggle('over', t === 'dragover'); if (t === 'drop' && e.dataTransfer.files.length) this.take([...e.dataTransfer.files]); }));
     this.log();
     if (this.m || this.c) this.show(this.tab);   // the page is built again after saving: the preview stays
   },
-  update() { this.log(); },
+  update() { this.log(); if (global.PCR.Shared) global.PCR.Shared.strip($('[data-si-strip]', this.box), ['contracts']); },
+  /** v125: the ContractDetails file came from another section — the same preview and the same rules, then saved */
+  async auto(file, say) {
+    if (!can('vc.maintenance', 'import')) throw new Error('no permission to import here');
+    say('reading the file…'); const a = await this.aoa(file), n = s => String(s || '').toLowerCase().replace(/[^a-z]/g, ''), hi = a.slice(0, 15).findIndex(r => { const h = r.map(n); return h.includes('contractno') && h.includes('contractstatus'); });
+    if (hi < 0) throw new Error('this is not the ContractDetails file');
+    this.files = { c: { name: file.name, ...this.readC(a[hi].map(n), a.slice(hi + 1), file) } }; this.older = false; this.crows = this.custRows(); const meta = this.meta('c');
+    say('comparing with PRS…'); const d = await API.call('vc_alloc_import', { p_rows: this.crows, p_meta: meta, p_apply: false }), by = {}; d.rows.forEach(r => { by[r.act] = (by[r.act] || 0) + 1; });
+    if (d.last_as_of && meta.as_of < d.last_as_of) return { skip: true, text: `Left as it is: it has newer data (${U.fmtDate(d.last_as_of)})` };
+    const same = `${U.int(by.touch || 0)} unchanged`; if (!d.rows.some(r => r.act && r.act !== 'none')) return { rows: this.files.c.n, text: `Nothing new · ${same}` };
+    say('saving…'); const code = new Map(d.rows.map(x => [x.plate, x.code]));
+    const r = await API.call('vc_alloc_import', { p_rows: this.crows.map(x => (code.has(x.plate) ? { ...x, expect: code.get(x.plate) } : x)), p_meta: meta, p_apply: true });
+    return { rows: this.files.c.n, check: (by.review || 0) > 0, text: `${U.plural(r.saved, 'car')} updated · ${U.int(r.ended)} returned · ${same}${by.review ? ` · ${U.int(by.review)} to check` : ''}` };
+  },
   log() { const l = M.imports; $('#imLog', this.box).innerHTML = l.length ? `<div class="panel mt"><h4>${icon('history')}Imports</h4><div class="mt-tbl"><table class="tbl"><tbody>${l.map(i => `<tr><td class="nowrap">${U.fmtTS(i.at)}</td><td><b>${i.kind === 'customers' ? 'Customers of the cars' : 'Maintenance report'}</b><span class="cell-sub">${esc(i.file || '')}${i.as_of ? ` · data of ${U.fmtDate(i.as_of)}` : ''}</span></td><td class="small">${i.kind === 'customers' ? `${i.counts.saved || 0} saved · ${i.counts.ended || 0} ended` : `${i.counts.updated || 0} cars · ${i.counts.history || 0} past services`}</td><td class="muted small">${esc(i.by || '')}</td></tr>`).join('')}</tbody></table></div></div>` : ''; },
   busy(t) { $('#imBusy', this.box).innerHTML = t ? `<div class="notice mt-busy">${icon('refresh')}<span>${esc(t)}</span></div>` : ''; },
   /* ----- reading ----- */
@@ -212,7 +226,7 @@ const Imp = {
       try {
         const a = await this.aoa(f), n = s => String(s || '').toLowerCase().replace(/[^a-z]/g, ''), hi = a.slice(0, 15).findIndex(r => { const h = r.map(n); return (h.includes('servicename') && h.includes('lastservicekm')) || (h.includes('contractno') && h.includes('contractstatus')); });
         if (hi < 0) throw new Error('It is neither the Maintenance Services Report nor the ContractDetails file.');
-        const H = a[hi].map(n), rows = a.slice(hi + 1), kind = H.includes('servicename') ? 'm' : 'c'; this.files[kind] = { name: f.name, ...(kind === 'm' ? this.readM(H, rows) : this.readC(H, rows, f)) };
+        const H = a[hi].map(n), rows = a.slice(hi + 1), kind = H.includes('servicename') ? 'm' : 'c'; this.files[kind] = { name: f.name, src: f, ...(kind === 'm' ? this.readM(H, rows) : this.readC(H, rows, f)) };
       } catch (e) { Toast.err(`${f.name} was not read`, e.message); }
     }
     if (!this.files.m && !this.files.c) return this.busy('');
@@ -277,11 +291,13 @@ const Imp = {
     const meta = this.meta(tab), old = tab === 'c' && d.last_as_of && meta.as_of < d.last_as_of, n = this.count();
     p.innerHTML = `<div class="card mt-imp"><div class="mt-imh"><div class="tpl-tabs">${T.map(([k, l, x]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}${x.done ? ' ' + icon('check') : ''}</button>`).join('')}</div><span class="spacer"></span><small class="muted">${esc(meta.file)} · data of ${U.fmtDate(meta.as_of)}</small></div>
       ${old ? `<label class="notice rose"><input type="checkbox" id="imOld" ${this.older ? 'checked' : ''}><span>This file is <b>older</b> than the last one imported (${U.fmtDate(d.last_as_of)}). Newer data would be lost — tick only if you are sure.</span></label>` : ''}
-      <div class="filter-chips" id="imC">${chipsHtml(cs, 'all')}</div><div id="imT"></div>
+      <div class="filter-chips" id="imC">${chipsHtml(cs, 'all')}</div><div id="imT"></div>${tab === 'c' && this.files.c ? '<div id="imS" class="mt-ims"></div>' : ''}
       <div class="mt-imf"><span id="imN" class="muted"></span><span class="spacer"></span><button class="btn" id="imX">Discard</button><button class="btn btn-primary" id="imGo" ${d.done ? 'disabled' : ''}>${icon('check')}<span></span></button></div></div>`;
     $('.tpl-tabs', p).onclick = e => { const b = e.target.closest('[data-t]'); if (b) this.show(b.dataset.t); };
     const o = $('#imOld', p); if (o) o.onchange = () => { this.older = o.checked; this.foot(); };
     $('#imC', p).onclick = e => { const b = e.target.closest('[data-chip]'); if (b) { this.chip = b.dataset.chip; $('#imC', p).innerHTML = chipsHtml(cs, this.chip); this.fillT(); } };
+    // v125: the ContractDetails file is used by two more sections
+    const cf = this.files.c && this.files.c.src, iS = $('#imS', p); if (iS && cf && global.PCR.Shared) { if (!this.sh || this.sh.file !== cf) { this.shEl = document.createElement('div'); this.sh = global.PCR.Shared.box(this.shEl, { kind: 'contracts', file: cf, from: 'vc' }); } iS.appendChild(this.shEl); }
     $('#imX', p).onclick = () => { this.files = {}; this.m = this.c = null; this.older = false; p.innerHTML = ''; };
     $('#imGo', p).onclick = () => this.apply();
     const code = r => `<span class="chip sm t-${CO[r.code][1]}">${CO[r.code][0]}</span>${r.why ? `<span class="cell-sub mt-why">${esc(r.why)}</span>` : ''}`, car = { key: 'plate', label: 'Vehicle', html: r => `<b class="mono">${esc(r.plate || '—')}</b><span class="cell-sub">${esc(r.vehicle || '')}</span>` }, prs = { key: 'prs', label: 'PRS record', html: r => r.prs ? esc(r.prs) : '<span class="muted">—</span>' };
@@ -315,6 +331,7 @@ const Imp = {
         r = await API.call('vc_maint_import', { p_rows: this.mrows.map(({ reads, name, mobile, ...x }) => { const s = this.sel[x.plate]; if (code.get(x.plate) === 'review' && s && s.ok) { x.accept = true; x.edit = Object.fromEntries(['km', 'last_km', 'next_km'].filter(k => s[k] != null).map(k => [k, s[k]])); } return x; }), p_meta: this.meta('m'), p_apply: true });
         Toast.ok(`${U.plural(r.updated, 'car')} updated`, `${U.plural(r.history, 'past service')} added`); }
       else { const code = new Map(d.rows.map(x => [x.plate, x.code])); r = await API.call('vc_alloc_import', { p_rows: this.crows.map(x => (code.has(x.plate) ? { ...x, expect: code.get(x.plate) } : x)), p_meta: this.meta('c'), p_apply: true }); Toast.ok(`${U.plural(r.saved, 'customer')} saved`, `${r.ended} ended${r.counts.changed_meanwhile ? ` · ${r.counts.changed_meanwhile} changed in PRS meanwhile — upload again to check them` : ''}`); }
+      if (tab === 'c' && this.sh && this.files.c) { const s = this.sh; s.saved({ rows: this.files.c.n, text: `${r.saved} saved` }).then(() => s.go()); }
       d.done = true; await App.load(false);
     } catch (e) { this.busy(''); b.disabled = false; return Toast.err('Nothing was saved', msg(e)); }
   }
@@ -334,4 +351,9 @@ const Texts = {
   }
 };
 M.Rep = Rep; M.Imp = Imp;
+/* v125: files uploaded in another section are imported here by the same code */
+if (global.PCR.Shared) global.PCR.Shared.host('vc', {
+  ready: async () => { for (let i = 0; i < 400 && !(State.user && State.loadedAt && State.view); i++) await U.sleep(150); if (!State.loadedAt) throw new Error('the Vehicles Center did not open'); },
+  run: (kind, file, say) => Imp.auto(file, say)
+});
 })(window);
