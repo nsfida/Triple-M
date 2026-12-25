@@ -130,7 +130,7 @@
     rec = new (SR())(); rec.lang = LOCALE[V.lang]; rec.continuous = false; rec.interimResults = true;
     rec.onstart = () => change(V.wake && V.status !== "listening" ? "standby" : "listening"); rec.onspeechstart = () => { if (speaking()) { silence(); C.stop({ keepPending: true }); } if (V.status !== "standby") change("hearing"); V.level = 0.12; }; rec.onspeechend = () => { V.level = 0; };
     rec.onresult = e => { const r = e.results[e.results.length - 1]; V.level = 0.14; if (r.isFinal) { V.level = 0; V.endAt = performance.now(); heard(r[0].transcript, { ms: 0, at: V.endAt }); } else if (V.status !== "standby") C.emit("transcript", r[0].transcript); };
-    rec.onerror = e => { if (["not-allowed", "service-not-allowed"].includes(e.error)) { stop(); change("error", "The microphone is blocked for this website. Allow it in the address bar, then try again."); } else if (e.error === "network") { stop(); change("error", "The browser's speech service is not reachable."); } };
+    rec.onerror = e => { if (["not-allowed", "service-not-allowed"].includes(e.error)) { stop(); change("error", "The microphone is blocked for this website. Allow it in the address bar, then try again."); } else if (e.error === "network") { stop(); change("error", "The browser's speech service is not reachable. Choose Gemini or OpenAI in Settings, Voice."); } };
     // The browser stops after every sentence; it listens again when the assistant has finished speaking (no echo cancellation here).
     rec.onend = () => { V.level = 0; const again = () => { if (mine !== session || V.mode !== "talk" || V.muted) return; if (speaking() || !["idle", "approval"].includes(C.S.state)) return setTimeout(again, 250); try { rec.start(); } catch (_) {} }; again(); };
     rec.start();

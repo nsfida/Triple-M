@@ -33,7 +33,10 @@
   const ai = () => S.status?.ai || {};
   /** Own keys or the shared access of the Main Admin; the same rule as on the server, never a silent mix. */
   const aiMode = () => ["own", "shared"].includes(prefs().key_mode) ? prefs().key_mode : (ai().own || []).some(k => k.enabled) ? "own" : "shared";
-  const aiProviders = () => aiMode() === "own" ? (ai().own || []).filter(k => k.enabled).map(k => k.provider) : ai().shared?.ok ? (ai().shared.providers || []).map(k => k.provider) : [];
+  const aiProviders = () => {      // same order as the cloud service: keys without a problem first
+    const own = aiMode() === "own", l = own ? (ai().own || []).filter(k => k.enabled) : ai().shared?.ok ? ai().shared.providers || [] : [], ill = p => own && l.find(k => k.provider === p)?.last_error ? 1 : 0;
+    return ["anthropic", "openai", "gemini"].filter(p => l.some(k => k.provider === p)).sort((a, b) => ill(a) - ill(b));
+  };
   const aiReady = () => cfg().ai_enabled !== false && aiProviders().length > 0;
 
   // ---- tools ------------------------------------------------------------------------------------------------

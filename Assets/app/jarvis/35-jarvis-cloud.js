@@ -20,17 +20,20 @@
     return { url: `${String(cfg.supabaseUrl).replace(/\/$/, "")}/functions/v1/triplem-jarvis`, headers: { apikey: cfg.supabaseKey, Authorization: `Bearer ${cfg.supabaseKey}`, "X-Session-Token": token } };
   }
   const MISSING = "The cloud service of Triplem's Jarvis does not answer. The Main Admin must deploy the function triplem-jarvis.";
+  // Normally the cloud service runs near the person. If a provider refuses that place, it runs in Mumbai from then on.
+  const PLACE = "ap-south-1", place = () => { try { return localStorage.getItem("jarvis-place") || ""; } catch (_) { return ""; } };
+  const move = from => { if (place() || from === PLACE) return false; try { localStorage.setItem("jarvis-place", PLACE); } catch (_) { return false; } return true; };
   async function post(body, { signal, query = "", type } = {}) {
-    const t = target(); let r;
+    const t = target(), at = place(); let r; if (at) query += `${query ? "&" : "?"}forceFunctionRegion=${at}`;
     try { r = await fetch(t.url + query, { method: "POST", headers: { ...t.headers, "Content-Type": type || "application/json" }, body: type ? body : JSON.stringify(body), signal, cache: "no-store" }); }
     catch (e) { if (e.name === "AbortError") throw e; throw new Error(navigator.onLine === false ? "You are offline." : MISSING); }
-    if (!r.ok) { const j = await r.json().catch(() => ({})); if (r.status === 404 && !j.error) throw new Error(MISSING); throw Object.assign(new Error(String(j.error || j.message || `Error ${r.status}`)), { code: j.code }); }
+    if (!r.ok) { const j = await r.json().catch(() => ({})); if (r.status === 404 && !j.error) throw new Error(MISSING); throw Object.assign(new Error(String(j.error || j.message || `Error ${r.status}`)), { code: j.code, info: j.info, region: j.region }); }
     return r;
   }
-  const call = async (action, data = {}, opt) => (await post({ action, ...data }, opt)).json();
+  const call = async (action, data = {}, opt) => { try { return await (await post({ action, ...data }, opt)).json(); } catch (e) { if (e.code === "region" && move(e.region)) return await (await post({ action, ...data }, opt)).json(); throw e; } };
   async function follow(body, signal, on) {
     const r = await post({ ...body, tz: tz(), store: C.store(), lang: document.documentElement.lang || "en" }, { signal }), reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", end = null;
-    for (;;) { const { done, value } = await reader.read(); if (value) buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf("\n\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 2); if (l.startsWith("data: ")) { const ev = JSON.parse(l.slice(6)); if (["done", "waiting", "continue", "error"].includes(ev.e)) end = ev; on(ev); } } if (done) break; }
+    for (;;) { const { done, value } = await reader.read(); if (value) buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf("\n\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 2); if (l.startsWith("data: ")) { const ev = JSON.parse(l.slice(6)); if (ev.e === "error" && ev.code === "region" && move(ev.region)) { reader.cancel().catch(() => {}); return follow(body, signal, on); } if (["done", "waiting", "continue", "error"].includes(ev.e)) end = ev; on(ev); } } if (done) break; }
     return end || { e: "error", code: "network", message: "The connection was interrupted before the answer was complete." };
   }
 
