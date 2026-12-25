@@ -1020,8 +1020,8 @@ const Csv = {
    Vehicle panel (side drawer)
    ===================================================================== */
 const Hist = {
-  tone(kind) { return { reservation: 'violet', rental: 'blue', return: 'green', exchange: 'orange', created: 'green', status: 'indigo', registration: 'teal', import: 'violet', work_order: 'amber', note: 'sky', updated: 'slate' }[kind] || 'slate'; },
-  label(kind) { return { reservation: 'Reservation', rental: 'Rental', return: 'Returned', exchange: 'Vehicle exchange', created: 'Added', status: 'Status', registration: 'Registration', import: 'Import', work_order: 'Work order', note: 'Note', updated: 'Updated' }[kind] || kind; },
+  tone(kind) { return { reservation: 'violet', rental: 'blue', return: 'green', exchange: 'orange', created: 'green', status: 'indigo', registration: 'teal', import: 'violet', work_order: 'amber', service_forecast: 'orange', note: 'sky', updated: 'slate' }[kind] || 'slate'; },
+  label(kind) { return { reservation: 'Reservation', rental: 'Rental', return: 'Returned', exchange: 'Vehicle exchange', created: 'Added', status: 'Status', registration: 'Registration', import: 'Import', work_order: 'Work order', service_forecast: 'Service forecast', note: 'Note', updated: 'Updated' }[kind] || kind; },
   fmt(k, v) {
     const f = FIELD[k];
     if (v == null || v === '') return '—';
@@ -1072,6 +1072,12 @@ const Side = {
 };
 
 const Drawer = {
+  /** v124: Overview — the day the service is expected, by the driving of the customer who has the car */
+  svcAhead(v) {
+    const M = global.VCMaint, f = M && M.fc && v.active && v.next_service_km ? M.fc(v) : null; if (!f || !f.due) return '';
+    const h = M.holder(v), d = M.fcDays(f), who = f.by === 'car' ? `average of the car, ${U.int(Math.round(f.rate))} km a day` : `${h.name || 'customer'}${h.ref ? ` · ${h.ref}` : ''} · ${U.int(Math.round(f.rate))} km a day${f.by === 'prev' ? ' (with the car before)' : ''}`;
+    return `<small class="muted" style="display:block">expected <b>${U.fmtDate(f.iso)}</b>${d >= 0 ? ` (in ${U.plural(d, 'day')})` : ''} · ${U.esc(who)}</small>`;
+  },
   id: null, tab: 'overview', events: null,
   open(id, tab) {
     const v = State.byId.get(+id);
@@ -1177,7 +1183,7 @@ const Drawer = {
           <dt>Insurance</dt><dd>${U.esc(v.insurance_company || '—')}${v.insurance_expiry ? ` · to ${U.fmtDate(v.insurance_expiry)}` : ''}</dd>
           ${v.mortgaged_by ? `<dt>Mortgaged by</dt><dd>${U.esc(v.mortgaged_by)}</dd>` : ''}
           <dt>Salik tag</dt><dd>${v.salik_tag_id ? `<span class="copy-line"><span class="mono">${U.esc(v.salik_tag_id)}</span><button type="button" class="icon-btn ghost copy-btn" data-copy="${U.esc(v.salik_tag_id)}" title="Copy Salik tag">${icon('copy')}</button></span>` : '<span class="chip sm t-rose">Missing</span>'}</dd>
-          <dt>Next service</dt><dd>${v.next_service_km ? U.int(v.next_service_km) + ' km' : '—'}${v.next_service_date ? ' · ' + U.fmtDate(v.next_service_date) : ''} ${v.active ? PCR.Service.chip(v.svc, true) : ''}</dd>
+          <dt>Next service</dt><dd>${v.next_service_km ? U.int(v.next_service_km) + ' km' : '—'}${v.next_service_date ? ' · ' + U.fmtDate(v.next_service_date) : ''} ${v.active ? PCR.Service.chip(v.svc, true) : ''}${this.svcAhead(v)}</dd>
           <dt>Source</dt><dd class="small muted">${U.esc(v.source || 'manual')} · added ${U.fmtTS(v.created_at)}${v.created_by ? ' by ' + U.esc(v.created_by) : ''} · updated ${U.fmtTS(v.updated_at)}${v.updated_by ? ' by ' + U.esc(v.updated_by) : ''}</dd>
         </dl></div>
       ${v.notes ? `<div class="rm-item"><div class="meta"><span class="tag">Notes</span></div>${U.esc(v.notes)}</div>` : ''}

@@ -69,7 +69,7 @@ export const STAGES = [
   ['owes', 'Deduction more than 1K', 'Deductions over the limit (AED 1,000) — send the balance notice, reminders and a follow-up'],
   ['waiting', 'Not due yet', 'Closed, waiting for the 30 days'],
   ['held', 'Deposit held', 'Contract still open'],
-  ['approved', 'Approved', 'Card refunds go into the bank file; cash / bank transfer / payment-link refunds: pay back, then “Mark refunded”'],
+  ['approved', 'Approved', 'Card refunds go into the bank file; cash / bank transfer / payment-link refunds: pay back, then “Mark refunded”. Press and hold a row to move it up or down.'],
   ['sent', 'Sent to bank', 'In a bank refund file — waiting for the bank'],
   ['refunded', 'Refunded · tell customer', 'The bank refunded it — send the email / WhatsApp'],
   ['done', 'Done', 'Refunded and the customer was told'],
@@ -104,6 +104,7 @@ export function createDepositRefunds(app) {
 
   // ---- data -------------------------------------------------------------------------------
   let autoDone = false;
+  let order = {};   // v124: places of the approved list (cc_refund_order)
   let dates = [];   // v120: refunds whose day is the day of the original payment (cc_refund_date_checks)
   let moves = [];   // v119: the same deposit on an older and a newer contract (cc_refund_moves)
   async function load(force = false) {
@@ -118,6 +119,7 @@ export function createDepositRefunds(app) {
         }
         const data = await app.call('cc_refunds_list');
         can = data.can || can;
+        try { order = await app.call('cc_refund_order', { p_ids: null }) || {}; } catch (e) { /* before SQL_088: by approval time */ }   // v124: the order of the approved list
         try { dates = can.edit ? await app.call('cc_refund_date_checks') || [] : []; } catch (e) { dates = []; }
         try { moves = can.edit ? await app.call('cc_refund_moves') || [] : []; } catch (e) { moves = []; }
         rows = (data.rows || []).map(enrich); lastImport = data.last_import || null; missing = false; loadError = '';
@@ -323,11 +325,12 @@ export function createDepositRefunds(app) {
     const prsF = app.prsOn && app.prsOn() ? prsFilter : { source: '', status: '' };
     const dated = rr ? inStageList.filter(r => { const d = String(r.refunded_at || '').slice(0, 10); return d && d >= rr.from && d <= rr.to; }) : inStageList;
     const list = dated.filter(r => (!prsF.source || (isPrs(r) ? 'prs' : 'caryaati') === prsF.source) && (!prsF.status || (r.prs && r.prs.status === prsF.status)));
+    const ordered = stage === 'approved' ? approvedOrder(rows.filter(r => inStage(r, 'approved'))) : null, place = ordered ? new Map(ordered.map((r, i) => [r.id, i + 1])) : null;
     const dueCell = r => {
       if (!r.due_date) return '<span class="dpr-muted">—</span>';
       const d = r.days_to_due;
-      const tone = r.stage === 'due' ? (d < -14 ? 'rose' : 'amber') : r.stage === 'waiting' ? (d <= 7 ? 'blue' : 'slate') : 'slate';
-      return `<span class="dpr-date">${dmy(r.due_date)}</span><span class="dpr-chip ${tone}">${r.stage === 'due' || r.stage === 'waiting' ? (d > 0 ? `in ${d} day${d === 1 ? '' : 's'}` : d === 0 ? 'today' : `${-d} day${d === -1 ? '' : 's'} late`) : ''}</span>`;
+      const tone = r.stage === 'due' ? (d < -14 ? 'rose' : 'amber') : r.stage === 'waiting' ? (d <= 7 ? 'blue' : 'slate') : ['approved', 'sent'].includes(r.stage) ? (d > 0 ? 'blue' : d < -14 ? 'rose' : 'amber') : 'slate';
+      return `<span class="dpr-date">${dmy(r.due_date)}</span><span class="dpr-chip ${tone}">${r.stage === 'approved' || r.stage === 'sent' ? DUE_TXT(d) : r.stage === 'due' || r.stage === 'waiting' ? (d > 0 ? `in ${d} day${d === 1 ? '' : 's'}` : d === 0 ? 'today' : `${-d} day${d === -1 ? '' : 's'} late`) : ''}</span>`;
     };
     const payCell = r => {
       const pd = r.pay_details || {};
@@ -345,6 +348,7 @@ export function createDepositRefunds(app) {
     };
     const contactCell = r => `${r.customer ? `<span class="dpr-chip ${r.customer.matched_by === 'linked' ? 'teal' : 'blue'}" title="Customers Base">CB</span>` : ''}${r.c_email ? '<span class="dpr-ico" title="' + esc(r.c_email) + '">✉</span>' : '<span class="dpr-ico off" title="No email">✉</span>'}${r.c_mobile ? '<span class="dpr-ico" title="' + esc(r.c_mobile) + '">✆</span>' : '<span class="dpr-ico off" title="No mobile">✆</span>'}${r.emailed_at ? '<span class="dpr-chip green">emailed</span>' : ''}${r.whatsapp_at ? '<span class="dpr-chip green">WhatsApp</span>' : ''}`;
     const cols = [
+      ...(place ? [{ key: 'ord', label: '#', numeric: true, width: '46px', html: r => `<span class="dpr-grip" ${can.edit ? 'title="Press and hold the row, then drag it up or down"' : ''}>${place.get(r.id) || ''}</span>`, sortGet: r => place.get(r.id) || 9999, get: r => place.get(r.id) || '' }] : []),
       ...(app.prsOn && app.prsOn() ? [{ key: 'source', label: 'Source', html: r => `<span class="dpr-chip ${isPrs(r) ? 'violet' : 'blue'}">${isPrs(r) ? 'PRS' : 'Caryaati'}</span>${r.prs ? `<span class="dpr-sub">${esc(r.prs.status)}</span>` : ''}`, get: r => (isPrs(r) ? 'PRS' : 'Caryaati') }] : []),
       { key: 'contract_no', label: 'Contract', numeric: true, html: r => `<b class="dpr-mono">${esc(r.contract_no)}</b>${isPrs(r) ? '<span class="dpr-chip violet">PRS</span>' : ''}${r.batch_no ? `<span class="dpr-sub">file ${esc(r.batch_no)}</span>` : ''}${(r.moved_from || []).length ? `<span class="dpr-sub" title="The same deposit was on ${esc((r.moved_from || []).map(m => 'CN ' + m.contract_no).join(', '))} before">was CN ${esc(r.moved_from[r.moved_from.length - 1].contract_no)}</span>` : ''}` },
       { key: 'customer_name', label: 'Customer', html: r => `<span class="dpr-name">${esc(r.customer_name)}</span>${r.refund_type && r.refund_type !== 'deposit' ? `<span class="dpr-chip violet dpr-type">${esc(RTYPE[r.refund_type] || r.refund_type)}</span>` : ''}<span class="dpr-sub">${esc(r.vehicle)}</span>` },
@@ -355,6 +359,8 @@ export function createDepositRefunds(app) {
       ...(stage === 'done' ? [{ key: 'told_at', label: 'Customer told', type: 'date', html: r => { const t = r.emailed_at || r.whatsapp_at; return t ? `<span class="dpr-date">${dmy(isoD(new Date(t)))}</span><span class="dpr-sub">${[r.emailed_at && 'email', r.whatsapp_at && 'WhatsApp'].filter(Boolean).join(' + ')}</span>` : '<span class="dpr-muted">marked by hand</span>'; }, sortGet: r => String(r.emailed_at || r.whatsapp_at || ''), get: r => { const t = r.emailed_at || r.whatsapp_at; return t ? isoD(new Date(t)) : ''; } }] : []),
       ...(stage === 'sent' ? [{ key: 'requested_at', label: 'Sent on', type: 'date', html: r => r.requested_at ? `<span class="dpr-date">${dmy(isoD(new Date(r.requested_at)))}</span><span class="dpr-sub">${Math.max(0, diffDays(today(), isoD(new Date(r.requested_at))))} days ago</span>` : '<span class="dpr-muted">—</span>', sortGet: r => String(r.requested_at || ''), get: r => r.requested_at ? isoD(new Date(r.requested_at)) : '' }] : []),
       ...(['done', 'refunded'].includes(stage) ? [] : [{ key: 'due_date', label: 'Refund due', html: dueCell, sortGet: r => r.due_date || '9999', get: r => r.due_date || '' }]),
+      // v124: when and by whom it was approved, and whether that was before the refund day
+      ...(stage === 'approved' ? [{ key: 'approved_at', label: 'Approved', type: 'date', html: r => { const a = approvedOn(r), early = a && r.due_date ? diffDays(r.due_date, a) : 0; return a ? `<span class="dpr-date">${dmy(a)}</span>${early > 0 ? `<span class="dpr-chip violet" title="Approved ${early} day${early === 1 ? '' : 's'} before the refund day">${early}d early</span>` : ''}<span class="dpr-sub">${esc(r.approved_by || '')}</span>` : '<span class="dpr-muted">—</span>'; }, sortGet: r => String(r.approved_at || ''), get: r => approvedOn(r) }] : []),
       { key: 'deposit_amount', label: 'Deposit', align: 'right', numeric: true, sum: true, html: r => money(r.deposit_amount), get: r => Number(r.deposit_amount) },
       { key: 'deductions_total', label: 'Deductions', align: 'right', numeric: true, sum: true, html: r => Number(r.deductions_total) ? `<span class="dpr-neg">−${money(r.deductions_total)}</span>` : '<span class="dpr-muted">—</span>', get: r => Number(r.deductions_total) },
       { key: 'refund_amount', label: 'Refund', align: 'right', numeric: true, sum: true, html: r => `<b>${money(r.refund_amount)}</b>`, get: r => Number(r.refund_amount) },
@@ -369,13 +375,14 @@ export function createDepositRefunds(app) {
       ${stage === 'refunded' ? '<button class="btn btn-xs btn-primary" data-bulk="notified">✓ Mark customers told</button>' : ''}
       <button class="btn btn-xs" data-bulk="hold">On hold</button>` : '';
     table = new DataTable(host, {
-      title: 'Deposit refunds', exportName: `deposit_refunds_${stage}${rr ? `_${rr.from}_${rr.to}` : ''}`, rowKey: r => r.id, selectable: can.edit, bulk: bulkHtml, pageSize: 50, psKey: 'rf_ps',
+      title: 'Deposit refunds', exportName: `deposit_refunds_${stage}${rr ? `_${rr.from}_${rr.to}` : ''}`, rowKey: r => r.id, selectable: can.edit, bulk: bulkHtml, pageSize: 50, psKey: 'rf_ps', ...(stage === 'approved' ? { prefKey: 'rf_approved_order' } : {}),
       toolbar: rangeToolbar(inStageList.length, list.length) + prsToolbar(),
-      sort: stage === 'owes' ? { key: 'owe_next', dir: 'asc' } : stage === 'due' ? { key: 'due_date', dir: 'asc' } : stage === 'waiting' ? { key: 'due_date', dir: 'asc' } : ['done', 'refunded'].includes(stage) ? { key: 'refunded_at', dir: 'desc' } : stage === 'sent' ? { key: 'requested_at', dir: 'desc' } : { key: 'close_date', dir: 'desc' },
+      sort: stage === 'approved' ? { key: 'ord', dir: 'asc' } : stage === 'owes' ? { key: 'owe_next', dir: 'asc' } : stage === 'due' ? { key: 'due_date', dir: 'asc' } : stage === 'waiting' ? { key: 'due_date', dir: 'asc' } : ['done', 'refunded'].includes(stage) ? { key: 'refunded_at', dir: 'desc' } : stage === 'sent' ? { key: 'requested_at', dir: 'desc' } : { key: 'close_date', dir: 'desc' },
       columns: cols, onRowClick: r => open(r.id),
       emptyText: stage === 'due' ? 'No deposit is due for refund right now.' : rr ? 'No refund in this period.' : 'Nothing here.'
     });
     table.setRows(list);
+    if (stage === 'approved' && can.edit) holdToMove(host, moveApproved);
     const setRange = next => { rfRange = next; try { localStorage.setItem('pcr_rf_done_range', JSON.stringify(rfRange)); } catch (_) { /* not kept */ } render(); };
     host.addEventListener('change', event => {
       const el = event.target.closest('[data-rng]'); if (!el) return;
@@ -393,6 +400,50 @@ export function createDepositRefunds(app) {
       if (!sel.length) { app.showToast('Select refunds first.', true); return; }
       bulkAction(b.dataset.bulk, sel);
     }, true);
+  }
+  // ---- v124: Approved — own order, by press-and-hold like Expenses / Received ----
+  const DUE_TXT = d => (d > 0 ? `due in ${d} day${d === 1 ? '' : 's'}` : d === 0 ? 'due today' : `due ${-d} day${d === -1 ? '' : 's'} ago`);
+  const approvedOn = r => (r.approved_at ? isoD(new Date(r.approved_at)) : '');
+  // the place the user gave it; approved (again) later → at the end, in the order of approval
+  function approvedOrder(list) {
+    const at = r => { const o = order[r.id]; return o && !(r.approved_at && new Date(r.approved_at) > new Date(o.at)) ? o.pos : null; };
+    return list.slice().sort((a, b) => { const x = at(a), y = at(b); if (x !== null && y !== null) return x - y || a.id - b.id; if (x !== null) return -1; if (y !== null) return 1; return String(a.approved_at || '').localeCompare(String(b.approved_at || '')) || a.id - b.id; });
+  }
+  async function moveApproved(id, targetId, after) {
+    // the list as it is on the screen (also when it was sorted by a column); entries hidden by a search or filter keep their place behind
+    const all = approvedOrder(rows.filter(r => inStage(r, 'approved'))), base = table.sort && table.sort.key === 'ord' && table.sort.dir !== 'desc' ? all : [...table.view, ...all.filter(r => !table.view.includes(r))];
+    const row = base.find(r => String(r.id) === id), next = base.filter(r => r !== row); let to = next.findIndex(r => String(r.id) === targetId);
+    if (!row || to < 0) return; if (after) to += 1; next.splice(to, 0, row);
+    if (next.every((r, i) => r === base[i])) return;
+    const was = order, now = new Date(Date.now() + 1000).toISOString(); order = Object.fromEntries(next.map((r, i) => [r.id, { pos: i + 1, at: now }]));
+    const page = table.page, y = pane.querySelector('#rfTable .dt-scroll')?.scrollLeft || 0; table.sort = { key: 'ord', dir: 'asc' }; keepOrdSort(); render(); table.page = page; table.render(); const sc = pane.querySelector('#rfTable .dt-scroll'); if (sc) sc.scrollLeft = y;
+    try { order = await app.call('cc_refund_order', { p_ids: next.map(r => r.id) }) || order; app.showToast('Row moved.'); }
+    catch (e) { order = was; render(); app.showToast(/function|schema/i.test(e.message) ? 'The order could not be saved: run migrations/SQL_088.sql in Supabase first.' : `The row could not be moved: ${e.message}`, true); }
+  }
+  const keepOrdSort = () => { try { window.PCR.Prefs.set('sort:rf_approved_order', { key: 'ord', dir: 'asc' }); } catch (_) { /* not remembered */ } };
+  // press and hold a row (0.45 s), then drag; a short click still opens the refund
+  function holdToMove(box, onDrop) {
+    const tbody = box.querySelector('tbody'); let wait = null, drag = null, raf = 0;
+    const clear = () => tbody.querySelectorAll('.drop-before, .drop-after').forEach(n => n.classList.remove('drop-before', 'drop-after'));
+    const noScroll = e => { if (drag) e.preventDefault(); }, noMenu = e => { if (wait || drag) e.preventDefault(); };
+    const aim = () => {
+      const trs = [...tbody.querySelectorAll('tr[data-k]')]; if (!drag || !trs.length) return;
+      let hit = document.elementFromPoint(drag.x, drag.y)?.closest('tr[data-k]'), after; if (hit && !tbody.contains(hit)) hit = null;
+      if (hit) { const q = hit.getBoundingClientRect(); after = drag.y >= q.top + q.height / 2; } else if (drag.y < trs[0].getBoundingClientRect().top) { hit = trs[0]; after = false; } else if (drag.y > trs[trs.length - 1].getBoundingClientRect().bottom) { hit = trs[trs.length - 1]; after = true; } else return;
+      clear(); drag.target = hit; drag.after = after; if (hit !== drag.tr) hit.classList.add(after ? 'drop-after' : 'drop-before');
+    };
+    const tick = () => { if (!drag) return; const h = window.innerHeight, by = drag.y < 90 ? -Math.min(22, (90 - drag.y) / 3 + 4) : drag.y > h - 70 ? Math.min(22, (drag.y - h + 70) / 3 + 4) : 0; if (by) { let n = tbody.parentElement; while (n && !(n.scrollHeight > n.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(n).overflowY))) n = n.parentElement; (n || document.scrollingElement).scrollTop += by; } aim(); raf = requestAnimationFrame(tick); };
+    const stop = () => { if (wait) clearTimeout(wait.timer); wait = null; cancelAnimationFrame(raf); if (drag) drag.tr.classList.remove('row-dragging'); clear(); document.body.classList.remove('reordering-rows'); drag = null;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', stop); window.removeEventListener('touchmove', noScroll); window.removeEventListener('contextmenu', noMenu, true); };
+    const start = () => { if (!wait) return; drag = { tr: wait.tr, x: wait.x, y: wait.y, target: null }; wait = null; drag.tr.classList.add('row-dragging'); document.body.classList.add('reordering-rows'); try { getSelection().removeAllRanges(); navigator.vibrate?.(15); } catch (_) { /* */ } raf = requestAnimationFrame(tick); };
+    const move = e => { if (wait) { wait.x = e.clientX; wait.y = e.clientY; if (Math.hypot(e.clientX - wait.sx, e.clientY - wait.sy) > 6) stop(); } else if (drag) { drag.x = e.clientX; drag.y = e.clientY; aim(); } };
+    const up = () => { const d = drag; stop(); if (!d) return; const swallow = e => { e.stopPropagation(); e.preventDefault(); }; window.addEventListener('click', swallow, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', swallow, true), 60);   // the release is not a click on the row
+      if (d.target && d.target !== d.tr) onDrop(d.tr.dataset.k, d.target.dataset.k, d.after); };
+    tbody.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || wait || drag || e.target.closest('input, button, a, label, select')) return; const tr = e.target.closest('tr[data-k]'); if (!tr) return;
+      wait = { tr, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, timer: setTimeout(start, 450) };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', stop); window.addEventListener('touchmove', noScroll, { passive: false }); window.addEventListener('contextmenu', noMenu, true);
+    });
   }
   async function bulkAction(kind, sel) {
     try {
@@ -678,7 +729,7 @@ export function createDepositRefunds(app) {
       due: `Due since ${dmy(r.due_date)} (${-r.days_to_due} day${r.days_to_due === -1 ? '' : 's'}). Check the payment and the deductions, then approve.`,
       waiting: `Due on ${dmy(r.due_date)} — in ${r.days_to_due} day${r.days_to_due === 1 ? '' : 's'}. You can prepare it now.`,
       held: 'The contract is still open in Caryaati. The deposit is held.',
-      approved: 'Approved — it will be in the next bank refund file.',
+      approved: `Approved${r.approved_at ? ` on ${dmy(approvedOn(r))}${r.approved_by ? ` by ${r.approved_by}` : ''}` : ''}${r.due_date ? ` · refund ${DUE_TXT(r.days_to_due)} (${dmy(r.due_date)})` : ''}. ${refundHow(r) === 'card' ? 'It will be in the next bank refund file.' : 'Pay it back, then mark it refunded.'}`,
       sent: `Sent to the bank${r.batch_no ? ` in file ${r.batch_no}` : ''}${r.requested_at ? ` on ${dmy(String(r.requested_at).slice(0, 10))}` : ''}. When the bank POS report shows the refund it is matched by itself.`,
       refunded: `Refunded on ${dmy(r.refunded_at)}. Tell the customer by email or WhatsApp.`,
       done: `Refunded on ${dmy(r.refunded_at)} and the customer was told${r.emailed_at ? ` by email (${new Date(r.emailed_at).toLocaleDateString('en-GB')})` : ''}${r.whatsapp_at ? `${r.emailed_at ? ' and' : ' by'} WhatsApp` : ''}.`,
@@ -1010,7 +1061,7 @@ export function createDepositRefunds(app) {
   function openBankFile(ids = null, via = 'card') {
     panelMode = 'bank'; currentId = null; fileVia = via;
     const F = FILES[via];
-    const pool = ids ? rows.filter(r => ids.includes(r.id)) : rows.filter(r => r.stage === 'approved');
+    const pool = approvedOrder(ids ? rows.filter(r => ids.includes(r.id)) : rows.filter(r => r.stage === 'approved'));   // v124: the file follows the order of the list
     const list = pool.filter(r => refundHow(r) === via);
     const other = pool.filter(r => refundHow(r) !== via);
     const s = settings();

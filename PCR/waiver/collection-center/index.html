@@ -6,12 +6,12 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Collection Center · PRS</title>
   <meta name="description" content="Cash Vault, Expenses, Received, daily collections reconciliation and reports">
-  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=123">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=124">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=123">
-  <link rel="stylesheet" href="css/cc.css?v=123">
+  <link rel="stylesheet" href="../assets/css/core.css?v=124">
+  <link rel="stylesheet" href="css/cc.css?v=124">
   <script>
     try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
@@ -19,7 +19,7 @@
 <body class="cc-page">
 
   <div id="boot" class="boot">
-    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=123" alt="PRS"></div>
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=124" alt="PRS"></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -233,6 +233,7 @@
             <button id="changeTypeExpensesButton" class="button button-outline hidden" data-keeps-selection type="button" title="Change the TYPE (Cash, Bank, Card…) of many rows at once. Shown when TYPE cells are selected.">⇄ Change type</button>
             <button id="importHistoryButton" class="button button-outline" type="button" title="What each import created, completed (auth / ARN) and found in conflict">History</button>
             <button id="importReceiptsButton" class="button button-outline" type="button" title="Import RTA receipt PDFs (→ Expenses) or the day's Caryaati, payment-link and bank reports (→ Received)">⇪ Import</button>
+            <button id="trnCheckButton" class="button button-outline trn-chip hidden" data-keeps-selection type="button" title="Suppliers written with different TRN numbers"></button>
           </div>
           <div class="toolbar-right">
             <div id="expensesDateFilter" class="df" data-keeps-selection></div>
@@ -550,6 +551,19 @@
           </div>
         </dialog>
 
+        <dialog id="trnPanel" class="cash-side-panel staff-panel app-panel" aria-labelledby="trnTitle">
+          <div class="cash-side-panel-shell">
+            <header class="sp-header">
+              <div class="sp-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></div>
+              <div class="sp-title"><h2 id="trnTitle">TRN check</h2><p id="trnSub" class="sp-sub"></p></div>
+              <button id="closeTrnPanel" class="sp-close" type="button" aria-label="Close">×</button>
+            </header>
+            <div id="trnTabs" class="dr-tabs trn-tabs"></div>
+            <div id="trnBody" class="cash-side-panel-content sp-body"></div>
+            <footer id="trnFooter" class="ri-footer dpr-footer"></footer>
+          </div>
+        </dialog>
+
         <dialog id="restorePanel" class="cash-side-panel staff-panel app-panel" aria-labelledby="restoreTitle">
           <div class="cash-side-panel-shell">
             <header class="sp-header">
@@ -568,9 +582,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../assets/js/core.js?v=123"></script>
-  <script src="js/shell.js?v=123"></script>
-  <script src="../rentals/docs.js?v=123" defer></script>
-  <script type="module" src="js/app.js?v=123"></script>
+  <script src="../assets/js/core.js?v=124"></script>
+  <script src="js/shell.js?v=124"></script>
+  <script src="../rentals/docs.js?v=124" defer></script>
+  <script type="module" src="js/app.js?v=124"></script>
 </body>
 </html>

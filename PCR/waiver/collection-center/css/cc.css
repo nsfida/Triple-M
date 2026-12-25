@@ -2174,3 +2174,46 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .cc-root .cdr-table select { display: block; margin: 4px 0 0 auto; font-size: 11px; }
 .cc-root .cdr-ok { display: grid; gap: 4px; padding: 30px 12px; text-align: center; font-size: 13px; } .cc-root .cdr-ok span { color: var(--muted); }
 .ask-list { margin: 8px 0 0; padding-left: 18px; max-height: 220px; overflow: auto; font-size: 12.5px; }
+
+/* ---------- v124: Expenses → TRN check ---------- */
+.cc-root .expense-table tbody td .cell-input.trn-diff:not(:focus), .cc-root .expense-table tbody td .cell-text.trn-diff { background: var(--amber-bg); color: var(--amber); font-weight: 700; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 45%, transparent); }
+.cc-root .button.trn-chip.bad { border-color: color-mix(in srgb, var(--amber) 45%, var(--border)); background: var(--amber-bg); color: var(--amber); }
+.cc-root .trn-tabs { padding: 0 16px; flex: none; }
+.cc-root .trn-find { width: 100%; height: 34px; margin-bottom: 10px; padding: 0 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); font: 500 12.5px var(--font); }
+.cc-root .trn-card { margin-bottom: 10px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); overflow: hidden; }
+.cc-root .trn-card > header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 9px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.cc-root .trn-card > header small, .cc-root .trn-miss small { color: var(--muted); font-size: 11px; font-weight: 500; }
+.cc-root .trn-row { display: flex; align-items: center; gap: 9px; padding: 7px 12px; border-bottom: 1px solid var(--border); }
+.cc-root .trn-row label { display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
+.cc-root .trn-row input[type="radio"], .cc-root .trn-miss input { width: 15px; height: 15px; margin: 0; accent-color: var(--brand); flex: none; }
+.cc-root .trn-no { font: 600 12.5px var(--mono); color: var(--text); }
+.cc-root .trn-row.on { background: var(--green-bg); }
+.cc-root .trn-row.wrong .trn-no { color: var(--muted); text-decoration: line-through; }
+.cc-root .trn-tags { display: inline-flex; gap: 5px; flex: 1; min-width: 0; }
+.cc-root .trn-tag { padding: 1px 7px; border-radius: 99px; background: var(--brand-soft); color: var(--brand); font: 600 10.5px var(--font); white-space: nowrap; }
+.cc-root .trn-tag.bad { background: var(--rose-bg); color: var(--rose); }
+.cc-root .trn-count { padding: 3px 8px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: 500 11.5px var(--font); cursor: pointer; white-space: nowrap; }
+.cc-root .trn-count:hover, .cc-root .trn-count[aria-expanded="true"] { background: var(--surface-3); color: var(--text); }
+.cc-root .trn-list { margin: 0; padding: 4px 12px 6px 35px; list-style: none; border-bottom: 1px solid var(--border); background: var(--surface-2); max-height: 230px; overflow: auto; }
+.cc-root .trn-list li { display: grid; grid-template-columns: 78px minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 9px; padding: 3px 0; font-size: 11.5px; }
+.cc-root .trn-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-root .trn-card > footer { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.cc-root .trn-card > footer span { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; }
+.cc-root .trn-card > .trn-row:last-of-type { border-bottom: 1px solid var(--border); }
+.cc-root .trn-misses { border: 1px solid var(--border); border-radius: 11px; overflow: hidden; }
+.cc-root .trn-miss { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); cursor: pointer; }
+.cc-root .trn-miss:last-child { border-bottom: 0; }
+.cc-root .trn-miss > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 1px; font-size: 12.5px; }
+@media (max-width: 640px) {
+  .cc-root .trn-row { flex-wrap: wrap; row-gap: 3px; }
+  .cc-root .trn-count { margin-left: 23px; padding-left: 0; }
+  .cc-root .trn-card > footer { flex-wrap: wrap; } .cc-root .trn-card > footer span { flex: 1 0 100%; }
+  .cc-root .trn-list { padding-left: 12px; } .cc-root .trn-list li { grid-template-columns: 72px minmax(0, 1fr) auto; } .cc-root .trn-list li span:nth-child(3) { display: none; }
+}
+
+/* ---------- v124: Deposit Refunds → Approved, own order ---------- */
+.cc-root .dpr-grip { color: var(--muted); font: 600 12px var(--mono); }
+.cc-root .tbl tbody tr.row-dragging td { background: var(--brand-soft) !important; box-shadow: inset 0 1px 0 var(--brand), inset 0 -1px 0 var(--brand); }
+.cc-root #rfTable tfoot td { white-space: nowrap; }
+.cc-root .tbl tbody tr.drop-before td { box-shadow: inset 0 3px 0 var(--brand); }
+.cc-root .tbl tbody tr.drop-after td { box-shadow: inset 0 -3px 0 var(--brand); }

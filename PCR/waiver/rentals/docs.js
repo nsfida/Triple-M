@@ -278,10 +278,12 @@ function agreementLayout(J, a, o, S, TS = 1) {
   // the insurance excess is not a charge of the rental: it stands in the terms (term 14, v123)
   const totAll = p ? Number(p.total || total) : total, vatAmt = Math.round((totAll - taxable) * 100) / 100;
   const dep = Number(a.deposit || 0);
+  // v124: a deposit taken over from a rental before: which one, and the day it was first received
+  const dpf = ((o.deposit && o.deposit.from) || []).find(x => x.kind === 'moved' || x.kind === 'account'), depSub = dpf && dep > 0 ? [`previous deposit${dpf.from_no ? ' ' + dpf.from_no : ''}`, `received ${d8(dpf.first_on)}`] : '';
   // v108: old balance of the customer's earlier rentals (live) — its own row, added to the total; the parts below it
   const ob = !p && o.oldBalance && Number(o.oldBalance.amount) > 0.005 ? o.oldBalance : null, obAmt = ob ? Number(ob.amount) : 0;
   rows.concat([['VAT 5%', 'ضريبة القيمة المضافة 5%', '', vatAmt],
-    p ? ['Deposit (held, refundable)', 'تأمين مسترد', '', dep] : ['Deposit (refundable)', 'تأمين مسترد', '', dep]],
+    p ? ['Deposit (held, refundable)', 'تأمين مسترد', '', dep] : ['Deposit (refundable)', 'تأمين مسترد', depSub, dep]],
     ob ? [['Old Balance', 'الرصيد السابق', '', obAmt], [`${ob.parts} · ${(ob.contracts || []).join(', ')}`, '', '', '', 'note']] : [], [
     [p ? 'Total (Inc. VAT)' : ob ? 'Total (Inc. VAT, Deposit & Old Bal.)' : 'Total (Inc. VAT & Deposit)', 'المجموع', '', p ? totAll : totAll + dep + obAmt, 'tot']]).forEach(r => {
     if (r[4] === 'note') {   // v108: one line of small text across the row (what the old balance is made of)
@@ -492,9 +494,20 @@ function invoicePdf(J, inv, a, o = {}) {
       // no "received / not received" line: the invoice is usually printed at delivery, before the deposit is taken
       note.forEach((t, i) => T(t, L + 6, yl + f(18) + i * f(7.4), { size: f(6.2), color: SOFT }));
       yl += bh + f(6);
+      // v124: paid with an earlier rental's deposit — its contract, first receipt and date; not collected again
+      const df = (dep.from || []).slice(0, 3);
+      if (df.length) {
+        const dl = df.flatMap(x => K.wrap(`${x.title}: ${x.sub}  =  AED ${money(x.amount)}`, LW - 12, f(6.4))), h2 = f(14) + dl.length * f(7.6);
+        doc.setDrawColor(21, 128, 61); doc.setFillColor(238, 249, 242); doc.setLineWidth(0.6); doc.rect(L, yl - f(2), LW, h2, 'FD');
+        T('PREVIOUS DEPOSIT USED — not collected again', L + 6, yl + f(7.5), { bold: true, size: f(7), color: [21, 100, 50] });
+        dl.forEach((t, i) => T(t, L + 6, yl + f(16.5) + i * f(7.6), { size: f(6.4) })); yl += h2 + f(6);
+      }
     }
     if (ob) {   // what the old balance is made of, per earlier contract
-      const lines = (ob.rentals || []).map(r => `${r.agreement_no}: ${r.parts}  =  AED ${money(r.amount)}`);
+      // v124: every invoice, toll group and fine on its own line; with many of them one line per rental
+      const nIt = (ob.rentals || []).reduce((n, r) => n + (r.lines || []).length, 0), short = nIt > 12 || !nIt;
+      const lines = (ob.rentals || []).flatMap(r => short ? [`${r.agreement_no}: ${r.parts}  =  AED ${money(r.amount)}`]
+        : [`${r.agreement_no}${r.period ? ` (${r.period}${r.plate ? `, ${r.plate}` : ''})` : ''}  =  AED ${money(r.amount)}`].concat(r.lines.map(l => `   • ${l.label}${l.no ? ` ${l.no}` : ''}${l.sub ? ` · ${String(l.sub).slice(0, 90)}` : ''}: ${money(l.amount)}`)));
       const wr = lines.flatMap(t => K.wrap(t, LW - 12, f(6.4))), note = K.wrap('Still open on the earlier rental(s) — paid there; the amounts are as on the print date.', LW - 12, f(6));
       const bh = f(16) + wr.length * f(7.6) + note.length * f(7);
       doc.setDrawColor(190, 120, 30); doc.setFillColor(253, 246, 235); doc.setLineWidth(0.6); doc.rect(L, yl - f(2), LW, bh, 'FD');

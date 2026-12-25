@@ -1,14 +1,15 @@
 import { backend, hasSession, signOut as backendSignOut, LOGIN_URL, callApi } from './backend.js?v=33';
-import { createDepositRefunds } from './deposit-refunds.js?v=123';
+import { createDepositRefunds } from './deposit-refunds.js?v=124';
 import { createVirtualSheet } from './virtual-sheet.js?v=25';
-import { setupReceiptImport } from './receipt-import.js?v=123';
+import { setupReceiptImport } from './receipt-import.js?v=124';
 import { createRefundMessenger } from './refunds.js?v=42';
 import { createReports } from './reports.js?v=40';
 import { openFilterMenu, filterButton, closeFilterMenu, FILTER_SVG, FILTER_ON_SVG, BLANK } from './column-filter.js?v=30';
 import { createAccountPanel } from './account-panel.js?v=21';
 import { createPrsIntegration } from './prs-integration.js?v=1';
 import { createRestore, readCashSheet } from './restore.js?v=cc-4';
-import { createCashRepair } from './cash-repair.js?v=123';
+import { createCashRepair } from './cash-repair.js?v=124';
+import { createTrnCheck, trnIndex, bestTrn, trnConflict, supplierKey, trnKey } from './trn-check.js?v=124';
 import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
 
 // Database access goes through the token-checked API of this project
@@ -1750,6 +1751,8 @@ function renderCell(row, column, amountFields = AMOUNT_FIELDS) {
     if (column.kind === 'select') return readOnlyCell('select', value || 'Cash');
     if (column.kind === 'date') return readOnlyCell('date', formatDmy(value || localDateString()));
     if (column.kind === 'amount') return readOnlyCell('amount', value !== '' && value != null && Number(value) === 0 ? '' : String(value));
+    const trnWhy = column.field === 'trn_number' && trnKey(value) ? trnWarning(row) : '';
+    if (trnWhy) return `<span class="cell-text trn-diff" data-trn-cell title="${escapeHtml(trnWhy)}">${escapeHtml(value)}</span>`;
     return readOnlyCell('text', String(value) || (column.field === 'trn_number' ? '---' : ''));
   }
   const disabled = '';
@@ -1767,7 +1770,8 @@ function renderCell(row, column, amountFields = AMOUNT_FIELDS) {
     return `<input class="cell-input amount-cell" type="number" inputmode="decimal" step="0.01" data-field="${column.field}" value="${escapeHtml(shown)}" ${disabled} aria-label="${column.label}">`;
   }
   const placeholder = column.field === 'trn_number' ? '---' : '';
-  return `<input class="cell-input" type="text" maxlength="120" data-field="${column.field}" value="${escapeHtml(value)}" placeholder="${placeholder}" ${disabled} aria-label="${column.label}">`;
+  const trnWhy = column.field === 'trn_number' && trnKey(value) ? trnWarning(row) : '';
+  return `<input class="cell-input${trnWhy ? ' trn-diff' : ''}"${trnWhy ? ` title="${escapeHtml(trnWhy)}"` : ''} type="text" maxlength="120" data-field="${column.field}" value="${escapeHtml(value)}" placeholder="${placeholder}" ${disabled} aria-label="${column.label}">`;
 }
 
 function buildReceivingTableHeader() {
@@ -2609,7 +2613,9 @@ function renderTable() {
   resetSheetSelection(table);
   if (rows.length) el('recentDates').innerHTML = recentDateOptions().map(date => `<option value="${date}"></option>`).join('');
   expView = buildDateView('expenses');
+  trnCache = null;
   expenseSheet.refresh();
+  trnChanged();
   setText(el('recordCount'), filteredCountText('expenses'));
   paintDateFilter('expenses');
   paintColumnFilters('expenses');
@@ -2779,6 +2785,7 @@ async function loadExpenses() {
   renderTable();
   scrollSheetToBottom(table);
   expensesLoaded = true;
+  trnCheck.load();
   expensesLoading = false;
   announceRestoredChanges();
   addButton.disabled = !canAdd('expenses');
@@ -2978,6 +2985,7 @@ function onTableInput(event) {
   row[field] = fieldInput.value;
   markRowDirty(row);
   if (field === 'supplier' && event.type === 'change') autofillFromSupplier(row, tr);
+  if (field === 'supplier' || field === 'trn_number') trnChanged();
   if (!isBlankExpenseRow(row) && row === rows[rows.length - 1]) appendTrailingExpenseRow();
   const totalInput = tr.querySelector('.total-cell');
   if (totalInput) totalInput.value = formatBlankIfZero(calculateTotal(row));
@@ -3264,6 +3272,7 @@ function applyGridPaste(config, payload) {
   let applied = 0;
   let skipped = 0;
   let lockedSkipped = 0;
+  const supplierPasted = new Set(), trnPasted = new Set();   // v124: rows whose supplier / TRN came with this paste
 
   matrix.forEach((values, rowOffset) => {
     const modelIndex = startRow + rowOffset;
@@ -3297,17 +3306,21 @@ function applyGridPaste(config, payload) {
       } else {
         model[field] = String(rawValue ?? '').slice(0, 120);
       }
+      if (field === 'supplier' && value) supplierPasted.add(model);
+      if (field === 'trn_number' && trnKey(value)) trnPasted.add(model);
       model._dirty = true;
       model._isNew = Boolean(model._isNew || !model.id);
       applied++;
     });
   });
 
+  // v124: a pasted supplier gets its TRN like a typed one (not over a TRN pasted together with it)
+  const trnFilled = config.autosaveKey === 'expenses' ? fillTrns([...supplierPasted].filter(model => !trnPasted.has(model))) : 0;
   config.render();
   config.setDirtyStatus();
   scheduleAutosave(config.autosaveKey);
   const lockedNote = lockedSkipped ? ` ${lockedSkipped} cell${lockedSkipped === 1 ? '' : 's'} not changed: editing is not allowed for entries older than ${EDIT_WINDOW_DAYS} days (before ${formatDmy(editCutoffDate())}).` : '';
-  if (applied) showToast(`Pasted ${applied} cell${applied === 1 ? '' : 's'}. Saving automatically.${skipped ? ` ${skipped} cell${skipped === 1 ? '' : 's'} skipped (invalid or calculated cells).` : ''}${lockedNote}`, Boolean(lockedSkipped));
+  if (applied) showToast(`Pasted ${applied} cell${applied === 1 ? '' : 's'}. Saving automatically.${skipped ? ` ${skipped} cell${skipped === 1 ? '' : 's'} skipped (invalid or calculated cells).` : ''}${trnFilled ? ` TRN filled in for ${trnFilled} entr${trnFilled === 1 ? 'y' : 'ies'}.` : ''}${lockedNote}`, Boolean(lockedSkipped));
   else showToast(lockedSkipped ? `Nothing pasted.${lockedNote}` : 'No editable cells from the pasted range were applied.', true);
 
   return {
@@ -3744,30 +3757,70 @@ function autocompleteInput(event, input, sourceRows, currentRow, field) {
   }
 }
 
+// ---- TRN of the suppliers (v124, trn-check.js) ----
+let trnCache = null;
+const trnChecked = () => { try { return trnCheck.checked(); } catch (_) { return {}; } };   // a first drawing before the panel exists
+const trnMap = () => (trnCache = trnCache || trnIndex(rows));
+function trnChanged() { trnCache = null; clearTimeout(trnChanged.timer); trnChanged.timer = setTimeout(paintTrnState, 250); }
+// The TRN for a row, from the other entries of the same supplier. '' = nothing to fill in.
+function trnFor(row) {
+  const others = trnIndex(rows.filter(other => other !== row && supplierKey(other.supplier) === supplierKey(row.supplier))).get(supplierKey(row.supplier));
+  const best = bestTrn(others), now = trnKey(row.trn_number); if (!best) return '';
+  if (!now) return best.shown;
+  // the TRN on the row belongs to the supplier it had before → the new supplier's TRN replaces it
+  if (!others.trns.has(now) && rows.some(other => other !== row && trnKey(other.trn_number) === now && supplierKey(other.supplier) !== supplierKey(row.supplier))) return best.shown;
+  return '';
+}
+// Pasted suppliers: one pass over all entries, also for a paste of hundreds of rows.
+function fillTrns(list) {
+  if (!list.length) return 0;
+  const fresh = new Set(list), known = trnIndex(rows.filter(row => !fresh.has(row))), owners = new Map(); let filled = 0;
+  known.forEach(s => s.trns.forEach((_, k) => { if (!owners.has(k)) owners.set(k, new Set()); owners.get(k).add(s.key); }));
+  list.forEach(row => {
+    if (isRowLocked(row, 'entry_date')) return;
+    const s = known.get(supplierKey(row.supplier)), best = bestTrn(s), now = trnKey(row.trn_number);
+    if (!best || (now && (s.trns.has(now) || !owners.has(now)))) return;
+    row.trn_number = best.shown; row._dirty = true; filled += 1;
+  });
+  return filled;
+}
+function paintTrnState() {
+  const button = el('trnCheckButton'); if (!button) return;
+  const list = [...trnMap().values()], checked = trnChecked(), bad = list.filter(s => trnConflict(s, checked)).length;
+  const missing = bad ? 0 : list.reduce((n, s) => n + (s.trns.size ? s.missing.length : 0), 0);
+  button.classList.toggle('hidden', !bad && !missing);
+  button.classList.toggle('bad', bad > 0);
+  button.textContent = bad ? `${bad} supplier${bad === 1 ? '' : 's'} with different TRNs` : `${missing} TRN${missing === 1 ? '' : 's'} missing`;
+  tableBody.querySelectorAll('tr[data-client-id]').forEach(tr => {
+    const row = rows.find(item => item.clientId === tr.dataset.clientId), cell = tr.querySelector('[data-field="trn_number"], [data-trn-cell]'); if (row && cell) markTrnCell(cell, row);
+  });
+}
+function trnWarning(row) {
+  if (!trnKey(row.trn_number) && !supplierKey(row.supplier)) return '';
+  const s = trnMap().get(supplierKey(row.supplier)); if (!trnConflict(s, trnChecked())) return '';
+  return `${s.name} has ${s.trns.size} different TRNs: ${[...s.trns.values()].map(t => `${t.shown} (${t.rows.length})`).join(', ')} — use “TRN check” above to correct them`;
+}
+function markTrnCell(cell, row) { const why = trnKey(row.trn_number) ? trnWarning(row) : ''; cell.classList.toggle('trn-diff', Boolean(why)); if (why) cell.title = why; else cell.removeAttribute('title'); }
+
 function autofillFromSupplier(row, tr) {
-  const key = String(row.supplier ?? '').trim().toLowerCase();
+  const key = supplierKey(row.supplier);
   if (!key || isRowLocked(row, 'entry_date')) return;
-  const needTrn = !row.trn_number || row.trn_number === '---';
-  const needName = !String(row.spent_by ?? '').trim();
-  if (!needTrn && !needName) return;
-  let trn = '';
+  const trn = trnFor(row);
   let name = '';
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    const other = rows[index];
-    if (other === row || String(other.supplier ?? '').trim().toLowerCase() !== key) continue;
-    if (!trn && other.trn_number && other.trn_number !== '---') trn = other.trn_number;
-    if (!name && String(other.spent_by ?? '').trim()) name = other.spent_by;
-    if (trn && name) break;
+  if (!String(row.spent_by ?? '').trim()) {
+    for (let index = rows.length - 1; index >= 0 && !name; index -= 1) {
+      const other = rows[index];
+      if (other !== row && supplierKey(other.supplier) === key && String(other.spent_by ?? '').trim()) name = other.spent_by;
+    }
   }
   const setField = (field, value) => {
     row[field] = value;
     const input = tr?.querySelector(`[data-field="${field}"]`);
     if (input) input.value = value;
   };
-  let filled = 0;
-  if (needTrn && trn) { setField('trn_number', trn); filled += 1; }
-  if (needName && name) { setField('spent_by', name); filled += 1; }
-  if (filled) markRowDirty(row);
+  if (trn) setField('trn_number', trn);
+  if (name) setField('spent_by', name);
+  if (trn || name) markRowDirty(row);
 }
 
 // ---------------------------------------------------------------------------
@@ -4654,6 +4707,24 @@ const restorePanel = createRestore({
   flush: async () => { if (pendingChangeCount() > 0) await syncAll(); }
 });
 el('restoreButton')?.addEventListener('click', () => restorePanel.open());
+
+// v124: Expenses → TRN check
+const trnCheck = createTrnCheck({
+  call: (name, args) => callApi(name, args),
+  showToast,
+  rows: () => rows,
+  canEdit: () => canEdit('expenses') && canChange('expenses'),
+  changed: trnChanged,
+  goTo: clientId => openSearchResult({ source: SEARCH_SOURCES.find(source => source.key === 'expenses'), clientId, index: rows.findIndex(row => row.clientId === clientId), col: COLUMNS.findIndex(column => column.field === 'trn_number') }),
+  // saved through the normal way (history of every entry is kept); entries the user may not edit are left alone
+  setTrn(jobs) {
+    let count = 0;
+    jobs.forEach(([row, trn]) => { if (!rows.includes(row) || isRowLocked(row, 'entry_date')) return; row.trn_number = trn; row._dirty = true; count += 1; });
+    if (count) { renderTable(); setSheetStatus(UNSYNCED_TEXT, 'dirty'); scheduleAutosave('expenses'); }
+    return count;
+  }
+});
+el('trnCheckButton').addEventListener('click', () => trnCheck.open());
 
 // v121: Cash Vault → Check dates
 const cashRepair = createCashRepair({
