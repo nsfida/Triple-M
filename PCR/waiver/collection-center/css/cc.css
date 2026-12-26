@@ -2217,3 +2217,16 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .cc-root #rfTable tfoot td { white-space: nowrap; }
 .cc-root .tbl tbody tr.drop-before td { box-shadow: inset 0 3px 0 var(--brand); }
 .cc-root .tbl tbody tr.drop-after td { box-shadow: inset 0 -3px 0 var(--brand); }
+
+/* v126: refund panel, tab "Customer" */
+.cc-root .dpr-ctw { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+.cc-root table.dpr-ct { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cc-root .dpr-ct th { text-align: left; padding: 8px 10px; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--surface-2, var(--bg)); white-space: nowrap; }
+.cc-root .dpr-ct td { padding: 8px 10px; border-top: 1px solid var(--border); vertical-align: top; }
+.cc-root .dpr-ct td:nth-child(4), .cc-root .dpr-ct td:nth-child(5) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-root .dpr-ct tr.on td { background: color-mix(in srgb, var(--green, #10b981) 8%, transparent); }
+.cc-root .dpr-ct td small { display: block; color: var(--muted); font-size: 11px; font-family: inherit; }
+.cc-root .dpr-link { border: 0; background: none; padding: 0; color: var(--brand, #2563eb); font: inherit; text-decoration: underline; cursor: pointer; }
+.cc-root .dpr-ct .r { text-align: right; }
+.cc-root .dpr-ct td.r.dpr-neg { font-weight: 700; }
+.cc-root .dpr-ct tfoot td { font-weight: 700; background: var(--surface-2, var(--bg)); border-top: 1px solid var(--border); }

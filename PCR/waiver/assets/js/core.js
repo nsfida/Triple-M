@@ -66,7 +66,7 @@ window.addEventListener('wheel', e => {
   }));
   on('focusout', e => { if (isDate(e.target)) commit(e.target, true); });
 })();
-const ASSET_V = '125';   // set by the build (cache-busting)
+const ASSET_V = '126';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -1158,7 +1158,20 @@ const PERM_MODULES = [
     ['ra.payments', 'Payments', 'Post payments (add) and reverse them (edit)', ['view', 'add', 'edit']],
     ['ra.fine_direct', 'Fines paid by the customer', 'Fines the customer paid straight to the department: mark (add), change the details (edit), revert (delete), see details and proof (view)', ['view', 'add', 'edit', 'delete']],
     ['ra.rates', 'Agreed rate', 'Agree a rate other than the vehicle rate, change it on renewal / correction', ['edit']],
-    ['ra.settings', 'Settings', 'Renewal reminders, e-mail sender, Cc and signature', ['view', 'edit']]] }
+    ['ra.settings', 'Settings', 'Renewal reminders, e-mail sender, Cc and signature', ['view', 'edit']]] },
+  { id: 'web', name: 'Website', icon: 'globe', color: '#d3121b', areas: [
+    ['web.vehicles', 'Listings', 'Cars on the website: names, texts, features', ['view', 'edit']],
+    ['web.photos', 'Photos', 'Upload, order and remove photos', ['view', 'edit']],
+    ['web.pricing', 'Prices', 'Prices, seasons, VAT and fees', ['view', 'edit']],
+    ['web.availability', 'Availability', 'Hours, closed periods, online reservations on / off', ['view', 'edit']],
+    ['web.content', 'Pages & homepage', 'Texts, menus, homepage sections', ['view', 'edit']],
+    ['web.seo', 'Search engines', 'Titles, descriptions, addresses for Google', ['view', 'edit']],
+    ['web.publish', 'Publish', 'Put cars, pages and the homepage on the website', ['edit']],
+    ['web.promos', 'Offers', 'Discounts and codes', ['view', 'edit']],
+    ['web.accounts', 'Website customers', 'Accounts, requests and messages', ['view', 'edit']],
+    ['web.docs', 'Website documents', 'See and check documents sent on the website', ['view', 'edit']],
+    ['web.settings', 'Website settings', 'Brand, registration, document rules, notifications, change log', ['view', 'edit']],
+    ['web.reports', 'Statistics', 'Visits and reservations', ['view']]] }
 ];
 const PERM_CATALOG = Object.fromEntries(PERM_MODULES.flatMap(m => m.areas.map(a => [a[0], a[3]])));
 
@@ -1266,6 +1279,10 @@ const APPS = [
     desc: 'Salik toll trips matched to the rental, invoices & customer e-mails', icon: 'tag', art: 'sl', assets: ['app.js?v=' + ASSET_V, 'traffic.css?v=' + ASSET_V],
     keys: 'salik toll gate trips rta invoice email customer',
     access: n => Perms.can(n.user, 'tr.salik') },
+  { id: 'web', path: 'website/', name: 'Website', full: 'Website Control Center', color: '#d3121b', color2: '#26292e',
+    desc: 'Public website: cars, photos, prices, offers, pages & requests', icon: 'globe', art: 'web', assets: ['app.js?v=' + ASSET_V, 'website.css?v=' + ASSET_V],
+    keys: 'website control center public site online booking listings photos prices offers homepage pages seo google content customers accounts',
+    access: n => Perms.module(n.user, 'web') },
   { id: 'ap', path: 'payroll/', name: 'Attendance & Payroll', short: 'Staff & Payroll', full: 'Attendance & Payroll', color: '#0f766e', color2: '#0ea5e9',
     desc: 'Staff, QR attendance, payroll (WPS SIF) & du mobile bills', icon: 'clock', art: 'ap', assets: ['app.js?v=' + ASSET_V, 'payroll.css?v=' + ASSET_V],
     keys: 'attendance payroll salary staff employees wps sif check in check out qr mobile bill du phone',

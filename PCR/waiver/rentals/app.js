@@ -153,7 +153,7 @@ async function route(force) {
       renderRes(el);
       // #/reservations/new[/vehicle/<id> | /customer/<id>] — from the Vehicles Center / Customers Base
       // #/reservations/open/<id> — open one reservation (link from the Vehicles Center)
-      if (parts[1] === 'open' && parts[2]) { history.replaceState(null, '', '#/reservations'); openRes(Number(parts[2])).catch(e => Toast.err(e.message)); }
+      if (parts[1] === 'open' && parts[2]) { history.replaceState(null, '', '#/reservations'); openRes(Number(parts[2]), parts[3] === 'website' ? 'website' : 'overview').catch(e => Toast.err(e.message)); }
       if (parts[1] === 'new') {
         history.replaceState(null, '', '#/reservations');
         if (!can('ra.reservations', 'add')) Toast.warn('No permission', 'You cannot make reservations.');
@@ -195,6 +195,7 @@ const RES_VIEWS = {
   confirmed: ['Confirmed', 'Confirmed or being prepared', x => RES_ACTIVE.includes(x.status) && (x.status === 'confirmed' || ['confirmed', 'preparing'].includes(x.stage)) && !['ready', 'out', 'delivered'].includes(x.stage)],
   delivery: ['Ready / out for delivery', 'Ready, on the way or delivered — finalise at the office', x => RES_ACTIVE.includes(x.status) && ['ready', 'out', 'delivered'].includes(x.stage)],
   closed: ['Cancelled / no-show', 'Kept for the history', x => ['cancelled', 'no_show'].includes(x.status)],
+  website: ['From the website', 'Made by customers on the public website, not finalised yet', x => x.source === 'website' && RES_ACTIVE.includes(x.status)],
   all: ['All reservations', 'Everything not finalised (finalised reservations live on as rentals)', () => true]
 };
 async function loadRes() {
@@ -222,11 +223,11 @@ function renderRes(el) {
       ${kpi('t-slate', 'x', 'Cancelled / no-show', c.closed || 0, 'kept for the history', 'data-rv="closed"')}
     </div>
     <div class="ra-bar"><b class="ra-viewname">${esc((RES_VIEWS[S.resView] || RES_VIEWS.active)[0])}</b><small class="muted">${S.res.length} reservation(s)</small>
-      <span class="spacer"></span><div class="ra-search">${icon('search')}<input id="resQ" type="search" placeholder="Search number, customer, mobile, plate, company…" value="${esc(S.resQ)}"></div></div>
+      <span class="spacer"></span>${global.PCR.RaWeb ? global.PCR.RaWeb.button() : ''}<select class="select input-sm" id="resSrc" aria-label="Source" title="Where the reservation was made"><option value="">All sources</option><option value="website" ${S.resSrc === 'website' ? 'selected' : ''}>Website</option><option value="prs" ${S.resSrc === 'prs' ? 'selected' : ''}>PRS office</option></select><div class="ra-search">${icon('search')}<input id="resQ" type="search" placeholder="Search number, customer, mobile, plate, company…" value="${esc(S.resQ)}"></div></div>
     <div id="resTable"></div>`;
   const t = new DataTable($('#resTable', el), { title: 'Reservations', exportName: 'reservations', rowKey: r => r.id, pageSize: 50, psKey: 'ra_ps', search: false, sort: { key: 'open_at', dir: 'asc' },
     columns: [
-      { key: 'res_no', label: 'Contract', get: r => `${r.contract_no || ''} ${r.res_no}`, html: r => `<b class="mono">${esc(r.contract_no || r.res_no)}</b><span class="ra-sub">${esc(r.res_no)}${r.agreement_id ? ' · finalised' : ''}</span>` },
+      { key: 'res_no', label: 'Contract', get: r => `${r.contract_no || ''} ${r.res_no}`, html: r => `<b class="mono">${esc(r.contract_no || r.res_no)}</b><span class="ra-sub">${esc(r.res_no)}${r.agreement_id ? ' · finalised' : ''}</span>${global.PCR.RaWeb ? global.PCR.RaWeb.chip(r) : ''}` },
       { key: 'customer', label: 'Customer', html: r => `<span class="ra-name">${esc(r.customer.name)}</span><span class="ra-sub">${esc(r.company ? r.company.name : r.customer.mobile ? '+' + r.customer.mobile : '')}</span>`, get: r => r.customer.name },
       { key: 'vehicle', label: 'Vehicle', html: r => `<span class="ra-plate">${esc(r.vehicle.plate)}</span><span class="ra-sub">${esc([r.vehicle.make, r.vehicle.model, r.vehicle.model_year].filter(Boolean).join(' '))}</span>`, get: r => r.vehicle.plate },
       { key: 'open_at', label: 'Opening', html: r => `<span class="mono">${dmyhm(r.open_at)}</span>${dueChip(r.open_at, r.status)}` },
@@ -236,7 +237,7 @@ function renderRes(el) {
       { key: 'rent', label: 'Rent', align: 'right', numeric: true, html: r => `<b>${money(r.calc.rent)}</b>`, get: r => Number(r.calc.rent) },
       { key: 'status', label: 'Status', html: resStatusChip, get: r => r.stage || r.status }
     ], onRowClick: r => openRes(r.id), emptyText: S.resView === 'active' ? 'No active reservation. Use “New reservation”.' : 'Nothing here.' });
-  t.setRows(S.res);
+  const src = () => t.setRows(S.resSrc ? S.res.filter(x => (x.source === 'website' ? 'website' : 'prs') === S.resSrc) : S.res); src(); $('#resSrc', el).onchange = e => { S.resSrc = e.target.value; src(); }; if (global.PCR.RaWeb) global.PCR.RaWeb.paint();
   el.onclick = e => { const b = e.target.closest('[data-rv]'); if (b) location.hash = '#/reservations/' + b.dataset.rv; };
   if (S.resView === 'closed' && !S.res.length) { /* empty state below */ }
   let tm; $('#resQ', el).oninput = e => { clearTimeout(tm); tm = setTimeout(async () => { S.resQ = e.target.value.trim(); await loadRes(); renderRes(el); $('#resQ', el).focus(); }, 350); };
@@ -387,7 +388,7 @@ const payRows = (list, revAttr) => (list || []).map(p => `<div class="mini-item 
 
 // the Arabic font for the agreement (self-hosted, loaded once)
 let fontPromise = null;
-const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=125', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
+const arabicFont = () => (fontPromise = fontPromise || fetch(new URL('fonts/pcr-arabic.ttf?v=126', document.baseURI).href).then(r => (r.ok ? r.arrayBuffer() : null))
   .then(b => { if (!b) return null; const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }).catch(() => null));
 // a PDF shown in a pop-up with Print and Download.
 // v85: "Margins & scale" — Chrome offers no margins when it prints a PDF, so the page setup is applied to the PDF itself
@@ -2444,7 +2445,7 @@ async function openRes(id, tab = 'overview') {
   if (r.contract_no) r.agreement_no = r.contract_no;   // same contract number as the rental it becomes
   const extras = (r.extras || []).filter(x => Number(x.amount));
   const sub = Number(c.rent) + extras.reduce((s, x) => s + Number(x.amount), 0), v = vat(c.rent) + extras.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
-  const resTabs = [['overview', 'Overview'], ['money', 'Ledger', mo.payments.filter(p => p.status === 'posted').length], ['handover', 'Handover', hoDone(r.handover) ? `${hoDone(r.handover)}/${HO_CHECKS.length}` : 0],
+  const resTabs = [['overview', 'Overview'], ...(r.source === 'website' ? [['website', 'Website']] : []), ['money', 'Ledger', mo.payments.filter(p => p.status === 'posted').length], ['handover', 'Handover', hoDone(r.handover) ? `${hoDone(r.handover)}/${HO_CHECKS.length}` : 0],
     ['payments', 'Payments'], ['previous', 'Previous rentals'], ['files', 'Files', Number(r.att_count) || 0], ['notes', 'Notes', (r.notes_list || []).length], ['customer', 'Customer'], ['history', 'History', (r.events || []).length]];
   const overview = () => `      <div class="money-grid ra-money"><div class="money"><small>Period</small><b>${c.days} day(s)${Number(r.free_days) ? ` <span class="chip sm t-green">+ ${r.free_days} free</span>` : ''}</b></div><div class="money"><small>Rent</small><b>${money(c.rent)}</b></div><div class="money"><small>Total incl. VAT</small><b>${money(sub + v)}</b></div><div class="money"><small>Deposit</small><b>${money(r.deposit)}</b></div></div>
       ${r.salik_missing ? `<div class="ra-err"><b>Salik Tag Missing</b> — This vehicle cannot be assigned to a rental until its Salik tag number is added. <a href="../vehicles/#/vehicle/${r.vehicle_id}" target="_blank" rel="noopener">Open the vehicle ↗</a></div>` : ''}
@@ -2461,7 +2462,7 @@ async function openRes(id, tab = 'overview') {
     : k === 'history' ? `<div class="panel"><h4>${icon('history')}History</h4>${timeline(r.events)}</div>` : '<div data-async></div>';
   let cur = tab;
   const dr = Panel.open(Panel.head(`${esc(r.contract_no || r.res_no)} <small class="muted">reservation ${esc(r.res_no)}</small>`, `${esc(r.customer.name)} · <span class="ra-plate">${esc(r.vehicle.plate)}</span>${esc([r.vehicle.make, r.vehicle.model].join(' '))}`,
-    `${resStatusChip(r)}${catChip(c.category)}${r.agreement_id ? `<span class="chip t-indigo plain">finalised → rental</span>` : ''}`, 'calendar') + `
+    `${resStatusChip(r)}${catChip(c.category)}${global.PCR.RaWeb ? global.PCR.RaWeb.chip(r) : ''}${r.agreement_id ? `<span class="chip t-indigo plain">finalised → rental</span>` : ''}`, 'calendar') + `
     <div class="dr-tabs">${resTabs.map(([k, l, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<i>${n}</i>` : ''}</button>`).join('')}</div><div class="dr-body" id="resBody"></div>
 `,
     `${active && can('ra.reservations', 'delete') ? '<button class="btn btn-sm ghost" data-a="cancel">Cancel</button><button class="btn btn-sm ghost" data-a="noshow">No-show</button>' : ''}<span class="spacer"></span>
@@ -2475,7 +2476,7 @@ async function openRes(id, tab = 'overview') {
      ${r.agreement_id ? `<button class="btn btn-sm btn-primary" data-a="agr">Open ${esc(r.agreement_no)}</button>` : ''}`);
   const rb = $('#resBody', dr);
   const paint = k => { cur = k; $$('.dr-tabs button', dr).forEach(b => b.classList.toggle('on', b.dataset.tab === k)); rb.innerHTML = resBody(k); const box = $('[data-async]', rb);
-    if (k === 'payments') paymentsTab(box, r, 'reservation'); if (k === 'files') filesTab(box, 'reservation', r.id); if (k === 'notes') notesTab(box, 'reservation', r.id, r.notes_list); if (k === 'customer') customerTab(box, r);
+    if (k === 'payments') paymentsTab(box, r, 'reservation'); if (k === 'files') filesTab(box, 'reservation', r.id); if (k === 'website' && global.PCR.RaWeb) global.PCR.RaWeb.tab(box, r, { changed: () => { S.resAll = null; }, refresh: () => openRes(r.id, 'website') }); if (k === 'notes') notesTab(box, 'reservation', r.id, r.notes_list); if (k === 'customer') customerTab(box, r);
     if (k === 'previous') prevTab(box, r, 'reservation'); if (k === 'money') oldBalanceBanner($('[data-oldbal]', rb), r, 'reservation', () => openRes(r.id, 'money')); };
   paint(tab);
   // receiving money on a reservation: its invoice is made first, so every payment is posted against it
@@ -4261,6 +4262,7 @@ async function boot() {
   ctLoad();   // invoice categories added by users (names in the ledger)
   if (global.PCRCustomerForm) global.PCRCustomerForm.init(S.me);   // the Customers Base forms, opened from here
   await Shell.mount(/reservations/.test(location.hash) ? 'rs' : 'ra', S.me);
+  if (global.PCR.RaWeb && can('ra.reservations')) global.PCR.RaWeb.init({ Side, open: (id, t) => { if (!/reservations/.test(location.hash)) location.hash = '#/reservations'; openRes(id, t); }, changed: async () => { S.resAll = null; if (/reservations/.test(location.hash) && $('#resTable')) { await loadRes(); renderRes($('#view-reservations')); } } });   // v126: website reservations
   try { if (localStorage.getItem('dw_side') === 'collapsed') $('#app').classList.add('collapsed'); } catch (e) { /* */ }
   // Reservations and Rentals are two sections: the menu shows only the one in use
   $('#newResBtn').hidden = !can('ra.reservations', 'add');

@@ -673,7 +673,7 @@ function linkDialog(r, after) {
 
 /* ------------------------------ #/doc-updates (documents sent by customers through the secure link) ------------------------------ */
 const SLOT_LABEL = { eid_front: 'Emirates ID · front', eid_back: 'Emirates ID · back', dl_front: 'UAE licence · front', dl_back: 'UAE licence · back', passport: 'Passport · photo page', visa: 'Visa / entry stamp',
-  idl_front: 'Int. licence · front', idl_back: 'Int. licence · back', other: 'Other' };
+  home_front: 'Home licence · front', home_back: 'Home licence · back', ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`idp_${i + 1}`, `Int. permit · page ${i + 1}`])), idl_front: 'Int. licence · front', idl_back: 'Int. licence · back', other: 'Other' };
 const DOC_FIELDS = { eid: [['eid_no', 'Emirates ID number'], ['eid_expiry', 'Emirates ID expiry']], dl: [['dl_no', 'UAE licence number'], ['dl_expiry', 'UAE licence expiry']],
   passport: [['passport_no', 'Passport number'], ['passport_expiry', 'Passport expiry']], idl: [['idl_no', 'Int. licence number'], ['idl_expiry', 'Int. licence expiry']] };
 const STATUS_CHIP = { submitted: ['t-amber', 'Waiting for review'], accepted: ['t-green', 'Accepted'], rejected: ['t-rose', 'Rejected'], open: ['t-sky', 'Link sent'], expired: ['t-slate', 'Link expired'], replaced: ['t-slate', 'Replaced by a newer link'] };

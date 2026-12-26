@@ -778,7 +778,7 @@ export function createDepositRefunds(app) {
         ${editable ? `<div class="dpr-presets">${r.status === 'open' ? '<button type="button" class="dpr-preset dpr-refill" data-rf="refill" title="Replace these lines with what is found now on the Caryaati contract, Salik Trips and Traffic Fines">↻ Fill again from Caryaati</button>' : ''}${DEDUCTION_PRESETS.map(p => `<button type="button" class="dpr-preset" data-ded="${esc(p)}">+ ${esc(p)}</button>`).join('')}</div>` : ''}
       </section>
 
-      <section class="dpr-sec"><h4>3 · Customer <small>for the confirmation email / WhatsApp</small></h4>
+      <section class="dpr-sec"><h4>3 · Contact <small>for the confirmation email / WhatsApp</small></h4>
         ${cu ? `<div class="dpr-cu"><span class="dpr-chip ${cu.matched_by === 'linked' ? 'teal' : 'blue'}">Customers Base</span><b>${esc(cu.name)}</b><span>${[cu.email, cu.mobile ? '+' + cu.mobile : ''].filter(Boolean).map(esc).join(' · ')}</span><a class="sp-btn" href="../customers/#/customer/${cu.id}" target="_blank" rel="noopener">Open ↗</a></div>`
           : '<div class="dpr-help">Not found in the Customers Base (matched by mobile + first name, or full name).</div>'}
         <div class="dpr-grid">
@@ -807,6 +807,7 @@ export function createDepositRefunds(app) {
           <div class="dpr-wide"><button type="button" class="sp-btn" data-rf="manualref">Mark refunded</button></div></div>` : ''}
       </section>` : ''}
 
+      <section class="dpr-sec" data-key="rentals"><h4>Customer <small>every contract of this customer in Caryaati and PRS</small></h4><div id="rfRentals">${(window.PCR && PCR.Skel) ? PCR.Skel.lines([14, 14, 14, 14]) : '<span class="dpr-muted">Loading…</span>'}</div></section>
       <section class="dpr-sec"><h4>Notes</h4><textarea id="rfNotes" rows="2" maxlength="2000" placeholder="Anything the team should know" ${can.edit ? '' : 'disabled'}>${esc(r.notes)}</textarea></section>
       <section class="dpr-sec"><h4>History</h4><div id="rfHistory" class="dpr-history">${(window.PCR && PCR.Skel) ? PCR.Skel.lines([14, 14, 14]) : '<span class="dpr-muted">Loading…</span>'}</div></section>`;
     paintDeductions(r, editable);
@@ -1637,17 +1638,17 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     return a.iban ? `${a.holder} · ${a.bank} · IBAN ${ibanFmt(a.iban)}${a.account ? ' · Acc. ' + a.account : ''}` : ''; };
   /* ---- v100: the sections of the refund panel as tabs ------------------------------------------------
      Every section stays in the panel (only hidden), so “Save” / “Save & approve” still read every field of every tab. */
-  const TAB_OF = h => /Deposit payment/i.test(h) ? 'pay' : /Deductions/i.test(h) ? 'ded' : /Customer/i.test(h) ? 'cust' : /^Refund to/i.test(h) ? 'to'
+  const TAB_OF = h => /Deposit payment/i.test(h) ? 'pay' : /Deductions/i.test(h) ? 'ded' : /Contact/i.test(h) ? 'cust' : /^Refund to/i.test(h) ? 'to'
     : /Balance messages/i.test(h) ? 'owe' : /^Notes|^History/i.test(h) ? 'notes' : 'bank';
   function makeTabs(r) {
     const secs = [...panelBody.querySelectorAll(':scope > section.dpr-sec')]; if (secs.length < 2) return;
     const tabs = [];
     secs.forEach(sec => {
       const h = sec.querySelector('h4'); const title = h ? (h.firstChild?.textContent || h.textContent).trim() : '';
-      const key = TAB_OF(title); sec.dataset.tab = key;
+      const key = sec.dataset.key || TAB_OF(title); sec.dataset.tab = key;
       if (!tabs.some(t => t.key === key)) tabs.push({ key, label: key === 'notes' ? 'Notes · History' : title });
     });
-    const order = ['pay', 'ded', 'cust', 'to', 'owe', 'bank', 'notes']; tabs.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+    const order = ['pay', 'ded', 'cust', 'to', 'owe', 'bank', 'rentals', 'notes']; tabs.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
     const nDed = draft.deductions.length;
     const bar = document.createElement('div'); bar.className = 'dpr-tabs'; bar.setAttribute('role', 'tablist');
     bar.innerHTML = tabs.map(t => `<button type="button" role="tab" data-ptab="${t.key}">${esc(t.label)}${t.key === 'ded' && nDed ? `<i>${nDed}</i>` : ''}<b class="dpr-dot" title="Changed — not saved yet"></b></button>`).join('');
@@ -1671,6 +1672,21 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     if (panelTab.id === currentId) panelTab.key = key; else panelTab = { id: currentId, key };
     panelBody.querySelectorAll('.dpr-tabs [data-ptab]').forEach(b => { const on = b.dataset.ptab === key; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     panelBody.querySelectorAll(':scope > section.dpr-sec[data-tab]').forEach(sec => { sec.hidden = sec.dataset.tab !== key; });
+    if (key === 'rentals') loadRentals(currentId);
+  }
+  /* v126: the tab "Customer" — all contracts of this customer (read when the tab is opened, kept for a minute) */
+  const rentalsKept = new Map();
+  async function loadRentals(id) {
+    const draw = d => {
+      const box = panelBody.querySelector('#rfRentals'); if (!box || currentId !== id) return; const rows = d.rows || [], due = x => Math.max(0, Number(x.due) || 0), c = d.customer, root = (window.PCR && PCR.ROOT) || '../', st = v => { const k = String(v || '').toLowerCase(); return `<span class="dpr-chip ${k === 'open' ? 'green' : k === 'closed' ? 'slate' : 'amber'}">${esc(v ? titleCase(v) : '—')}</span>`; };
+      const tab = panelBody.querySelector('.dpr-tabs [data-ptab="rentals"]'); if (tab && !tab.querySelector('i') && rows.length) tab.querySelector('.dpr-dot').insertAdjacentHTML('beforebegin', `<i>${rows.length}</i>`);
+      box.innerHTML = `${c ? `<p class="dpr-help"><b>${esc(titleCase(c.name || ''))}</b>${c.mobile ? ' · ' + esc(c.mobile) : ''}${c.email ? ' · ' + esc(c.email) : ''} · <a href="${root}customers/#/customer/${d.customer_id}" target="_blank" rel="noopener">Open in Customers Base</a></p>` : ''}
+        ${rows.length ? `<div class="dpr-ctw"><table class="dpr-ct"><thead><tr><th>Contract no.</th><th>Name</th><th>Last vehicle</th><th>Open date</th><th>Close date</th><th>Status</th><th class="r">Outstanding</th></tr></thead><tbody>${rows.map(x => `<tr class="${x.this ? 'on' : ''}"><td class="dpr-mono">${x.src === 'prs' ? `<a href="${root}rentals/#/agreements/id/${x.agreement}" target="_blank" rel="noopener">${esc(x.no)}</a>` : esc(x.no)}${x.this ? '<small>this refund</small>' : x.refund && x.refund !== id ? `<small><button type="button" class="dpr-link" data-orf="${x.refund}">its refund</button></small>` : ''}</td><td>${esc(titleCase(x.name || '—'))}</td><td>${esc(x.car || '—')}</td><td>${x.open ? dmy(String(x.open).slice(0, 10)) : '—'}</td><td>${x.close ? dmy(String(x.close).slice(0, 10)) : '—'}</td><td>${st(x.status)}</td><td class="r dpr-mono ${due(x) ? 'dpr-neg' : ''}" ${Number(x.due) < -0.005 ? `title="Balance in Caryaati: ${money(x.due)}"` : ''}>${x.due == null ? '—' : money(due(x))}</td></tr>`).join('')}</tbody>${Number(d.due) > 0.005 ? `<tfoot><tr><td colspan="6">Total outstanding (${d.due_n} contract${d.due_n === 1 ? '' : 's'})</td><td class="r dpr-mono dpr-neg">${money(d.due)}</td></tr></tfoot>` : ''}</table></div><p class="dpr-help">${rows.length} contract${rows.length === 1 ? '' : 's'}, newest first. For an open contract the close date is the planned return.${d.at ? ` Outstanding amounts are from the Caryaati report of ${dmy(String(d.at).slice(0, 10))}${rows.some(x => x.src === 'prs') ? ' and, for PRS rentals, from the rental account' : ''}.` : ''}</p>` : '<p class="dpr-help">No other contract was found for this customer.</p>'}`;
+      box.querySelectorAll('[data-orf]').forEach(b => { b.onclick = () => open(Number(b.dataset.orf)); });
+    };
+    const k = rentalsKept.get(id); if (k && Date.now() - k.at < 60000) return draw(k.d);
+    try { const d = await app.call('cc_refund_customer', { p_id: Number(id) }); rentalsKept.set(id, { at: Date.now(), d }); draw(d || {}); }
+    catch (e) { const box = panelBody.querySelector('#rfRentals'); if (box && currentId === id) box.innerHTML = `<div class="dpr-warn">${/function|schema cache|not find/i.test(e.message) ? 'Run SQL_090 in Supabase first.' : esc(e.message)}</div>`; }
   }
   function showTabOf(el) { const sec = el && el.closest('section.dpr-sec[data-tab]'); if (sec && sec.hidden) showTab(sec.dataset.tab); }
   function reveal(sel) { const el = panelBody.querySelector(sel); if (!el) return; showTabOf(el); el.focus(); }
