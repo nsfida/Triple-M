@@ -176,7 +176,7 @@ export function createReports(app) {
     const byReceivedColumn = Object.fromEntries(receivedFields.map(field => [field, 0]));
     const days = new Map();
     const day = date => {
-      if (!days.has(date)) days.set(date, { date, cash: 0, card: 0, link: 0, bank: 0, other: 0, received: 0, expenses: 0, expensesCash: 0, charges: 0, refunds: 0, recon: null,
+      if (!days.has(date)) days.set(date, { date, cash: 0, card: 0, link: 0, bank: 0, other: 0, received: 0, expenses: 0, expensesCash: 0, charges: 0, otherDed: 0, refunds: 0, recon: null,
         nonRev: 0, nrCash: 0, nrCard: 0, nrLink: 0, nrBank: 0, nrOther: 0 });
       return days.get(date);
     };
@@ -261,7 +261,8 @@ export function createReports(app) {
       if (open) recon.diffDays.push(item.report_date);
       if (soft) recon.softDays.push(item.report_date);
       const d = day(item.report_date);
-      d.charges += (t.linkFees || 0) + (t.posFees || 0) + (t.posExtra || 0);
+      d.charges += (t.linkFees || 0) + (t.posFees || 0);
+      d.otherDed += t.posExtra || 0;   // v127: apart from the charges, in its own column
       d.recon = { ok: !open, soft, diff: L.diff, state: L.state, with: L.with, review: L.review, was: (t.linkDiff || 0) + (t.posDiff || 0), resolved: t.resolved || 0, small: t.smallCount || 0, files: item.files || [] };
     });
 
@@ -273,7 +274,8 @@ export function createReports(app) {
 
     const nonCash = channels.card.cents + channels.link.cents + channels.bank.cents + channels.other.cents;
     const charges = recon.linkFees + recon.posFees;
-    const netAfter = nonCash - charges - (refundsCents - refundFees);
+    const otherDed = recon.posExtra;   // v127: slice fee, fraud shield, loan recovery… taken by the bank besides the charges
+    const netAfter = nonCash - charges - otherDed - (refundsCents - refundFees);
 
     // Days with card / link money in Received but no saved reconciliation.
     const unreconciled = [...days.values()].filter(d => (d.card || d.link) && !d.recon).map(d => d.date).sort();
@@ -301,7 +303,7 @@ export function createReports(app) {
       byReceivedColumn, byExpenseColumn, byExpenseType: [...byExpenseType.values()].sort((a, b) => b.cents - a.cents),
       days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
       recon, refunds: refundList, refundsCents, refundFees,
-      nonCash, charges, netAfter, nonRevenue,
+      nonCash, charges, otherDed, netAfter, nonRevenue,
       unreconciled, untold, cashCounts,
       topSuppliers, largestExpenses, cashBook
     };
@@ -561,11 +563,17 @@ export function createReports(app) {
     return `<span class="rp-delta ${good ? 'up' : 'down'}" title="Previous period: ${money(before)}">${change > 0 ? '▲' : '▼'} ${Math.abs(change).toFixed(1)}%</span>`;
   }
 
+  // v127: other deductions of the bank by type (each new type of the report gets its own line by itself)
+  const dedSign = cents => `${cents < 0 ? '+' : '−'}${money(Math.abs(cents))}`;
+  function dedTypes(lines) {
+    const map = new Map(); (lines || []).forEach(line => { const label = String(line.label || 'Other').replace(/\s·\scard\s.*$/, ''), x = map.get(label) || { label, cents: 0, n: 0 }; x.cents += line.cents || 0; x.n += 1; map.set(label, x); });
+    return [...map.values()].sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents));
+  }
   // Key figures shared by the screen, the PDF and the Excel file (v30 layout)
   function keyFigures(d) {
     const out = [];
     const showReceived = app.canViewReceived(), showExpenses = app.canViewExpenses();
-    const actual = d.receivedTotal - d.charges - (d.refundsCents - d.refundFees);
+    const actual = d.receivedTotal - d.charges - d.otherDed - (d.refundsCents - d.refundFees);
     if (showReceived) {
       out.push(['Total collection', d.receivedTotal, `${d.received.length} entries · without withdraw & sold cars`]);
       out.push(['Card payments', d.channels.card.cents, `${d.channels.card.count} entries · card machine (POS)`]);
@@ -573,8 +581,9 @@ export function createReports(app) {
       out.push(['Link payment', d.channels.link.cents, `${d.channels.link.count} entries`]);
       out.push(['Cash received', d.channels.cash.cents, `${d.channels.cash.count} entries · without withdraw & sold cars`]);
       out.push(['Bank & link charges', -d.charges, `${pct(d.charges, d.channels.card.cents + d.channels.link.cents)} of card + link`]);
+      if (d.otherDed) out.push(['Other deduction', -d.otherDed, `taken by the bank: ${dedTypes(d.recon.extraLines).map(x => `${x.label} ${money(x.cents)}`).join(', ')}`]);
       if (d.refundsCents) out.push(['Card refunds (net of fees back)', -(d.refundsCents - d.refundFees), `${d.refunds.length} refunds · fees back ${money(d.refundFees)}`]);
-      out.push(['Actual received', actual, 'total collection − charges − card refunds']);
+      out.push(['Actual received', actual, `total collection − charges${d.otherDed ? ' − other deduction' : ''} − card refunds`]);
       if (showExpenses) out.push(['Expenses', -d.expensesTotal, `${d.expenses.length} entries · cash ${money(d.expensesCash)}`], ['Net received', actual - d.expensesTotal, 'actual received − expenses']);
       NON_REVENUE.forEach(([label, field]) => out.push([`${label} (not revenue)`, d.nonRevenue.byField[field] || 0, 'counted in Cash Vault']));
     } else {
@@ -635,9 +644,9 @@ export function createReports(app) {
     const map = new Map();
     days.forEach(d => {
       const key = d.date.slice(0, 7);
-      if (!map.has(key)) map.set(key, { key, label: `${MONTHS_LONG[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}`, short: `${MONTHS[Number(key.slice(5)) - 1]} ${key.slice(2, 4)}`, cash: 0, card: 0, link: 0, bank: 0, other: 0, received: 0, nonRev: 0, expenses: 0, expensesCash: 0, charges: 0, refunds: 0, reconDays: 0, diffDays: 0 });
+      if (!map.has(key)) map.set(key, { key, label: `${MONTHS_LONG[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}`, short: `${MONTHS[Number(key.slice(5)) - 1]} ${key.slice(2, 4)}`, cash: 0, card: 0, link: 0, bank: 0, other: 0, received: 0, nonRev: 0, expenses: 0, expensesCash: 0, charges: 0, otherDed: 0, refunds: 0, reconDays: 0, diffDays: 0 });
       const m = map.get(key);
-      ['cash', 'card', 'link', 'bank', 'other', 'received', 'nonRev', 'expenses', 'expensesCash', 'charges', 'refunds'].forEach(field => { m[field] += d[field] || 0; });
+      ['cash', 'card', 'link', 'bank', 'other', 'received', 'nonRev', 'expenses', 'expensesCash', 'charges', 'otherDed', 'refunds'].forEach(field => { m[field] += d[field] || 0; });
       if (d.recon) { m.reconDays += 1; if (!d.recon.ok) m.diffDays += 1; }
     });
     return [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
@@ -751,8 +760,8 @@ export function createReports(app) {
     const vat = d.byReceivedColumn.vat || 0;
     const channelRows = CHANNELS.filter(channel => d.channels[channel.key].count || channel.key !== 'other');
     const charges = { card: d.recon.posFees, link: d.recon.linkFees };
-    const actual = d.receivedTotal - d.charges - (d.refundsCents - d.refundFees);
-    const actualPrev = p.receivedTotal - p.charges - (p.refundsCents - p.refundFees);
+    const actual = d.receivedTotal - d.charges - d.otherDed - (d.refundsCents - d.refundFees);
+    const actualPrev = p.receivedTotal - p.charges - (p.otherDed || 0) - (p.refundsCents - p.refundFees);
     const showReceived = app.canViewReceived();
     const showExpenses = app.canViewExpenses();
     const table = monthly ? groupMonthly(d.days) : d.days;
@@ -781,7 +790,8 @@ export function createReports(app) {
         ${kpi('Link payment', d.channels.link.cents, `${d.channels.link.count} entries · paid out weekly`, { prev: p.channels.link.cents })}
         ${kpi('Cash received', d.channels.cash.cents, `${d.channels.cash.count} entries · without withdraw &amp; sold cars`, { prev: p.channels.cash.cents })}
         ${kpi('Bank &amp; link charges', d.charges, `${pct(d.charges, d.channels.card.cents + d.channels.link.cents)} of card + link · ${d.recon.days} reconciled day${d.recon.days === 1 ? '' : 's'}${d.refundsCents ? ` · card refunds ${short(d.refundsCents)}` : ''}`, { tone: 'red', prev: p.charges, invert: true })}
-        ${kpi('Actual received', actual, 'total collection − charges − card refunds', { tone: 'blue', prev: actualPrev })}
+        ${d.otherDed || p.otherDed ? kpi('Other deduction', d.otherDed, dedTypes(d.recon.extraLines).map(x => `${escapeHtml(x.label)} ${short(x.cents)}`).join(' · ') || 'none in this period', { tone: 'red', prev: p.otherDed || 0, invert: true }) : ''}
+        ${kpi('Actual received', actual, `total collection − charges${d.otherDed ? ' − other deduction' : ''} − card refunds`, { tone: 'blue', prev: actualPrev })}
         ${showExpenses ? kpi('Net received', actual - d.expensesTotal, `actual received − expenses ${short(d.expensesTotal)} (cash ${short(d.expensesCash)})`, { tone: actual - d.expensesTotal < 0 ? 'red' : 'green', prev: actualPrev - p.expensesTotal }) : ''}
         ${kpi('Withdraw', d.nonRevenue.byField.withdraw || 0, 'not revenue · counted in Cash Vault', { tone: 'amber', prev: p.nonRevenue.byField.withdraw || 0 })}
         ${kpi('Sold cars', d.nonRevenue.byField.sold_cars || 0, 'not revenue · counted in Cash Vault', { tone: 'amber', prev: p.nonRevenue.byField.sold_cars || 0 })}`
@@ -804,7 +814,8 @@ export function createReports(app) {
             <tbody>
               ${channelRows.map(channel => { const c = d.channels[channel.key]; const fee = charges[channel.key] || 0; return `<tr><td><i class="rp-dot" style="background:${channel.color}"></i>${channel.label}</td><td class="num">${c.count}</td><td class="num">${money(c.cents)}</td><td class="num">${pct(c.cents, d.receivedTotal)}</td><td class="num">${fee ? `−${money(fee)}` : '—'}</td><td class="num">${money(c.cents - fee)}</td></tr>`; }).join('')}
               ${d.refundsCents ? `<tr class="rp-neg"><td><i class="rp-dot" style="background:#a3321f"></i>Card refunds</td><td class="num">${d.refunds.length || ''}</td><td class="num">−${money(d.refundsCents)}</td><td class="num"></td><td class="num">+${money(d.refundFees)}</td><td class="num">−${money(d.refundsCents - d.refundFees)}</td></tr>` : ''}
-              <tr class="rp-total"><td>Total collection</td><td class="num">${d.received.length}</td><td class="num">${money(d.receivedTotal - d.refundsCents)}</td><td class="num"></td><td class="num">−${money(d.charges - d.refundFees)}</td><td class="num">${money(d.receivedTotal - d.refundsCents - d.charges + d.refundFees)}</td></tr>
+              ${d.otherDed ? `<tr class="rp-neg"><td><i class="rp-dot" style="background:#7c3aed"></i>Other deduction <small>${dedTypes(d.recon.extraLines).map(x => escapeHtml(x.label)).join(', ')}</small></td><td class="num">${d.recon.extraLines.length || ''}</td><td class="num"></td><td class="num"></td><td class="num">${dedSign(d.otherDed)}</td><td class="num">${dedSign(d.otherDed)}</td></tr>` : ''}
+              <tr class="rp-total"><td>Total collection</td><td class="num">${d.received.length}</td><td class="num">${money(d.receivedTotal - d.refundsCents)}</td><td class="num"></td><td class="num">−${money(d.charges + d.otherDed - d.refundFees)}</td><td class="num">${money(d.receivedTotal - d.refundsCents - d.charges - d.otherDed + d.refundFees)}</td></tr>
               ${d.nonRevenue.cents ? `<tr class="rp-nonrev-row"><td><i class="rp-dot" style="background:#d97706"></i>Withdraw &amp; sold cars <small>not revenue</small></td><td class="num">${d.nonRevenue.count}</td><td class="num">${money(d.nonRevenue.cents)}</td><td class="num"></td><td class="num"></td><td class="num"><small>${NON_REVENUE.map(([label, field]) => `${label} ${short(d.nonRevenue.byField[field] || 0)}`).join(' · ')}</small></td></tr>` : ''}
             </tbody>
           </table>
@@ -822,7 +833,7 @@ export function createReports(app) {
             <div class="${d.recon.posDiff || d.recon.linkDiff ? 'bad' : 'ok'}"><dt>Differences (card ${money(d.recon.posDiff)} · link ${money(d.recon.linkDiff)})</dt><dd>${money(d.recon.posDiff + d.recon.linkDiff)}</dd></div>
             <div class="neg"><dt>Card machine charges (commission + VAT)</dt><dd>−${money(d.recon.posFees)}</dd></div>
             <div class="neg"><dt>Payment-link charges</dt><dd>−${money(d.recon.linkFees)}</dd></div>
-            ${d.recon.posExtra ? `<div class="neg"><dt>Other bank charges (fraud shield, slice fee… see below)</dt><dd>−${money(d.recon.posExtra)}</dd></div>` : ''}
+            ${dedTypes(d.recon.extraLines).map(x => `<div class="neg"><dt>Other deduction: ${escapeHtml(x.label)}${x.n > 1 ? ` (${x.n})` : ''}</dt><dd>${dedSign(x.cents)}</dd></div>`).join('')}
             <div class="neg"><dt>Card refunds paid (${d.refunds.length})</dt><dd>−${money(d.refundsCents)}</dd></div>
             <div class="pos"><dt>Fees returned on refunds</dt><dd>+${money(d.refundFees)}</dd></div>
             <div class="total"><dt>Expected into the bank</dt><dd>${money(d.recon.posSales + d.recon.linkGross + d.recon.carBank - d.recon.posFees - d.recon.linkFees - d.recon.posExtra - d.refundsCents + d.refundFees)}</dd></div>
@@ -830,7 +841,7 @@ export function createReports(app) {
             <div class="sub"><dt>Payment-link net</dt><dd>${money(d.recon.linkNet)}</dd></div>
             <div class="sub"><dt>Effective charge rate</dt><dd>${pct(d.recon.posFees + d.recon.linkFees + d.recon.posExtra, d.recon.posSales + d.recon.linkGross)}</dd></div>
           </dl>
-          ${d.recon.extraLines.length ? `<div class="rp-extra"><h4>Other bank charges · ${money(d.recon.posExtra)}</h4><table class="rp-table"><thead><tr><th>Date</th><th>Charge</th><th>Reference</th><th class="num">AED</th></tr></thead><tbody>${d.recon.extraLines.sort((a, b) => String(a.day).localeCompare(String(b.day))).map(c => `<tr><td>${escapeHtml(String(c.date || c.day).split("-").reverse().join("/"))}</td><td>${escapeHtml(c.label)}</td><td class="mono">${escapeHtml([c.ref, c.auth].filter(Boolean).join(' · ') || '—')}</td><td class="num">${money(c.cents)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+          ${d.recon.extraLines.length ? `<div class="rp-extra" id="rp-sec-ded"><h4>Other deduction · ${money(d.recon.posExtra)}</h4><table class="rp-table"><thead><tr><th>Date</th><th>Type</th><th>Reference</th><th class="num">AED</th></tr></thead><tbody>${d.recon.extraLines.sort((a, b) => String(a.day).localeCompare(String(b.day))).map(c => `<tr><td>${escapeHtml(String(c.date || c.day).split("-").reverse().join("/"))}</td><td>${escapeHtml(c.label)}</td><td class="mono">${escapeHtml([c.ref, c.auth].filter(Boolean).join(' · ') || '—')}</td><td class="num">${money(c.cents)}</td></tr>`).join('')}</tbody></table></div>` : ''}
           ${d.recon.days ? '' : '<p class="rp-empty">No saved reconciliations in this period yet. Import the daily Caryaati, payment-link and bank reports, then add (or Save) the collections.</p>'}
         </section>
       </div>
@@ -846,16 +857,16 @@ export function createReports(app) {
       <section class="rp-card" id="rp-sec-daily">
         <header><h3>${monthly ? 'Month by month' : 'Day by day'}</h3><span>${table.length} ${monthly ? 'month' : 'day'}${table.length === 1 ? '' : 's'} with entries · ${monthly ? 'click a month to open it' : 'click a day for its full report'}</span></header>
         <div class="rp-scroll"><table class="rp-table rp-daily rp-clickable">
-          <thead><tr><th>${monthly ? 'Month' : 'Date'}</th>${showReceived ? '<th class="num">Cash</th><th class="num">Card</th><th class="num">Link</th><th class="num">Bank</th><th class="num">Other</th><th class="num">Collection</th><th class="num" title="Withdraw and Sold Cars: money in, not revenue">W/D &amp; sold</th>' : ''}${showExpenses ? '<th class="num">Expenses</th>' : ''}${showReceived ? '<th class="num">Charges</th>' : ''}<th class="num">Refunds</th>${showReceived ? '<th>Reconciled</th>' : ''}</tr></thead>
+          <thead><tr><th>${monthly ? 'Month' : 'Date'}</th>${showReceived ? '<th class="num">Cash</th><th class="num">Card</th><th class="num">Link</th><th class="num">Bank</th><th class="num">Other</th><th class="num">Collection</th><th class="num" title="Withdraw and Sold Cars: money in, not revenue">W/D &amp; sold</th>' : ''}${showExpenses ? '<th class="num">Expenses</th>' : ''}${showReceived ? '<th class="num">Charges</th><th class="num" title="Taken by the bank besides the charges: slice fee, fraud shield, loan recovery…">Other deduction</th>' : ''}<th class="num">Refunds</th>${showReceived ? '<th>Reconciled</th>' : ''}</tr></thead>
           <tbody>${table.map(row => `<tr ${monthly ? `data-month="${row.key}" title="Show ${escapeHtml(row.label)}"` : `data-day="${row.date}" title="Open the day report for ${dmy(row.date)}"`}>
             <td>${monthly ? `<span class="rp-daylink">${escapeHtml(row.label)}</span>` : `<span class="rp-daylink">${dmy(row.date)}</span> <small>${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][parseIso(row.date).getDay()]}</small>`}</td>
             ${showReceived ? `<td class="num">${row.cash ? money(row.cash) : ''}</td><td class="num">${row.card ? money(row.card) : ''}</td><td class="num">${row.link ? money(row.link) : ''}</td><td class="num">${row.bank ? money(row.bank) : ''}</td><td class="num">${row.other ? money(row.other) : ''}</td><td class="num strong">${row.received ? money(row.received) : ''}</td><td class="num rp-nonrev">${row.nonRev ? money(row.nonRev) : ''}</td>` : ''}
             ${showExpenses ? `<td class="num">${row.expenses ? money(row.expenses) : ''}</td>` : ''}
-            ${showReceived ? `<td class="num">${row.charges ? `−${money(row.charges)}` : ''}</td>` : ''}
+            ${showReceived ? `<td class="num">${row.charges ? `−${money(row.charges)}` : ''}</td><td class="num">${row.otherDed ? dedSign(row.otherDed) : ''}</td>` : ''}
             <td class="num">${row.refunds ? `−${money(row.refunds)}` : ''}</td>
             ${showReceived ? `<td>${monthly ? `${row.reconDays} day${row.reconDays === 1 ? '' : 's'}${row.diffDays ? ` <span class="rp-pill bad">${row.diffDays} diff</span>` : ''}` : row.recon ? reconChip(row.recon) : (row.card || row.link ? '<span class="rp-pill warn">no report</span>' : '')}</td>` : ''}
-          </tr>`).join('') || '<tr><td colspan="12" class="rp-empty">No entries in this period.</td></tr>'}</tbody>
-          <tfoot><tr><td>Total</td>${showReceived ? `<td class="num">${money(d.channels.cash.cents)}</td><td class="num">${money(d.channels.card.cents)}</td><td class="num">${money(d.channels.link.cents)}</td><td class="num">${money(d.channels.bank.cents)}</td><td class="num">${money(d.channels.other.cents)}</td><td class="num">${money(d.receivedTotal)}</td><td class="num rp-nonrev">${money(d.nonRevenue.cents)}</td>` : ''}${showExpenses ? `<td class="num">${money(d.expensesTotal)}</td>` : ''}${showReceived ? `<td class="num">${d.charges ? `−${money(d.charges)}` : ''}</td>` : ''}<td class="num">${d.refundsCents ? `−${money(d.refundsCents)}` : ''}</td>${showReceived ? '<td></td>' : ''}</tr></tfoot>
+          </tr>`).join('') || '<tr><td colspan="13" class="rp-empty">No entries in this period.</td></tr>'}</tbody>
+          <tfoot><tr><td>Total</td>${showReceived ? `<td class="num">${money(d.channels.cash.cents)}</td><td class="num">${money(d.channels.card.cents)}</td><td class="num">${money(d.channels.link.cents)}</td><td class="num">${money(d.channels.bank.cents)}</td><td class="num">${money(d.channels.other.cents)}</td><td class="num">${money(d.receivedTotal)}</td><td class="num rp-nonrev">${money(d.nonRevenue.cents)}</td>` : ''}${showExpenses ? `<td class="num">${money(d.expensesTotal)}</td>` : ''}${showReceived ? `<td class="num">${d.charges ? `−${money(d.charges)}` : ''}</td><td class="num">${d.otherDed ? dedSign(d.otherDed) : ''}</td>` : ''}<td class="num">${d.refundsCents ? `−${money(d.refundsCents)}` : ''}</td>${showReceived ? '<td></td>' : ''}</tr></tfoot>
         </table></div>
       </section>
 
@@ -981,7 +992,8 @@ export function createReports(app) {
         section('Collections by channel');
         const rows = CHANNELS.filter(channel => d.channels[channel.key].count || channel.key !== 'other').map(channel => { const c = d.channels[channel.key]; const fee = channel.key === 'card' ? d.recon.posFees : channel.key === 'link' ? d.recon.linkFees : 0; return [channel.label, String(c.count), m(c.cents), pct(c.cents, d.receivedTotal), fee ? `−${m(fee)}` : '—', m(c.cents - fee)]; });
         if (d.refundsCents) rows.push(['Card refunds', String(d.refunds.length || ''), `−${m(d.refundsCents)}`, '', `+${m(d.refundFees)}`, `−${m(d.refundsCents - d.refundFees)}`]);
-        rows.push(['Total', String(d.received.length), m(d.receivedTotal - d.refundsCents), '', `−${m(d.charges - d.refundFees)}`, m(d.receivedTotal - d.refundsCents - d.charges + d.refundFees)]);
+        if (d.otherDed) rows.push(['Other deduction', String(d.recon.extraLines.length || ''), '', '', `−${m(d.otherDed)}`, `−${m(d.otherDed)}`]);
+        rows.push(['Total', String(d.received.length), m(d.receivedTotal - d.refundsCents), '', `−${m(d.charges + d.otherDed - d.refundFees)}`, m(d.receivedTotal - d.refundsCents - d.charges - d.otherDed + d.refundFees)]);
         if (d.nonRevenue.cents) rows.push(['Withdraw & sold cars (not revenue)', String(d.nonRevenue.count), m(d.nonRevenue.cents), '', '', '']);
         table(['Channel', 'Entries', 'Received', 'Share', 'Charges', 'Net'], rows, { totalRow: true, columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } } });
         section(`Receivable vs actually received (${d.recon.days} reconciled days)`);
@@ -993,9 +1005,10 @@ export function createReports(app) {
           ['Differences (card / link)', `${m(d.recon.posDiff)} / ${m(d.recon.linkDiff)}`],
           ['Less card machine charges', `−${m(d.recon.posFees)}`],
           ['Less payment-link charges', `−${m(d.recon.linkFees)}`],
+          ...dedTypes(d.recon.extraLines).map(x => [`Less other deduction: ${x.label}`, `−${m(x.cents)}`]),
           ['Less card refunds paid', `−${m(d.refundsCents)}`],
           ['Plus fees returned on refunds', `+${m(d.refundFees)}`],
-          ['Expected into the bank', m(d.recon.posSales + d.recon.linkGross + d.recon.carBank - d.recon.posFees - d.recon.linkFees - d.refundsCents + d.refundFees)]
+          ['Expected into the bank', m(d.recon.posSales + d.recon.linkGross + d.recon.carBank - d.recon.posFees - d.recon.linkFees - d.recon.posExtra - d.refundsCents + d.refundFees)]
         ], { totalRow: true, columnStyles: { 1: { halign: 'right' } } });
       }
       if (showReceived) {
@@ -1016,10 +1029,10 @@ export function createReports(app) {
       const monthly = daysIn(d.from, d.to) > 62;
       const rowsTable = monthly ? groupMonthly(d.days) : d.days;
       section(monthly ? 'Month by month' : 'Day by day');
-      const head = [monthly ? 'Month' : 'Date', ...(showReceived ? ['Cash', 'Card', 'Link', 'Bank', 'Collection', 'W/D & sold'] : []), ...(showExpenses ? ['Expenses'] : []), ...(showReceived ? ['Charges'] : []), 'Refunds', ...(showReceived ? ['Reconciled'] : [])];
+      const head = [monthly ? 'Month' : 'Date', ...(showReceived ? ['Cash', 'Card', 'Link', 'Bank', 'Collection', 'W/D & sold'] : []), ...(showExpenses ? ['Expenses'] : []), ...(showReceived ? ['Charges', 'Other ded.'] : []), 'Refunds', ...(showReceived ? ['Reconciled'] : [])];
       const blank = cents => (cents ? m(cents) : '');
-      const body = rowsTable.map(row => [monthly ? row.label : dmy(row.date), ...(showReceived ? [blank(row.cash), blank(row.card), blank(row.link), blank(row.bank + row.other), blank(row.received), blank(row.nonRev)] : []), ...(showExpenses ? [blank(row.expenses)] : []), ...(showReceived ? [row.charges ? `−${m(row.charges)}` : ''] : []), row.refunds ? `−${m(row.refunds)}` : '', ...(showReceived ? [monthly ? `${row.reconDays} days` : row.recon ? reconText(row.recon) : (row.card || row.link ? 'Not reconciled' : '')] : [])]);
-      body.push(['Total', ...(showReceived ? [m(d.channels.cash.cents), m(d.channels.card.cents), m(d.channels.link.cents), m(d.channels.bank.cents + d.channels.other.cents), m(d.receivedTotal), m(d.nonRevenue.cents)] : []), ...(showExpenses ? [m(d.expensesTotal)] : []), ...(showReceived ? [`−${m(d.charges)}`] : []), `−${m(d.refundsCents)}`, ...(showReceived ? [''] : [])]);
+      const body = rowsTable.map(row => [monthly ? row.label : dmy(row.date), ...(showReceived ? [blank(row.cash), blank(row.card), blank(row.link), blank(row.bank + row.other), blank(row.received), blank(row.nonRev)] : []), ...(showExpenses ? [blank(row.expenses)] : []), ...(showReceived ? [row.charges ? `−${m(row.charges)}` : '', row.otherDed ? `−${m(row.otherDed)}` : ''] : []), row.refunds ? `−${m(row.refunds)}` : '', ...(showReceived ? [monthly ? `${row.reconDays} days` : row.recon ? reconText(row.recon) : (row.card || row.link ? 'Not reconciled' : '')] : [])]);
+      body.push(['Total', ...(showReceived ? [m(d.channels.cash.cents), m(d.channels.card.cents), m(d.channels.link.cents), m(d.channels.bank.cents + d.channels.other.cents), m(d.receivedTotal), m(d.nonRevenue.cents)] : []), ...(showExpenses ? [m(d.expensesTotal)] : []), ...(showReceived ? [`−${m(d.charges)}`, d.otherDed ? `−${m(d.otherDed)}` : ''] : []), `−${m(d.refundsCents)}`, ...(showReceived ? [''] : [])]);
       table(head, body, { totalRow: true, extra: { styles: { fontSize: 7.5, cellPadding: 3, lineColor: [228, 232, 240], lineWidth: 0.5 } } });
       if (showReceived) {
         section('Received by column');
@@ -1067,8 +1080,9 @@ export function createReports(app) {
         ['Withdraw & sold cars (not revenue)', d.nonRevenue.count, a(d.nonRevenue.cents), null, null]
       ];
       XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(summary), 'Summary');
-      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Cash', 'Card', 'Link', 'Bank', 'Other', 'Total collection', 'Withdraw & sold cars', 'Expenses', 'Charges', 'Refunds', 'Reconciled'], ...d.days.map(row => [dmy(row.date), a(row.cash), a(row.card), a(row.link), a(row.bank), a(row.other), a(row.received), a(row.nonRev), a(row.expenses), a(-row.charges), a(-row.refunds), row.recon ? reconText(row.recon) : (row.card || row.link ? 'Not reconciled' : null)])]), 'Daily');
-      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Month', 'Cash', 'Card', 'Link', 'Bank', 'Other', 'Total collection', 'Withdraw & sold cars', 'Expenses', 'Charges', 'Refunds'], ...groupMonthly(d.days).map(row => [row.label, a(row.cash), a(row.card), a(row.link), a(row.bank), a(row.other), a(row.received), a(row.nonRev), a(row.expenses), a(-row.charges), a(-row.refunds)])]), 'Monthly');
+      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Cash', 'Card', 'Link', 'Bank', 'Other', 'Total collection', 'Withdraw & sold cars', 'Expenses', 'Charges', 'Other deduction', 'Refunds', 'Reconciled'], ...d.days.map(row => [dmy(row.date), a(row.cash), a(row.card), a(row.link), a(row.bank), a(row.other), a(row.received), a(row.nonRev), a(row.expenses), a(-row.charges), a(-row.otherDed), a(-row.refunds), row.recon ? reconText(row.recon) : (row.card || row.link ? 'Not reconciled' : null)])]), 'Daily');
+      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Month', 'Cash', 'Card', 'Link', 'Bank', 'Other', 'Total collection', 'Withdraw & sold cars', 'Expenses', 'Charges', 'Other deduction', 'Refunds'], ...groupMonthly(d.days).map(row => [row.label, a(row.cash), a(row.card), a(row.link), a(row.bank), a(row.other), a(row.received), a(row.nonRev), a(row.expenses), a(-row.charges), a(-row.otherDed), a(-row.refunds)])]), 'Monthly');
+      if (d.recon.extraLines.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Type', 'Reference', 'Auth', 'AED'], ...d.recon.extraLines.map(c => [dmy(c.date || c.day), c.label, c.ref || null, c.auth || null, a(c.cents)])]), 'Other deduction');
       XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Received column', 'AED'], ...app.receivedColumns().map(([label, field]) => [label, a(d.byReceivedColumn[field])]), [], ['Expense category', 'AED'], ...app.expenseColumns().map(([label, field]) => [label, a(d.byExpenseColumn[field])])]), 'Columns');
       if (d.cashBook.rows.length) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Date', 'Opening', 'Cash in', 'Cash out', 'Staff', 'Expected close', 'Counted', 'Difference'], ...d.cashBook.rows.map(row => [dmy(row.date), a(row.open) ?? 0, a(row.in), a(-row.out), a(-row.staff), a(row.close) ?? 0, row.counted == null ? null : a(row.counted) ?? 0, row.diff == null ? null : a(row.diff) ?? 0])]), 'Cash book');
       if (app.canViewReceived()) {
@@ -1158,6 +1172,7 @@ export function createReports(app) {
       return { date, live, received, expenses, ch, recTotal, nonRev, nonRevRows, nrFields, expTotal, expCash, recon, refunds, staff, count, cash, review: cashDiffs.get(date) || null,
         receivedCols, expenseCols, receivedFields, expenseFields,
         charges: recon ? (recon.totals?.linkFees || 0) + (recon.totals?.posFees || 0) : 0,
+        otherDed: recon ? recon.totals?.posExtra || 0 : 0, dedLines: (recon && recon.totals?.posExtraLines) || [],
         refundCents: refunds.reduce((s, item) => s + toCents(item.amount), 0),
         refundTaken: refunds.reduce((s, item) => s + (Math.abs(toCents(item.net_amount || 0)) || toCents(item.amount)), 0) };
     },
@@ -1215,6 +1230,7 @@ export function createReports(app) {
           ${app.canViewExpenses() ? tile('Expenses', g.expTotal, 'red', `cash ${short(g.expCash)} · ${g.expenses.length} entr${g.expenses.length === 1 ? 'y' : 'ies'}`) : ''}
           ${app.canViewReceived() && app.canViewExpenses() ? tile('Net', g.recTotal - g.expTotal, g.recTotal - g.expTotal < 0 ? 'red' : 'blue', 'collection − expenses') : ''}
           ${g.charges ? tile('Bank & link charges', -g.charges, 'red') : ''}
+          ${g.otherDed ? tile('Other deduction', -g.otherDed, 'red', dedTypes(g.dedLines).map(x => `${escapeHtml(x.label)} ${money(x.cents)}`).join(' · ')) : ''}
           ${g.nonRev ? tile('Withdraw &amp; sold cars', g.nonRev, 'amber', 'not revenue · counted in Cash Vault') : ''}
           ${g.refundCents ? tile('Card &amp; link refunds', -g.refundTaken, 'red', `${g.refunds.length} · taken from us${g.refundTaken !== g.refundCents ? ` · ${short(g.refundCents)} to customers` : ''}`) : ''}
         </div>
@@ -1262,6 +1278,8 @@ export function createReports(app) {
             <div class="${g.live && g.live.state === 'open' ? 'bad' : ''}"><dt>Differences card / link</dt><dd>${signed((g.live?.pos) || 0)} / ${signed((g.live?.link) || 0)}</dd></div>
             ${g.live && Math.abs(g.live.saved - g.live.diff) > 2 ? `<div><dt>Difference when it was imported</dt><dd><small>${signed(g.live.saved)}</small></dd></div>` : ''}
             <div><dt>Charges (card + link)</dt><dd>−${money(g.charges)}</dd></div>
+            ${dedTypes(g.dedLines).map(x => `<div><dt>Other deduction: ${escapeHtml(x.label)}</dt><dd>${dedSign(x.cents)}</dd></div>`).join('')}
+            ${g.recon.totals?.posNet != null ? `<div class="total"><dt>Received in bank from the card machine</dt><dd>${money(g.recon.totals.posNet)}</dd></div>` : ''}
           </dl>${this.reconHtml(g)}${(g.recon.files || []).length ? `<p class="dp-files">${g.recon.files.map(f => `<span>${escapeHtml(f)}</span>`).join('')}</p>` : ''}` : `<p class="rp-empty">${g.ch.card.count || g.ch.link.count ? 'Card or link payments on this day are not reconciled yet: import the day’s Caryaati, payment-link and bank reports in Received → Import.' : 'Nothing to reconcile on this day.'}</p>`}
         </section>` : ''}
 
@@ -1464,7 +1482,7 @@ export function createReports(app) {
           ['Collection (without withdraw & sold cars)', money(g.recTotal)], ['Cash received', money(g.ch.cash.cents)], ['Card / link / bank / other', money(g.recTotal - g.ch.cash.cents)],
           ...(g.nonRev ? [['Withdraw & sold cars (not revenue)', money(g.nonRev)]] : []),
           ['Expenses', money(g.expTotal)], ['Cash expenses', money(g.expCash)], ['Net (received - expenses)', money(g.recTotal - g.expTotal)],
-          ...(g.charges ? [['Bank & link charges', '-' + money(g.charges)]] : []), ...(g.refundCents ? [['Card refunds', '-' + money(g.refundCents)]] : [])
+          ...(g.charges ? [['Bank & link charges', '-' + money(g.charges)]] : []), ...dedTypes(g.dedLines).map(x => ['Other deduction: ' + x.label, '-' + money(x.cents)]), ...(g.refundCents ? [['Card refunds', '-' + money(g.refundCents)]] : [])
         ], { columnStyles: { 1: { halign: 'right' } } });
         if (g.cash) {
           const c = g.cash;
@@ -1532,7 +1550,7 @@ export function createReports(app) {
   // Right: what the bank POS and link reports say was sold (gross), the difference with
   // Caryaati, the charges (expected − received) and their %. Last: link money not paid out yet.
   let mode = 'reports';
-  const SM_GROUPS = [['', 1], ['Collections & cash', 12], ['Received in bank', 5], ['As per bank / link reports', 6], ['', 1]];
+  const SM_GROUPS = [['', 1], ['Collections & cash', 12], ['Received in bank', 6], ['As per bank / link reports', 6], ['', 1]];
   const SM_COLS = [
     { k: 'date', label: 'Date' },
     { k: 'open', label: 'On Hand', cls: 'b', tip: 'Total cash on hand at the start of the day = Available Cash (in the vault) + Staff Balance (cash held by staff)' },
@@ -1544,16 +1562,17 @@ export function createReports(app) {
     { k: 'balance', label: 'Balance', cls: 'b', tip: 'Available Cash at the start of the day + Cash + W/D & Sold paid in cash − Expense − Banked = cash that should be in the vault (compared with the cash count)' },
     { k: 'diff', label: 'Difference', cls: 'red', tip: 'Cash Vault count − Balance (only on days with a cash count)' },
     // v119: receipts and refunds apart, per channel — a day with only a refund shows 0.00 received and the refund
-    { k: 'rFab', label: 'FAB', tip: 'Card machine: what really reaches the bank (after charges and after the refunds in the next column)', grp: 1 },
+    { k: 'rFab', label: 'FAB', tip: 'Card machine: what really reaches the bank = NET PAYABLE of the bank report (after charges, refunds and other deductions)', grp: 1 },
     { k: 'rFabRef', label: 'Refunds', tip: 'Card refunds the bank took out of the settlement (bank POS report). Already taken off in FAB' },
+    { k: 'rOther', label: 'Other Deduction', tip: 'Taken by the bank besides the charges on the sales: slice fee, fraud shield, loan recovery and so on, with VAT (bank POS report). Already taken off in FAB' },
     { k: 'rLink', label: 'Link', tip: 'Payment link: what the provider really pays (after charges and after the refunds in the next column)' },
     { k: 'rLinkRef', label: 'Refunds', tip: 'Refunds the provider takes out of the link payout (payment-link report). Already taken off in Link' },
-    { k: 'rTotal', label: 'Total', cls: 'b', tip: 'FAB + Link = what really reaches the bank (the refunds are already taken off in both). On a day with only refunds that column shows 0.00 and the refund is taken off here' },
+    { k: 'rTotal', label: 'Total', cls: 'b', tip: 'FAB + Link = what really reaches the bank (the refunds and other deductions are already taken off). On a day with only refunds that column shows 0.00 and the refund is taken off here' },
     { k: 'eFab', label: 'FAB', tip: 'Card machine sales in the bank POS report (gross)', grp: 1 },
     { k: 'eLink', label: 'Link', tip: 'Payment-link payments in the link report (gross)' },
     { k: 'eTotal', label: 'Total', cls: 'b' },
     { k: 'rdiff', label: 'Diff.', cls: 'red', tip: 'Reports total − (Card + Link) in Received. 0.00 = everything matched' },
-    { k: 'charges', label: 'Charges', tip: '(Card + Link in Received) − what was paid for the sales (FAB + Link received, with the refunds added back) = bank and link charges. Refunds are not part of it' },
+    { k: 'charges', label: 'Charges', tip: '(Card + Link in Received) − what was paid for the sales (FAB + Link received, with the refunds added back) = bank and link charges. Refunds and Other Deduction are not part of it' },
     { k: 'pct', label: '%', tip: 'Charges ÷ (Card + Link in Received)' },
     { k: 'due', label: 'Link due', cls: 'green', tip: 'Link payments of the day whose weekly payout is not marked as received yet', grp: 1 }
   ];
@@ -1593,7 +1612,8 @@ export function createReports(app) {
       // compare like with like: only the channels whose report is in
       const carCompare = (pos ? cardAll : 0) + (lnk ? linkAll : 0);
       // like the sheet: charges = (Card + Link in Received) − what was actually paid
-      const charges = has ? carCompare - rSales : null;
+      const extra = pos ? t.posExtra || 0 : 0;                  // v127: slice fee, fraud shield… in their own column, not in Charges
+      const charges = has ? carCompare - rSales - extra : null;
       const linkGross = lnk ? t.linkReport - linkRef : linkAll;   // v105: less what the link refunds take from the payout
       const paid = Boolean(payouts[mondayOf(date)]);
       rows.push({
@@ -1602,7 +1622,7 @@ export function createReports(app) {
         open: (book.open || 0) + (book.staffOpen || 0), avail: book.open || 0, staffBal: book.staffOpen || 0, cash: day.cash, card: day.card, link: day.link, bank: day.bank, other: day.other,
         total: day.cash + day.card + day.link + day.bank + day.other, nonrev: day.nonRev || 0,
         expense: book.out, banked: book.staff, balance: book.close, diff: book.diff, counted: book.counted,
-        rFab, rFabRef, rLink, rLinkRef, rTotal, eFab, eLink, eTotal, nFab, nLink,
+        rFab, rFabRef, rOther: pos ? -extra : null, rLink, rLinkRef, rTotal, eFab, eLink, eTotal, nFab, nLink,
         rdiff: has ? eTotal - carCompare : null, charges, pct: has && carCompare ? charges / carCompare : null, compare: has ? carCompare : 0,
         due: linkGross && !paid ? linkGross : 0,
         missing: !has && (cardAll || linkAll) ? true : false,
@@ -1615,7 +1635,7 @@ export function createReports(app) {
   function smTotals(rows) {
     const sum = key => rows.reduce((total, row) => total + (row[key] || 0), 0);
     const totals = {};
-    ['cash', 'card', 'link', 'bank', 'other', 'total', 'nonrev', 'expense', 'banked', 'rFab', 'rFabRef', 'rLink', 'rLinkRef', 'rTotal', 'eFab', 'eLink', 'eTotal', 'rdiff', 'charges', 'due'].forEach(key => { totals[key] = sum(key); });
+    ['cash', 'card', 'link', 'bank', 'other', 'total', 'nonrev', 'expense', 'banked', 'rFab', 'rFabRef', 'rOther', 'rLink', 'rLinkRef', 'rTotal', 'eFab', 'eLink', 'eTotal', 'rdiff', 'charges', 'due'].forEach(key => { totals[key] = sum(key); });
     totals.rFab = Math.max(0, sum('nFab')); totals.rLink = Math.max(0, sum('nLink'));   // v123
     const compared = rows.reduce((total, row) => total + (row.compare || 0), 0);
     totals.pct = compared ? totals.charges / compared : null;
@@ -1713,21 +1733,33 @@ export function createReports(app) {
   function tipCharges(row) {
     const t = row._t || {}, day = row._day || {};
     const pos = t.posReport != null, lnk = t.linkReport != null;
-    const cardCh = pos ? day.card - (t.posNet || 0) - (t.refundsNet || 0) : null;
+    const cardCh = pos ? day.card - (t.posNet || 0) - (t.refundsNet || 0) - (t.posExtra || 0) : null;
     const linkCh = lnk ? day.link - (t.linkNet || 0) : null;
-    let h = `<h5>Charges ${num(row.charges)} · ${row.pct == null ? '' : (row.pct * 100).toFixed(2) + '%'}</h5><p class="st-sub">(Card + Link in Received) − received in bank, refunds added back</p>`;
-    if (pos) h += `<div class="st-sec">Card machine</div>${tipRow('Received → Card', num(day.card))}${tipRow('− Paid by the bank (net)', num(t.posNet || 0))}${tipRow('− Refunds taken out', num(t.refundsNet || 0))}${tipRow('= Card charges', num(cardCh), 'strong')}${t.posFees != null ? tipRow('Bank fees in the report', num(t.posFees)) : ''}`;
+    let h = `<h5>Charges ${num(row.charges)} · ${row.pct == null ? '' : (row.pct * 100).toFixed(2) + '%'}</h5><p class="st-sub">(Card + Link in Received) − received in bank, refunds and other deductions added back</p>`;
+    if (pos) h += `<div class="st-sec">Card machine</div>${tipRow('Received → Card', num(day.card))}${tipRow('− Paid by the bank (net)', num(t.posNet || 0))}${tipRow('− Refunds taken out', num(t.refundsNet || 0))}${t.posExtra ? tipRow('− Other deduction', num(t.posExtra)) : ''}${tipRow('= Card charges', num(cardCh), 'strong')}${t.posFees != null ? tipRow('Bank fees in the report', num(t.posFees)) : ''}`;
     if (lnk) h += `<div class="st-sec">Payment link</div>${tipRow('Received → Link', num(day.link))}${tipRow('− Paid by the provider (net)', num(t.linkNet || 0))}${tipRow('= Link charges', num(linkCh), 'strong')}${t.linkFees != null ? tipRow('Provider fees in the report', num(t.linkFees)) : ''}`;
-    if (t.posExtra) h += `<div class="st-sec">Other bank charges (in the card charges)</div>${(t.posExtraLines || []).map(c => tipRow(escapeHtml(c.label), num(c.cents))).join('')}${tipRow('= Other bank charges', num(t.posExtra), 'strong')}`;
-    const fees = (t.posFees || 0) + (t.linkFees || 0) + (t.posExtra || 0), gap = (row.charges || 0) - fees;
+    const fees = (t.posFees || 0) + (t.linkFees || 0), gap = (row.charges || 0) - fees;
     const hints = [];
     if (Math.abs(gap) > 100) hints.push(`The charges are ${sgn(gap)} away from the fees in the reports — that part is not a fee: it is the Diff. of this day (a payment missing or extra in Received) or a refund.`);
     if (row.pct != null && (row.pct > 0.05 || row.pct < 0)) hints.push('Usual charges are 2–3 %. A rate this far off nearly always means a payment is missing / extra in Received or the bank report is for another day.');
     if (hints.length) h += `<div class="st-sec">What to check</div><ul>${hints.map(x => `<li>${x}</li>`).join('')}</ul>`;
     return h;
   }
+  // v127: Other Deduction — every type of the bank report with its amount and reference
+  function tipOther(row) {
+    const t = row._t || {}, l = t.posExtraLines || [];
+    let h = `<h5>Other Deduction ${num(row.rOther)} · ${SM_DAYS[parseIso(row.date).getDay()]} ${dmy(row.date)}</h5><p class="st-sub">Taken by the bank besides the charges on the sales (bank POS report)</p>`;
+    if (!l.length) return h + '<p>Nothing on this day.</p>';
+    h += l.map(c => `${tipRow(escapeHtml(c.label), num(-c.cents))}${c.ref || c.auth ? `<p class="st-note">${escapeHtml([c.ref && 'Ref. ' + c.ref, c.auth && 'auth ' + c.auth].filter(Boolean).join(' · '))}</p>` : ''}`).join('') + tipRow('= Other Deduction', num(row.rOther), 'strong');
+    return h + `<div class="st-sec">Received in bank</div>${tipRow('Card sales in the report', num(t.posReport))}${tipRow('− Charges (commission + VAT)', num(t.posFees))}${t.refundsNet ? tipRow('− Refunds', num(Math.abs(t.refundsNet))) : ''}${tipRow('− Other Deduction', num(t.posExtra))}${tipRow('= Received in bank (FAB)', num(t.posNet), 'strong')}`;
+  }
+  function tipOtherTotal(s) {
+    const rows = s.rows.filter(row => row.rOther), types = dedTypes(rows.flatMap(row => (row._t && row._t.posExtraLines) || []));
+    return `<h5>Other Deduction · whole period ${num(s.totals.rOther || 0)}</h5><p class="st-sub">Taken by the bank besides the charges on the sales, by type</p>${types.map(x => tipRow(`${escapeHtml(x.label)}${x.n > 1 ? ` (${x.n})` : ''}`, num(-x.cents))).join('') || '<p>Nothing in this period.</p>'}${rows.length ? `<div class="st-sec">Days</div>${rows.slice(0, 60).map(row => `<div class="st-row click" data-open-day="${row.date}" title="Open ${dmy(row.date)}"><span>${SM_DAYS[parseIso(row.date).getDay()]} ${dmy(row.date)}</span><b>${num(row.rOther)}</b></div>`).join('')}<p class="st-foot">Click a day to see its details.</p>` : ''}`;
+  }
   function tipTotal(key) {
     const s = lastSummary; if (!s) return '';
+    if (key === 'rOther') return tipOtherTotal({ rows: smShownRows(), totals: s.totals });
     if (!['rdiff', 'diff', 'charges', 'pct'].includes(key)) return tipColumnTotal(key);
     const label = { rdiff: 'Diff.', diff: 'Difference', charges: 'Charges', pct: 'Charges %' }[key] || 'Total';
     const field = key === 'pct' ? 'charges' : key;
@@ -1893,6 +1925,7 @@ export function createReports(app) {
     if (!row || !key || key === 'date') return '';
     if (['rdiff', 'eFab', 'eLink', 'eTotal', 'rFab', 'rFabRef', 'rLink', 'rLinkRef', 'rTotal'].includes(key)) return row._t ? tipRdiff(row) : (row.missing ? '<h5>No report for this day</h5><p class="st-sub">Card / link collections, but no saved reconciliation.</p><p class="st-note">Import the day’s Caryaati, payment-link and bank POS reports in Received → Import.</p>' : '');
     if (key === 'charges' || key === 'pct') return row._t ? tipCharges(row) : '';
+    if (key === 'rOther') return row._t && row.rOther != null ? tipOther(row) : '';
     if (key === 'diff') return row.counted != null ? tipCash(row) : tipBook(row, 'balance');
     if (['open', 'expense', 'banked', 'balance'].includes(key)) return tipBook(row, key);
     if (key === 'due') return tipDue(row);
@@ -2119,7 +2152,7 @@ export function createReports(app) {
         </table>
       </div>
       <div class="sm-foot"><span id="summarySelectionSum" class="selection-sum hidden" aria-live="polite"></span></div>
-      <p class="sm-note"><b>Click</b> a cell for where the figure comes from · <b>drag</b> (or Shift+click) to select cells, <b>Ctrl+C</b> to copy · <b>▾</b> in a heading filters like Excel. <span class="sm-filtnote" id="smFiltNote"></span> Received in bank: FAB and Link are after refunds, Total = FAB + Link; a day with only refunds shows 0.00 and the refund comes off the Total. Charges = (Card + Link) − (FAB + Link received, refunds added back); % = charges ÷ (Card + Link); Diff. = reports − (Card + Link). Green rows are Sundays.${s.rows.some(row => row.missing) ? ' “no report”: import that day’s three reports in Received → Import.' : ''}</p>`;
+      <p class="sm-note"><b>Click</b> a cell for where the figure comes from · <b>drag</b> (or Shift+click) to select cells, <b>Ctrl+C</b> to copy · <b>▾</b> in a heading filters like Excel. <span class="sm-filtnote" id="smFiltNote"></span> Received in bank: FAB and Link are what really arrives (after charges, refunds and other deductions), Total = FAB + Link; a day with only refunds shows 0.00 and the refund comes off the Total. Charges = (Card + Link) − (FAB + Link received, refunds and other deductions added back); % = charges ÷ (Card + Link); Diff. = reports − (Card + Link). Green rows are Sundays.${s.rows.some(row => row.missing) ? ' “no report”: import that day’s three reports in Received → Import.' : ''}</p>`;
     smFilterApi = attachTableFilters(pane.querySelector('.sm-table'), smFilters, {
       text: td => td.textContent.replace(/\s+/g, ' ').trim(),
       sortKey: (value, col) => (col === 0 && value !== BLANK ? (s.rows.find(row => smCell(row, SM_COLS[0]).replace(/<[^>]+>/g, '') === value)?.date || value) : null),

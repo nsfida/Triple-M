@@ -8,7 +8,7 @@
  * and can be downloaded as Excel.
  */
 
-import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-19';
+import { reconcile, defaultLeftover, RECEIVED_COLUMN_LABELS } from './daily-reports.js?v=recon-20';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -343,7 +343,7 @@ export function createCollectionsImport(app, { section, footer }) {
           ${t.linkFees != null ? `<div><span>Link fees</span><strong>${money(t.linkFees)}</strong><small>net ${money(t.linkNet)}</small></div>` : ''}
           ${t.linkRefundsCount ? `<div class="warn"><span>Refunds in link report</span><strong>−${money(t.linkRefundsNet)}</strong><small>${t.linkRefundsCount} refund${t.linkRefundsCount === 1 ? '' : 's'} · AED ${money(t.linkRefunds)} to the customers, ${money(t.linkRefundsNet)} taken from the link payout (charges given back)</small></div>` : ''}
           ${t.posFees != null ? `<div><span>POS fees</span><strong>${money(t.posFees)}</strong><small>commission + VAT on the sales · net payable ${money(t.posNet)}</small></div>` : ''}
-          ${t.posExtra ? `<div class="warn"><span>Other bank charges</span><strong>−${money(t.posExtra)}</strong><small>${(t.posExtraLines || []).map(c => `${escapeHtml(c.label)} ${money(c.cents)}`).join(' · ')} · already deducted in the net payable</small></div>` : ''}
+          ${t.posExtra || (t.posExtraLines || []).length ? `<div class="warn"><span>Other deduction</span><strong>${t.posExtra < 0 ? '+' : '−'}${money(Math.abs(t.posExtra))}</strong><small>${(t.posExtraLines || []).map(c => `${escapeHtml(c.label)} ${money(c.cents)}`).join(' · ')} · already deducted in the net payable</small></div>` : ''}
           ${t.refundsCount ? `<div class="warn"><span>Card refunds in bank report</span><strong>−${money(t.refunds)}</strong><small>${t.refundsCount} refund${t.refundsCount === 1 ? '' : 's'} of earlier payments · fees back ${money(t.refundsFeesReturned)} · see Refunds tab</small></div>` : ''}
           ${t.linkNet != null || t.posNet != null ? `<div class="rc-wide"><span>Expected card settlement (net)</span><strong>${money(settlement)}</strong><small>link net${t.linkRefundsCount ? ' − link refunds' : ''} + bank net payable${t.refundsCount ? ' (after refunds)' : ''}${t.linkNet == null || t.posNet == null ? ' (one report missing)' : ''}</small></div>` : ''}
         </div>
@@ -596,7 +596,7 @@ export function createCollectionsImport(app, { section, footer }) {
         ['Link fees', amount(t.linkFees), 'Link net', amount(t.linkNet)],
         ...(t.linkRefundsCount ? [['Link refunds (taken from the payout)', amount(t.linkRefundsNet), 'To the customers', amount(t.linkRefunds)]] : []),
         ['POS fees', amount(t.posFees), 'POS net payable', amount(t.posNet)],
-        ...(t.posExtra ? [['Other bank charges', amount(t.posExtra), (t.posExtraLines || []).map(c => `${c.label} ${(c.cents / 100).toFixed(2)}`).join(' · ')]] : []),
+        ...(t.posExtra ? [['Other deduction', amount(t.posExtra), (t.posExtraLines || []).map(c => `${c.label} ${(c.cents / 100).toFixed(2)}`).join(' · ')]] : []),
         [],
         ['Warnings'], ...snap.warnings.map(text => [text]),
         [],

@@ -441,12 +441,32 @@ const BANK_ROW = new RegExp(`^(\\d{2}/\\d{2}(?:/\\d{2,4})?)\\s+(\\S+)\\s+(\\d{4,
 
 // v106: extra charges of the bank on the report (no card): FRAUD_SHIELD, SLICE_FEE, VAT_SLICE_FEE, … The date may sit
 // on the line before ("14/11 * *") when the type is wrapped onto the next line.
-const BANK_FEE_ROW = new RegExp(`^(?:(\\d{2}/\\d{2}(?:/\\d{2,4})?)\\s+\\*\\s+\\*\\s+)?([A-Z][A-Z_]{3,})\\s+(\\S+)\\s+(\\S+)\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s*\\*?\\s*$`);
+// v127: any name of a charge is accepted (letters, digits, spaces, - / & .), also with a terminal instead of the first *.
+const BANK_FEE_ROW = new RegExp(`^(?:(\\d{2}/\\d{2}(?:/\\d{2,4})?)\\s+\\S+\\s+\\*\\s+)?([A-Z][A-Z0-9_&/.\\- ]{2,}?)\\s+(\\*|\\d{6,}\\S*)\\s+(\\S+)\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s+(${NUM})\\s*\\*?\\s*$`);
 const BANK_FEE_DATE = /^(\d{2}\/\d{2}(?:\/\d{2,4})?)\s+\*\s+\*\s*$/;
 export function bankChargeLabel(type) {
-  const t = String(type || '').toUpperCase(), vat = /^VAT_/.test(t), base = t.replace(/^VAT_/, '');
-  const name = base.toLowerCase().split('_').filter(Boolean).join(' ').replace(/^./, c => c.toUpperCase());
+  const t = String(type || '').toUpperCase().replace(/[\s_]+/g, '_').replace(/_+$/, ''), vat = /^VAT_/.test(t), base = t.replace(/^VAT_(ON_)?/, '');
+  const name = base.toLowerCase().split('_').filter(Boolean).join(' ').replace(/\b(vis|bnpl|pos|msf|dcc|pwcb|mdr|pci|cbk)\b/g, x => x.toUpperCase()).replace(/^./, c => c.toUpperCase());
   return vat ? `VAT on ${name.toLowerCase()}` : name;
+}
+
+/* v127: the amounts in the summary at the end of the report ("LOAN INSTALLMENT RECOVERY: -500.00"). Everything that is not a
+   sale, commission, VAT on commission or the net is a possible other deduction (−) or credit (+). */
+const SUMMARY_OWN = /TOTAL (VALUE )?OF (POS TRANSACTIONS|COMMISSION|VAT)\b|NET PAYABLE|SUSPENDED/i;
+function bankSummaryItems(lines) {
+  const out = [], at = lines.findIndex(line => /GRAND TOTAL/i.test(line)); if (at < 0) return out;
+  lines.slice(at).forEach(line => {
+    const m = new RegExp(`^([A-Z][A-Z0-9 _()&/.\\-]{3,}?)\\s*:?\\s+(${NUM})$`).exec(line.trim()); if (!m || SUMMARY_OWN.test(m[1])) return;
+    const cents = toCents(m[2]); if (!cents) return;
+    const type = m[1].trim().replace(/^GRAND TOTAL (VALUE )?OF\s+|^VALUE OF\s+/i, '').replace(/\s+TRANSACTIONS$/i, '').replace(/^VAT ON\s+/i, 'VAT_').replace(/[\s_]+/g, '_').toUpperCase();
+    out.push({ type, label: bankChargeLabel(type), cents: -cents });   // + = deducted, − = given
+  });
+  return out;
+}
+/* the items that together are exactly the missing amount (a report can print one amount under two headings) */
+function pickItems(items, gap) {
+  const total = items.reduce((sum, item) => sum + item.cents, 0); if (total === gap) return items; if (items.length > 14) return null;
+  let best = null; for (let mask = 1; mask < (1 << items.length); mask += 1) { const set = items.filter((_, i) => mask & (1 << i)); if (set.reduce((sum, item) => sum + item.cents, 0) === gap && (!best || set.length < best.length)) best = set; } return best;
 }
 
 export function parseBankPosLines(lines, fileName = '') {
@@ -476,6 +496,11 @@ export function parseBankPosLines(lines, fileName = '') {
     const [, dateText, terminal, card, type, arn, auth, amount, msf, fee, vat, net, desc] = match;
     // Refund lines carry the ORIGINAL transaction date (dd/mm, no year): a date after the
     // report date belongs to the previous year.
+    // v127: a card line that is no sale, refund or reversal (chargeback, adjustment, fee…) is a deduction, never a refund to a customer
+    if (toCents(amount) < 0 && !/SALE|PURCH|REFUND|REV|VOID|CREDIT|RETURN|PWCB|CASH/.test(type)) {
+      charges.push({ date: toIsoDate(dateText, year), type, label: `${bankChargeLabel(type)} · card ****${card.slice(-4)}`, ref: arn, auth, cents: Math.abs(toCents(amount)), vatCents: Math.abs(toCents(vat)), totalCents: Math.abs(toCents(net)), credit: toCents(net) > 0, onCard: true });
+      return;
+    }
     let date = toIsoDate(dateText, year);
     if (date && fromIso && date > toIsoDate(to || from) && !/\/\d{2,4}$/.test(dateText.slice(3))) date = toIsoDate(dateText, (year || 0) - 1);
     txns.push({
@@ -506,10 +531,11 @@ export function parseBankPosLines(lines, fileName = '') {
   };
   const sumCents = txns.reduce((sum, txn) => sum + txn.cents, 0);
   const problems = [];
-  if (totals.grossCents != null && totals.grossCents !== sumCents) {
+  if (totals.grossCents != null && totals.grossCents !== sumCents && totals.grossCents !== sumCents - charges.filter(c => c.onCard).reduce((sum, c) => sum + (c.credit ? -c.cents : c.cents), 0)) {
     problems.push(`Transactions add up to ${(sumCents / 100).toFixed(2)} but the report total is ${(totals.grossCents / 100).toFixed(2)}.`);
   }
-  if (totals.count != null && totals.count !== txns.length) problems.push(`The report lists ${totals.count} transactions but ${txns.length} were read.`);
+  const onCard = charges.filter(c => c.onCard);
+  if (totals.count != null && totals.count !== txns.length && totals.count !== txns.length + onCard.length) problems.push(`The report lists ${totals.count} transactions but ${txns.length} were read.`);
 
   // A sale and its reversal (same card, reference and amount) cancel each other out.
   txns.forEach(txn => { txn.voided = false; });
@@ -533,9 +559,16 @@ export function parseBankPosLines(lines, fileName = '') {
   const txnNet = txns.reduce((sum, txn) => sum + txn.netCents, 0);
   let extraCents = charges.reduce((sum, c) => sum + signed(c), 0);
   if (totals.netCents != null) {
-    const gap = txnNet - extraCents - totals.netCents;
+    let gap = txnNet - extraCents - totals.netCents;
     if (Math.abs(gap) >= 1) {
-      charges.push({ date: fromIso, type: 'OTHER', label: 'Other bank deduction (report totals)', ref: '', auth: '', cents: gap, vatCents: 0, totalCents: Math.abs(gap), credit: gap < 0, fromTotals: true });
+      // v127: named after the summary line of the report; what its lines already gave is left out
+      const seen = new Map(); charges.forEach(c => { const k = c.type.replace(/[\s_]+/g, '_'); seen.set(k, (seen.get(k) || 0) + signed(c)); });
+      const open = bankSummaryItems(lines).map(item => ({ ...item, cents: item.cents - (seen.get(item.type) || 0) })).filter(item => item.cents), set = pickItems(open, gap);
+      (set || []).forEach(item => { charges.push({ date: fromIso, type: item.type, label: item.label, ref: '', auth: '', cents: Math.abs(item.cents), vatCents: 0, totalCents: Math.abs(item.cents), credit: item.cents < 0, summary: true }); extraCents += item.cents; });
+      if (set) gap = 0;
+    }
+    if (Math.abs(gap) >= 1) {
+      charges.push({ date: fromIso, type: 'OTHER', label: gap > 0 ? 'Other deduction (not named in the report)' : 'Other credit (not named in the report)', ref: '', auth: '', cents: gap, vatCents: 0, totalCents: Math.abs(gap), credit: gap < 0, fromTotals: true });
       extraCents += gap;
     }
   }

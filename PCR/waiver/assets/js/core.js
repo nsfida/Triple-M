@@ -66,7 +66,7 @@ window.addEventListener('wheel', e => {
   }));
   on('focusout', e => { if (isDate(e.target)) commit(e.target, true); });
 })();
-const ASSET_V = '126';   // set by the build (cache-busting)
+const ASSET_V = '127';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES

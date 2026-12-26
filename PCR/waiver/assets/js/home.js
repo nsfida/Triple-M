@@ -170,6 +170,16 @@ function art(kind, fallback) {
     <rect x="38" y="44" width="20" height="12" rx="4" fill="url(#hmTb2)"/><path d="M12 50h26M58 50h26" stroke="#fff" stroke-opacity=".55" stroke-width="2.5"/>
     <path d="M70 12l6 6-16 16-7 1 1-7z" fill="#fde68a" stroke="#f59e0b" stroke-width="2" stroke-linejoin="round"/>
     <circle cx="24" cy="66" r="3" fill="#fff" opacity=".8"/><circle cx="72" cy="66" r="3" fill="#fff" opacity=".8"/></svg>`;
+  if (kind === 'web') return `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true">
+    <defs><linearGradient id="hmW1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e11d48"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
+    <linearGradient id="hmW2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fdf2f8"/></linearGradient></defs>
+    <rect x="9" y="20" width="66" height="52" rx="10" fill="#fbcfe8" transform="rotate(-6 42 46)"/>
+    <rect x="13" y="18" width="66" height="52" rx="10" fill="url(#hmW2)" stroke="#fbcfe8"/>
+    <path d="M23 18h46a10 10 0 0110 10v5H13v-5a10 10 0 0110-10z" fill="url(#hmW1)"/>
+    <circle cx="23" cy="25.500" r="2.600" fill="#fff"/><circle cx="31" cy="25.500" r="2.600" fill="#fff" opacity=".75"/><circle cx="39" cy="25.500" r="2.600" fill="#fff" opacity=".5"/>
+    <path d="M23 57v-6l4-7h16l5 7v6z" fill="#f9a8d4"/><path d="M29 46.500h12l3 4.500H26.500z" fill="#fff"/><circle cx="29" cy="57.500" r="3.600" fill="#be185d"/><circle cx="42" cy="57.500" r="3.600" fill="#be185d"/>
+    <path d="M55 42h14M55 50h8" stroke="#f9a8d4" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="70" cy="68" r="17" fill="url(#hmW1)"/><g fill="none" stroke="#fff" stroke-width="3"><circle cx="70" cy="68" r="9.500"/><ellipse cx="70" cy="68" rx="4" ry="9.500"/><path d="M60.500 68h19"/></g></svg>`;
   return `<span class="hm-generic">${icon(fallback || 'grid')}</span>`;
 }
 

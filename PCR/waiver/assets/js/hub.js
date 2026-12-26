@@ -153,6 +153,8 @@ const Notify = {
   open, close, load, badge, mark, get items() { return N.items; }, get unread() { return unread().length; },
   start() {
     if (this.on === uid()) { badge(); return; } this.on = uid();
+    // v127: live chat with customers of the website; the database answers whether this user is an administrator or a live agent
+    if (!P.EMBED) setTimeout(() => (P.LiveChat ? P.LiveChat.start() : P.Libs.script(ROOT + 'website/live-chat.js?v=' + String(P.VERSION).slice(1)).catch(() => {})), 900);
     N.items = []; N.at = 0; N.off = false;
     try { const c = JSON.parse(sessionStorage.getItem(KEY()) || 'null'); if (c && Date.now() - c.at < 6 * 3600e3) { N.items = c.items || []; N.at = c.at; } } catch (e) { /* */ }
     badge(); if (!N.at || Date.now() - N.at > 20000) load(); else Prefs.load().then(badge);
