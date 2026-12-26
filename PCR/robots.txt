@@ -1,0 +1,3 @@
+# Search engines are switched off for now: every page carries "noindex" (Website Control Center → SEO).
+User-agent: *
+Allow: /
