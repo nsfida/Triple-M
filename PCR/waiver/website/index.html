@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Website Control Center · PRS</title>
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="PRS · Premium Rental Solution — the public car rental website">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=126">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://vvkyhhnoezbafqsjdejp.supabase.co" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/core.css?v=126">
+  <link rel="stylesheet" href="website.css?v=126">
+  <script>try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+</head>
+<body>
+  <div id="boot" class="boot">
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=126" alt="PRS"></div>
+    <div class="boot-bar"><span></span></div>
+  </div>
+
+  <div id="app" class="app wb-app" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head">
+        <a class="brand" href="../" title="Home">
+          <span class="brand-mark"><svg viewBox="0 0 24 24"><use href="#i-globe"/></svg></span>
+          <span class="brand-text"><b>Website</b><small>PRS · v24</small></span>
+        </a>
+        <button class="icon-btn ghost side-collapse" id="sideCollapse" title="Collapse sidebar"><svg viewBox="0 0 24 24"><use href="#i-sidebar"/></svg></button>
+      </div>
+      <nav class="nav" id="nav">
+        <a href="#/home" data-view="home" data-area=""><svg viewBox="0 0 24 24"><use href="#i-grid"/></svg><span>Overview</span></a>
+        <div class="nav-group">Cars</div>
+        <a href="#/cars" data-view="cars" data-area="web.vehicles"><svg viewBox="0 0 24 24"><use href="#i-car"/></svg><span>Listings</span><em class=badge data-badge=cars></em></a>
+        <a href="#/photos" data-view="photos" data-area="web.photos"><svg viewBox="0 0 24 24"><use href="#i-sparkle"/></svg><span>Photos</span><em class=badge data-badge=photos></em></a>
+        <a href="#/prices" data-view="prices" data-area="web.pricing"><svg viewBox="0 0 24 24"><use href="#i-coins"/></svg><span>Prices</span><em class=badge data-badge=prices></em></a>
+        <a href="#/offers" data-view="offers" data-area="web.promos"><svg viewBox="0 0 24 24"><use href="#i-tag"/></svg><span>Offers</span></a>
+        <div class="nav-group">Customers</div>
+        <a href="#/requests" data-view="requests" data-area="web.accounts"><svg viewBox="0 0 24 24"><use href="#i-send"/></svg><span>Requests &amp; messages</span><em class=badge data-badge=requests></em></a>
+        <a href="#/accounts" data-view="accounts" data-area="web.accounts"><svg viewBox="0 0 24 24"><use href="#i-people"/></svg><span>Website accounts</span><em class=badge data-badge=accounts></em></a>
+        <a href="#/outbox" data-view="outbox" data-area="web.settings"><svg viewBox="0 0 24 24"><use href="#i-mail"/></svg><span>Notifications</span><em class=badge data-badge=outbox></em></a>
+        <div class="nav-group">Content</div>
+        <a href="#/homepage" data-view="homepage" data-area="web.content"><svg viewBox="0 0 24 24"><use href="#i-layers"/></svg><span>Homepage &amp; menus</span></a>
+        <a href="#/pages" data-view="pages" data-area="web.content"><svg viewBox="0 0 24 24"><use href="#i-doc"/></svg><span>Pages &amp; guides</span><em class=badge data-badge=pages></em></a>
+        <div class="nav-group">Settings</div>
+        <a href="#/booking" data-view="booking" data-area="web.availability"><svg viewBox="0 0 24 24"><use href="#i-calendar"/></svg><span>Hours &amp; reservations</span></a>
+        <a href="#/documents" data-view="documents" data-area="web.settings"><svg viewBox="0 0 24 24"><use href="#i-idcard"/></svg><span>Registration &amp; documents</span></a>
+        <a href="#/brand" data-view="brand" data-area="web.settings"><svg viewBox="0 0 24 24"><use href="#i-building"/></svg><span>Brand &amp; contact</span></a>
+        <a href="#/seo" data-view="seo" data-area="web.seo"><svg viewBox="0 0 24 24"><use href="#i-search"/></svg><span>Search engines &amp; publishing</span></a>
+        <div class="nav-group">Reports</div>
+        <a href="#/stats" data-view="stats" data-area="web.reports"><svg viewBox="0 0 24 24"><use href="#i-chart"/></svg><span>Statistics</span></a>
+        <a href="#/log" data-view="log" data-area="web.settings"><svg viewBox="0 0 24 24"><use href="#i-history"/></svg><span>Change log</span></a>
+        <div id="navApps" class="nav-apps"></div>
+      </nav>
+      <div class="side-foot">
+        <div class="user-card">
+          <span class="avatar" id="userAvatar">?</span>
+          <div class="user-meta"><b id="userName">—</b><small id="userRole">—</small></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn ghost only-mobile" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button>
+        <a class="icon-btn home-btn" id="homeBtn" href="../" title="Home — all modules"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg></a>
+        <div class="page-title">
+          <h1 id="pageTitle">Website</h1>
+          <p id="pageSub" class="muted">The public website</p>
+        </div>
+        <div class="top-actions" style="margin-left:auto">
+          <a class="btn btn-sm" id="openSite" href="#" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><use href="#i-external"/></svg>Open website</a>
+          <button class="icon-btn" id="refreshBtn" title="Reload"><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" id="themeBtn" title="Toggle dark mode"><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg></button>
+        </div>
+      </header>
+
+      <div class="views" id="views"><section class="view active" id="view"></section></div>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="../assets/js/core.js?v=126" defer></script>
+  <script src="../customers/countries.js?v=126" defer></script>
+  <script src="site/render.js?v=126" defer></script>
+  <script src="photos.js?v=126" defer></script>
+  <script src="publish.js?v=126" defer></script>
+  <script src="app.js?v=126" defer></script>
+</body>
+</html>

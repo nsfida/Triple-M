@@ -1,0 +1,8 @@
+{
+  "about": "Official domain, later: https://www.pcr.ae/ with PRS at https://www.pcr.ae/PRS/ (see docs/MIGRATION_GUIDE.md)",
+  "origin": "https://www.pcr.ae",
+  "base": "/",
+  "prs": "/PRS/",
+  "api": "https://vvkyhhnoezbafqsjdejp.supabase.co",
+  "key": "sb_publishable_4RJUhEn8zbr9g82ZStqY-Q_7jKEO0sD"
+}
