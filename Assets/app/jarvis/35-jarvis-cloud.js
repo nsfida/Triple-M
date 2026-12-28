@@ -10,8 +10,8 @@
 (function (global) {
   "use strict";
   const C = global.TriplemJarvisCore, B = global.TriplemJarvisBrain, A = global.TriplemJarvisActions, S = C.S;
-  const NAME = { anthropic: "Claude", openai: "OpenAI", gemini: "Google Gemini" };
-  const FULL = { anthropic: "Anthropic Claude", openai: "OpenAI (ChatGPT models)", gemini: "Google Gemini" };
+  const NAME = { anthropic: "Claude", openai: "OpenAI", gemini: "Google Gemini", nvidia: "NVIDIA NIM" };
+  const FULL = { anthropic: "Anthropic Claude", openai: "OpenAI (ChatGPT models)", gemini: "Google Gemini", nvidia: "NVIDIA NIM" };
   const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (_) { return "Asia/Dubai"; } };
   let live = null;                                                                  // the stream that is running
 
@@ -132,8 +132,9 @@
   // ---- files of a message ------------------------------------------------------------------------------------------------------
   const base64 = buf => { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
   async function picture(file) {
-    const img = await createImageBitmap(file), f = Math.min(1, 1800 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * f); c.height = Math.round(img.height * f); const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-    const blob = await new Promise(ok => c.toBlob(ok, "image/jpeg", 0.86)); return { kind: "image", name: file.name, mime: "image/jpeg", data: base64(await blob.arrayBuffer()) };
+    const small = C.prefs().provider === "nvidia" ? 128000 : 0, img = await createImageBitmap(file), f = Math.min(1, (small ? 1280 : 1800) / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * f); c.height = Math.round(img.height * f); const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    let blob = await new Promise(ok => c.toBlob(ok, "image/jpeg", 0.86)); for (let q = 0.7; small && blob.size > small && q > 0.15; q -= 0.15) blob = await new Promise(ok => c.toBlob(ok, "image/jpeg", q));      // NVIDIA takes pictures inside a message only up to 180 kB
+    return { kind: "image", name: file.name, mime: "image/jpeg", data: base64(await blob.arrayBuffer()) };
   }
   /** Prepares one file: pictures and scanned PDF for the model, tables for exact calculation, text as text. */
   async function readFile(file) {

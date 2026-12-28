@@ -275,6 +275,7 @@ const CANONICAL_MIGRATION_FILES = [
   "257_admin_background_push_and_hardening.sql",
   "258_triplems_jarvis_cloud.sql",
   "259_inventory_v2_retail.sql",
+  "260_jarvis_nvidia_nim.sql",
 ];
 
 /** Prefix key used for uniqueness: "001", "001a", "038", … */

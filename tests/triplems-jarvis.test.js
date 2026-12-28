@@ -70,7 +70,7 @@ test("only a small file loads for everybody", () => {
 });
 test("the page contains no user name, no key and no direct call to an AI provider", () => {
   const dir = path.join(root, "Assets/app/jarvis"), all = fs.readdirSync(dir).map(f => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
-  assert.doesNotMatch(all, /nsfida|service_role|sk-ant-|sk-proj-|AIza[0-9A-Za-z]{10}|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis|\beval\(|new Function/i);
+  assert.doesNotMatch(all, /nsfida|service_role|sk-ant-|sk-proj-|AIza[0-9A-Za-z]{10}|nvapi-|integrate\.api\.nvidia|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis|\beval\(|new Function/i);
   assert.match(all, /app_jarvis_action_prepare/); assert.match(all, /app_jarvis_task_finish/);
   // a key typed by the person goes to the cloud service and nowhere else
   assert.doesNotMatch(all, /(localStorage|sessionStorage)\.setItem\([^)]*(key|token|secret)/i);
@@ -122,7 +122,7 @@ test("its styles touch nothing outside the assistant", () => {
 });
 test("a key is sent only to the own cloud service, and errors never repeat it", { skip: !cloud }, () => {
   const p = read(dir + "providers.ts"), i = read(dir + "index.ts"); assert.match(p, /export const clean/); assert.doesNotMatch(i + p + read(dir + "agent.ts") + read(dir + "voice.ts"), /console\.(log|error|warn)\([^)]*\bkey\b/i);
-  assert.doesNotMatch(i + p, /sk-[a-zA-Z0-9]{20}|AIza[0-9A-Za-z_-]{30}/);
+  assert.doesNotMatch(i + p, /sk-[a-zA-Z0-9]{20}|AIza[0-9A-Za-z_-]{30}|nvapi-[0-9A-Za-z_-]{12}/);
 });
 test("the shared installment calculation is up to date in the cloud service", { skip: !cloud }, () => { require("node:child_process").execFileSync(process.execPath, [path.join(root, "scripts/build_jarvis_shared.js"), "--check"], { stdio: "pipe" }); });
 test("SQL 258 only adds, and the SQL Editor cannot misread it", { skip: !full }, () => {
@@ -149,8 +149,10 @@ test("the texts of the pages exist in Arabic and Urdu", { skip: !full }, () => {
   const tr = createTranslator(dict), missing = []; for (const f of ["50-jarvis-ui.js", "55-jarvis-pages.js"]) for (const m of read(`Assets/app/jarvis/${f}`).matchAll(/>([A-Z][^<>`${}]{12,400})</g)) { const x = m[1].trim(); if (/^[A-Z][a-z' ]/.test(x) && !tr.translate(x)) missing.push(x); }
   assert.deepEqual(missing, []);
 });
+/** The adapter as the cloud service uses it. */
+async function loadProviders() { const src = read(dir + "providers.ts"); let P; try { P = await import(require("node:url").pathToFileURL(path.join(root, dir, "providers.ts")).href); } catch (e) { if (/parameter propert|not supported in strip/i.test(String(e))) { const f = path.join(require("node:os").tmpdir(), `jv-providers-${process.pid}.ts`); fs.writeFileSync(f, src.replace(/constructor\(public code: ([^,]+(?:\| "[a-z_]+")*), message: string, public retry = false\) \{ super\(message\); \}/, 'code: any; retry: boolean; constructor(code: any, message: string, retry = false) { super(message); this.code = code; this.retry = retry; }')); P = await import(require("node:url").pathToFileURL(f).href); fs.rmSync(f); } else throw e; } return P; }
 test("provider errors are named by their real reason", { skip: !cloud || !process.features?.typescript }, async () => {
-  const src = read(dir + "providers.ts"); let P; try { P = await import(require("node:url").pathToFileURL(path.join(root, dir, "providers.ts")).href); } catch (e) { if (/parameter propert|not supported in strip/i.test(String(e))) { const f = path.join(require("node:os").tmpdir(), `jv-providers-${process.pid}.ts`); fs.writeFileSync(f, src.replace(/constructor\(public code: ([^,]+(?:\| "[a-z_]+")*), message: string, public retry = false\) \{ super\(message\); \}/, 'code: any; retry: boolean; constructor(code: any, message: string, retry = false) { super(message); this.code = code; this.retry = retry; }')); P = await import(require("node:url").pathToFileURL(f).href); fs.rmSync(f); } else throw e; }
+  const P = await loadProviders();
   const quota = (x, model, id = "PerMinute") => ({ error: { code: 429, status: "RESOURCE_EXHAUSTED", message: `You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: ${x}, model: ${model}\nPlease retry in 17.5s.`, details: [{ violations: [{ quotaId: `GenerateRequests${id}PerProjectPerModel-FreeTier` }] }] } });
   const cases = [
     ["gemini", 429, quota(0, "gemini-3.8-flash"), "quota", /no free use of gemini-3\.8-flash/], ["gemini", 429, quota(20, "gemini-3.8-flash", "PerDay"), "quota", /Today's free limit/], ["gemini", 429, quota(5, "gemini-3.8-flash"), "busy", /few requests per minute/],
@@ -182,4 +184,37 @@ test("listening follows the person, not the room", () => {
   const v = read("Assets/app/jarvis/40-jarvis-voice.js"); assert.match(v, /autoGainControl: false/); assert.doesNotMatch(v, /autoGainControl: true/); assert.match(v, /near \* part/); assert.match(v, /loud < near \* 0\.42/); assert.match(v, /det\.peak \* 0\.35/);
   assert.match(v, /V\.once = !V\.wake && keep\.get\(TALK\) !== "on"/); assert.match(v, /session\+\+; release\(\); V\.mode = "off"; V\.reply = true/); assert.match(v, /det\.idle >= \(V\.once \? 300 : 3000\)/);      // one question per press; no endless listening
   const u = read("Assets/app/jarvis/50-jarvis-ui.js"); for (const a of ["voice-send", "voice-keep"]) assert.ok(u.includes(`data-act="${a}"`) && u.includes(`case "${a}"`), a);
+});
+
+// ---- 2026-12-28: NVIDIA NIM as the fourth provider ----------------------------------------------------------------------
+const ts = { skip: !cloud || !process.features?.typescript }, NL = "nvidia/nemotron-3.5-lightning-30b-a3b";
+test("NVIDIA: every answer is named by its real reason, and never as unlimited or free for ever", ts, async () => {
+  const P = await loadProviders(), x = (status, title, detail) => ({ status, title, ...(detail ? { detail } : {}) });
+  for (const [st, b, code, text] of [[401, x(401, "Unauthorized", "Authentication failed"), "bad_key", /did not accept/], [403, x(403, "Forbidden", "Authorization failed"), "bad_key", /Public API Endpoints/], [404, x(404, "Not Found", "Function '12-ab': Not found for account 'zz'"), "model", /to your account/], [410, x(410, "Gone", "The model has reached its end of life"), "model", /retired/], [402, x(402, "Payment Required"), "no_credit", /free use of this account is over/], [429, x(429, "Too Many Requests"), "busy", /limit of your account/], [500, x(500, "Internal Server Error", "Inference error"), "busy", /server of NVIDIA/], [504, x(504, "Gateway Timeout"), "network", /too long/], [422, { detail: [{ msg: "Extra inputs are not permitted: seed" }] }, "failed", /Extra inputs/]]) { const e = P.toError("nvidia", st, b); assert.equal(e.code, code, String(st)); assert.match(e.message, text); assert.ok(e.message.length <= 300, e.message); assert.doesNotMatch(e.message, /unlimited|always free|permanently/i); }
+  assert.doesNotMatch(P.clean("Key nvapi-abc_DEF-123456 is wrong"), /abc/); assert.equal(P.PROVIDERS.at(-1), "nvidia"); assert.equal(P.cost("nvidia", NL, { input: 9, cached: 0, output: 9, searches: 0 }), null);      // no invented price
+});
+test("NVIDIA: list, streaming, functions and hidden thoughts", ts, async () => {
+  const P = await loadProviders(), real = globalThis.fetch, asked = []; let answer;
+  globalThis.fetch = async (u, o = {}) => { asked.push({ u: String(u), h: o.headers, b: o.body ? JSON.parse(o.body) : null }); return answer(asked.at(-1)); };
+  const sse = l => new Response(l.map(e => `data: ${typeof e === "string" ? e : JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } }), c = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
+  try {
+    answer = () => Response.json({ data: ["nvidia/nv-embedqa-e5-v5", "meta/llama-3.3-70b-instruct", "nvidia/llama-3.1-nemoguard-8b-content-safety", "maker/new-model", NL].map(id => ({ id })) });
+    const l = await P.listModels("nvidia", "nvapi-testkey"); assert.deepEqual(l.map(m => m.id), [NL, "maker/new-model", "meta/llama-3.3-70b-instruct"]); assert.equal(l[1].caps.tools, undefined); assert.equal(l[2].caps.tools, true); assert.equal(P.pick(l, "deep").id, NL); assert.doesNotMatch(JSON.stringify(l), /free/i);
+    assert.equal(P.pick([{ id: "a-1", tier: "standard", caps: {} }, { id: "a-2", tier: "standard", caps: {} }], "standard").id, "a-2");      // the choice of the other providers is as before
+    answer = r => r.b.stream_options ? Response.json({ detail: [{ msg: "Extra inputs are not permitted: stream_options" }] }, { status: 422 }) : sse([c({ role: "assistant", content: "" }), c({ reasoning_content: "hidden" }), c({ content: "<thi" }), c({ content: "nk>secret</th" }), c({ content: "ink>\n\nYou " }), c({ content: "spent 5." }), c({ tool_calls: [{ index: 0, id: "call_0", function: { name: "calculate", arguments: "" } }] }), c({ tool_calls: [{ index: 0, function: { arguments: "{\"a\"" } }] }), c({ tool_calls: [{ index: 0, function: { arguments: ":1}" } }] }), c({}, "tool_calls"), "[DONE]"]);
+    let live = ""; const r = await P.generate("nvidia", { key: "nvapi-testkey", model: NL, caps: l[0].caps, system: "S", tools: [{ name: "calculate", description: "d", schema: { type: "object", properties: {} } }], maxTokens: 500, onText: d => { live += d; }, messages: [{ role: "user", parts: [{ t: "text", text: "q" }] }, { role: "assistant", text: "", calls: [{ id: "call_0", name: "calculate", args: {} }], raw: null }, { role: "tool", results: [{ id: "call_0", name: "calculate", out: "1" }] }] });
+    assert.equal(r.text, "You spent 5."); assert.equal(live, r.text); assert.deepEqual(r.calls.map(x => [x.name, x.args]), [["calculate", { a: 1 }]]); assert.notEqual(r.calls[0].id, "call_0"); assert.deepEqual([r.usage.input, r.usage.output], [0, 0]);
+    const b = asked.at(-1).b; assert.ok(asked.every(x => x.u.startsWith("https://integrate.api.nvidia.com/v1/"))); assert.equal(asked.at(-1).h.Authorization, "Bearer nvapi-testkey"); assert.deepEqual(b.messages.map(m => m.role), ["system", "user", "assistant", "tool"]); assert.equal(b.messages[3].tool_call_id, "call_0"); assert.ok(!("stream_options" in b));
+    answer = () => sse([c({ content: "half" })]); await assert.rejects(P.generate("nvidia", { key: "k", model: NL, caps: {}, system: "S", tools: [], maxTokens: 9, messages: [{ role: "user", parts: [{ t: "text", text: "q" }] }] }), /interrupted/);
+    asked.length = 0; answer = () => Response.json({ status: 429, title: "Too Many Requests" }, { status: 429, headers: { "retry-after": "0.1" } }); await assert.rejects(P.generate("nvidia", { key: "k", model: NL, caps: {}, system: "S", tools: [], maxTokens: 9, messages: [{ role: "user", parts: [{ t: "text", text: "q" }] }] }), /limit/); assert.equal(asked.length, 2);      // one more try, not more
+  } finally { globalThis.fetch = real; }
+});
+test("NVIDIA: its own panel, and no silent change to another provider", { skip: !cloud }, () => {
+  const p = read("Assets/app/jarvis/55-jarvis-pages.js"), a = read(dir + "agent.ts"), core = read("Assets/app/jarvis/30-jarvis-core.js");
+  for (const t of ["Create API key at NVIDIA", "https://build.nvidia.com/", "Replace key", "Remove key", "Refresh models", "Use this provider", 'type="password" name="key"']) assert.ok(p.includes(t), t);
+  assert.match(a, /No other provider was used instead/); assert.match(core, /const aiLost = /); assert.match(a, /st\.noWeb && t\.name === "web_search"/); assert.match(core, /\["anthropic", "openai", "gemini", "nvidia"\]/);
+});
+test("SQL 260 only widens the list of providers", { skip: !full }, () => {
+  const s = read("migrations/260_jarvis_nvidia_nim.sql"), code = s.replace(/--[^\n]*/g, ""); assert.doesNotMatch(code, /\b(drop\s+(table|column|function|policy)|truncate|delete\s+from|update\s+public|grant)\b/i); assert.match(code, /^\s*begin;/); assert.match(code, /commit;/);
+  assert.equal((code.match(/drop constraint/g) || []).length, 1); assert.match(code, /''anthropic'',''openai'',''gemini'',''nvidia''/); assert.match(read("migrations/ROLLBACK_260_only_if_needed.sql"), /^-- Do not run on live DB/);
 });

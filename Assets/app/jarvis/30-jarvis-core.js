@@ -35,8 +35,10 @@
   const aiMode = () => ["own", "shared"].includes(prefs().key_mode) ? prefs().key_mode : (ai().own || []).some(k => k.enabled) ? "own" : "shared";
   const aiProviders = () => {      // same order as the cloud service: keys without a problem first
     const own = aiMode() === "own", l = own ? (ai().own || []).filter(k => k.enabled) : ai().shared?.ok ? ai().shared.providers || [] : [], ill = p => own && l.find(k => k.provider === p)?.last_error ? 1 : 0;
-    return ["anthropic", "openai", "gemini"].filter(p => l.some(k => k.provider === p)).sort((a, b) => ill(a) - ill(b));
+    return ["anthropic", "openai", "gemini", "nvidia"].filter(p => l.some(k => k.provider === p)).sort((a, b) => ill(a) - ill(b));
   };
+  /** NVIDIA was chosen but has no active key: nobody else answers instead until the person has chosen (same rule as on the server). */
+  const aiLost = () => prefs().provider === "nvidia" && !aiProviders().includes("nvidia");
   const aiReady = () => cfg().ai_enabled !== false && aiProviders().length > 0;
 
   // ---- tools ------------------------------------------------------------------------------------------------
@@ -453,5 +455,5 @@
   async function openChat(id) { stop(); const c = await rpc("app_jarvis_chat_get", { p_conversation: id }); S.conversation = c.id; S.last = null; S.lastTable = null; S.messages = c.messages.map(m => ({ id: uid(), role: m.role, text: m.body, at: m.at, ...(m.meta || {}), old: true })); const t = [...S.messages].reverse().find(m => m.table); if (t) S.lastTable = { table: t.table, title: c.title }; emit("reset"); }
   function reset() { stop(); Object.assign(S, { status: null, conversation: null, messages: [], last: null, lastTable: null, records: [], pending: null, approvals: [], greeted: false }); emit("reset"); }
 
-  global.TriplemJarvisCore = { S, on, emit, rpc, errorText, ask, stop, confirm, cancel, newChat, openChat, reset, refreshStatus, savePrefs, brief: () => brief({ steps: [], results: [], signal: new AbortController().signal }, { quiet: true }), runSkill: (s, inputs) => ask(s.name), ai, aiMode, aiProviders, aiReady, setState, message, update, answer, T, runTool, basis, uid, store, can, cfg, prefs, langFor, interpret, toolOf, greeting, composeTool, matchCategory, BRIEF, report };
+  global.TriplemJarvisCore = { S, on, emit, rpc, errorText, ask, stop, confirm, cancel, newChat, openChat, reset, refreshStatus, savePrefs, brief: () => brief({ steps: [], results: [], signal: new AbortController().signal }, { quiet: true }), runSkill: (s, inputs) => ask(s.name), ai, aiMode, aiProviders, aiLost, aiReady, setState, message, update, answer, T, runTool, basis, uid, store, can, cfg, prefs, langFor, interpret, toolOf, greeting, composeTool, matchCategory, BRIEF, report };
 })(window);
