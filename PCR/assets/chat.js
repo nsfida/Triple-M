@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 const A = window.PCRApp, { cfg, L, ar, $, $$, e, ico, rpc, P, S, ses, loc, wait, toast, vals, field, bad, cap, when } = A, C = () => A.C;
-const TOPIC = [['new', L('A new reservation', 'حجز جديد')], ['booking', L('My reservation', 'حجزي')], ['rental', L('My running rental', 'إيجاري الحالي')], ['documents', L('Documents', 'المستندات')], ['payment', L('Payment or deposit', 'الدفع أو التأمين')], ['other', L('Something else', 'أمر آخر')]];
+const TOPIC = [['new', L('A new booking', 'حجز جديد')], ['booking', L('My booking', 'حجزي')], ['rental', L('My running rental', 'إيجاري الحالي')], ['documents', L('Documents', 'المستندات')], ['payment', L('Payment or deposit', 'الدفع أو التأمين')], ['other', L('Something else', 'أمر آخر')]];
 const cid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10), dxb = s => new Date(Date.parse(s) + 4 * 3600e3).toISOString(), hm = s => A.h12(dxb(s).slice(11, 16)), dayOf = s => dxb(s).slice(0, 10);
 let c = null, M = [], online = false, on = true, V = null, tm = 0, typed = 0, act = Date.now(), busy = false, more = false; // c = the running (or just ended) chat, M = its messages, V = the open panel
 const last = () => M.reduce((a, m) => Math.max(a, m.id || 0), 0), here = () => V && P.el && P.top() === V, live = () => c && c.status !== 'closed', unread = () => M.filter(m => m.who === 'agent' && m.id > (c ? c.seen || 0 : 0)).length;
@@ -49,7 +49,7 @@ async function open() {
   live() ? thread() : start();
 }
 function gate() { // the chat needs an account: the login opens in the same window
-  put({ title, html: `<div class="ch-w"><div class="ring">${ico('user')}</div><h3>${L('Please log in to chat', 'يرجى تسجيل الدخول للمحادثة')}</h3><p>${L('So we know who we are talking to, can see your reservation, and keep the conversation in your account.', 'لنعرف مع من نتحدث، ونطّلع على حجزك، ونحفظ المحادثة في حسابك.')}</p><button type="button" class="btn red big full" data-li>${C().t('login')}</button><button type="button" class="btn ghost big full" data-rg>${C().t('register')}</button></div>`, foot: '',
+  put({ title, html: `<div class="ch-w"><div class="ring">${ico('user')}</div><h3>${L('Please log in to chat', 'يرجى تسجيل الدخول للمحادثة')}</h3><p>${L('So we know who we are talking to, can see your booking, and keep the conversation in your account.', 'لنعرف مع من نتحدث، ونطّلع على حجزك، ونحفظ المحادثة في حسابك.')}</p><button type="button" class="btn red big full" data-li>${C().t('login')}</button><button type="button" class="btn ghost big full" data-rg>${C().t('register')}</button></div>`, foot: '',
     mount(p, b) { const go = () => { V = null; P.stack = P.stack.slice(-1); c = null; M = []; open2(); }; go.note = L('Log in or create an account to start the chat.', 'سجّل الدخول أو أنشئ حساباً لبدء المحادثة.'); const k = n => x => wait(x.currentTarget, () => A.book().then(z => z[n](go, true))); $('[data-li]', b).onclick = k('login'); $('[data-rg]', b).onclick = k('register'); } });
 }
 const open2 = () => rpc('web_chat', { p_s: S.token(), p_chat: null, p_after: 0 }).then(r => { if (r && r.ok) take(r); live() ? thread() : start(); });
