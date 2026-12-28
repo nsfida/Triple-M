@@ -1659,3 +1659,8 @@ mark.ct-x { background: var(--rose); color: #fff; border-radius: 4px; padding: 0
 @media (max-width: 640px) { .si-row { flex-wrap: wrap; } .si-row em { max-width: 100%; margin-left: 55px; } .si-sr { align-items: flex-start; flex-direction: column; gap: 4px; } .si-dock { right: 12px; bottom: 12px; } }
 #modal .si-rows { grid-template-columns: minmax(0, 1fr); } .us-sp td.right { white-space: nowrap; }
 @media (max-width: 640px) { .si-t { flex: 1 1 60%; } } @media (max-width: 860px) { #freshness .pf-grid { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)) !important; } }
+
+/* v129: lists that load page by page */
+.dt.dt-wait tbody { opacity: .55; transition: opacity .15s ease .12s; pointer-events: none; } .dt.dt-wait .pager { opacity: .6; }
+.dt-sk td { padding: 11px 14px; } .dt-sk .skeleton { display: block; height: 15px; border-radius: 6px; }
+.dt [data-pickall][hidden] { display: none; }

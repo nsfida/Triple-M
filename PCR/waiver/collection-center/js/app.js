@@ -9,8 +9,9 @@ import { createAccountPanel } from './account-panel.js?v=21';
 import { createPrsIntegration } from './prs-integration.js?v=1';
 import { createRestore, readCashSheet } from './restore.js?v=cc-4';
 import { createCashRepair } from './cash-repair.js?v=126';
+import { createVaultCard } from './vault-card.js?v=129';
 import { createTrnCheck, trnIndex, bestTrn, trnConflict, supplierKey, trnKey } from './trn-check.js?v=126';
-import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=recon-8';
+import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=129';
 
 // Database access goes through the token-checked API of this project
 // (migrations/SQL_006.sql). Sign-in is shared with the Deposit Waiver
@@ -1613,15 +1614,19 @@ function focusTrailingRow(tableElement, list, selectSetter) {
   spreadsheetGrids.get(tableElement)?.startEditing(list.length - 1, 0);
 }
 
+const vaultCard = createVaultCard(el('vaultCard'));
+
 function syncCashDateControls() {
   const selectedDate = workDate();
   const dates = recentDateOptions();
   el('cashRecentDates').innerHTML = dates.map(date => `<option value="${date}"></option>`).join('');
-  el('cashCountDateLabel').textContent = `Selected date: ${formatDateLabel(selectedDate)}`;
+  if (el('cashGoTo')._key != null) paintCashDays();
+  el('cashCountDateLabel').textContent = `Selected: ${formatDateLabel(selectedDate)}`;
 }
 
 function setCashVaultStatus(message, state = 'normal') {
   setText(cashVaultStatus, message);
+  cashVaultStatus.title = message;
   cashVaultStatus.classList.toggle('dirty', state === 'dirty');
   cashVaultStatus.classList.toggle('error', state === 'error');
 }
@@ -1634,7 +1639,7 @@ function buildCashTableHeader() {
     th.style.width = `${column.width}px`;
     th.style.minWidth = `${column.width}px`;
     if (column.kind === 'date') th.classList.add('date-cell');
-    if (column.kind === 'total') th.classList.add('cash-total-heading');
+    if (column.kind === 'total') { th.classList.add('cash-total-heading'); th.textContent = 'Total'; }
     cashHeaderRow.appendChild(th);
   });
 }
@@ -1697,6 +1702,9 @@ function setActiveTab(tabName) {
     button.classList.toggle('active', button.dataset.tab === tabName);
   });
   el('cashVaultPane').classList.toggle('hidden', tabName !== 'cash-vault');
+  // v129: the Cash Vault has its own look; the cell bar sits inside its ledger
+  document.body.classList.toggle('vault-active', tabName === 'cash-vault');
+  if (tabName === 'cash-vault') el('cashCountDateLabel').before(el('formulaBar')); else el('workspaceBar').append(el('formulaBar'));
   el('expensesPane').classList.toggle('hidden', tabName !== 'expenses');
   el('receivedPane').classList.toggle('hidden', tabName !== 'received');
   el('reportsPane').classList.toggle('hidden', tabName !== 'reports');
@@ -1788,11 +1796,39 @@ function buildReceivingTableHeader() {
   bindColumnFilters('received');
 }
 
+// v129: the day as “28 Dec 2026”; the date field below it shows while the date is edited
+function cashDateLabel(value) {
+  return `<span class="cell-text cell-date cv-day"><svg class="cv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>${escapeHtml(formatDateLabel(value || localDateString()))}</span>`;
+}
+
+// v129: order of the days, newest on top unless the user chose otherwise (kept on this device)
+const CASH_SORT_KEY = 'expense-vault:cash-sort';
+let cashSort = 'desc';
+try { if (localStorage.getItem(CASH_SORT_KEY) === 'asc') cashSort = 'asc'; } catch (_) { /* storage blocked */ }
+function sortCashCounts() {
+  const way = cashSort === 'asc' ? 1 : -1;
+  cashCounts.sort((a, b) => way * String(a.count_date).localeCompare(String(b.count_date)));
+}
+function showCashRow(row) {
+  const index = cashCounts.indexOf(row);
+  if (index >= 0) cashSheet.scrollToRow(index);
+  return index;
+}
+function paintCashDays() {
+  el('cashSort').value = cashSort;
+  el('cashSort').closest('.cv-sort').classList.toggle('is-asc', cashSort === 'asc');
+  const days = cashCounts.map(row => row.count_date).filter(Boolean), key = days.join();
+  const list = el('cashGoTo');
+  if (list._key !== key) { list._key = key; list.innerHTML = days.map(day => `<option value="${escapeHtml(day)}">${escapeHtml(formatDateLabel(day))}</option>`).join(''); }
+  list.value = workDate();
+  if (list.selectedIndex < 0) list.value = '';
+}
+
 function renderCashCountCell(row, column) {
   const value = row[column.field] ?? '';
   if (!canEdit('cash_vault') || isRowLocked(row, 'count_date')) {
     if (column.kind === 'total') return readOnlyCell('total', formatCashMoney(calculateCashCountCents(row) / 100));
-    if (column.kind === 'date') return readOnlyCell('date', formatDmy(value || localDateString()));
+    if (column.kind === 'date') return cashDateLabel(value);
     return readOnlyCell('quantity', String(value));
   }
   const disabled = '';
@@ -1800,7 +1836,7 @@ function renderCashCountCell(row, column) {
     return `<input class="cell-input total-cell cash-row-total" type="text" value="${formatCashMoney(calculateCashCountCents(row) / 100)}" readonly tabindex="-1" aria-label="Calculated cash count total">`;
   }
   if (column.kind === 'date') {
-    return `<input class="cell-input cash-date-cell" type="date" list="cashRecentDates" data-field="${column.field}" value="${escapeHtml(value || localDateString())}" ${disabled} aria-label="Count date">`;
+    return `${cashDateLabel(value)}<input class="cell-input cash-date-cell" type="date" list="cashRecentDates" data-field="${column.field}" value="${escapeHtml(value || localDateString())}" ${disabled} aria-label="Count date">`;
   }
   return `<input class="cell-input quantity-cell" type="number" inputmode="numeric" min="0" max="2147483647" step="1" data-field="${column.field}" value="${escapeHtml(value)}" ${disabled} aria-label="Number of ${column.label} notes or coins">`;
 }
@@ -1816,10 +1852,10 @@ function updateCashCountedSummary() {
   const selectedDate = workDate();
   const row = cashCounts.find(item => item.count_date === selectedDate);
   const cents = row ? calculateCashCountCents(row) : 0;
-  setText(el('cashCountedValue'), formatCashMoney(cents / 100));
-  setText(el('cashCountedNote'), row
-    ? `Physical notes and coins counted on ${formatDateLabel(selectedDate)}`
-    : `No physical count for ${formatDateLabel(selectedDate)}`);
+  setText(el('cashCountedValue'), row ? formatCashMoney(cents / 100) : '—');
+  const countedNote = row ? `Physical notes and coins counted on ${formatDateLabel(selectedDate)}` : `No physical count for ${formatDateLabel(selectedDate)}`;
+  setText(el('cashCountedNote'), countedNote);
+  el('cashCountedBox').title = countedNote;
   updateCashReconciliation(row, cents);
 }
 
@@ -1827,17 +1863,15 @@ function updateCashCountedSummary() {
 // All arithmetic is in whole fils (cents) so the difference is never off by rounding.
 function updateCashReconciliation(row, countedCents) {
   const banner = el('cashReconciliationBanner');
-  const balanceCard = document.querySelector('.cash-balance-card');
-  const countedCard = document.querySelector('.cash-counted-card');
-  const balanceValue = el('cashBalanceValue');
-  const countedValue = el('cashCountedValue');
   let state = 'needs-count';
   let title;
-  let value = '—';
+  let value = '';
   let note;
+  let ratio = null;   // how much of the two figures agrees, 0 … 1
 
   if (cashAvailableCents == null) {
-    title = cashSummaryError ? 'Cash reconciliation unavailable' : 'Calculating cash position…';
+    state = cashSummaryError ? 'is-error' : 'is-loading';
+    title = cashSummaryError ? 'Cash balance unavailable' : 'Calculating cash position…';
     note = cashSummaryError ? 'The ledger balance could not be loaded.' : 'Loading the ledger balance for the selected date.';
   } else if (!row) {
     title = 'Physical cash count required';
@@ -1849,32 +1883,36 @@ function updateCashReconciliation(row, countedCents) {
       title = 'Cash balanced';
       value = formatCashMoney(0);
       note = 'Available Cash and Cash Counted match for the selected date.';
+      ratio = 1;
     } else {
       state = 'variance-alert';
-      title = differenceCents > 0 ? 'Physical cash is higher than the ledger' : 'Physical cash is lower than the ledger';
+      title = 'Cash discrepancy';
       value = `${differenceCents > 0 ? '+' : '−'}${formatCashMoney(Math.abs(differenceCents) / 100)}`;
-      note = 'Difference between Cash Counted and Available Cash. Both figures are highlighted until reconciled.';
+      note = `${differenceCents > 0 ? 'Physical cash is higher than the ledger' : 'Physical cash is lower than the ledger'}: the difference between Counted and Available.`;
+      const low = Math.min(countedCents, cashAvailableCents), high = Math.max(countedCents, cashAvailableCents);
+      ratio = high > 0 && low > 0 ? low / high : 0;
     }
   }
 
   if (banner.dataset.state !== state) {
-    banner.dataset.state = state;
-    [banner, balanceCard, countedCard, balanceValue, countedValue].forEach(node => {
-      node?.classList.remove('variance-alert', 'variance-match', 'needs-count');
-    });
+    banner.classList.remove('variance-alert', 'variance-match', 'needs-count', 'is-loading', 'is-error');
     banner.classList.add(state);
-    if (state !== 'needs-count') {
-      balanceCard.classList.add(state);
-      countedCard.classList.add(state);
-    }
-    if (state === 'variance-alert') {
-      balanceValue.classList.add('variance-alert');
-      countedValue.classList.add('variance-alert');
-    }
+    banner.dataset.state = state;
+    el('vaultCard').dataset.state = state;
   }
+  banner.title = note;
   setText(el('cashReconciliationTitle'), title);
   setText(el('cashVarianceValue'), value);
   setText(el('cashVarianceNote'), note);
+  const chip = el('cashDiffChip');
+  chip.className = `cv-chip ${state}`;
+  setText(chip, state === 'variance-match' ? 'Balanced' : state === 'variance-alert' ? value : state === 'needs-count' ? 'No count yet' : '');
+  // never rounded up to 100 % while there is a difference
+  const percent = ratio == null ? null : Math.floor(ratio * 1000 + 1e-9) / 10;
+  setText(el('cashRingValue'), percent == null ? '—' : `${percent.toFixed(percent === 100 || percent === 0 ? 0 : 1)}%`);
+  setText(el('cashRingLabel'), ratio == null ? (state === 'needs-count' ? 'Not counted' : '') : 'Reconciled');
+  el('cashRing').setAttribute('aria-label', percent == null ? title : `${percent}% reconciled`);
+  vaultCard.set({ ratio, state, key: `${workDate()}|${cashAvailableCents}|${countedCents}` });
 }
 
 // Classes shared by every sheet row. Zebra striping is by model index (not
@@ -1902,7 +1940,8 @@ function renderCashCounts() {
   scheduleLocalPersist();
   resetSheetSelection(el('cashCountTable'));
   cashSheet.refresh();
-  setText(el('cashVaultDateCount'), `${cashCounts.length} ${cashCounts.length === 1 ? 'daily count' : 'daily counts'}`);
+  setText(el('cashVaultDateCount'), `${cashCounts.length} ${cashCounts.length === 1 ? 'record' : 'records'}`);
+  paintCashDays();
   updateCashCountedSummary();
   updateCashCountToolbar();
 }
@@ -1953,7 +1992,9 @@ async function changeCashCountDate(row, input) {
   row.count_date = next;
   row._dirty = true;
   if (row.clientId === selectedCashClientId) { el('cashAsOfDate').value = next; onCashAsOfDateChange(); }
+  sortCashCounts();
   renderCashCounts();
+  showCashRow(row);
   setCashVaultStatus(UNSYNCED_TEXT, 'dirty');
   scheduleAutosave('cash');
 }
@@ -2022,6 +2063,7 @@ function getCashCountPayload(row) {
 }
 
 function setCashSummaryCaption(selectedDate, ready) {
+  el('cashAvailableBox').title = `As of ${formatDateLabel(selectedDate)}: cash received − cash expenses − staff balance`;
   setText(el('cashBalanceCaption'), ready
     ? `As of ${formatDateLabel(selectedDate)} · Received − Expenses − Staff balance`
     : `As of ${formatDateLabel(selectedDate)} · Cash ledger minus staff balances`);
@@ -2057,6 +2099,7 @@ function renderCashPosition() {
   people.classList.toggle('person-positive', position.people > 0);
   people.classList.toggle('person-negative', position.people < 0);
   setText(balanceValue, formatCashMoney(position.available / 100));
+  balanceValue.style.setProperty('--n', Math.max(8, balanceValue.textContent.length));   // long amounts get smaller, never cut
   balanceValue.classList.toggle('negative', position.available < 0);
   setCashSummaryCaption(selectedDate, true);
   updateCashCountedSummary();
@@ -2163,9 +2206,8 @@ async function reloadCashCountRows() {
     _isNew: false
   }));
   setAsideCashConflicts(cashCounts);
-  if (mergePendingFromStorage('cash', cashCounts)) {
-    cashCounts.sort((a, b) => String(a.count_date).localeCompare(String(b.count_date)));
-  }
+  mergePendingFromStorage('cash', cashCounts);
+  sortCashCounts();
   if (!cashCounts.some(row => row.clientId === selectedCashClientId)) selectedCashClientId = null;
   renderCashCounts();
   paintCashNote();
@@ -2184,7 +2226,7 @@ async function loadCashVault() {
 
   try {
     await reloadCashCountRows();
-    scrollSheetToBottom(el('cashCountTable'));
+    if (cashSort === 'asc') scrollSheetToBottom(el('cashCountTable'));
     cashVaultLoaded = true;
     announceRestoredChanges();
     cashVaultLoading = false;
@@ -3088,6 +3130,13 @@ function updateDeleteButton(kind) {
   if (!button) return;
   const count = rowsSelectedFor(kind).length;
   button.disabled = !canDelete(target.section) || count === 0;
+  if (kind === 'cash') {   // an icon with the number of days
+    button.title = count > 1 ? `Delete the ${count} selected rows` : 'Delete the selected row';
+    button.setAttribute('aria-label', button.title);
+    el('cashDeleteCount').hidden = count < 2;
+    setText(el('cashDeleteCount'), String(count));
+    return;
+  }
   button.textContent = count > 1 ? `Delete Selected Rows (${count})` : 'Delete Selected Row';
 }
 
@@ -3316,6 +3365,9 @@ function applyGridPaste(config, payload) {
 
   // v124: a pasted supplier gets its TRN like a typed one (not over a TRN pasted together with it)
   const trnFilled = config.autosaveKey === 'expenses' ? fillTrns([...supplierPasted].filter(model => !trnPasted.has(model))) : 0;
+  // v129: days that got another date go to their place (then the pasted block is no longer one block)
+  const daysMoved = config.autosaveKey === 'cash' && startCol === 0 && applied > 0;
+  if (daysMoved) sortCashCounts();
   config.render();
   config.setDirtyStatus();
   scheduleAutosave(config.autosaveKey);
@@ -3323,6 +3375,7 @@ function applyGridPaste(config, payload) {
   if (applied) showToast(`Pasted ${applied} cell${applied === 1 ? '' : 's'}. Saving automatically.${skipped ? ` ${skipped} cell${skipped === 1 ? '' : 's'} skipped (invalid or calculated cells).` : ''}${trnFilled ? ` TRN filled in for ${trnFilled} entr${trnFilled === 1 ? 'y' : 'ies'}.` : ''}${lockedNote}`, Boolean(lockedSkipped));
   else showToast(lockedSkipped ? `Nothing pasted.${lockedNote}` : 'No editable cells from the pasted range were applied.', true);
 
+  if (daysMoved) return null;
   return {
     endRow: Math.max(0, Math.min(modelRows.length - 1, startRow + matrix.length - 1)),
     endCol: Math.min(config.columns.length - 1, startCol + Math.max(...matrix.map(row => row.length), 1) - 1)
@@ -3404,17 +3457,31 @@ cashAddButton.addEventListener('click', () => {
   if (existing) {
     selectCashCountRow(existing.clientId);
     showToast(`A cash count already exists for ${formatDateLabel(countDate)}. Edit that row instead.`);
-    const rowElement = cashTableBody.querySelector(`tr[data-client-id="${CSS.escape(existing.clientId)}"]`);
-    rowElement?.scrollIntoView({ block: 'nearest' });
+    showCashRow(existing);
     return;
   }
   const row = makeEmptyCashCountRow(countDate);
   cashCounts.push(row);
+  sortCashCounts();
   selectedCashClientId = row.clientId;
   renderCashCounts();
   setCashVaultStatus('New daily count — type the quantities, it saves automatically', 'dirty');
-  scrollSheetToBottom(el('cashCountTable'));
-  spreadsheetGrids.get(el('cashCountTable'))?.startEditing(cashCounts.length - 1, 1);
+  spreadsheetGrids.get(el('cashCountTable'))?.startEditing(showCashRow(row), 1);
+});
+el('cashSort').addEventListener('change', event => {
+  cashSort = event.target.value === 'asc' ? 'asc' : 'desc';
+  try { localStorage.setItem(CASH_SORT_KEY, cashSort); } catch (_) { /* storage blocked */ }
+  clearAllSpreadsheetSelections();
+  sortCashCounts();
+  renderCashCounts();
+  const row = cashCounts.find(item => item.clientId === selectedCashClientId) || cashCounts.find(item => item.count_date === workDate());
+  if (row) showCashRow(row);
+});
+el('cashGoTo').addEventListener('change', event => {
+  const row = cashCounts.find(item => item.count_date === event.target.value);
+  if (!row) return;
+  showCashRow(row);
+  selectCashCountRow(row.clientId);
 });
 
 cashDeleteButton.addEventListener('click', deleteSelectedCashCount);
@@ -4403,7 +4470,8 @@ function updateFormulaBar(info) {
   formulaCell = { table: info.table, row: info.row, col: info.col, config, editable, original: value };
   const { minRow, maxRow, minCol, maxCol } = info.range;
   const many = (maxRow - minRow + 1) * (maxCol - minCol + 1);
-  formulaRef.textContent = `${column.label} · ${info.row + 1}${many > 1 ? ` (+${many - 1})` : ''}`;
+  const cashCell = config.autosaveKey === 'cash' ? `${String.fromCharCode(65 + info.col)}${info.row + 2}` : '';   // like the cell of an Excel sheet
+  formulaRef.textContent = `${cashCell || `${column.label} · ${info.row + 1}`}${many > 1 ? ` (+${many - 1})` : ''}`;
   formulaRef.title = `${column.label}, row ${info.row + 1}${many > 1 ? ` · ${many} cells selected` : ''}`;
   formulaInput.value = value;
   formulaInput.readOnly = !editable;

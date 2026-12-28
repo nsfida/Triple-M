@@ -6,12 +6,14 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Collection Center · PRS</title>
   <meta name="description" content="Cash Vault, Expenses, Received, daily collections reconciliation and reports">
-  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=128">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=129">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=128">
-  <link rel="stylesheet" href="css/cc.css?v=128">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/core.css?v=129">
+  <link rel="preload" href="fonts/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/cc.css?v=129">
+  <link rel="stylesheet" href="css/vault.css?v=129">
   <script>
     try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
@@ -19,7 +21,7 @@
 <body class="cc-page">
 
   <div id="boot" class="boot">
-    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=128" alt="PRS"></div>
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=129" alt="PRS"></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -40,7 +42,7 @@
       </div>
       <nav class="nav" id="nav">
         <div class="nav-group">Workspace</div>
-        <a href="#cash-vault" class="tab-button active" data-tab="cash-vault"><svg viewBox="0 0 24 24"><use href="#i-coins"/></svg><span>Cash Vault</span></a>
+        <a href="#cash-vault" class="tab-button active" data-tab="cash-vault"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="cv-nav-ico"><rect x="3.5" y="3.5" width="17" height="17" rx="2.6"/><circle cx="12" cy="12" r="3.4"/><path d="M12 6.9v1.7M12 15.4v1.7M6.9 12h1.7M15.4 12h1.7M6.6 6.6h.01M17.4 6.6h.01M6.6 17.4h.01M17.4 17.4h.01"/></svg><span>Cash Vault</span></a>
         <a href="#expenses" class="tab-button" data-tab="expenses"><svg viewBox="0 0 24 24"><use href="#i-out"/></svg><span>Expenses</span></a>
         <a href="#received" class="tab-button" data-tab="received"><svg viewBox="0 0 24 24"><use href="#i-in"/></svg><span>Received</span></a>
         <a href="#reports" class="tab-button" data-tab="reports"><svg viewBox="0 0 24 24"><use href="#i-pie"/></svg><span>Reports</span></a>
@@ -72,6 +74,7 @@
             <a href="#reports" data-rp-mode="reports" class="on"><svg viewBox="0 0 24 24"><use href="#i-pie"/></svg>Reports</a>
             <a href="#summary" data-rp-mode="summary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M3.5 14h17M9 4v16M15 4v16"/></svg>Summary</a>
           </nav>
+          <nav class="cv-crumbs" aria-label="You are here"><a href="../">PRS</a><i>/</i><span>Finance</span><i>/</i></nav>
           <h1 id="pageTitle">Cash Vault</h1>
           <p id="pageSub" class="muted">Cash position and daily denomination count</p>
         </div>
@@ -122,7 +125,7 @@
       <div class="cc-root cc-workspace">
         <div id="appScreen" class="app-screen">
           <div class="workspace">
-            <div class="workspace-bar">
+            <div class="workspace-bar" id="workspaceBar">
               <div id="formulaBar" class="formula-bar is-empty" data-keeps-selection>
           <span id="formulaRef" class="formula-ref" title="Selected cell">—</span>
           <span class="formula-fx" aria-hidden="true">fx</span>
@@ -130,89 +133,81 @@
         </div>
             </div>
 
-      <section id="cashVaultPane" class="pane cash-vault-pane">
-        <div class="pane-heading">
-          <div>
-            <p class="eyebrow">CASH POSITION</p>
-            <h2>Cash Vault</h2>
-            <p class="muted heading-description">Track your ledger cash balance and count the notes and coins held each day.</p>
-          </div>
-          <div class="summary-chip"><span class="summary-dot"></span><span id="cashVaultDateCount">0 daily counts</span></div>
-        </div>
-
-        <div class="cash-overview">
-          <article class="cash-balance-card">
-            <div class="cash-balance-top">
-              <div class="cash-balance-main">
-                <p class="cash-balance-kicker">AVAILABLE CASH</p>
-                <div id="cashBalanceValue" class="cash-balance-value">—</div>
-                <p id="cashBalanceCaption" class="cash-balance-caption">Calculating your cash position…</p>
+      <!-- v129: Cash Vault (css/vault.css, js/vault-card.js) -->
+      <section id="cashVaultPane" class="pane cash-vault-pane cv">
+        <div class="cv-top">
+          <article id="vaultCard" class="cv-card" aria-label="Vault position">
+            <div class="cv-back" aria-hidden="true"></div>
+            <div class="cv-front" aria-hidden="true"><canvas id="vaultArt"></canvas></div>
+            <svg class="cv-edge" aria-hidden="true"><path></path></svg>
+            <div class="cv-body">
+              <div class="cv-avail" id="cashAvailableBox">
+                <p class="cv-kicker">Vault position <i aria-hidden="true"></i></p>
+                <span class="cv-l">Available</span>
+                <div id="cashBalanceValue" class="cv-big">—</div>
+                <p id="cashBalanceCaption" class="cv-sr">Calculating your cash position…</p>
               </div>
-              <div class="cash-counted-card cash-counted-inline">
-                <span class="cash-stat-label">CASH COUNTED</span>
+              <div class="cv-counted" id="cashCountedBox">
+                <span class="cv-l">Counted</span>
                 <strong id="cashCountedValue">—</strong>
-                <span id="cashCountedNote" class="cash-stat-note">Physical notes and coins for selected date</span>
+                <span id="cashDiffChip" class="cv-chip"></span>
+                <span id="cashCountedNote" class="cv-sr">Physical notes and coins for selected date</span>
+              </div>
+              <div class="cv-ring" id="cashRing" role="img" aria-label="Not counted yet">
+                <svg viewBox="0 0 148 148" aria-hidden="true"><defs><linearGradient id="cvRingG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9a6ff"/><stop offset=".55" stop-color="#a983f6"/><stop offset="1" stop-color="#8f7bf5"/></linearGradient></defs><circle class="cv-ring-t" cx="74" cy="74" r="66"/><circle class="cv-ring-v" cx="74" cy="74" r="66" pathLength="100" stroke-dasharray="0 100"/></svg>
+                <span><b id="cashRingValue">—</b><small id="cashRingLabel">Not counted</small></span>
               </div>
             </div>
-            <div class="cash-balance-foot">Cash received − cash expenses − current staff balances. Positive amounts reduce Available Cash; negative amounts increase it.</div>
           </article>
 
-          <div class="cash-stat-grid">
-            <article class="cash-stat-card">
-              <span class="cash-stat-label">CASH RECEIVED</span>
-              <strong id="cashReceivedValue">—</strong>
-              <span class="cash-stat-note">Cash-type entries to date</span>
-            </article>
-            <article class="cash-stat-card">
-              <span class="cash-stat-label">CASH EXPENSES</span>
-              <strong id="cashExpensesValue">—</strong>
-              <span class="cash-stat-note">Cash-type entries to date</span>
-            </article>
-            <article id="cashStaffCard" class="cash-stat-card cash-stat-clickable" role="button" tabindex="0" title="Open Staff Balance" aria-label="Staff Balance: open the Staff Balance panel">
-              <span class="cash-stat-label">STAFF BALANCE <span class="cash-stat-open" aria-hidden="true">Open ›</span></span>
-              <strong id="cashPeopleAdjustmentValue">—</strong>
-              <span class="cash-stat-note">Current total · + reduces cash · − increases cash</span>
-            </article>
+          <div class="cv-side">
+            <div class="cv-stats">
+              <article class="cv-stat" title="Cash-type entries in Received, to date">
+                <svg class="cv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 8.5V18H8.5"/></svg><span class="cv-l">Received</span>
+                <strong id="cashReceivedValue">—</strong>
+              </article>
+              <article class="cv-stat" title="Cash-type entries in Expenses, to date">
+                <svg class="cv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 18.5 18.5 5.5M8.5 5.5h10v10"/></svg><span class="cv-l">Expenses</span>
+                <strong id="cashExpensesValue">—</strong>
+              </article>
+              <article id="cashStaffCard" class="cv-stat cash-stat-clickable" role="button" tabindex="0" title="Open Staff Balance · + reduces cash, − increases cash" aria-label="Staff Balance: open the Staff Balance panel">
+                <svg class="cv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.2" r="3"/><path d="M6.8 19.5c0-3 2.3-5 5.2-5s5.2 2 5.2 5z"/><circle cx="5.2" cy="8" r="2"/><circle cx="18.8" cy="8" r="2"/><path d="M5.4 13.2c-2 .1-3.4 1.5-3.4 3.6M18.6 13.2c2 .1 3.4 1.5 3.4 3.6"/></svg><span class="cv-l">Staff balance</span>
+                <strong id="cashPeopleAdjustmentValue">—</strong>
+              </article>
+            </div>
+            <div id="cashReconciliationBanner" class="cv-pill needs-count" role="status" aria-live="polite">
+              <svg class="cv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.2 3.2 19.4h17.6z"/><path d="M12 10v4.2M12 16.9h.01"/></svg><span id="cashReconciliationTitle">Cash reconciliation pending</span>
+              <strong id="cashVarianceValue"></strong>
+              <span id="cashVarianceNote" class="cv-sr">Save a physical count for the selected date to compare it with available cash.</span>
+            </div>
           </div>
         </div>
 
         <div id="cashDatesNote" class="cash-dates-note" role="status" hidden></div>
-        <div id="cashReconciliationBanner" class="cash-reconciliation needs-count" role="status" aria-live="polite">
-          <span id="cashReconciliationTitle" class="cash-reconciliation-title">Cash reconciliation pending</span>
-          <strong id="cashVarianceValue">—</strong>
-          <span id="cashVarianceNote" class="cash-reconciliation-note">Save a physical count for the selected date to compare it with available cash.</span>
-        </div>
 
-        <div class="cash-count-heading">
-          <div>
-            <h3>Daily denomination count</h3>
-            <p class="muted">Enter the number of notes or coins in each column. Each row total is calculated automatically.</p>
+        <div class="cv-ledger">
+          <header class="cv-head">
+            <h2><svg class="cv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 8.5 4.3L12 12 3.5 7.8z"/><path d="m3.5 12 8.5 4.3 8.5-4.3M3.5 16.2l8.5 4.3 8.5-4.3"/></svg>Daily cash ledger</h2>
+            <span id="cashVaultDateCount" class="cv-count">0 records</span>
+            <details class="cv-help" data-keeps-selection><summary aria-label="How it works" title="How it works">?</summary><div><b>How it works</b><p>Type the number of notes or coins: 1 under 1000 is one 1,000 note. Every date has one count; the total is calculated and saved automatically.</p><p>Click a cell to select it, drag to select several. Ctrl+C copies for Excel, Ctrl+V pastes. Double-click, Enter or typing edits the cell, Esc clears the selection.</p><p>Available = cash received − cash expenses − staff balance. Counted comes only from this list.</p></div></details>
+            <div class="cv-tools">
+              <button id="addCashCountButton" class="cv-btn cv-add" type="button" title="Add a day" aria-label="Add a day"><svg class="cv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button id="deleteCashCountButton" class="cv-btn cv-del" data-keeps-selection type="button" disabled title="Delete the selected row" aria-label="Delete the selected row"><svg class="cv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 10.5v5.5M14 10.5v5.5"/></svg><em id="cashDeleteCount" hidden></em></button>
+              <button id="checkCashDatesButton" class="cv-btn" type="button" aria-label="Check dates" title="Compare every count with the books and correct mixed-up dates"><svg class="cv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg><span>Check dates</span></button>
+              <i class="cv-sep" aria-hidden="true"></i>
+              <label class="cv-btn cv-sort" title="Order of the days"><svg class="cv-i cv-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6.5 13.5 12 19l5.5-5.5"/></svg><select id="cashSort" aria-label="Order of the days"><option value="desc">Latest first</option><option value="asc">Oldest first</option></select><svg class="cv-i cv-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></label>
+            </div>
+          </header>
+          <div class="cv-bar" id="cashFormulaSlot"><label class="cv-go" data-keeps-selection title="Go to a day"><svg class="cv-i cv-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg><select id="cashGoTo" aria-label="Go to a day"></select></label><span id="cashCountDateLabel" class="cv-selected"></span></div>
+          <div class="table-frame" aria-label="Daily cash denomination counts">
+            <table id="cashCountTable" class="expense-table cash-count-table">
+              <colgroup><col class="cv-cd"><col span="11"><col class="cv-ct"></colgroup>
+              <thead><tr class="cv-groups" aria-hidden="true"><th></th><th colspan="7"><span>Notes</span></th><th colspan="4"><span>Coins</span></th><th></th></tr><tr id="cashCountHeaderRow" data-columns></tr></thead>
+              <tbody id="cashCountTableBody"></tbody>
+            </table>
           </div>
-          <span id="cashCountDateLabel" class="cash-selected-date"></span>
-        </div>
-
-        <div class="sheet-toolbar">
-          <div class="toolbar-left">
-            <button id="addCashCountButton" class="button button-primary" type="button">＋ Add day</button>
-            <button id="deleteCashCountButton" class="button button-danger-quiet" data-keeps-selection type="button" disabled>Delete Selected Row</button>
-            <button id="checkCashDatesButton" class="button" type="button" title="Compare every count with the books and correct mixed-up dates">Check dates</button>
-          </div>
-          <div class="toolbar-right">
-            <span id="cashVaultStatus" class="sheet-status" role="status" aria-live="polite">Loading cash counts…</span>
-          </div>
-        </div>
-
-        <div class="sheet-help"><span class="help-key">HOW IT WORKS</span> For example, enter 1 under 1000 for one 1,000 note, or 2 under 500 for two 500 notes. One count record is allowed per date. Click a cell to select it, or drag to select several; Ctrl+C copies them for Excel and Ctrl+V pastes. Double-click, press Enter, or just start typing to edit. Click elsewhere (or press Esc) to clear the selection.</div>
-        <div class="table-frame" aria-label="Daily cash denomination counts">
-          <table id="cashCountTable" class="expense-table cash-count-table">
-            <thead><tr id="cashCountHeaderRow"></tr></thead>
-            <tbody id="cashCountTableBody"></tbody>
-          </table>
-        </div>
-        <datalist id="cashRecentDates"></datalist>
-        <div class="sheet-footer">
-          <span>11 denominations · Cash Count is calculated only from the quantities entered here; Staff Balance movements never change it</span>
-          <span class="sheet-footer-right"><span id="cashSelectionSum" class="selection-sum hidden" aria-live="polite"></span><span id="cashVaultPermissionNote">Write access enabled</span></span>
+          <datalist id="cashRecentDates"></datalist>
+          <footer class="cv-foot"><span id="cashVaultStatus" role="status" aria-live="polite">Loading cash counts…</span><span id="cashSelectionSum" class="selection-sum hidden" aria-live="polite"></span><span id="cashVaultPermissionNote">Write access enabled</span></footer>
         </div>
       </section>
 
@@ -582,9 +577,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../assets/js/core.js?v=128"></script>
-  <script src="js/shell.js?v=128"></script>
-  <script src="../rentals/docs.js?v=128" defer></script>
-  <script type="module" src="js/app.js?v=128"></script>
+  <script src="../assets/js/core.js?v=129"></script>
+  <script src="js/shell.js?v=129"></script>
+  <script src="../rentals/docs.js?v=129" defer></script>
+  <script type="module" src="js/app.js?v=129"></script>
 </body>
 </html>

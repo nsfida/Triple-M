@@ -30,7 +30,7 @@ async function pdfLib() {
 const num = v => { const n = Number(String(v ?? '').replace(/[,\s]/g, '')); return Number.isFinite(n) ? n : 0; };
 
 const S = { me: null, view: 'fines', kind: 'fines', data: { fines: null, salik: null }, scope: { fines: 'open', salik: 'open' }, stage: { fines: 'review', salik: 'review' },
-  range: { fines: { from: '', to: '' }, salik: { from: '', to: '' } }, invoices: { fines: null, salik: null }, settings: {}, can: {}, imports: [], helper: null };
+  range: { fines: { from: '', to: '' }, salik: { from: '', to: '' } }, settings: {}, can: {}, importsOf: {}, helper: null };
 const can = (area, action = 'view') => Perms.can(S.me, area, action);
 const AREA = { fines: 'tr.fines', salik: 'tr.salik' };
 const KIND_WORD = { fines: ['fine', 'fines'], salik: ['trip', 'trips'] };
@@ -193,12 +193,13 @@ const isDpReport = wb => wb.SheetNames.some(n => XL.utils.sheet_to_json(wb.Sheet
 async function load(kind, force) {
   if (!can(AREA[kind])) return null;
   if (S.data[kind] && !force) return S.data[kind];
+  if (kind === 'salik') return loadSalik();
   const r = S.range[kind];
   const res = await API.call('tr_list', { p_kind: kind, p_scope: S.scope[kind], p_from: S.scope[kind] === 'all' && r.from ? r.from : null, p_to: S.scope[kind] === 'all' && r.to ? r.to : null });
   S.data[kind] = res.rows || [];
   S.can[kind] = res.can || {};
   S.settings = res.settings || S.settings || {};
-  S.imports = res.imports || [];
+  S.importsOf[kind] = res.imports || [];
   S.contractsSynced = res.contracts_synced;
   if (kind === 'fines') {
     S.npCount = res.nonpayable;
@@ -209,16 +210,30 @@ async function load(kind, force) {
   badges();
   return S.data[kind];
 }
-async function loadInvoices(kind, force) {
-  if (S.invoices[kind] && !force) return S.invoices[kind];
-  S.invoices[kind] = await API.call('tr_invoices', { p_kind: kind, p_ids: null }) || [];
-  return S.invoices[kind];
+/* v129: Salik trips stay in the database, the page has only the trips on the screen (SQL_093). S.sf = the figures of ALL
+   trips of the period (counted by the database); S.data.salik = the trips of the page that is shown. */
+function salikArgs(o) {
+  const all = S.scope.salik === 'all', r = S.range.salik;
+  return Object.assign({ p_scope: S.scope.salik, p_from: all && r.from ? r.from : null, p_to: all && r.to ? r.to : null }, o);
+}
+function takeFigures(res) {
+  S.sf = { list: res.figures || [] };
+  S.can.salik = res.can || {}; S.settings = res.settings || S.settings || {}; S.importsOf.salik = res.imports || []; S.contractsSynced = res.contracts_synced;
+  badges();
+}
+// only the figures and settings (no trips)
+async function loadSalik() { takeFigures(await API.call('tr_salik_page', salikArgs({ p_limit: 0 }))); S.data.salik = []; return S.data.salik; }
+const svcOf = r => (r.service === 'parking' || r.service === 'darb' ? r.service : 'toll');
+// number and AED of a stage / service, from the figures
+function salikSum(stage, svc) {
+  return ((S.sf && S.sf.list) || []).filter(x => (!stage || stage === 'all' || x.status === stage) && (!svc || svc === 'all' || svcOf(x) === svc)).reduce((t, x) => ({ n: t.n + Number(x.n), sum: t.sum + Number(x.total) }), { n: 0, sum: 0 });
 }
 function badges() {
-  ['fines', 'salik'].forEach(k => { const b = $(`[data-badge="${k}"]`); if (b) b.textContent = S.data[k] ? (S.data[k].filter(r => r.status === 'review').length || '') : ''; });
+  ['fines', 'salik'].forEach(k => { const b = $(`[data-badge="${k}"]`); if (b) b.textContent = k === 'salik' ? (S.sf ? salikSum('review').n.toLocaleString('en-US').replace(/^0$/, '') : '') : S.data[k] ? (S.data[k].filter(r => r.status === 'review').length || '') : ''; });
   const nb = $('[data-badge="np"]'); if (nb && S.npCount != null) nb.textContent = S.npCount || '';
 }
 function replaceRows(kind, list) {
+  if (kind === 'salik') { S.sf = null; return; }     // the page and the figures are read again
   const rows = S.data[kind] || [];
   (list || []).forEach(n => { const i = rows.findIndex(r => r.id === n.id); if (i >= 0) rows[i] = n; else rows.push(n); });
   if (S.scope[kind] === 'open') S.data[kind] = rows.filter(r => !['paid', 'waived', 'cancelled'].includes(r.status) || (list || []).some(n => n.id === r.id));
@@ -262,11 +277,11 @@ async function inParts(list, size, call, onDone) {
 // billing in steps (the database bills at most 25 rentals per call)
 async function processAll(kind, imp) {
   let pr = null; const billed = [];
-  for (let k = 0; k < 60; k++) {
-    pr = await API.call('tr_process', { p_kind: kind, p_import: imp });
+  for (let k = 0; k < 400; k++) {
+    pr = await API.call('tr_process', { p_kind: kind, p_import: imp, p_limit: 25 });
     billed.push(...(pr.billed || []));
     Prog.step('bill', billed.length ? `Billing to rental accounts… ${billed.length} done` : 'Billing to rental accounts');
-    if (kind !== 'fines' || (pr.billed || []).length < 25) break;
+    if ((pr.billed || []).length < 25) break;
   }
   return Object.assign({}, pr, { billed });
 }
@@ -561,15 +576,17 @@ async function route(force) {
   const rb = $('#robotBtn'); if (rb) { const was = rb.hidden; rb.hidden = !(v === 'salik' && can('tr.salik', 'import')); if (!rb.hidden && was) robotBadge(); }
   const el = $('#view-' + sec);
   try {
-    if (v === 'fines' || v === 'salik') { if (!S.data[S.kind] || force) el.innerHTML = skeleton(); await load(S.kind, force); renderList(el, S.kind);
+    if (v === 'fines' || v === 'salik') {
+      if (v === 'salik') { if (force) S.sf = null; await renderList(el, 'salik'); }
+      else { if (!S.data[S.kind] || force) el.innerHTML = skeleton(); await load(S.kind, force); renderList(el, S.kind); }
       if (S.deepRec && S.deepRec.kind === S.kind) { const d = S.deepRec; S.deepRec = null; openRecord(d.kind, d.id); } }
-    else if (sec === 'invoices') { el.innerHTML = skeleton(); await loadInvoices(S.kind, force); renderInvoices(el, S.kind); }
+    else if (sec === 'invoices') { if (!S.can[S.kind]) { el.innerHTML = skeleton(); await load(S.kind); } renderInvoices(el, S.kind); }
     else if (v === 'fines-np') { await global.TrNP.route(el, force); }
     else if (v === 'fines-fu') { await global.TrFU.route(el, force); }
     else if (v === 'imports') { await Promise.all(['fines', 'salik'].filter(k => can(AREA[k])).map(k => load(k, force))); renderImports(el); }
     else if (v === 'settings') { if (!S.data.fines && !S.data.salik) await load(can('tr.fines') ? 'fines' : 'salik'); renderSettings(el); }
   } catch (e) {
-    el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(/not set up|Could not find/i.test(e.message) ? 'Run migrations/SQL_016.sql in Supabase (SQL Editor → paste → Run), then reload.' : e.message)}</p></div>`;
+    el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(/not set up|Could not find/i.test(e.message) ? 'Run the newest file of migrations/ in Supabase (SQL Editor → paste → Run), then reload.' : e.message)}</p></div>`;
   }
 }
 const skeleton = () => '<div class="skeleton" style="height:96px"></div><div class="skeleton" style="height:420px;margin-top:12px"></div>';
@@ -579,12 +596,16 @@ function kpi(tone, ico, label, value, sub, stage) {
     <div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div>`;
 }
 function renderList(el, kind) {
-  const rows = S.data[kind] || [];
+  const salik = kind === 'salik';
+  const rows = salik ? [] : S.data[kind] || [];
   const w = KIND_WORD[kind];
   // (v75) payment reminders due (invoiced / e-mailed fines, Settings → Follow-ups)
   const isDue = r => kind === 'fines' && global.TrNP && !!global.TrNP.payDue(r, S.fu && S.fu.get(r.id));
   const of = st => st === 'due' ? rows.filter(isDue) : rows.filter(r => r.status === st);
   const sum = list => list.reduce((s, r) => s + Number(r.total || 0), 0);
+  // figures: fines from the list, Salik from the database (every trip of the period, not only this page)
+  const nOf = st => salik ? (S.sf ? salikSum(st).n.toLocaleString('en-US') : '…') : st === 'all' ? rows.length : of(st).length;
+  const aed = st => salik ? (S.sf ? money(salikSum(st).sum) : '…') : money(sum(of(st)));
   let st = S.stage[kind];
   const nDue = kind === 'fines' ? of('due').length : 0;
   if (st === 'due' && !nDue) st = S.stage[kind] = 'emailed';
@@ -592,17 +613,17 @@ function renderList(el, kind) {
   const svc = kind === 'salik' ? (S.svc || 'all') : 'all';
   const inSvc = r => svc === 'all' || (svc === 'parking' ? r.service === 'parking' : svc === 'darb' ? r.service === 'darb' : r.service !== 'parking' && r.service !== 'darb');
   const list = (st === 'all' ? rows : of(st)).filter(inSvc);
-  const nPark = kind === 'salik' ? rows.filter(r => r.service === 'parking').length : 0, nDarb = kind === 'salik' ? rows.filter(r => r.service === 'darb').length : 0;
+  const nPark = S.sf ? salikSum('all', 'parking').n.toLocaleString('en-US') : '…', nDarb = S.sf ? salikSum('all', 'darb').n.toLocaleString('en-US') : '…';
   const synced = S.contractsSynced ? new Date(S.contractsSynced) : null;
   el.innerHTML = `
     <div class="kpis tr-kpis">
-      ${kpi('t-amber', 'alert', 'Review', of('review').length, `AED ${money(sum(of('review')))} · choose the rental`, 'review')}
-      ${kpi('t-blue', 'receipt', 'To invoice', of('assigned').length, `AED ${money(sum(of('assigned')))} · matched to a rental`, 'assigned')}
-      ${kpi('t-violet', 'mail', 'To e-mail', of('invoiced').length, `AED ${money(sum(of('invoiced')))} · invoiced, customer not told`, 'invoiced')}
-      ${kpi('t-indigo', 'clock', 'Waiting for payment', of('emailed').length, `AED ${money(sum(of('emailed')))} · customer told`, 'emailed')}
+      ${kpi('t-amber', 'alert', 'Review', nOf('review'), `AED ${aed('review')} · choose the rental`, 'review')}
+      ${kpi('t-blue', 'receipt', 'To invoice', nOf('assigned'), `AED ${aed('assigned')} · matched to a rental`, 'assigned')}
+      ${kpi('t-violet', 'mail', 'To e-mail', nOf('invoiced'), `AED ${aed('invoiced')} · invoiced, customer not told`, 'invoiced')}
+      ${kpi('t-indigo', 'clock', 'Waiting for payment', nOf('emailed'), `AED ${aed('emailed')} · customer told`, 'emailed')}
     </div>
     <div class="tr-bar">
-      <div class="filter-chips" style="margin:0">${stages.map(([k, l]) => `<button class="fchip ${st === k ? 'active' : ''}" data-stage="${k}">${l}<i>${k === 'all' ? rows.length : of(k).length}</i></button>`).join('')}${kind === 'fines' ? `<a class="fchip tr-fu-chip" href="#/fines/followups">${icon('clock')}Follow-ups<i>${S.fuCount != null ? S.fuCount : '…'}</i></a>` : ''}</div>
+      <div class="filter-chips" style="margin:0">${stages.map(([k, l]) => `<button class="fchip ${st === k ? 'active' : ''}" data-stage="${k}">${l}<i>${nOf(k)}</i></button>`).join('')}${kind === 'fines' ? `<a class="fchip tr-fu-chip" href="#/fines/followups">${icon('clock')}Follow-ups<i>${S.fuCount != null ? S.fuCount : '…'}</i></a>` : ''}</div>
       ${kind === 'salik' ? `<div class="filter-chips" style="margin:0">${[['all', 'Tolls + parking'], ['toll', 'Toll trips'], ['parking', 'Parking'], ['darb', 'DARB']].map(([k, l]) => `<button class="fchip ${svc === k ? 'active' : ''}" data-svc="${k}">${l}${k === 'parking' ? `<i>${nPark}</i>` : k === 'darb' ? `<i>${nDarb}</i>` : ''}</button>`).join('')}</div>` : ''}
       <span class="spacer"></span>
       <label class="tr-scope">${S.scope[kind] === 'all' ? `<input type="date" class="input input-sm" data-range="from" value="${esc(S.range[kind].from)}" title="From"><input type="date" class="input input-sm" data-range="to" value="${esc(S.range[kind].to)}" title="To">` : ''}
@@ -635,11 +656,23 @@ function renderList(el, kind) {
   const edit = S.can[kind] && S.can[kind].edit;
   const bulk = edit ? `<button class="btn btn-xs btn-primary" data-bulk="invoice">Make invoices</button><button class="btn btn-xs" data-bulk="email">E-mail</button>${kind === 'fines' ? '<button class="btn btn-xs" data-bulk="send">Send to customer</button><button class="btn btn-xs" data-bulk="remind">Payment reminder</button>' : ''}
     <button class="btn btn-xs" data-bulk="paid">Mark paid</button><button class="btn btn-xs" data-bulk="assign">Assign to rental</button><button class="btn btn-xs" data-bulk="unassign">Take off customer</button><button class="btn btn-xs" data-bulk="waive">Waive</button>` : '';
-  const t = new DataTable($('#trTable', el), { title: VIEWS[kind][0], exportName: `${kind}_${st}`, rowKey: r => r.id, selectable: edit, bulk, pageSize: 50, psKey: 'tr_ps',
+  // Salik: one page at a time; the same page, search and order after an action
+  const at = `${st}|${svc}|${S.scope.salik}|${S.range.salik.from}|${S.range.salik.to}`, was = salik && S.sat && S.sat.at === at ? S.sat : null;
+  const remote = async ({ limit, offset, q, sort, part }) => {
+    const figures = !part && (!S.sf || !!q), ask = [at, q, limit, offset, sort && sort.key, sort && sort.dir].join('|');
+    if (S.pre && S.pre.ask === ask && S.sf) { const x = S.pre; S.pre = null; return x.page; }     // came together with the figures
+    const res = await API.call('tr_salik_page', salikArgs({ p_stage: st, p_service: svc, p_q: q || '', p_sort: sort ? sort.key : 'trip_at', p_dir: sort ? sort.dir : 'desc', p_limit: limit, p_offset: offset, p_figures: figures }));
+    if (part) return { rows: res.rows };
+    S.data.salik = res.rows; S.sat = { at, q, page: Math.floor(offset / limit) + 1 };
+    const page = () => ({ rows: res.rows, total: q ? res.count : S.sf ? salikSum(st, svc).n : offset + res.rows.length });
+    if (figures) { const fresh = !S.sf, had = S.can.salik; takeFigures(res); if (fresh) { if (!had) S.pre = { ask, page: page() }; paintSalik(el, had); } }
+    return page();
+  };
+  const t = new DataTable($('#trTable', el), { title: VIEWS[kind][0], exportName: `${kind}_${st}`, rowKey: r => r.id, selectable: edit, bulk, pageSize: 50, psKey: 'tr_ps', ...(salik ? { remote, sizes: [25, 50, 100, 250], q: was ? was.q : '', page: was ? was.page : 1, errorText: e => (/Could not find|does not exist/i.test(e.message) ? 'Run migrations/SQL_093.sql in Supabase (SQL Editor → paste → Run), then reload.' : isTimeout(e) ? 'The database took too long. Try again.' : e.message) } : {}),
     sort: { key: kind === 'fines' ? 'fine_at' : 'trip_at', dir: 'desc' }, columns: cols, onRowClick: r => openRecord(kind, r.id),
     emptyText: st === 'review' ? 'Nothing waiting for review.' : 'Nothing here.', canExport: !!(S.can[kind] && S.can[kind].export) });
-  t.setRows(list);
   S.table = t;
+  const ready = salik ? t.fetch() : t.setRows(list);
   $('#trTable', el).addEventListener('click', e => {
     const b = e.target.closest('[data-bulk]'); if (!b) return;
     e.stopPropagation();
@@ -656,18 +689,28 @@ function renderList(el, kind) {
       if (Prog.on) return;
       try {
         Prog.show('Matching again'); const r = { checked: 0 }; let after = 0;
-        for (let k = 0; k < 200; k++) { const x = await API.call('tr_rematch_step', { p_kind: kind, p_after: after, p_limit: 300 }); r.checked += x.checked; Prog.step('m', 'Matching to the rentals… ' + r.checked + ' checked'); if (x.done || !x.last_id) break; after = x.last_id; }
+        for (let k = 0; k < 3000; k++) { const x = await API.call('tr_rematch_step', { p_kind: kind, p_after: after, p_limit: 300 }); r.checked += x.checked; Prog.step('m', 'Matching to the rentals… ' + r.checked + ' checked'); if (x.done || !x.last_id) break; after = x.last_id; }
         Prog.done('m'); Prog.step('bill', 'Billing to rental accounts');
         let pr = null; try { pr = await processAll(kind, null); } catch (e2) { /* billing needs the permission */ }
         Prog.step('load', 'Loading the list'); el.innerHTML = skeleton(); await load(kind, true); Prog.hide(); renderList(el, kind);
-        const b = pr ? pr.billed.reduce((t, x) => t + Number(x.count), 0) : 0; Toast.ok(`${r.checked} record(s) checked again.`, `${b ? `${b} billed to ${pr.billed.length} rental account(s). ` : ''}${(S.data[kind] || []).filter(x => x.status === 'review').length} still in Review.`); }
+        const b = pr ? pr.billed.reduce((t, x) => t + Number(x.count), 0) : 0; Toast.ok(`${r.checked} record(s) checked again.`, `${b ? `${b} billed to ${pr.billed.length} rental account(s). ` : ''}${salik ? salikSum('review').n.toLocaleString('en-US') : (S.data[kind] || []).filter(x => x.status === 'review').length} still in Review.`); }
       catch (err) { Prog.hide(); Toast.err(isTimeout(err) ? 'The server took too long — press Match again once more (it continues).' : err.message); }
     }
   };
   el.onchange = async e => {
-    if (e.target.matches('[data-scope]')) { S.scope[kind] = e.target.value; if (S.scope[kind] === 'all' && !S.range[kind].from) { const d = new Date(); d.setMonth(d.getMonth() - 3); S.range[kind].from = d.toISOString().slice(0, 10); } el.innerHTML = skeleton(); await load(kind, true); renderList(el, kind); }
-    if (e.target.matches('[data-range]')) { S.range[kind][e.target.dataset.range] = e.target.value; await load(kind, true); renderList(el, kind); }
+    if (e.target.matches('[data-scope]')) { S.scope[kind] = e.target.value; if (S.scope[kind] === 'all' && !S.range[kind].from) { const d = new Date(); d.setMonth(d.getMonth() - 3); S.range[kind].from = d.toISOString().slice(0, 10); } if (salik) { S.sf = null; return renderList(el, kind); } el.innerHTML = skeleton(); await load(kind, true); renderList(el, kind); }
+    if (e.target.matches('[data-range]')) { S.range[kind][e.target.dataset.range] = e.target.value; if (salik) { S.sf = null; return renderList(el, kind); } await load(kind, true); renderList(el, kind); }
   };
+  return ready;
+}
+// the figures have arrived: the cards and the numbers on the buttons (the list itself stays)
+function paintSalik(el, had) {
+  if (S.view !== 'salik') return;
+  if (!had) { renderList(el, 'salik'); return; }     // first time: also the buttons the user may use
+  const n = (sel, v) => { const i = $(sel, el); if (i) i.textContent = v; };
+  ['review', 'assigned', 'invoiced', 'emailed'].forEach(k => { const c = $(`.tr-kpis [data-stage="${k}"]`, el), x = salikSum(k); if (!c) return; $('.kpi-value', c).textContent = x.n.toLocaleString('en-US'); const s = $('.kpi-sub', c); s.textContent = s.textContent.replace(/^AED \S+/, `AED ${money(x.sum)}`); });
+  $$('.tr-bar [data-stage]', el).forEach(b => { $('i', b).textContent = salikSum(b.dataset.stage).n.toLocaleString('en-US'); });
+  n('[data-svc="parking"] i', salikSum('all', 'parking').n.toLocaleString('en-US')); n('[data-svc="darb"] i', salikSum('all', 'darb').n.toLocaleString('en-US'));
 }
 function custCell(r) {
   if (!r.customer_name && !r.contract_no && !r.agreement_id && r.cy && r.cy.customer) return `<span class="tr-name">${esc(r.cy.customer)}</span><span class="tr-sub">Caryaati report · CN ${esc(r.cy.contract_no || '—')}${r.cy.inv_no ? ' · ' + esc(r.cy.inv_no) : ''} · ${esc(r.cy.status || '')}</span><span class="tr-sub"><span class="chip sm ${MATCH[r.match_kind] ? MATCH[r.match_kind][1] : 't-slate'}">${MATCH[r.match_kind] ? MATCH[r.match_kind][0] : '—'}</span> by plate &amp; time</span>`;
@@ -825,7 +868,9 @@ function cyPanel(r, canAssign) {
 const ticketOf = r => ({ no: r.ticket_no, plate: r.plate_no, cat: r.plate_category, code: r.plate_code, when: r.fine_when || whenText(r.fine_at), src: r.source, fee: String(Number(r.report_fee)), off: r.offense, days: r.booking_days, status: r.ticket_status });
 
 async function update(kind, ids, action, data, reopen) {
-  const res = await API.call('tr_update', { p_kind: kind, p_ids: ids, p_action: action, p_data: data || {} });
+  // many records: in parts, so no step takes too long
+  const res = { rows: [] };
+  await inParts(ids, 200, async part => { const x = await API.call('tr_update', { p_kind: kind, p_ids: part, p_action: action, p_data: data || {} }); Object.assign(res, x, { rows: res.rows.concat(x.rows || []) }); });
   replaceRows(kind, res.rows);
   if (S.view === kind) renderList($('#view-' + kind), kind);
   if (reopen && ids.length === 1 && S.openId === ids[0]) openRecord(kind, ids[0]);
@@ -890,7 +935,7 @@ async function makeInvoices(kind, sel) {
     try { made.push(await API.call('tr_invoice_create', { p_kind: kind, p_ids: g.map(r => r.id), p_date: today() })); }
     catch (e) { Toast.err(`CN ${g[0].contract_no || g[0].customer_name}: ${e.message}`); }
   }
-  await load(kind, true); S.invoices[kind] = null;
+  if (kind === 'salik') S.sf = null; else await load(kind, true);
   if (S.view === kind) renderList($('#view-' + kind), kind);
   if (made.length === 1 && S.openId) openRecord(kind, S.openId);
   if (made.length) Toast.ok(`${made.length} invoice${made.length === 1 ? '' : 's'} made`, 'Now e-mail them to the customers (stage “To e-mail”).');
@@ -950,7 +995,7 @@ async function emailInvoices(kind, invs) {
       if (invs.length > 1) await new Promise(r => setTimeout(r, 400));
     } catch (e) { Toast.err(`${inv.invoice_no}: ${e.message}`); }
   }
-  await load(kind, true);
+  if (kind === 'salik') S.sf = null; else await load(kind, true);
   if (S.view === kind) renderList($('#view-' + kind), kind);
   if (S.view === kind + '-invoices') renderInvoices($('#view-invoices'), kind);
   Toast.ok(opened ? `${opened} e-mail${opened === 1 ? '' : 's'} opened in Outlook` : `${saved} e-mail draft${saved === 1 ? '' : 's'} downloaded`, opened ? 'Check each one and press Send.' : 'Open the .eml files to send them from Outlook. Install the Outlook helper (Collection Center → Refunds → Email & settings) to open them directly.');
@@ -958,40 +1003,44 @@ async function emailInvoices(kind, invs) {
 
 /* ================================ invoices view ================================ */
 function renderInvoices(el, kind) {
-  const list = S.invoices[kind] || [];
   el.innerHTML = `<div class="tr-bar"><p class="tr-hint" style="margin:0">One invoice per contract. A fine / trip can be on one valid invoice only; voiding an invoice puts its lines back in “To invoice”.</p></div><div id="trInv"></div>`;
   const edit = S.can[kind] && S.can[kind].edit;
-  const t = new DataTable($('#trInv', el), { title: VIEWS[kind + '-invoices'][0], exportName: `${kind}_invoices`, rowKey: r => r.id, selectable: edit, pageSize: 50, psKey: 'tr_ps',
+  const t = new DataTable($('#trInv', el), { title: VIEWS[kind + '-invoices'][0], exportName: `${kind}_invoices`, rowKey: r => r.id, selectable: edit, pageSize: 50, psKey: 'tr_ps', sizes: [25, 50, 100, 250], pickMax: 200,
+    // v129: one page at a time, without the lines (they are read when an invoice is printed or e-mailed)
+    remote: async ({ limit, offset, q, sort }) => { const x = await API.call('tr_invoice_page', { p_kind: kind, p_q: q || '', p_sort: sort ? sort.key : 'created_at', p_dir: sort ? sort.dir : 'desc', p_limit: limit, p_offset: offset }); return { rows: x.rows, total: x.count }; },
+    errorText: e => (/Could not find|does not exist/i.test(e.message) ? 'Run migrations/SQL_093.sql in Supabase (SQL Editor → paste → Run), then reload.' : e.message),
     bulk: edit ? '<button class="btn btn-xs btn-primary" data-ibulk="email">E-mail selected</button><button class="btn btn-xs" data-ibulk="pdf">Download PDFs</button>' : '',
     sort: { key: 'created_at', dir: 'desc' }, columns: [
       { key: 'invoice_no', label: 'Invoice', html: r => `<b class="mono">${esc(r.invoice_no)}</b><span class="tr-sub">${dmy(r.invoice_date)}</span>` },
       { key: 'customer_name', label: 'Customer', html: r => `${esc(r.customer_name)}<span class="tr-sub">${r.contract_no ? 'CN ' + r.contract_no : esc(r.agreement_no || '')}${r.company_name ? ' · ' + esc(r.company_name) : ''}</span>` },
       { key: 'vehicle', label: 'Vehicle', html: r => esc(r.vehicle) },
-      { key: 'lines', label: kind === 'fines' ? 'Fines' : 'Trips', numeric: true, html: r => (r.lines || []).length, get: r => (r.lines || []).length },
+      { key: 'lines', label: kind === 'fines' ? 'Fines' : 'Trips', numeric: true, html: r => r.n_lines, get: r => r.n_lines },
       { key: 'total', label: 'Total', align: 'right', numeric: true, html: r => `<b>${money(r.total)}</b>`, get: r => Number(r.total) },
       { key: 'email', label: 'E-mail', html: r => esc(r.email || '—') },
       { key: 'status', label: 'Status', html: r => r.status === 'void' ? `<span class="chip t-slate">Void</span><span class="tr-sub">${esc(r.void_reason)}</span>` : '<span class="chip t-violet">Issued</span>', get: r => r.status },
       { key: 'actions', label: '', sortable: false, html: r => `<button class="btn btn-xs" data-ipdf="${r.id}">PDF</button>${edit && r.status === 'issued' ? ` <button class="btn btn-xs" data-imail="${r.id}">E-mail</button> <button class="btn btn-xs ghost" data-ivoid="${r.id}">Void</button>` : ''}` }
     ], emptyText: 'No invoices yet.' });
-  t.setRows(list);
+  t.fetch();
+  const full = ids => API.call('tr_invoices', { p_kind: kind, p_ids: ids });
   $('#trInv', el).addEventListener('click', async e => {
-    const by = (attr) => { const b = e.target.closest(`[${attr}]`); return b ? list.find(i => String(i.id) === b.getAttribute(attr)) : null; };
+    const by = (attr) => { const b = e.target.closest(`[${attr}]`); return b ? t.rows.find(i => String(i.id) === b.getAttribute(attr)) : null; };
     try {
       const pdf = by('data-ipdf'), mail = by('data-imail'), vo = by('data-ivoid');
       if (pdf || mail || vo) e.stopPropagation();
-      if (pdf) return downloadInvoice(pdf);
-      if (mail) return emailInvoices(kind, [mail]);
+      if (pdf) return downloadInvoice((await full([pdf.id]))[0]);
+      if (mail) return emailInvoices(kind, await full([mail.id]));
       if (vo) {
         const reason = await prompt(`Void invoice ${vo.invoice_no}`, 'Reason (the lines go back to “To invoice”)'); if (!reason) return;
-        await API.call('tr_invoice_void', { p_id: vo.id, p_reason: reason }); await loadInvoices(kind, true); S.data[kind] = null; renderInvoices(el, kind); return Toast.ok('Invoice void');
+        await API.call('tr_invoice_void', { p_id: vo.id, p_reason: reason }); S.data[kind] = null; if (kind === 'salik') S.sf = null; t.fetch(); return Toast.ok('Invoice void');
       }
       const b = e.target.closest('[data-ibulk]');
       if (b) {
         e.stopPropagation();
         const sel = t.selectedRows().filter(i => i.status === 'issued');
         if (!sel.length) return Toast.warn('Select issued invoices.');
-        if (b.dataset.ibulk === 'email') return emailInvoices(kind, sel);
-        for (const i of sel) { await downloadInvoice(i); await new Promise(r => setTimeout(r, 300)); }
+        const invs = await full(sel.map(i => i.id));
+        if (b.dataset.ibulk === 'email') return emailInvoices(kind, invs);
+        for (const i of invs) { await downloadInvoice(i); await new Promise(r => setTimeout(r, 300)); }
       }
     } catch (err) { Toast.err(err.message); }
   }, true);
@@ -999,7 +1048,7 @@ function renderInvoices(el, kind) {
 
 /* ================================ imports & settings ================================ */
 function renderImports(el) {
-  const list = S.imports || [];
+  const list = [].concat(S.importsOf.fines || [], S.importsOf.salik || []);     // v129: both reports (it showed only one of them)
   el.innerHTML = '<div id="trImp"></div>';
   const t = new DataTable($('#trImp', el), { title: 'Import history', exportName: 'traffic_imports', rowKey: r => r.id, pageSize: 25, sort: { key: 'at', dir: 'desc' }, columns: [
     { key: 'at', label: 'When', html: r => new Date(r.at).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }), get: r => r.at },
@@ -1011,13 +1060,25 @@ function renderImports(el) {
     { key: 'username', label: 'By', html: r => esc(r.username || '') }], emptyText: 'Nothing imported yet.' });
   t.setRows(list);
 }
+// v129: how much room the Salik trips take in the database (500 MB in the Supabase Free plan)
+async function spaceCard(box) {
+  let d; try { d = await API.call('tr_salik_space'); } catch (e) { return; }
+  const MB = n => (n / 1048576).toLocaleString('en-US', { maximumFractionDigits: n < 1e7 ? 1 : 0 }) + ' MB', LIM = 500 * 1048576, free = Math.max(0, LIM - d.db), per = d.trips ? (d.bytes + d.history) / d.trips : 900;
+  const months = d.last_30 > 0 ? free / (per * d.last_30) : null, pct = n => Math.max(.6, Math.min(100, n / LIM * 100)).toFixed(1) + '%';
+  box.innerHTML = `<h3>Space of the Salik trips</h3><p class="muted">The trips are in their own table of the database, next to the rentals, because every trip is matched, billed and searched there. The page loads only the trips you see.</p>
+    <div class="tr-space" role="img" aria-label="${MB(d.db)} of 500 MB used"><i class="a" style="width:${pct(d.bytes)}"></i><i class="b" style="width:${pct(Math.max(0, d.db - d.bytes))}"></i></div>
+    <div class="tr-space-k"><span><i class="a"></i><b>${MB(d.bytes)}</b> ${d.trips.toLocaleString('en-US')} trips</span><span><i class="b"></i><b>${MB(Math.max(0, d.db - d.bytes))}</b> everything else</span><span><i></i><b>${MB(free)}</b> free of 500 MB</span></div>
+    <p class="muted" style="margin-top:8px">${d.trips ? `Room for about ${Math.floor(free / per / 1000).toLocaleString('en-US')},000 more trips with their invoices and history${months && months < 600 ? `, at the present pace ${months >= 24 ? `about ${Math.floor(months / 12)} years` : `about ${Math.floor(months)} months`} if nothing else grows` : ''}. ` : ''}500 MB is the limit of the Supabase Free plan.</p>`;
+  box.hidden = false;
+}
 function renderSettings(el) {
   const s = settings(), editable = can('tr.settings', 'edit');
   const f = (k, label, wide) => `<label class="field ${wide ? 'tr-wide' : ''}"><span>${label}</span><input class="input" data-k="${k}" value="${esc(s[k] || '')}" ${editable ? '' : 'disabled'}></label>`;
   el.innerHTML = `<div class="card tr-settings"><h3>E-mails to customers</h3><p class="muted">Used in the fine and Salik e-mails. The e-mails open in Outlook as drafts (Outlook helper) — nothing is sent by itself.</p>
     <div class="tr-grid">${f('cc', 'Cc (separate with ;)', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('web', 'Website')}${f('phone', 'Phone')}${f('address', 'Address line', true)}${f('emirate', 'Emirate on the ticket plate')}</div>
     <h3 style="margin-top:18px">Charges</h3><p class="muted">Fines: fine + RTA fee AED 20 (only Dubai Police and RTA parking fines, where the report amount already includes it) + admin fee 10% of (fine + RTA fee) + VAT 5% of the admin fee.<br>Salik: trip amount (without the report VAT) + admin fee AED 1.00 per trip + VAT 5% of (trip + admin fee).<br>Parking (Salik website): parking amount + admin fee AED 1.00 per parking + VAT 5% of (parking + admin fee), the same as Salik trips. An amount of AED 0 is not charged.</p>
-    ${editable ? '<div style="margin-top:14px"><button class="btn btn-primary" id="trSaveSettings">Save settings</button></div>' : ''}</div>${can('tr.fines') && global.TrNP ? global.TrNP.settingsCard(editable) : ''}${robotSettings()}`;
+    ${editable ? '<div style="margin-top:14px"><button class="btn btn-primary" id="trSaveSettings">Save settings</button></div>' : ''}</div>${can('tr.fines') && global.TrNP ? global.TrNP.settingsCard(editable) : ''}${can('tr.salik') ? '<div class="card tr-settings" id="trSpace" hidden></div>' : ''}${robotSettings()}`;
+  if (can('tr.salik')) spaceCard($('#trSpace', el));
   robotSettingsBind(el);
   if (can('tr.fines') && global.TrNP) global.TrNP.settingsBind(el, editable);
   const b = $('#trSaveSettings', el);
@@ -1078,8 +1139,8 @@ function robotWatch(id) {
       Robot.timer = null; Robot.watching = null;
       const b = $('#robotBtn'); if (b) { b.classList.remove('is-running'); $('span', b).textContent = 'Run'; }
       if (r.status === 'done') {
-        S.data.salik = null; S.invoices.salik = null;
-        if (S.view === 'salik') { await load('salik', true); renderList($('#view-salik'), 'salik'); }
+        S.data.salik = null; S.sf = null;
+        if (S.view === 'salik') await renderList($('#view-salik'), 'salik');
         if (!Robot.modalOpen) Toast.ok('Salik website: finished', runSummary(r).replace(/<[^>]+>/g, ''));
       } else if (!Robot.modalOpen) Toast.err('Salik website: the run stopped', r.error || '');
       return;
@@ -1216,7 +1277,7 @@ async function robotSettingsBind(el) {
 }
 
 /* ================================ boot ================================ */
-async function refresh() { S.invoices = { fines: null, salik: null }; S.data[S.kind] = null; await route(true); }
+async function refresh() { S.data[S.kind] = null; if (S.kind === 'salik') S.sf = null; await route(true); }
 async function boot() {
   API.onExpired = () => { API.clearSession(); location.replace(ROOT + '?expired=1&next=' + encodeURIComponent('traffic/' + location.hash)); };
   try { API.init(); } catch (e) { return Toast.err(e.message); }

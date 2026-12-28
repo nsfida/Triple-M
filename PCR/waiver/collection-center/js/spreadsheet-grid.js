@@ -271,7 +271,7 @@ function paintSelection(grid, { notify = true } = {}) {
     notifyActiveCell(range ? { table: grid.table, row: grid.anchor.row, col: grid.anchor.col, range: { ...range } } : null);
   }
   if (!range) return;
-  const headerCells = grid.table.tHead?.rows[0]?.cells;
+  const headerCells = (grid.table.tHead?.querySelector('tr[data-columns]') || grid.table.tHead?.rows[0])?.cells;
   for (let col = range.minCol; col <= range.maxCol; col += 1) {
     const th = headerCells?.[col];
     if (th) { th.classList.add('col-active'); grid.markedNodes.push(th); }

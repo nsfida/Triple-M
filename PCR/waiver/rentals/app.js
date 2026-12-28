@@ -647,11 +647,11 @@ async function customerTab(box, x, nested) {
 // (4,500 → 150 a day), shorter ones km_limit_daily (200 a day). Extra km at the contract's rate (AED 0.50) + VAT.
 // o.kmIn / o.at: the closing km being typed for the car that comes back now (exchange form)
 function mileUse(a, o = {}) {
-  const cars = [], add = (plate, from, to, out, kin) => { if (out == null || kin == null || kin < out || !(hoursBetween(from, to) > 0)) return; cars.push({ plate, from, to, km: kin - out }); };
-  (a.exchanges || []).forEach(x => add(x.old_plate, x.old_from, x.at, x.old_km_out, x.old_km_in));
+  const cars = [], add = (veh, plate, from, to, out, kin, back) => { if (out == null || kin == null || kin < out || !(hoursBetween(from, to) > 0)) return; cars.push({ plate, from, to, km: kin - out, name: [veh && veh.make, veh && veh.model].filter(Boolean).join(' '), year: (veh && veh.model_year) || '', back: !!back }); };   // back: this car was returned in an exchange
+  (a.exchanges || []).forEach(x => add(x.old_vehicle, x.old_plate, x.old_from, x.at, x.old_km_out, x.old_km_in, true));
   const seg = a.seg_from || a.handover_at || a.open_at, svc = Svc.map[a.vehicle_id];
-  if (o.kmIn != null && o.at) add(a.vehicle.plate, seg, o.at, a.km_out, Number(o.kmIn));
-  else if (a.status === 'open' && a.km_out != null && svc && svc.km > a.km_out && svc.km_date > String(seg).slice(0, 10)) add(a.vehicle.plate, seg, svc.km_date + 'T12:00', a.km_out, svc.km);   // a later reading of the car he has now
+  if (o.kmIn != null && o.at) add(a.vehicle, a.vehicle.plate, seg, o.at, a.km_out, Number(o.kmIn));
+  else if (a.status === 'open' && a.km_out != null && svc && svc.km > a.km_out && svc.km_date > String(seg).slice(0, 10)) add(a.vehicle, a.vehicle.plate, seg, svc.km_date + 'T12:00', a.km_out, svc.km);   // a later reading of the car he has now
   if (!cars.length) return null;
   const to = cars[cars.length - 1].to, days = Math.max(Math.ceil(hoursBetween(cars[0].from, to) / 24 - 1e-9), 1), used = cars.reduce((t, c) => t + c.km, 0);
   const monthly = calc(a.open_at, a.close_at, 'day', 0).days >= 30, lim = Number(monthly ? a.km_limit_month || settings().km_month || 4500 : a.km_limit_daily || settings().km_day || 200), day = monthly ? lim / 30 : lim;
@@ -661,6 +661,11 @@ function mileUse(a, o = {}) {
   return { cars, to, days, used, avg, monthly, lim, day, rate, allowed, extra, net, vat: vat(net), total: r2(net + vat(net)), over: extra > 0, end: days < all && endExtra > 0 ? { km: endKm, allowed: endAllowed, extra: endExtra, total: r2(endNet + vat(endNet)) } : null };
 }
 const kmN = x => Math.round(Number(x)).toLocaleString('en-US');
+// for the customer: the allowance in words, and the average (one decimal when it is only just above the allowance)
+const allowTxt = u => u.monthly ? `${kmN(u.lim)} km per month, which is ${kmN(u.day)} km a day on average` : `${kmN(u.day)} km a day`;
+// v129: the car(s) these kilometres were driven with — after an exchange not the car the customer has now
+const mileCars = (u, year) => u.cars.map(k => `${[k.name, year && k.year].filter(Boolean).join(' ')}${k.name ? ' · ' : ''}${k.plate}`);
+const avgTxt = u => kmN(u.avg) === kmN(u.day) ? (Math.ceil(u.avg * 10) / 10).toFixed(1) : kmN(u.avg);
 const limTxt = u => u.monthly ? `${kmN(u.day)} km a day (${kmN(u.lim)} km per 30 days)` : `${kmN(u.day)} km a day`;
 const mileHtml = (u, right = '') => `<div class="ra-svcf ${u.over ? 'soon' : 'fine'}">${icon('gauge')}<div class="grow"><b>${u.over ? `Above the mileage allowance: ${kmN(u.extra)} km extra <span>AED ${money(u.total)} incl. VAT</span>` : 'Within the mileage allowance'}</b><small>${kmN(u.used)} km in ${u.days} day${u.days === 1 ? '' : 's'} = ${kmN(u.avg)} km a day · allowance ${limTxt(u)}${u.over ? ` · AED ${money(u.rate)} + VAT per extra km` : ''}</small></div>${right}</div>`;
 // Vehicle tab: mileage against the allowance (with the e-mail to the customer) and the next service of the car
@@ -1648,7 +1653,8 @@ async function ledgerClick(e, x, kind, reload, box) {
 
 /* ---------- messages: e-mail (opens in Outlook) and WhatsApp, pre-written ---------- */
 const TPL = {
-  mileage: ['Mileage above the allowance', 'Mileage notice for your rental {agreement_no}: {extra_km} km above the allowance', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nThank you for driving with Premium Car Rentals. We have checked the mileage of your rental {agreement_no}. You drive {avg_km} km a day on average, and your rental includes {limit_text}. Please find the following details:\n\n{mileage_list}\n\nEvery kilometre above the allowance is charged at AED {km_rate} + 5% VAT, as agreed in your rental agreement. The final amount is worked out when the vehicle is returned, on the total mileage of the whole rental.\n\nTo avoid further charges, please stay within {limit_day} km a day for the rest of your rental. If you expect to drive more or if a reading looks wrong to you, simply reply to this e-mail and we will be glad to help.\n\nKind regards,\n{sign}'],
+  // v129: a notice only — no amount, no charge of the period (the owner's wish)
+  mileage: ['Mileage above the allowance', 'Mileage notice for your rental {agreement_no}', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nThis is a courtesy notice about the mileage of your rental {agreement_no} with the {mileage_vehicle}.\n\nYour rental includes a mileage allowance of {allowance_text}. According to {reading_text}, your average is around {avg_km} km a day, which is higher than your allowance. Please find the following details:\n\n{mileage_list}\n\nKindly note that any mileage above the allowance will be charged at AED {km_rate} + VAT per km, as per your rental agreement.\n\nWe kindly ask you to keep an eye on your daily mileage for the rest of your rental. If you expect to drive more, or if this reading does not look right to you, simply reply to this message and we will be happy to assist you.\n\nKind regards,\n{sign}'],
   expiring: ['Rental ending today', 'Your rental {agreement_no} ends today', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nThis is a friendly reminder that your rental of the {vehicle} ({plate}) under agreement {agreement_no} ends today, {close_at}.\n\nIf you would like to keep the car longer, just reply to this message and we will extend the rental for you. Otherwise, please return the vehicle on time with the same fuel level, or let us know where we should collect it.\n\n{balance_line}Thank you for choosing Premium Car Rentals.\n\nKind regards,\n{sign}'],
   overdue: ['Follow-up: rental overdue', 'Follow-up · rental {agreement_no} was due {close_at}', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nOur records show that the rental of the {vehicle} ({plate}) under agreement {agreement_no} was due back on {close_at} and has not been returned or extended yet.\n\nAs per the agreement terms, the rental continues to be charged until the vehicle is returned. Please contact us today to extend the rental or arrange the return / collection.\n\n{balance_line}Kind regards,\n{sign}'],
   renewal: ['Renewal waiting for payment', 'Rental renewal {agreement_no} · AED {renewal_total}', 'Greetings from Premium Car Rentals!\n\nDear {name},\n\nYour current rental period of the {vehicle} ({plate}) under agreement {agreement_no} ends on {close_at}. The renewal invoice of AED {renewal_total} is ready; the new period becomes effective once it is paid.\n\n{pay_text}\n\nKind regards,\n{sign}'],
@@ -1668,8 +1674,9 @@ function msgVars(x, kind) {
   const due = []; Object.values(L.heads).forEach(h => h.rows.forEach(r => { const b = r2(r.net - r.paid); if (b > 0.005 && h.key !== 'vat') due.push(`• ${r.inv ? r.inv.invoice_no + ' · ' : ''}${r.label}: AED ${money(r.inv && r.vat ? r2(b * 1.05) : b)}`); }));
   const last = L.pays.filter(p => p.status === 'posted').slice(-1)[0];
   const mu = 'version' in x ? mileUse(x) : null;   // v124: mileage against the allowance
-  const mv = mu ? { avg_km: kmN(mu.avg), limit_day: kmN(mu.day), limit_text: limTxt(mu), extra_km: kmN(mu.extra), used_km: kmN(mu.used), km_rate: money(mu.rate), extra_total: money(mu.total),
-    mileage_list: [...mu.cars.map(k => `• ${k.plate} · ${dmy(k.from)} – ${dmy(k.to)}: ${kmN(k.km)} km`), `• Total: ${kmN(mu.used)} km in ${mu.days} days · average ${kmN(mu.avg)} km a day`, `• Included for ${mu.days} days: ${kmN(mu.allowed)} km`, `• Extra: ${kmN(mu.extra)} km × AED ${money(mu.rate)} = AED ${money(mu.net)} + VAT ${money(mu.vat)} = AED ${money(mu.total)}`].join('\n') } : {};
+  const mc = mu ? mu.cars[mu.cars.length - 1] : null;
+  const mv = mu ? { mileage_vehicle: mu.cars.map(k => `${k.name || 'vehicle'} (${k.plate})`).join(' and the '), reading_text: mc.back ? `the reading at the vehicle exchange on ${D().d8(mc.to)}` : `our latest reading on ${D().d8(mc.to)}`, allowance_text: allowTxt(mu), avg_km: avgTxt(mu), limit_day: kmN(mu.day), limit_text: limTxt(mu), extra_km: kmN(mu.extra), used_km: kmN(mu.used), km_rate: money(mu.rate), extra_total: money(mu.total),
+    mileage_list: [...mileCars(mu).map((t, i) => `• Vehicle: ${t} (${dmy(mu.cars[i].from)} – ${dmy(mu.cars[i].to)})`), `• Your allowance: ${mu.monthly ? `${kmN(mu.lim)} km per month (${kmN(mu.day)} km a day)` : `${kmN(mu.day)} km a day`}`, `• Your average: around ${avgTxt(mu)} km a day (${kmN(mu.used)} km in ${mu.days} day${mu.days === 1 ? '' : 's'})`, `• Rate for extra mileage: AED ${money(mu.rate)} + VAT per km`].join('\n') } : {};
   return { ...mv, name: titleName(c.name), agreement_no: x.agreement_no || x.contract_no || x.res_no || '', res_no: x.res_no || '', ref: x.agreement_no || x.contract_no || x.res_no || '', plate: v.plate || '', vehicle: [v.make, v.model].filter(Boolean).join(' ') || 'vehicle',
     close_at: D().dt(x.close_at), open_at: D().dt(x.open_at), returned_at: x.returned_at ? D().dt(x.returned_at) : '', balance: money(Math.max(L.balance, 0)),
     balance_line: L.balance > 0.005 ? `Please note an outstanding balance of AED ${money(L.balance)} on this rental.\n\n` : '', due_list: due.join('\n') || '• —',
@@ -1712,7 +1719,7 @@ function dueRows(L, acc) {
   if (L.onAccount > 0.005) rows.push(['Advance / on account', '− AED ' + money(L.onAccount)]);
   return rows;
 }
-const MAIL_TITLE = { mileage: 'Mileage above your allowance', paylink: 'Payment for your reservation', expiring: 'Your rental ends today', overdue: 'Rental return overdue', renewal: 'Your rental renewal', balance: 'Outstanding balance', closing: 'Final invoice', receipt: 'Payment received', pickup: 'Your reservation', welcome: 'Welcome to Premium Car Rentals', greeting: 'Warm greetings', custom: '' };
+const MAIL_TITLE = { mileage: 'Your mileage is above the allowance', paylink: 'Payment for your reservation', expiring: 'Your rental ends today', overdue: 'Rental return overdue', renewal: 'Your rental renewal', balance: 'Outstanding balance', closing: 'Final invoice', receipt: 'Payment received', pickup: 'Your reservation', welcome: 'Welcome to Premium Car Rentals', greeting: 'Warm greetings', custom: '' };
 // the customer's secure payment page (/pay/): pay by card through the link, update the card, or send a bank-transfer /
 // payment receipt. One link per rental (a new one replaces the old); made when the message is sent.
 async function payPageUrl(x, renewalId) {
@@ -1734,25 +1741,25 @@ function mailBody(x, kind, key, body, subject, acc, pg) {
   const bal = Math.max(L.balance, 0), last = L.pays.filter(p => p.status === 'posted').slice(-1)[0];
   const money3 = ['balance', 'closing', 'overdue', 'renewal'].includes(key);
   const mu = key === 'mileage' ? mileUse(x) : null;   // v124
-  const amount = mu ? money(mu.total) : key === 'paylink' && pg ? money(pg.amount) : key === 'receipt' ? (last ? money(last.amount) : '') : key === 'renewal' && x.pending_renewal ? money(bal || x.pending_renewal.total) : money3 && bal > 0.005 ? money(bal) : '';
+  const amount = mu ? '' : key === 'paylink' && pg ? money(pg.amount) : key === 'receipt' ? (last ? money(last.amount) : '') : key === 'renewal' && x.pending_renewal ? money(bal || x.pending_renewal.total) : money3 && bal > 0.005 ? money(bal) : '';
   const ref = x.agreement_no || x.contract_no || x.res_no;
   const cards = [{ title: kind === 'agreement' ? 'Rental details' : 'Reservation details', rows: [['Rental contract no.', `<span style="font-family:Consolas,Menlo,monospace;">${esc(ref)}</span>`],
-    ['Vehicle', esc(`${[v.make, v.model, v.model_year].filter(Boolean).join(' ')}${v.plate ? ' · ' + v.plate : ''}`)], ['Period', esc(`${D().dt(x.open_at)} – ${D().dt(x.close_at)}`)],
+    ...(mu ? mileCars(mu, true).map(t => ['Vehicle', esc(t)]) : [['Vehicle', esc(`${[v.make, v.model, v.model_year].filter(Boolean).join(' ')}${v.plate ? ' · ' + v.plate : ''}`)]]), [mu ? 'Rental period' : 'Period', esc(`${D().dt(x.open_at)} – ${D().dt(x.close_at)}`)],
     ...(x.returned_at ? [['Returned', esc(D().dt(x.returned_at))]] : []), ...(key === 'receipt' && last ? [['Receipt', esc(last.receipt_no || '')], ['Paid on', esc(D().d8(last.paid_at))]] : [])] }];
   const due = dueRows(L, acc);
   if (mu) {
-    cards.push({ title: 'Your mileage', rows: [...mu.cars.map(k => [esc(`${k.plate} · ${D().d8(k.from)} – ${D().d8(k.to)}`), `${kmN(k.km)} km`]), ['Your average', `${kmN(mu.used)} km in ${mu.days} day${mu.days === 1 ? '' : 's'} = <b>${kmN(mu.avg)} km a day</b>`], ['Your allowance', limTxt(mu)], [`Included for ${mu.days} day${mu.days === 1 ? '' : 's'}`, `${kmN(mu.allowed)} km`]], total: ['Above the allowance', `${kmN(mu.extra)} km`] });
-    cards.push({ title: 'Extra mileage so far', rows: [[`${kmN(mu.extra)} km × AED ${money(mu.rate)}`, `AED ${money(mu.net)}`], ['VAT 5%', `AED ${money(mu.vat)}`]], total: ['Total incl. VAT', `AED ${money(mu.total)}`] });
-    if (mu.end) cards.push({ title: 'If the average stays the same', rows: [[`By ${esc(D().d8(x.close_at))}`, `about ${kmN(mu.end.km)} km · ${kmN(mu.end.allowed)} km included`], ['Extra mileage then', `about ${kmN(mu.end.extra)} km · AED ${money(mu.end.total)} incl. VAT`]] });
+    cards.push({ title: 'Your mileage', rows: [['Your allowance', mu.monthly ? `${kmN(mu.lim)} km per month (${kmN(mu.day)} km a day)` : `${kmN(mu.day)} km a day`],
+      ...(mu.cars.length > 1 ? mu.cars.map(k => [esc(`${k.plate} · ${D().d8(k.from)} – ${D().d8(k.to)}`), `${kmN(k.km)} km`]) : [['Measured', esc(`${D().d8(mu.cars[0].from)} – ${D().d8(mu.to)}`)]]),
+      ['Distance driven', `${kmN(mu.used)} km in ${mu.days} day${mu.days === 1 ? '' : 's'}`], ['Your average', `<b>around ${avgTxt(mu)} km a day</b>`], ['Rate for extra mileage', `AED ${money(mu.rate)} + VAT per km`]] });
   }
   if (bal > 0.005 && due.length && key !== 'greeting' && key !== 'welcome' && key !== 'mileage') cards.push({ title: 'Amount due', rows: due, total: ['Total due', 'AED ' + money(bal)] });
   if (key === 'paylink' && pg) cards.push({ title: 'Payment', rows: [['Payment link', 'AED ' + money(pg.amount)]], total: ['To pay now', 'AED ' + money(pg.amount)] });
   const link = pg && key !== 'mileage' && (bal > 0.005 || key === 'paylink') ? pg : null;
-  const html = D().mailCard({ first, title: MAIL_TITLE[key] != null ? MAIL_TITLE[key] || subject : subject, amount, amountNote: mu ? 'Extra mileage so far, incl. VAT' : key === 'receipt' ? 'Thank you for your payment' : amount ? (x.close_at && key !== 'closing' ? `Rental ${esc(ref)}` : 'Total amount due') : '',
-    chip: v.plate ? `${v.plate} · ${[v.make, v.model].filter(Boolean).join(' ')}` : '', intro, cards,
+  const html = D().mailCard({ first, title: MAIL_TITLE[key] != null ? MAIL_TITLE[key] || subject : subject, amount, amountNote: mu ? `Your average is around *${avgTxt(mu)} km a day*. Your allowance is *${kmN(mu.day)} km a day*.` : key === 'receipt' ? 'Thank you for your payment' : amount ? (x.close_at && key !== 'closing' ? `Rental ${esc(ref)}` : 'Total amount due') : '',
+    chip: mu ? mu.cars.map(k => `${k.plate}${k.name ? ' · ' + k.name : ''}`).join('  +  ') : v.plate ? `${v.plate} · ${[v.make, v.model].filter(Boolean).join(' ')}` : '', intro, cards,
     pay: link ? (link.provider ? Object.assign(payCta(link, money(link.amount)), { note: 'Secure card payment through our online payment provider' }) : payCta(link, money(bal))) : null,
     paras: after,
-    note: mu ? 'No payment is needed now. This notice helps you to plan the rest of your rental.' : bal > 0.005 ? 'If you have already paid, please ignore this reminder and accept our thanks. Questions about any charge? Simply reply to this e-mail.' : '',
+    note: mu ? 'This e-mail is for your information only, to help you plan the rest of your rental.' : bal > 0.005 ? 'If you have already paid, please ignore this reminder and accept our thanks. Questions about any charge? Simply reply to this e-mail.' : '',
     sign: (global.PCRMailSig && PCRMailSig.sign()) || { name: s.sign_name, title: s.sign_title } });
   return { html, link };
 }

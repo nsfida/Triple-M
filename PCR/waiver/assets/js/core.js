@@ -66,7 +66,7 @@ window.addEventListener('wheel', e => {
   }));
   on('focusout', e => { if (isDate(e.target)) commit(e.target, true); });
 })();
-const ASSET_V = '128';   // set by the build (cache-busting)
+const ASSET_V = '129';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -801,11 +801,14 @@ class DataTable {
     this.pageSize = +(localStorage.getItem(this.o.psKey || 'dw_ps') || this.o.pageSize);   // psKey: a table can keep its own rows-per-page
     this.sort = this.o.sort || null;
     this.sel = new Set();
+    // (v129) o.remote = async ({ limit, offset, q, sort, first }) => ({ rows, total }): the list stays on the server, only the rows of
+    // this page are loaded. Search, order and pages ask again. Selected rows of other pages are kept (picked).
+    if (this.o.remote) { this.total = 0; this.picked = new Map(); this.q = this.o.q || ''; this.page = this.o.page || 1; if (this.o.sizes && !this.o.sizes.includes(this.pageSize)) this.pageSize = this.o.pageSize; else if (this.pageSize > 250) this.pageSize = 100; }
     // (v79) the sort column each user chose for this table is remembered (prefKey: false = not remembered)
     this.prefKey = this.o.prefKey === false ? null : 'sort:' + (this.o.prefKey || (location.pathname.replace(/index\.html$/, '') + '|' + (this.o.exportName || this.o.title || '')));
     if (this.prefKey) {
       const useSaved = () => { const sv = Prefs.get(this.prefKey); if (sv && sv.key && this.cols.some(c => c.key === sv.key && c.sortable !== false) && !this._userSorted) { this.sort = { key: sv.key, dir: sv.dir === 'desc' ? 'desc' : 'asc' }; return true; } return false; };
-      if (Prefs.map) useSaved(); else Prefs.load().then(() => { if (useSaved() && this.rows.length) this.apply(); });
+      if (Prefs.map) useSaved(); else Prefs.load().then(() => { if (useSaved() && (this.rows.length || this._asked)) this.apply(); });
     }
     this.build();
   }
@@ -821,19 +824,45 @@ class DataTable {
         <span class="spacer"></span>${this.o.toolbar}${exp}</div>
       <div class="dt-scroll"><table class="tbl"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
       <div class="dt-foot"><span class="dt-count"></span><span class="spacer"></span>
-        <label class="nowrap">Rows <select class="select input-sm dt-ps" style="width:76px;display:inline-block;margin-left:6px">${[10, 25, 50, 100, 250].map(n => `<option ${n === this.pageSize ? 'selected' : ''}>${n}</option>`).join('')}<option value="100000" ${this.pageSize > 1000 ? 'selected' : ''}>All</option></select></label>
+        <label class="nowrap">Rows <select class="select input-sm dt-ps" style="width:76px;display:inline-block;margin-left:6px">${(this.o.sizes || [10, 25, 50, 100, 250]).map(n => `<option ${n === this.pageSize ? 'selected' : ''}>${n}</option>`).join('')}${this.o.remote ? '' : `<option value="100000" ${this.pageSize > 1000 ? 'selected' : ''}>All</option>`}</select></label>
         <div class="pager"></div></div>`;
     const s = this.el.querySelector('.dt-search input');
-    if (s) s.addEventListener('input', U.debounce(() => { this.q = s.value.trim().toLowerCase(); this.page = 1; this.apply(); }, 160));
-    this.el.querySelector('.dt-ps').addEventListener('change', e => { this.pageSize = +e.target.value; try { localStorage.setItem(this.o.psKey || 'dw_ps', this.pageSize); } catch (x) { /* */ } this.page = 1; this.render(); });
+    if (s) s.addEventListener('input', U.debounce(() => { this.q = s.value.trim().toLowerCase(); this.page = 1; this.apply(); }, this.o.remote ? 320 : 160)); if (s && this.q) s.value = this.q;
+    this.el.querySelector('.dt-ps').addEventListener('change', e => { this.pageSize = +e.target.value; try { localStorage.setItem(this.o.psKey || 'dw_ps', this.pageSize); } catch (x) { /* */ } this.page = 1; this.o.remote ? this.fetch() : this.render(); });
     this.el.addEventListener('click', e => this.onClick(e));
     this.el.addEventListener('change', e => {
-      if (e.target.matches('.row-cb')) { const k = e.target.dataset.k; e.target.checked ? this.sel.add(k) : this.sel.delete(k); e.target.closest('tr').classList.toggle('selected', e.target.checked); this.updSel(); }
-      if (e.target.matches('.all-cb')) { const pageRows = this.pageRows(); pageRows.forEach(r => { const k = String(this.o.rowKey(r)); e.target.checked ? this.sel.add(k) : this.sel.delete(k); }); this.render(); }
+      if (e.target.matches('.row-cb')) { const k = e.target.dataset.k; e.target.checked ? this.sel.add(k) : this.sel.delete(k); if (this.picked) { e.target.checked ? this.picked.set(k, this.rows.find(x => String(this.o.rowKey(x)) === k)) : this.picked.delete(k); } e.target.closest('tr').classList.toggle('selected', e.target.checked); this.updSel(); }
+      if (e.target.matches('.all-cb')) { const pageRows = this.pageRows(); pageRows.forEach(r => { const k = String(this.o.rowKey(r)); e.target.checked ? this.sel.add(k) : this.sel.delete(k); if (this.picked) e.target.checked ? this.picked.set(k, r) : this.picked.delete(k); }); this.render(); }
     });
   }
   setRows(rows) { this._hay = new WeakMap(); this.rows = rows || []; const keys = new Set(this.rows.map(r => String(this.o.rowKey(r)))); for (const k of [...this.sel]) if (!keys.has(k)) this.sel.delete(k); this.apply(); }
+  // (v129) one page from the server
+  async fetch() {
+    const id = this._asked = (this._asked || 0) + 1;
+    this.el.classList.add('dt-wait');
+    if (!this.rows.length) this.el.querySelector('tbody').innerHTML = Array.from({ length: Math.min(this.pageSize, 12) }, () => `<tr class="dt-sk"><td colspan="${this.cols.length + (this.o.selectable ? 1 : 0)}"><span class="skeleton"></span></td></tr>`).join('');
+    try {
+      let res = await this.o.remote({ limit: this.pageSize, offset: (this.page - 1) * this.pageSize, q: this.q, sort: this.sort });
+      if (id !== this._asked) return;
+      const last = Math.max(1, Math.ceil(res.total / this.pageSize));
+      if (this.page > last) { this.page = last; return this.fetch(); }     // fewer rows than before: the last page
+      this.rows = this.view = res.rows; this.total = res.total;
+      this.rows.forEach(r => { const k = String(this.o.rowKey(r)); if (this.sel.has(k)) this.picked.set(k, r); });
+      this.el.classList.remove('dt-wait'); this.render();
+    } catch (e) {
+      if (id !== this._asked) return;
+      this.el.classList.remove('dt-wait'); this.rows = this.view = [];
+      this.el.querySelector('tbody').innerHTML = `<tr><td colspan="${this.cols.length + (this.o.selectable ? 1 : 0)}"><div class="dt-empty">${icon('alert')}<b>Could not load</b>${U.esc(this.o.errorText ? this.o.errorText(e) : e.message)}<br><button class="btn btn-sm" data-retry style="margin-top:12px">Try again</button></div></td></tr>`;
+    }
+  }
+  // every row of the list, asked for in parts (export, "select all")
+  async fetchAll(max = Infinity, onPart) {
+    const out = [], n = Math.min(this.total, max);
+    while (out.length < n) { const part = await this.o.remote({ limit: Math.min(2000, n - out.length), offset: out.length, q: this.q, sort: this.sort, part: true }); if (!part.rows.length) break; out.push(...part.rows); if (onPart) onPart(out.length, n); }
+    return out;
+  }
   apply() {
+    if (this.o.remote) return this.fetch();
     let v = this.rows;
     if (this.q) {
       const terms = this.q.split(/\s+/).filter(Boolean);
@@ -866,7 +895,8 @@ class DataTable {
     if (this.page > maxPage) this.page = maxPage;
     this.render();
   }
-  pageRows() { const s = (this.page - 1) * this.pageSize; return this.view.slice(s, s + this.pageSize); }
+  count() { return this.o.remote ? this.total : this.view.length; }
+  pageRows() { if (this.o.remote) return this.rows; const s = (this.page - 1) * this.pageSize; return this.view.slice(s, s + this.pageSize); }
   render() {
     const thead = this.el.querySelector('thead'), tbody = this.el.querySelector('tbody'), tfoot = this.el.querySelector('tfoot');
     const pr = this.pageRows();
@@ -893,9 +923,9 @@ class DataTable {
       }).join('')}</tr>`;
     } else tfoot.innerHTML = '';
     // footer
-    const from = this.view.length ? (this.page - 1) * this.pageSize + 1 : 0, to = Math.min(this.view.length, this.page * this.pageSize);
-    this.el.querySelector('.dt-count').textContent = `Showing ${U.int(from)}–${U.int(to)} of ${U.int(this.view.length)}${this.view.length !== this.rows.length ? ` (filtered from ${U.int(this.rows.length)})` : ''}`;
-    const pages = Math.max(1, Math.ceil(this.view.length / this.pageSize));
+    const N = this.count(), from = N ? (this.page - 1) * this.pageSize + 1 : 0, to = Math.min(N, this.page * this.pageSize);
+    this.el.querySelector('.dt-count').textContent = `Showing ${U.int(from)}–${U.int(to)} of ${U.int(N)}${this.view.length !== this.rows.length ? ` (filtered from ${U.int(this.rows.length)})` : ''}`;
+    const pages = Math.max(1, Math.ceil(N / this.pageSize));
     const p = this.page, btns = [];
     const push = (n, l) => btns.push(`<button data-page="${n}" class="${n === p ? 'on' : ''}" ${n < 1 || n > pages ? 'disabled' : ''}>${l || n}</button>`);
     push(p - 1, '‹');
@@ -909,11 +939,18 @@ class DataTable {
   updSel() {
     const box = this.el.querySelector('.dt-sel');
     box.classList.toggle('on', this.sel.size > 0);
-    this.el.querySelector('.dt-sel-n').textContent = `${this.sel.size} selected`;
+    this.el.querySelector('.dt-sel-n').textContent = `${U.int(this.sel.size)} selected`;
+    if (this.o.remote && this.o.selectable) {   // the whole list, not only this page
+      let b = this.el.querySelector('[data-pickall]');
+      if (!b) { b = document.createElement('button'); b.className = 'btn btn-xs'; b.dataset.pickall = ''; this.el.querySelector('.dt-sel-n').after(b); }
+      const max = this.o.pickMax || 5000, all = this.rows.length && this.rows.every(r => this.sel.has(String(this.o.rowKey(r))));
+      b.hidden = !(all && this.total > this.rows.length && this.sel.size < Math.min(this.total, max));
+      b.textContent = this.total > max ? `Select the first ${U.int(max)}` : `Select all ${U.int(this.total)}`;
+    }
     if (this.o.onSel) this.o.onSel(this.sel.size);
   }
-  selectedRows() { return this.rows.filter(r => this.sel.has(String(this.o.rowKey(r)))); }
-  clearSel() { this.sel.clear(); this.render(); }
+  selectedRows() { if (this.picked) return [...this.sel].map(k => this.picked.get(k)).filter(Boolean); return this.rows.filter(r => this.sel.has(String(this.o.rowKey(r)))); }
+  clearSel() { this.sel.clear(); if (this.picked) this.picked.clear(); this.render(); }
   onClick(e) {
     const dd = e.target.closest('[data-dd]');
     $$('.dd.open').forEach(d => { if (d !== dd) d.classList.remove('open'); });
@@ -923,7 +960,10 @@ class DataTable {
     const th = e.target.closest('th[data-sort]');
     if (th) { const k = th.dataset.sort; this.sort = this.sort && this.sort.key === k ? { key: k, dir: this.sort.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: (this.cols.find(c => c.key === k) || {}).numeric ? 'desc' : 'asc' }; this._userSorted = true; if (this.prefKey) Prefs.set(this.prefKey, this.sort); if (this.o.onSort) this.o.onSort(this.sort); this.apply(); return; }
     const pg = e.target.closest('[data-page]');
-    if (pg && !pg.disabled) { this.page = +pg.dataset.page; this.render(); this.el.querySelector('.dt-scroll').scrollTop = 0; return; }
+    if (e.target.closest('[data-retry]')) { this.fetch(); return; }
+    const pa = e.target.closest('[data-pickall]');
+    if (pa) { pa.disabled = true; pa.textContent = 'Loading…'; this.fetchAll(this.o.pickMax || 5000).then(l => { l.forEach(r => { const k = String(this.o.rowKey(r)); this.sel.add(k); this.picked.set(k, r); }); this.render(); }).catch(x => Toast.err(x.message)).finally(() => { pa.disabled = false; this.updSel(); }); return; }
+    if (pg && !pg.disabled) { this.page = +pg.dataset.page; this.o.remote ? this.fetch() : this.render(); this.el.querySelector('.dt-scroll').scrollTop = 0; return; }
     if (e.target.closest('[data-clear]')) { this.clearSel(); return; }
     if (e.target.closest('button, a, input, select, textarea, label')) return;
     const tr = e.target.closest('tbody tr[data-k]');
@@ -931,7 +971,12 @@ class DataTable {
   }
   exportCols() { return this.allCols.filter(c => c.export !== false && (c.exp || c.get || c.key)); }
   async export(kind) {
-    const rows = kind === 'xlsx-sel' ? this.selectedRows() : this.view;
+    let rows = kind === 'xlsx-sel' ? this.selectedRows() : this.view;
+    if (this.o.remote && kind !== 'xlsx-sel' && this.total > this.rows.length) {
+      if (kind === 'pdf' && this.total > 5000) { Toast.warn('Too many rows for a PDF', `${U.int(this.total)} rows — choose a stage or dates (at most 5,000), or use Excel.`); return; }
+      const c = this.el.querySelector('.dt-count'), was = c.textContent;
+      try { rows = await this.fetchAll(Infinity, (n, N) => { c.textContent = `Preparing the export… ${U.int(n)} of ${U.int(N)}`; }); } catch (e) { return Toast.err('The export stopped', e.message); } finally { c.textContent = was; }
+    }
     if (!rows.length) { Toast.warn('Nothing to export'); return; }
     try { await Libs.load(kind === 'pdf' ? 'pdf' : 'xlsx'); } catch (e) { return Toast.err('Could not load the export library', 'Check your internet connection.'); }
     const cols = this.exportCols();

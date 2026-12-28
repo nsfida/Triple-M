@@ -1,25 +1,20 @@
-PRS v128: files that are new or changed since v127. Upload to PCR/waiver/ in the same folders. Run migrations/SQL_092.sql in Supabase first.
+PRS v129: files that are new or changed since v128. Upload to PCR/waiver/ in the same folders. Run migrations/SQL_093.sql in Supabase first.
 
 New files
-  migrations/SQL_092.sql
-  website/gallery.js
-  website/site/fonts/LICENSE-CalSans.txt
-  website/site/fonts/LICENSE-Geist.txt
-  website/site/fonts/cal-sans.woff2
-  website/site/fonts/geist-ext.woff2
-  website/site/fonts/geist.woff2
-  website/site/glass.js
-  website/site/img/logo-print.png
-  website/site/map/LICENSE
-  website/site/map/leaflet.css
-  website/site/map/leaflet.js
-  website/site/motion.js
-  website/site/place.js
+  collection-center/css/vault.css
+  collection-center/fonts/LICENSE-IBM-Plex-Sans.txt
+  collection-center/fonts/plex-sans.woff2
+  collection-center/js/vault-card.js
+  migrations/SQL_093.sql
 
 Changed files
+  assets/css/core.css
   assets/js/core.js
   attendance/index.html
+  collection-center/css/cc.css
   collection-center/index.html
+  collection-center/js/app.js
+  collection-center/js/spreadsheet-grid.js
   customers/index.html
   deposit-waiver/index.html
   index.html
@@ -27,31 +22,15 @@ Changed files
   payroll/index.html
   refund/index.html
   rentals/app.js
-  rentals/docs.js
   rentals/index.html
-  rentals/rentals.css
-  rentals/web-res.js
   tools/index.html
+  traffic/app.js
   traffic/index.html
+  traffic/traffic.css
   upload/index.html
   users/index.html
-  vehicles/app.js
   vehicles/index.html
-  vehicles/vehicles.css
-  website/app.js
-  website/build/build.mjs
   website/index.html
-  website/photos.js
-  website/publish.js
-  website/site/app.js
-  website/site/book.js
-  website/site/chat.js
-  website/site/panels.js
-  website/site/render.js
-  website/site/site.css
-  website/website.css
 
-Delete on the server (not used any more, they do no harm)
-  website/site/fonts/LICENSE-Archivo.txt
-  website/site/fonts/archivo-ext.woff2
-  website/site/fonts/archivo.woff2
+Delete on the server
+  none
