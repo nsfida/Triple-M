@@ -9,9 +9,9 @@ import { createAccountPanel } from './account-panel.js?v=21';
 import { createPrsIntegration } from './prs-integration.js?v=1';
 import { createRestore, readCashSheet } from './restore.js?v=cc-4';
 import { createCashRepair } from './cash-repair.js?v=126';
-import { createVaultCard } from './vault-card.js?v=129';
+import { createVaultCard } from './vault-card.js?v=130';
 import { createTrnCheck, trnIndex, bestTrn, trnConflict, supplierKey, trnKey } from './trn-check.js?v=126';
-import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=129';
+import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=130';
 
 // Database access goes through the token-checked API of this project
 // (migrations/SQL_006.sql). Sign-in is shared with the Deposit Waiver
@@ -1838,7 +1838,7 @@ function renderCashCountCell(row, column) {
   if (column.kind === 'date') {
     return `${cashDateLabel(value)}<input class="cell-input cash-date-cell" type="date" list="cashRecentDates" data-field="${column.field}" value="${escapeHtml(value || localDateString())}" ${disabled} aria-label="Count date">`;
   }
-  return `<input class="cell-input quantity-cell" type="number" inputmode="numeric" min="0" max="2147483647" step="1" data-field="${column.field}" value="${escapeHtml(value)}" ${disabled} aria-label="Number of ${column.label} notes or coins">`;
+  return `<input class="cell-input quantity-cell" type="number" inputmode="numeric" min="0" max="2147483647" step="1" data-field="${column.field}" value="${escapeHtml(value)}" ${disabled} aria-label="Number of ${column.label} ${+column.label >= 5 ? 'notes' : 'coins'}">`;
 }
 
 function updateCashCountToolbar() {

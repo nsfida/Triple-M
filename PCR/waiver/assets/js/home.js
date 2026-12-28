@@ -26,6 +26,7 @@ function cleanUrl() { if (location.search || location.hash) history.replaceState
 function showLogin(msg) {
   showHome.typed = '';   // v103: the search text of the previous user is not kept
   $('#home').hidden = true; $('#login').hidden = false;
+  if (window.PCR.Titanium) { window.PCR.Titanium.stop(); const b = $('#home .ti-bg'); if (b) b.remove(); } delete $('#home').dataset.look;
   document.title = 'Sign in · PRS · Premium Rental Solution';
   if (msg) loginError(msg);
   setTimeout(() => { const u = $('#loginUser'); if (u) (u.value ? $('#loginPass') : u).focus(); }, 60);
@@ -215,17 +216,17 @@ function showHome() {
   const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const apps = Apps.forUser(u);
   const g = company || {};
-  const contact = [g.trn ? `TRN: ${g.trn}` : '', g.phone, g.email].filter(Boolean).join(' · ');
+  const contact = [g.trn ? `<span class="hm-trn">TRN: ${U.esc(g.trn)}${g.phone || g.email ? ' · ' : ''}</span>` : '', [g.phone, g.email].filter(Boolean).map(U.esc).join(' · ')].join('');
   el.innerHTML = `
     <div class="hm-orbs" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i><i class="o4"></i><i class="o5"></i><i class="o6"></i></div>
     <header class="hm-top">
       <div class="hm-org">
         ${Brand.tile('hm-logo')}
-        <div><b>${U.esc(g.name || 'Premium Car Rentals')}</b>${contact ? `<small class="hm-contact">${U.esc(contact)}</small>` : ''}${g.address ? `<small>${U.esc(g.address)}</small>` : ''}</div>
+        <div><b>${U.esc(g.name || 'Premium Car Rentals')}</b>${contact ? `<small class="hm-contact">${contact}</small>` : ''}${g.address ? `<small>${U.esc(g.address)}</small>` : ''}</div>
       </div>
       <div class="hm-actions">
         <button type="button" class="hm-round hm-bell nf-has" id="hmBell" data-nf-open title="Notifications" aria-haspopup="dialog">${icon('bell')}<i class="nf-num" id="hmBadge" hidden></i></button>
-        <button class="hm-round" id="hmStyleBtn" title="Home style — layout, icon size, spacing, text" data-hm-style>${icon('gear')}</button>
+        <button class="hm-round" id="hmStyleBtn" title="Home style — theme, layout, icon size, spacing, text" data-hm-style>${icon('gear')}</button>
         <button class="hm-round" id="hmTheme" title="Toggle dark mode">${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}</button>
         <div class="hm-um" id="hmUm">
           <button type="button" class="hm-user" id="hmUserBtn" aria-haspopup="menu" aria-expanded="false" title="@${U.esc(u.username || '')} · account menu">
@@ -238,7 +239,7 @@ function showHome() {
             <button type="button" role="menuitem" data-nf-open>${icon('bell')}<span>Notifications<small>Payments, documents, rentals, attendance…</small></span><i class="nf-num in" hidden></i></button>
             <a role="menuitem" href="${ROOT}users/#/me">${icon('user')}<span>My account<small>Profile, photo and what I can do</small></span></a>
             <a role="menuitem" href="${ROOT}users/#/password">${icon('key')}<span>Password &amp; sign-ins<small>Change password, sign out other devices</small></span></a>
-            <button type="button" role="menuitem" data-hm-style>${icon('gear')}<span>Home style<small>Layout, icon size, spacing and text — just for you</small></span></button>
+            <button type="button" role="menuitem" data-hm-style>${icon('gear')}<span>Home style<small>Theme, layout, icon size, spacing and text — just for you</small></span></button>
             <button type="button" role="menuitem" data-um="theme">${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}<span>${Theme.get() === 'dark' ? 'Light mode' : 'Dark mode'}<small>Switch the colour theme</small></span></button>
             ${Apps.canOpen('users', u) ? `<div class="hm-um-sep">Administration</div>
             <a role="menuitem" href="${ROOT}users/#/users">${icon('users')}<span>Users &amp; Access<small>Create users and set their access</small></span></a>
@@ -263,7 +264,7 @@ function showHome() {
       </div>
       <div class="hm-grid" id="hmGrid" data-sort="home.order">
         ${ordered(apps.filter(a => !a.system), 'home.order', a => a.id).map(a => `<a class="hm-app" href="${Apps.href(a)}" data-app="${a.id}" data-id="${a.id}" data-keys="${U.esc(a.keys)}">
-            <span class="hm-icon hm-${a.art}">${art(a.art, a.icon)}</span>
+            <span class="hm-icon hm-${a.art}">${art(a.art, a.icon)}${titanArt(a.art)}</span>
             <b>${U.esc(a.full)}</b><small>${U.esc(a.desc)}</small>
             <span class="hm-open">Open ${icon('arrow-right')}</span>
             <span class="hm-kebab" role="button" tabindex="0" aria-label="Options for ${U.esc(a.full)}" title="Options">${icon('more')}</span>
@@ -271,10 +272,10 @@ function showHome() {
       </div>
       <p class="hm-help" id="hmHelp">${icon('info')}Hold an icon to move it · <b>⋮</b> on an icon to hide it · ${icon('gear')} <a href="#" data-hm-style>Home style</a> to change the look</p>
     </main>
-    <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · <span class="hm-prs"><img class="hm-foot-prs" src="${Brand.prsMark}" alt="PRS"> Premium Rental Solution ${PCR.VERSION}</span> · <kbd>Ctrl</kbd>+click a module to open it in a new tab</footer>
+    <footer class="hm-foot">${icon('lock')}Signed in as <b>${U.esc(u.username || '')}</b> · one sign-in for every module · <span class="hm-prs"><img class="hm-foot-prs" src="${Brand.prsMark}" alt="PRS"> Premium Rental Solution ${PCR.VERSION}</span><span class="hm-foot-ctrl"> · <kbd>Ctrl</kbd>+click a module to open it in a new tab</span></footer>
     <div class="hm-arrange" id="hmArrange" hidden role="status">${icon('grid')}<span><b>Arranging your home page</b><small>Drag the icons to their new places — only you see this order</small></span>
         <button type="button" class="btn btn-sm" id="hmReset">${icon('refresh')}Default order</button><button type="button" class="btn btn-sm btn-primary" id="hmDone">${icon('check')}Done</button></div>`;
-  const themeBtn = () => { Theme.toggle(); $('#hmTheme').innerHTML = icon(Theme.get() === 'dark' ? 'sun' : 'moon'); const t = $('#hmUm [data-um="theme"]'); if (t) t.innerHTML = `${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}<span>${Theme.get() === 'dark' ? 'Light mode' : 'Dark mode'}<small>Switch the colour theme</small></span>`; };
+  const themeBtn = () => { Theme.toggle(); paintTheme(homeStyle()); $('#hmTheme').innerHTML = icon(Theme.get() === 'dark' ? 'sun' : 'moon'); const t = $('#hmUm [data-um="theme"]'); if (t) t.innerHTML = `${icon(Theme.get() === 'dark' ? 'sun' : 'moon')}<span>${Theme.get() === 'dark' ? 'Light mode' : 'Dark mode'}<small>Switch the colour theme</small></span>`; };
   $('#hmTheme').addEventListener('click', themeBtn);
   bindUserMenu(themeBtn);
   const s = $('#hmSearch');
@@ -323,21 +324,56 @@ function applyOrder() {
 /* Home style (v96): layout, icon size, spacing, icon background, hover, text, greeting, help line, hidden cards.
    Saved per user in dw.user_prefs (key home.style); a change shows at once. */
 const STYLE_DEF = { layout: 'icons', size: 100, spacing: 100, cols: 5, bg: 'none', hover: 'zoom', titles: 'regular', text: 'medium', desc: true, greet: true, help: true, hidden: [] };
+/* v130: themes of the home page. "default" is the look of always and keeps its settings where they were; "titanium" (Titanium Elite
+   Edition) keeps its own settings under t, so each theme remembers its own icon size, layout …; hidden cards count for both. */
+const TITAN_DEF = { layout: 'icons', size: 100, spacing: 100, cols: 6, bg: 'none', hover: 'lift', titles: 'regular', text: 'medium', desc: false, greet: true, help: false, motion: true };
+const VER = window.PCR.VERSION.slice(1), TITAN = new URL(ROOT + 'assets/themes/titanium/', location.href).href, TITAN_ART = ['cc', 'rs', 'ra', 'dw', 'tf', 'sl', 'vc', 'cu', 'ap', 'web', 'tb'];
+const themeKey = () => 'prs_home_theme:' + ((user && (user.id || user.username)) || '');
+function rawStyle() { const v = Prefs.get('home.style'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function themeOf(v) {
+  if (Prefs.map) return v.theme === 'titanium' ? 'titanium' : 'default';
+  try { return localStorage.getItem(themeKey()) === 'titanium' ? 'titanium' : 'default'; } catch (e) { return 'default'; }   // the settings are still loading: as last time on this computer
+}
 function homeStyle() {
-  const v = Prefs.get('home.style');
-  const st = Object.assign({}, STYLE_DEF, v && typeof v === 'object' ? v : {});
-  if (!Array.isArray(st.hidden)) st.hidden = [];
+  const v = rawStyle(), theme = themeOf(v);
+  const st = theme === 'titanium' ? Object.assign({}, TITAN_DEF, v.t && typeof v.t === 'object' ? v.t : {}) : Object.assign({}, STYLE_DEF, v);
+  st.theme = theme; delete st.t;
+  st.hidden = Array.isArray(v.hidden) ? v.hidden : [];
   return st;
+}
+/** the picture of an icon in Titanium Elite Edition (only fetched while that theme is shown: CSS decides) */
+function titanArt(kind) { return TITAN_ART.includes(kind) ? `<i class="ti-art" style="--art:url('${TITAN}${kind}.webp?v=${VER}')" aria-hidden="true"><i></i></i>` : ''; }
+/** switches the look of the home page; the files of the theme are loaded the first time it is used */
+function paintTheme(st) {
+  const el = $('#home'), on = st.theme === 'titanium', T = () => window.PCR.Titanium;
+  const kbd = split => { const k = $('#home .hm-search kbd'); if (k) k.innerHTML = split ? '<span>Ctrl</span><span>K</span>' : 'Ctrl K'; };
+  try { if (Prefs.map) { if (on) localStorage.setItem(themeKey(), 'titanium'); else localStorage.removeItem(themeKey()); } } catch (e) { /* private window */ }
+  if (!on) { if (el.dataset.look) { delete el.dataset.look; kbd(false); const b = $('#home .ti-bg'); if (T()) T().stop(); if (b) b.remove(); } return; }
+  let link = $('#tiCss');
+  if (!link) { link = document.createElement('link'); link.id = 'tiCss'; link.rel = 'stylesheet'; link.href = `${TITAN}titanium.css?v=${VER}`; document.head.append(link); }
+  const show = () => {
+    if (homeStyle().theme !== 'titanium' || el.hidden) return;
+    el.dataset.look = 'titanium'; kbd(true); const cur = homeStyle();
+    let b = $('#home .ti-bg'); if (!b) { b = document.createElement('div'); b.className = 'ti-bg'; b.setAttribute('aria-hidden', 'true'); el.prepend(b); }
+    const key = `${Theme.get()}|${cur.motion !== false}`; if (b.dataset.key === key) return; b.dataset.key = key;
+    el.classList.toggle('ti-still', cur.motion === false);
+    const go = () => { const n = $('#home .ti-bg'); if (n === b && b.dataset.key === key && T()) { T().BASE = TITAN; T().V = '?v=' + VER; T().start(b, { dark: Theme.get() === 'dark', motion: cur.motion !== false }); } };
+    if (T()) return go();
+    let js = $('#tiJs'); if (!js) { js = document.createElement('script'); js.id = 'tiJs'; js.src = `${TITAN}titanium.js?v=${VER}`; document.head.append(js); }
+    js.addEventListener('load', go, { once: true });
+  };
+  if (link.sheet) show(); else link.addEventListener('load', show, { once: true });
 }
 function applyStyle(st) {
   const m = $('#home .hm-main'); if (!m) return;
+  paintTheme(st);
   Object.assign(m.dataset, { layout: st.layout, bg: st.bg, hover: st.hover, titles: st.titles, text: st.text });
   m.style.setProperty('--hm-size', String(Math.min(150, Math.max(60, +st.size || 100)) / 100));
   m.style.setProperty('--hm-gap', String(Math.min(200, Math.max(40, +st.spacing || 100)) / 100));
   m.style.setProperty('--hm-cols-pref', String(Math.min(7, Math.max(3, +st.cols || 5))));
   m.classList.toggle('no-desc', !st.desc); m.classList.toggle('no-greet', !st.greet);
   const h = $('#hmHelp'); if (h) h.hidden = !st.help;
-  $$('#hmGrid > .hm-app').forEach(t => t.classList.toggle('hm-hidden', st.hidden.includes(t.dataset.id)));
+  $$('#hmGrid > .hm-app').forEach((t, i) => { t.classList.toggle('hm-hidden', st.hidden.includes(t.dataset.id)); t.style.setProperty('--i', i); });
   const g = $('#hmGrid'), visible = $$('#hmGrid > .hm-app').filter(t => !t.classList.contains('hm-hidden')).length;
   let e = $('#hmAllHidden');
   if (g && !visible && $$('#hmGrid > .hm-app').length) {
@@ -345,15 +381,22 @@ function applyStyle(st) {
   } else if (e) e.remove();
 }
 let styleTimer = null;
-function saveStyle(st, now) {
-  if (!Prefs.map) Prefs.map = {};
-  Prefs.map['home.style'] = st;
+function saveStyle(now) {
+  const st = Prefs.get('home.style'); if (!st) return;
   clearTimeout(styleTimer);
   const go = () => API.call('dw_pref_set', { p_key: 'home.style', p_value: st }).catch(e => Toast.err('Home style not saved', e.message));
   if (now) return go();
   styleTimer = setTimeout(go, 450);
 }
-function setStyle(patch, now) { const st = Object.assign(homeStyle(), patch); applyStyle(st); saveStyle(st, now); return st; }
+/** a change goes to the theme in use; theme and hidden cards are common */
+function setStyle(patch, now) {
+  const cur = homeStyle(), { theme = cur.theme, hidden = cur.hidden, ...own } = patch, raw = Object.assign({}, STYLE_DEF, rawStyle());
+  if (theme === 'titanium') raw.t = Object.assign({}, raw.t, own); else Object.assign(raw, own);
+  raw.theme = theme; raw.hidden = hidden;
+  if (!Prefs.map) Prefs.map = {};
+  Prefs.map['home.style'] = raw;
+  const st = homeStyle(); applyStyle(st); saveStyle(now); return st;
+}
 const LAYOUT_ART = {
   icons: '<svg viewBox="0 0 40 28"><g fill="currentColor"><rect x="4" y="3" width="8" height="8" rx="2"/><rect x="16" y="3" width="8" height="8" rx="2"/><rect x="28" y="3" width="8" height="8" rx="2"/><rect x="4" y="16" width="8" height="8" rx="2"/><rect x="16" y="16" width="8" height="8" rx="2"/><rect x="28" y="16" width="8" height="8" rx="2"/></g></svg>',
   cards: '<svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="2" width="15" height="11" rx="3"/><rect x="22" y="2" width="15" height="11" rx="3"/><rect x="3" y="16" width="15" height="11" rx="3"/><rect x="22" y="16" width="15" height="11" rx="3"/><circle cx="10.5" cy="7.5" r="2" fill="currentColor"/><circle cx="29.5" cy="7.5" r="2" fill="currentColor"/><circle cx="10.5" cy="21.5" r="2" fill="currentColor"/><circle cx="29.5" cy="21.5" r="2" fill="currentColor"/></svg>',
@@ -368,7 +411,12 @@ function openStyle() {
   const draw = () => {
     const st = homeStyle();
     const hid = apps.filter(a => st.hidden.includes(a.id));
+    const ti = st.theme === 'titanium';
     p.querySelector('.hs-body').innerHTML = `
+      <h4 class="hs-first">Theme</h4>
+      <div class="hs-themes" role="radiogroup" aria-label="Theme of the home page">${[['default', 'Default', 'Classic PRS look'], ['titanium', 'Titanium Elite Edition', 'Metal and moving light']].map(([k, n, d]) => `<button type="button" role="radio" aria-checked="${st.theme === k}" data-theme-pick="${k}" class="${st.theme === k ? 'on' : ''}"><img src="${ROOT}assets/themes/${k === 'default' ? 'default' : 'titanium/preview'}.webp?v=${VER}" alt="" width="320" height="160"><span><b>${n}</b><small>${d}</small></span>${st.theme === k ? icon('check') : ''}</button>`).join('')}</div>
+      ${ti ? `<div class="hs-row"><span>Moving background<small>Ribbons, light along the lines and on the icons</small></span>${sw('motion', st)}</div>` : ''}
+      <h4>Layout</h4>
       <div class="hs-layouts">${['icons', 'cards', 'list', 'compact'].map(l => `<button type="button" data-layout="${l}" class="${st.layout === l ? 'on' : ''}">${LAYOUT_ART[l]}<span>${l[0].toUpperCase() + l.slice(1)}</span></button>`).join('')}</div>
       <h4>Icons</h4>
       <div class="hs-row"><span>Icons per row</span>${seg('cols', [[4, '4'], [5, '5'], [6, '6'], [7, '7']], st)}</div>
@@ -396,11 +444,12 @@ function openStyle() {
   document.body.appendChild(p);
   draw();
   requestAnimationFrame(() => p.classList.add('open'));
-  const close = () => { saveStyle(homeStyle(), true); p.classList.remove('open'); document.removeEventListener('keydown', esc); setTimeout(() => p.remove(), 220); const b = $('#hmStyleBtn'); if (b) b.focus(); };
+  const close = () => { saveStyle(true); p.classList.remove('open'); document.removeEventListener('keydown', esc); setTimeout(() => p.remove(), 220); const b = $('#hmStyleBtn'); if (b) b.focus(); };
   const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   document.addEventListener('keydown', esc);
   p.addEventListener('click', e => {
     if (e.target.closest('[data-hs-close]')) return close();
+    const th = e.target.closest('[data-theme-pick]'); if (th) { if (homeStyle().theme !== th.dataset.themePick) { setStyle({ theme: th.dataset.themePick }, true); draw(); p.querySelector('[data-theme-pick].on').focus(); } return; }
     const L = e.target.closest('[data-layout]'); if (L) { setStyle({ layout: L.dataset.layout }); return draw(); }
     const sg = e.target.closest('.hs-seg button'); if (sg) { const k = sg.parentElement.dataset.k; setStyle({ [k]: k === 'cols' ? +sg.dataset.v : sg.dataset.v }); return draw(); }
     const step = e.target.closest('[data-step]'); if (step) { const [k, d] = step.dataset.step.split(':'); const r = p.querySelector(`[data-r="${k}"]`); const v = Math.min(+r.max, Math.max(+r.min, +r.value + +d)); setStyle({ [k]: v }); r.value = v; p.querySelector(`[data-out="${k}"]`).textContent = v + '%'; return; }
@@ -410,7 +459,7 @@ function openStyle() {
     const r = e.target.closest('[data-r]'); if (r) { setStyle({ [r.dataset.r]: +r.value }); p.querySelector(`[data-out="${r.dataset.r}"]`).textContent = r.value + '%'; }
   });
   p.addEventListener('change', e => { const w = e.target.closest('[data-sw]'); if (w) setStyle({ [w.dataset.sw]: w.checked }); });
-  p.querySelector('#hsReset').addEventListener('click', () => { setStyle(Object.assign({}, STYLE_DEF, { hidden: [] }), true); draw(); Toast.ok('Home style reset', 'The default look is back (your icon order is kept).'); });
+  p.querySelector('#hsReset').addEventListener('click', () => { const ti = homeStyle().theme === 'titanium'; setStyle(Object.assign({}, ti ? TITAN_DEF : STYLE_DEF, { hidden: [] }), true); draw(); Toast.ok('Home style reset', ti ? 'Titanium Elite Edition is as delivered again (your icon order is kept).' : 'The default look is back (your icon order is kept).'); });
   setTimeout(() => { const f = p.querySelector('.hs-layouts .on'); if (f) f.focus(); }, 80);
 }
 function tileMenu(tile, anchor) {
@@ -482,7 +531,7 @@ function bindArrange() {
     const r = tile.getBoundingClientRect();
     const ghost = tile.cloneNode(true); ghost.classList.add('hm-ghost'); ghost.removeAttribute('id');
     Object.assign(ghost.style, { width: r.width + 'px', height: r.height + 'px', left: r.left + 'px', top: r.top + 'px' });
-    document.body.appendChild(ghost);
+    ($('#home').dataset.look ? $('#home .hm-main') : document.body).appendChild(ghost);   // inside the page of a theme: the icon keeps its look while it is moved
     tile.classList.add('hm-ph');
     drag = { tile, ghost, grid: tile.parentElement, dx: x - r.left, dy: y - r.top, x, y, moved: false, sc: scroller() };
     drag.raf = requestAnimationFrame(autoScroll);
