@@ -527,6 +527,9 @@ function invoicePdf(J, inv, a, o = {}) {
     if (renWait) { y += f(4); T('The renewal period becomes valid when this invoice is paid.', L, y, { size: f(6.8), bold: true, color: [133, 77, 14] }); y += f(8); }
     if (inv.kind === 'free') { y += f(4); T('Complimentary days: no charge. Shown for the rental period only.', L, y, { size: f(6.8), bold: true, color: [21, 128, 61] }); y += f(8); }
     if (inv.status === 'void' && inv.void_reason) { y += f(4); T(`Void: ${inv.void_reason}`, L, y, { size: f(6.8), color: [200, 30, 30] }); y += f(8); }
+    // v128: the copy of the customer in the website account also says the payment status and the main terms
+    if (o.state) { y += f(3); T(`Payment status: ${o.state}`, L, y, { size: f(8), bold: true, color: o.state === 'Paid' ? [21, 100, 50] : [150, 40, 20] }); y += f(11); }
+    if (o.terms) K.wrap(o.terms, R - L, f(6.4)).forEach(t => { T(t, L, y, { size: f(6.4), color: SOFT }); y += f(7.8); });
     if (o.sign) y = halfSign(doc, K, y, f, o, (a.company && a.company.name) || (a.customer || {}).name || '');
     halfFoot(doc, K, H, `Prices in AED · VAT 5% shown per line · TRN ${CO.trn}${o.sign ? '' : ' · ' + NOSIGN}`);
     return y;

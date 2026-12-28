@@ -1160,8 +1160,8 @@ const Drawer = {
     return `
       <div class="money-grid">
         <div class="money"><small>Daily rate</small><b>${v.rate_daily != null ? U.money(v.rate_daily) : '—'}</b></div>
-        <div class="money"><small>Weekly rate</small><b>${v.rate_weekly != null ? U.money(v.rate_weekly) : '—'}</b></div>
-        <div class="money"><small>Monthly rate</small><b>${v.rate_monthly != null ? U.money(v.rate_monthly) : '—'}</b></div>
+        <div class="money"><small>Weekly rate</small><b>${v.rate_weekly != null ? U.money(v.rate_weekly) : '—'}</b>${packNote('week', v)}</div>
+        <div class="money"><small>Monthly rate</small><b>${v.rate_monthly != null ? U.money(v.rate_monthly) : '—'}</b>${packNote('month', v)}</div>
         <div class="money ${+v.fines_amount ? 'hl' : ''}"><small>Traffic fines (${v.fines_count || 0})</small><b>${U.money(v.fines_amount || 0)}</b></div>
         <div class="money"><small>Work-order cost</small><b>${U.money(v.wo_cost || 0)}</b></div>
         <div class="money"><small>Odometer</small><b>${v.odometer ? U.int(v.odometer) + ' km' : '—'}</b></div>
@@ -2288,18 +2288,37 @@ Views.salik = {
 };
 
 /* ------------------------------ Rates ------------------------------ */
+// v128: what a weekly / monthly rate means (the same rule as vc.pack in the database): a value up to twice the
+// daily rate is a price per day (× 7 / × 30), a higher one is the whole week / month. Settings "rates" can fix it.
+const RATE_N = { week: 7, month: 30 };
+const packOf = (kind, val, day, other) => {
+  val = +val || 0; day = +day || 0; other = +other || 0; if (!val) return null;
+  const n = RATE_N[kind], mode = ((State.settings.rates || {})[kind]) || 'auto', per = U.r2(val * n);
+  if (mode === 'total') return val; if (mode === 'day') return per;
+  if (day) return val <= 2 * day ? per : val;
+  if (!other) return undefined;                                     // nothing to compare with
+  if (kind === 'month') return val > other ? val : per;
+  return val <= 2 * (other > val ? other / 30 : other) ? per : val;
+};
+const packNote = (kind, v) => {
+  const val = v[kind === 'week' ? 'rate_weekly' : 'rate_monthly'], p = packOf(kind, val, v.rate_daily, v[kind === 'week' ? 'rate_monthly' : 'rate_weekly']);
+  if (p === null) return ''; if (p === undefined) return '<span class="vc-pack bad" title="Enter the daily rate too. Until then this rate is not used.">not clear: add the daily rate</span>';
+  return `<span class="vc-pack${p !== +val ? ' day' : ''}" title="${p !== +val ? 'Typed per day' : 'Typed for the whole ' + kind} · this amount is charged for ${RATE_N[kind]} days">= ${U.money(p)} a ${kind}</span>`;
+};
 Views.rates = {
   build(el) {
     el.innerHTML = `<div class="section-head"><div><h2>Rental rates</h2><p>Set daily, weekly and monthly rates once per model — or fine-tune single vehicles.</p></div><span class="spacer"></span>
+        ${can('vc.settings', 'edit') ? `<button class="btn btn-sm" id="rtMean">${icon('gear')}How weekly and monthly rates are typed</button>` : ''}
         <div class="tpl-tabs" id="rtMode"><button data-mode="models">${icon('layers')}By model</button><button data-mode="vehicles">${icon('car')}Per vehicle</button></div></div>
       <div id="rtModels"></div><div id="rtVehicles"></div>`;
+    if ($('#rtMean', el)) $('#rtMean', el).onclick = () => this.meaning(el);
     $('#rtMode', el).addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) { State.ui.rates.mode = b.dataset.mode; this.update(el); } });
     State.tables.rates = new DataTable($('#rtVehicles', el), {
       title: 'Rental rates', exportName: 'rental_rates', rowKey: v => v.id, sort: { key: 'name', dir: 'asc' },
       columns: [FleetCols.plate, FleetCols.vehicle, FleetCols.chassis, FleetCols.status,
         { key: 'rate_daily', label: 'Daily', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'rate_daily', 'number', 96) },
-        { key: 'rate_weekly', label: 'Weekly', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'rate_weekly', 'number', 96) },
-        { key: 'rate_monthly', label: 'Monthly', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'rate_monthly', 'number', 106) },
+        { key: 'rate_weekly', label: 'Weekly', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'rate_weekly', 'number', 96) + packNote('week', v) },
+        { key: 'rate_monthly', label: 'Monthly', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'rate_monthly', 'number', 106) + packNote('month', v) },
         { key: 'deposit_amount', label: 'Deposit', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'deposit_amount', 'number', 96) },
         { key: 'km_limit_daily', label: 'KM / day', hidden: true }, { key: 'km_limit_monthly', label: 'KM / month', hidden: true }, { key: 'extra_km_rate', label: 'Extra KM', hidden: true }, { key: 'insurance_excess', label: 'Ins. excess', align: 'right', type: 'num', numeric: true, html: v => inlineInput(v, 'insurance_excess', 'number', 96) }],
       onRowClick: v => { Drawer.open(v.id); Drawer.tab = 'rates'; Drawer.render(); }
@@ -2307,6 +2326,12 @@ Views.rates = {
     bindInline($('#rtVehicles', el));
     $('#rtModels', el).addEventListener('click', e => { const b = e.target.closest('[data-apply]'); if (b) this.apply(b.closest('tr')); });
     $('#rtModels', el).addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) this.apply(e.target.closest('tr')); });
+  },
+  /** how the typed weekly / monthly value is read; the same for reservations and the website */
+  meaning(el) {
+    const c = Object.assign({ week: 'auto', month: 'auto' }, State.settings.rates || {}), row = (k, n) => `<label class="field"><span>${k === 'week' ? 'Weekly' : 'Monthly'} rate</span><select class="select" id="rm_${k}">${[['auto', `Automatic: up to twice the daily rate = price per day, higher = the whole ${k}`], ['total', `Always the price of the whole ${k} (${n} days)`], ['day', `Always a price per day in a ${k === 'week' ? 'weekly' : 'monthly'} rental (× ${n})`]].map(o => `<option value="${o[0]}" ${c[k] === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label>`;
+    Modal.open({ title: 'How weekly and monthly rates are typed', sub: 'Reservations and the website use the same amount', size: 'narrow', body: `<div class="grid" style="gap:12px">${row('week', 7)}${row('month', 30)}<p class="muted small">Example: daily 108, weekly 90. 90 is below twice the daily rate, so it is a price per day: 7 days = AED 630. The typed values are not changed, and reservations already made keep their price.</p></div>`, foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rmOk">${icon('check')}Save</button>`,
+      onOpen: m => { $('#rmOk', m).onclick = async () => { try { State.settings = await API.call('vc_save_settings', { p_key: 'rates', p_value: { week: $('#rm_week', m).value, month: $('#rm_month', m).value } }); Modal.close(); Toast.ok('Saved', 'Used for new reservations and on the website.'); this.update(el); } catch (e) { Toast.err('Not saved', e.message); } }; } });
   },
   groups() {
     const g = new Map();
@@ -2326,15 +2351,15 @@ Views.rates = {
     $('#rtModels', el).hidden = mode !== 'models'; $('#rtVehicles', el).hidden = mode !== 'vehicles';
     if (mode === 'vehicles') return State.tables.rates.setRows(V.active());
     const groups = this.groups(); const ro = !can('vc.rates', 'edit');
-    this._groups = groups;
+    this._groups = groups; const pk = (l, k) => [...new Set(l.map(v => packNote(k, v)).filter(Boolean))].slice(0, 2).join('');
     $('#rtModels', el).innerHTML = `<div class="card dt"><div class="dt-scroll"><table class="tbl vc-rates"><thead><tr><th>Model</th><th class="right">Vehicles</th><th class="right">Rented</th>
         <th class="right">Daily</th><th class="right">Weekly</th><th class="right">Monthly</th><th class="right" title="AED + VAT, charged after an accident. Empty = standard (AED 1,500)">Ins. excess</th>${ro ? '' : '<th style="width:96px"></th>'}</tr></thead><tbody>
       ${groups.map((g, i) => { const d = this.range(g.list, 'rate_daily'), w = this.range(g.list, 'rate_weekly'), mo = this.range(g.list, 'rate_monthly'), ie = this.range(g.list, 'insurance_excess'); return `<tr data-g="${i}">
         <td><div class="cell-main">${U.esc(g.name)}</div><span class="cell-sub">${g.year || 'year not set'}</span></td><td class="right">${g.list.length}</td><td class="right">${g.list.filter(v => v.status === 'rented').length}</td>
         ${ro ? `<td class="right">${d.txt}</td><td class="right">${w.txt}</td><td class="right">${mo.txt}</td><td class="right">${ie.txt}</td>` : `
         <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_daily" value="${d.val}" placeholder="${d.val === '' ? 'daily' : ''}" style="width:96px"><span class="cell-sub">${d.txt}</span></td>
-        <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_weekly" value="${w.val}" placeholder="${w.val === '' ? 'weekly' : ''}" style="width:96px"><span class="cell-sub">${w.txt}</span></td>
-        <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_monthly" value="${mo.val}" placeholder="${mo.val === '' ? 'monthly' : ''}" style="width:106px"><span class="cell-sub">${mo.txt}</span></td>
+        <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_weekly" value="${w.val}" placeholder="${w.val === '' ? 'weekly' : ''}" style="width:96px"><span class="cell-sub">${w.txt}</span>${pk(g.list, 'week')}</td>
+        <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_monthly" value="${mo.val}" placeholder="${mo.val === '' ? 'monthly' : ''}" style="width:106px"><span class="cell-sub">${mo.txt}</span>${pk(g.list, 'month')}</td>
         <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="insurance_excess" value="${ie.val}" placeholder="${ie.val === '' ? '1500' : ''}" style="width:96px"><span class="cell-sub">${ie.txt.includes('not set') ? 'standard 1,500' : ie.txt}</span></td>
         <td><button class="btn btn-xs btn-primary" data-apply>${icon('check')}Apply to ${g.list.length}</button></td>`}</tr>`; }).join('') || `<tr><td colspan="8"><div class="dt-empty">${icon('car')}<b>No active vehicles</b></div></td></tr>`}
       </tbody></table></div></div>`;

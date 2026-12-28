@@ -2176,6 +2176,8 @@ async function resForm(id, preset = {}) {
       const [v] = await vehSearch({ p_id: F.vehicle.id, p_open: F.open_at || null, p_close: endAt() || null }, id);
       const own = id && r && r.vehicle && r.vehicle.id === F.vehicle.id;
       F.vehicleBad = !v ? 'This vehicle can no longer be rented (Vehicles Center).' : v.selectable ? '' : own && v.status !== 'available' && !(v.conflicts || []).some(x => x.block) ? '' : v.reason;
+      // v128: the weekly / monthly rate is the whole package; a vehicle saved before with the typed value gets it here
+      if (v && !F.vehicle.rates_set) { ['rate_daily', 'rate_weekly', 'rate_monthly', 'rates_set'].forEach(k => { F.vehicle[k] = v[k]; }); syncRate(); summary(); }
       paintSel();
     } catch (e) { /* the save checks again */ }
   }
