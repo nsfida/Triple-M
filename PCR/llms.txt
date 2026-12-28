@@ -1,6 +1,6 @@
 # Premium Car Rentals
 
-> Premium Car Rentals DMCC rents cars by the day, week and month from Jumeirah Lake Towers, Dubai. Customers reserve online and pay by card when the car is delivered. There is no online payment.
+> Premium Car Rentals DMCC rents cars by the day, week and month from Jumeirah Lake Towers, Dubai. Customers book online and pay by card when the car is delivered. There is no online payment.
 
 - Company: Premium Car Rentals DMCC
 - Address: Ground Floor, Lobby Area, Jumeirah Business Centre 1, Cluster G, Jumeirah Lake Towers, Dubai, UAE
@@ -39,9 +39,9 @@
 ## Pages
 - [Frequently asked questions](https://triplem.vip/PCR/faq/): Documents, deposit, kilometres, Salik, delivery and payment by card on delivery: answers about renting a car with Premium Car Rentals in Dubai.
 - [About Premium Car Rentals](https://triplem.vip/PCR/about-us/): Premium Car Rentals DMCC rents cars by the day, week and month from Jumeirah Lake Towers, Dubai.
-- [How to reserve a car](https://triplem.vip/PCR/how-it-works/): Reserve a rental car in Dubai in five steps, without online payment. Pay by card when the car is delivered.
+- [How to book a car](https://triplem.vip/PCR/how-it-works/): Book a rental car in Dubai in five steps, without online payment. Pay by card when the car is delivered.
 - [Documents you need](https://triplem.vip/PCR/rental-requirements/): What tourists and UAE residents need to rent a car in Dubai: passport or Emirates ID, driving license, minimum age and payment card.
-- [Daily car rental in Dubai](https://triplem.vip/PCR/daily-car-rental-dubai/): Rent a car in Dubai by the day with 200 km per day and delivery. Reserve online and pay by card when the car arrives.
+- [Daily car rental in Dubai](https://triplem.vip/PCR/daily-car-rental-dubai/): Rent a car in Dubai by the day with 200 km per day and delivery. Book online and pay by card when the car arrives.
 - [Weekly car rental in Dubai](https://triplem.vip/PCR/weekly-car-rental-dubai/): Weekly car rental in Dubai from seven days, with delivery and payment by card when the car arrives.
 - [Monthly and long-term car rental in Dubai](https://triplem.vip/PCR/monthly-car-rental-dubai/): Monthly car rental in Dubai with 4,500 km per 30 days, delivery to your home or office and payment by card on delivery.
 - [Car rental for tourists in Dubai](https://triplem.vip/PCR/car-rental-dubai-tourists/): Rent a car in Dubai as a tourist: passport, driving license or International Driving Permit, delivery in the UAE and no online payment.
@@ -53,10 +53,10 @@
 - [Daily, weekly or monthly: which rental is right for you?](https://triplem.vip/PCR/blog/daily-weekly-or-monthly-car-rental/): When the daily, weekly and monthly prices apply, how many kilometres are included and how to choose.
 
 ## Questions
-### How can I reserve a rental car in Dubai?
-Choose a car, your dates and a delivery address on this website, create an account, add your identity document and driving license, then submit. Our team checks the documents and confirms the reservation. You can follow the status in your account.
+### How can I book a rental car in Dubai?
+Choose a car, your dates and a delivery address on this website, create an account, add your identity document and driving license, then submit. Our team checks the documents and confirms the booking. You can follow the status in your account.
 
-### Can I reserve without paying online?
+### Can I book without paying online?
 Yes. We never ask for card details on this website. You pay by card on our card terminal when the car is delivered.
 
 ### What documents do tourists need?
@@ -77,14 +77,17 @@ You choose. Pay a refundable deposit by card at delivery, or take the no-deposit
 ### Who pays for Salik and traffic fines?
 The customer. Salik trips, parking and traffic fines during your rental are added to your account with us, as set out in the rental terms.
 
-### How do I check my reservation status?
-Log in and open My reservations. You see each step as our team records it: documents, confirmation, preparation and delivery.
+### How do I check my booking status?
+Log in and open My bookings. You see each step as our team records it: documents, confirmation, preparation and delivery.
 
 ### Where is Premium Car Rentals and when are you open?
-Our office is on the ground floor of Jumeirah Business Centre 1, Cluster G, Jumeirah Lake Towers, Dubai. We are open Monday to Saturday, 9:00 AM to 7:00 PM, and closed on Sunday. The website takes reservations at any time.
+Our office is on the ground floor of Jumeirah Business Centre 1, Cluster G, Jumeirah Lake Towers, Dubai. We are open Monday to Saturday, 9:00 AM to 7:00 PM, and closed on Sunday. The website takes bookings at any time.
 
 ### How old do I have to be?
 You must be at least 22 years old to rent a car.
 
 ### How does the no-deposit option work?
 You pay a deposit waiver fee instead of the deposit: AED 50 for 1 to 3 days, AED 75 for 4 to 7 days and AED 150 for 8 to 30 days, plus 5% VAT. For longer rentals the fee of the remaining days is added: 35 days are 150 + 75. The fee is part of the rental price and is not refundable.
+
+### How much is the delivery?
+Delivery is free in every emirate for rentals of 7 days or more. For a shorter rental the charge depends on the emirate; you see it before you submit your booking.
