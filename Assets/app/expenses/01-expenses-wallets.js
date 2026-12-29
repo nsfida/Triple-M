@@ -6516,7 +6516,15 @@ function renderExpenseOverviewWallets(){
   container.accounts = accounts;
   
   const expenseCurrencies = [...new Set(accounts.map(account => account.currency).filter(Boolean))];
-  const expenseSummaryCard = expenseCurrencies.length ? `
+  // Liquid Glass Edition: the same figures in one horizontal panel (16-liquid-glass.js).
+  const glass = window.TriplemLiquidGlass?.ready?.() ? window.TriplemLiquidGlass : null;
+  const expenseSummaryCard = glass ? glass.expenseSummaryHtml(expenseCurrencies.map(currency => {
+    const s = summarizeExpenseByCurrency(currency);
+    const btc = Number(s.availableBalance || 0);
+    const usd = currency === "BTC" && btc > 0 && state.bitcoin.btcPrice
+      ? `${currencySymbolHtml("USD")}${(btc * state.bitcoin.btcPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "";
+    return { currency, amount: money(s.totalAmount, currency), expenses: money(s.totalExpenses, currency), available: money(s.availableBalance, currency), negative: Number(s.availableBalance) < 0, usd };
+  }), currencySymbolHtml) : expenseCurrencies.length ? `
       <div class="summary currency-summary expense-overview">
         ${overviewWatermarkFloatingWalletLogos(accounts)}
         <div class="currency-head ev2-sum-title">Summary</div>

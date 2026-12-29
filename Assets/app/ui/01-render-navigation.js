@@ -622,7 +622,7 @@ function workspaceSectionCopy(key){
    packs standard | classic | jewel | pastel | neon | luxe, layouts grid | cards | list | compact. */
 const WORKSPACE_HOME_ICON_KEYS = ["dashboard", "expenses", "inventory2", "goods", "accounting", "audit", "assets", "loans", "installments", "notes", "triplem-ai", "insurance", "bitcoin", "admin", "messages"];
 function workspaceHomeStyle(){
-  try { return window.TriplemHomeStyle?.get?.() || { pack: "standard", layout: "grid" }; } catch (_) { return { pack: "standard", layout: "grid" }; }
+  try { return window.TriplemHomeStyle?.shown?.() || { pack: "standard", layout: "grid" }; } catch (_) { return { pack: "standard", layout: "grid" }; }
 }
 function workspaceHomePack(){ return workspaceHomeStyle().pack; }
 function workspaceSectionIcon(key, pack = workspaceHomePack()){
@@ -782,7 +782,7 @@ function renderWorkspaceHome(){
   if (!grid) return;
   const tabs = getWorkspaceOrderedTabButtons();
   const style = workspaceHomeStyle();
-  try { window.TriplemHomeStyle?.applyFrame?.(style); } catch (_) {}
+  try { window.TriplemHomeStyle?.applyFrame?.(); } catch (_) {}
   const { pack, layout } = style;
   grid.dataset.homePack = pack;
   grid.innerHTML = tabs.map((btn, index) => {
@@ -800,6 +800,7 @@ function renderWorkspaceHome(){
   try { window.TriplemInventoryV2?.decorateHome?.(grid); } catch (_) {}
   try { window.TriplemDrive?.decorateHome?.(grid); } catch (_) {}
   try { window.TriplemJarvis?.decorateHome?.(grid); } catch (_) {}
+  try { window.TriplemLiquidGlass?.onHome?.(); window.TriplemLiquidGlass?.decorateHome?.(grid); } catch (_) {}
   // Cards hidden with ⋮ › Hide from Home (Home Style); the sections stay in the section switcher.
   const hidden = Array.isArray(style.hidden) ? style.hidden : [];
   if (hidden.length) grid.querySelectorAll(".workspace-home-card[data-home-key]").forEach(card => { if (hidden.includes(card.dataset.homeKey)) card.remove(); });
@@ -920,6 +921,7 @@ function syncWorkspaceSectionNavigation(tab){
     menu.querySelectorAll(".ws-item-ico[data-icon-key]").forEach(el => workspaceSetMaskIcon(el, el.dataset.iconKey));
   }
   ensureWorkspaceNavigationEvents();
+  try { window.TriplemLiquidGlass?.onHome?.(); } catch (_) {}
 }
 
 function tabIsAllowed(tab){

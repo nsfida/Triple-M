@@ -174,8 +174,8 @@
     },
     {
       "path": "Assets/style/66-workspace-home-v2.css",
-      "bytes": 42820,
-      "sha256": "88e872fe89648308b6b4c12f1b9e56f9ff6861b71d936f6c8987f9e9136c148a"
+      "bytes": 43441,
+      "sha256": "dde4a3a2bffbc0d111a84f52a1ccabe2707f7b83eb178cbb3b3aa3c2b38b0ca3"
     },
     {
       "path": "Assets/style/67-expenses-v2.css",
@@ -248,6 +248,6 @@
       "sha256": "4cc595710923ac829340f0b9fb2d7f899faa26ad8ad65ec588f1528e1d334176"
     }
   ],
-  "bytes": 1161905,
-  "sha256": "06e9ff43cece1cdcbd6b09187afea0e02050f14a21ad0b2e40d164ee0a72f210"
+  "bytes": 1162526,
+  "sha256": "0badb881177f3d8389e06ec6edbec1f7b381e39563294f45fa4557f40c512d58"
 }

@@ -283,6 +283,8 @@ function renderThemeDropdown(){
           applyTriplemPublicTheme();
           return;
         }
+        // A colour theme replaces the Liquid Glass Edition (Home Style › Look).
+        if (window.TriplemHomeStyle?.get?.().edition !== "none") window.TriplemHomeStyle?.set?.({ edition: "none" });
         applyTriplemTheme(button.dataset.themeChoice);
         dropdown.classList.remove("open");
         const trigger = document.getElementById("themeSettingsBtn");
@@ -300,6 +302,7 @@ function renderThemeDropdown(){
     button.classList.toggle("is-selected", selected);
     button.setAttribute("aria-checked", selected ? "true" : "false");
   });
+  try { window.TriplemLiquidGlass?.mountMenu?.(dropdown); } catch (_) {}
   return dropdown;
 }
 

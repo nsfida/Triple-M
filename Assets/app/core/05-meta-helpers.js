@@ -678,7 +678,7 @@ function expenseOverviewWalletCardHtml(a){
     <div class="summary currency-summary wallet-details-card" data-wallet-details="${escapeHtml(a.group_id)}" data-group-id="${escapeHtml(a.group_id)}" role="button" tabindex="0" title="View wallet details · Long-press to reorder" style="--wallet-accent:${accent}">
       ${walletLogoPhotoMenuHtml(a.group_id, a.person_name || "Wallet", { hasCustomLogo: !!String(a.customLogoUrl || "").trim() })}
       ${overviewWatermarkWallet(a.person_name || "Wallet", a.currency, a.customLogoUrl || "")}
-      <div class="currency-head" style="font-size:1.1rem;gap:6px;justify-content:flex-start;">
+      <div class="currency-head" data-currency="${escapeHtml(a.currency)}" style="font-size:1.1rem;gap:6px;justify-content:flex-start;">
         ${currencySymbolHtml(a.currency)}
         ${getWalletIconHtml(a.person_name || "Wallet", 24, a.customLogoUrl || "")}
         <span style="font-size:.8rem;font-weight:750;line-height:1.2;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(a.person_name || "Wallet")}</span>

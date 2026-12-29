@@ -11645,6 +11645,16 @@ html.tm-kbd body #app #workspaceSectionNav#workspaceSectionNav .ws-switch-btn:fo
 
 /* The look of this menu (and every other menu) lives in 76-menu-system.css. */
 
+/* Home Style › Look (2026-12-28): Standard look or an edition such as Liquid Glass */
+.hs-editions{grid-template-columns:1fr}
+.hs-edition .hs-pack-icons img{max-height:64px}
+.hs-edition--liquid-glass .hs-pack-icons{background:linear-gradient(135deg,#fbfdff,#e6f7f6 45%,#ecebfd 75%,#fdf7e6)}
+.hs-edition-note{display:none;margin:10px 0 0}
+.hs-body:not([data-edition="none"]) .hs-edition-note{display:block}
+.hs-body:not([data-edition="none"]) .hs-own-look,
+.hs-body:not([data-edition="none"]) .hs-row:has([data-hs-set="backdrop"]),
+.hs-body:not([data-edition="none"]) .hs-row:has([data-hs-set="motion"]){display:none}
+
 /* ===== SOURCE: Assets/style/67-expenses-v2.css ===== */
 /* Triplem VIP Expenses v2 — 2026-11-12
    Wallets/Accounts first; "Expenses History" swaps the wallets for the expenses list.

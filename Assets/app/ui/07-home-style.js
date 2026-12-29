@@ -3,7 +3,7 @@
  * Theme menu › Home Style opens a side panel (a bottom sheet on phones) next to Home, so every
  * change is seen at once. The choice is saved to the user's own account settings with the
  * existing app_update_own_settings RPC (key HomeStyle: { pack, layout, size, gap, weight,
- * captions, text, backdrop, motion, greeting, tips, hidden, at }), so
+ * captions, text, backdrop, motion, greeting, tips, hidden, edition, at }), so
  * every device shows the same Home. A copy on this device applies it at start-up and keeps an
  * offline change until it reaches the account. Size and spacing only change two CSS variables
  * (no re-render); pack and layout re-render the Home cards once. No database migration.
@@ -54,10 +54,17 @@
   };
   const SWITCHES = ["captions", "greeting", "tips"];
   const TEXT_SCALE = { s: 0.9, m: 1, l: 1.12 };
+  // Editions are complete looks with their own icons and layout (Liquid Glass Edition: 16-liquid-glass.js).
+  // "none" is the normal look: icon pack and layout below, colours from the theme menu.
+  const EDITIONS = [
+    { id: "none", label: "Standard look", note: "Your colour theme, icon pack and layout" },
+    { id: "liquid-glass", label: "Liquid Glass Edition", note: "Home, Expenses, Loans and Installments in clear glass" }
+  ];
   const DEFAULTS = Object.freeze({
     pack: "standard", layout: "grid", size: SIZE.def, gap: GAP.def,
     weight: "normal", captions: true, text: "m", backdrop: "none", motion: "zoom",
-    greeting: true, tips: true, hidden: Object.freeze([])
+    greeting: true, tips: true, hidden: Object.freeze([]),
+    edition: "none", lgCaptions: false, lgTips: false
   });
   const KEY_RE = /^[a-z][a-z0-9-]{0,39}$/;
 
@@ -90,7 +97,10 @@
       motion: pick(v.motion, "motion"),
       greeting: v.greeting !== false,
       tips: v.tips !== false,
-      hidden
+      hidden,
+      edition: EDITIONS.some(e => e.id === v.edition) ? v.edition : DEFAULTS.edition,
+      lgCaptions: v.lgCaptions === true,
+      lgTips: v.lgTips === true
     };
   }
   function readServer(){
@@ -123,6 +133,14 @@
     }
     return local ? local.style : normalize({});
   }
+
+  /** What Home really draws: an edition brings its own icons, layout and hover effect. */
+  function shown(style = get()){
+    if (style.edition === "none" || !global.TriplemLiquidGlass) return style;
+    return { ...style, pack: style.edition, layout: "grid", backdrop: "none", motion: "zoom", captions: style.lgCaptions, tips: style.lgTips };
+  }
+  /** Names of the two switches that an edition keeps separately. */
+  const switchKey = (name, style = get()) => (style.edition === "none" ? name : ({ captions: "lgCaptions", tips: "lgTips" }[name] || name));
 
   // ── saving ──────────────────────────────────────────────────────────────
   let queue = Promise.resolve();
@@ -160,6 +178,7 @@
 
   // ── applying ────────────────────────────────────────────────────────────
   function iconSrc(key, pack){
+    if (pack === "liquid-glass" && global.TriplemLiquidGlass) return global.TriplemLiquidGlass.iconSrc(key);
     let k = String(key || "").trim();
     if (k === "inventory") k = "goods";
     if (k === "message") k = "messages";
@@ -172,9 +191,10 @@
   }
 
   /** Classes and CSS variables on #workspaceHome (no re-render). */
-  function applyFrame(style = get()){
+  function applyFrame(value = get()){
     const home = document.getElementById("workspaceHome");
-    if (!home) return style;
+    if (!home) return value;
+    const style = shown(value);
     for (const l of layoutIds) home.classList.toggle(`home-layout-${l}`, style.layout === l);
     home.classList.toggle("home-pack-classic", style.layout === "cards"); // earlier class name
     home.dataset.homePack = style.pack;
@@ -210,7 +230,7 @@
     const prev = readLocal();
     const at = Math.max(Date.now(), (prev?.at || 0) + 1, (readServer()?.at || 0) + 1);
     writeLocal({ style: next, at, synced: !signedIn() });
-    if (next.pack !== before.pack || next.layout !== before.layout || hiddenChanged) rerender();
+    if (next.edition !== before.edition || next.pack !== before.pack || next.layout !== before.layout || hiddenChanged) rerender();
     else applyFrame(next);
     syncControls(next);
     updateSummary(next);
@@ -225,6 +245,7 @@
   function show(key){ return set({ hidden: key ? get().hidden.filter(k => k !== key) : [] }); }
 
   function summaryText(style = get()){
+    if (style.edition !== "none") return EDITIONS.find(x => x.id === style.edition)?.label || "";
     const p = PACKS.find(x => x.id === style.pack)?.label || "Standard";
     const l = LAYOUTS.find(x => x.id === style.layout)?.label || "Icons";
     return `${p} · ${l}`;
@@ -252,7 +273,7 @@
             </div>
           </div>`;
   const sw = (name, label, note, style) => `
-          <button type="button" class="hs-switch" role="switch" data-hs-toggle="${name}" aria-checked="${!!style[name]}">
+          <button type="button" class="hs-switch" role="switch" data-hs-toggle="${name}" aria-checked="${!!style[switchKey(name, style)]}">
             <span class="hs-switch-copy"><b>${esc(label)}</b><small>${esc(note)}</small></span>
             <span class="hs-switch-track" aria-hidden="true"><i></i></span>
           </button>`;
@@ -262,7 +283,7 @@
     let label = k => k;
     try { label = k => (typeof workspaceDisplayLabel === "function" ? workspaceDisplayLabel(k) : k); } catch (_) {}
     return `<div class="hs-hidden-list">${style.hidden.map(k => `
-              <span class="hs-hidden-item"><img src="${esc(iconSrc(k, style.pack))}" alt="" aria-hidden="true"><b>${esc(label(k))}</b>
+              <span class="hs-hidden-item"><img src="${esc(iconSrc(k, shown(style).pack))}" alt="" aria-hidden="true"><b>${esc(label(k))}</b>
                 <button type="button" data-hs-show="${esc(k)}">Show</button></span>`).join("")}</div>
             <button type="button" class="hs-link" data-hs-show-all>Show all cards</button>`;
   }
@@ -273,8 +294,20 @@
         <div><strong id="hsTitle">Home Style</strong><small>Changes show at once and are saved to your account.</small></div>
         <button type="button" class="hs-close" data-hs-close aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>
-      <div class="hs-body">
+      <div class="hs-body" data-edition="${style.edition}">
         <section class="hs-section">
+          <h3 id="hsEditionTitle">Look</h3>
+          <div class="hs-packs hs-editions" role="radiogroup" aria-labelledby="hsEditionTitle">
+            ${EDITIONS.map(e => `
+              <button type="button" class="hs-pack hs-edition hs-edition--${e.id}" role="radio" data-hs-edition="${e.id}" aria-checked="${style.edition === e.id}">
+                <span class="hs-pack-icons">${SAMPLE_KEYS.map(k => `<img src="${esc(iconSrc(k, e.id === "none" ? style.pack : e.id))}" alt="" aria-hidden="true" loading="lazy" decoding="async" draggable="false">`).join("")}</span>
+                <span class="hs-pack-name"><b>${esc(e.label)}</b><small>${esc(e.note)}</small></span>
+                <i class="fa-solid fa-circle-check hs-check" aria-hidden="true"></i>
+              </button>`).join("")}
+          </div>
+          <p class="hs-empty hs-edition-note">This look brings its own icons, layout and moving glass background. Your own colour theme, icon pack and layout are kept and return when you choose Standard look.</p>
+        </section>
+        <section class="hs-section hs-own-look">
           <h3 id="hsPacksTitle">Icon pack</h3>
           <div class="hs-packs" role="radiogroup" aria-labelledby="hsPacksTitle">
             ${PACKS.map(p => `
@@ -285,7 +318,7 @@
               </button>`).join("")}
           </div>
         </section>
-        <section class="hs-section">
+        <section class="hs-section hs-own-look">
           <h3 id="hsLayoutTitle">Layout</h3>
           <div class="hs-layouts" role="radiogroup" aria-labelledby="hsLayoutTitle">
             ${LAYOUTS.map(l => `
@@ -332,12 +365,15 @@
 
   function syncControls(style = get()){
     if (!panel) return;
+    panel.querySelector(".hs-body")?.setAttribute("data-edition", style.edition);
+    panel.querySelectorAll("[data-hs-edition]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.hsEdition === style.edition)));
+    panel.querySelectorAll('[data-hs-edition="none"] .hs-pack-icons img').forEach((img, i) => { const src = iconSrc(SAMPLE_KEYS[i], style.pack); if (img.getAttribute("src") !== src) img.setAttribute("src", src); });
     panel.querySelectorAll("[data-hs-pack]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.hsPack === style.pack)));
     panel.querySelectorAll("[data-hs-layout]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.hsLayout === style.layout)));
     panel.querySelectorAll("[data-hs-set]").forEach(b => b.setAttribute("aria-checked", String(style[b.dataset.hsSet] === b.dataset.hsValue)));
-    panel.querySelectorAll("[data-hs-toggle]").forEach(b => b.setAttribute("aria-checked", String(!!style[b.dataset.hsToggle])));
+    panel.querySelectorAll("[data-hs-toggle]").forEach(b => b.setAttribute("aria-checked", String(!!style[switchKey(b.dataset.hsToggle, style)])));
     const hiddenBox = panel.querySelector("[data-hs-hidden]");
-    const hiddenSig = style.hidden.join(",") + "|" + style.pack;
+    const hiddenSig = style.hidden.join(",") + "|" + shown(style).pack;
     if (hiddenBox && hiddenBox.dataset.sig !== hiddenSig) { hiddenBox.innerHTML = hiddenHtml(style); hiddenBox.dataset.sig = hiddenSig; }
     const size = panel.querySelector("[data-hs-size]"); const gap = panel.querySelector("[data-hs-gap]");
     if (size && Number(size.value) !== style.size) size.value = String(style.size);
@@ -378,7 +414,7 @@
   function onKey(e){
     if (!panel) return;
     if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
-    const radio = e.target.closest?.("[data-hs-pack],[data-hs-layout],[data-hs-set]");
+    const radio = e.target.closest?.("[data-hs-edition],[data-hs-pack],[data-hs-layout],[data-hs-set]");
     if (radio && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
       e.preventDefault();
       const group = [...radio.parentElement.children];
@@ -398,7 +434,7 @@
 
   /** Opens the Home Style panel (shows Home first, so changes are seen). */
   function open(){
-    if (panel) { panel.querySelector("[data-hs-pack][aria-checked='true']")?.focus(); return; }
+    if (panel) { panel.querySelector("[data-hs-edition][aria-checked='true']")?.focus(); return; }
     try {
       const s = st();
       if (s?.unlocked && !homeVisible() && typeof showWorkspaceHome === "function") showWorkspaceHome();
@@ -418,10 +454,11 @@
     panel.addEventListener("click", e => {
       const b = e.target.closest("button");
       if (!b) return;
-      if (b.dataset.hsPack) set({ pack: b.dataset.hsPack });
+      if (b.dataset.hsEdition) set({ edition: b.dataset.hsEdition });
+      else if (b.dataset.hsPack) set({ pack: b.dataset.hsPack });
       else if (b.dataset.hsLayout) set({ layout: b.dataset.hsLayout });
       else if (b.dataset.hsSet) set({ [b.dataset.hsSet]: b.dataset.hsValue });
-      else if (b.dataset.hsToggle) set({ [b.dataset.hsToggle]: !get()[b.dataset.hsToggle] });
+      else if (b.dataset.hsToggle) { const k = switchKey(b.dataset.hsToggle); set({ [k]: !get()[k] }); }
       else if (b.dataset.hsShow) show(b.dataset.hsShow);
       else if (b.hasAttribute("data-hs-show-all")) show("");
       else if (b.hasAttribute("data-hs-reset")) reset();
@@ -442,14 +479,14 @@
     }
     requestAnimationFrame(() => {
       panel?.classList.add("is-open");
-      panel?.querySelector("[data-hs-pack][aria-checked='true']")?.focus({ preventScroll: true });
+      panel?.querySelector("[data-hs-edition][aria-checked='true']")?.focus({ preventScroll: true });
     });
   }
 
 
   global.TriplemHomeStyle = {
     get, set, reset, open, close, applyFrame, iconSrc, updateSummary, summaryText, pushPending,
-    isHidden, hide, show, PACKS, LAYOUTS, CHOICES, SIZE, GAP, DEFAULTS, normalize
+    isHidden, hide, show, shown, EDITIONS, PACKS, LAYOUTS, CHOICES, SIZE, GAP, DEFAULTS, normalize
   };
   // earlier name used by Inventory 2.0 and older code
   global.triplemHomeIconPack = () => (get().layout === "cards" ? "classic" : "new");
