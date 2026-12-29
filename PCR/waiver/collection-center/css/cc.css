@@ -2105,3 +2105,10 @@ body.refunds-active .cc-root .workspace-bar { display: none; }
 .cc-root .dpr-ct .r { text-align: right; }
 .cc-root .dpr-ct td.r.dpr-neg { font-weight: 700; }
 .cc-root .dpr-ct tfoot td { font-weight: 700; background: var(--surface-2, var(--bg)); border-top: 1px solid var(--border); }
+
+/* v131 · working date: a future date is refused (red frame, short shake); "+" when today is added */
+.cc-top .topbar-date.is-wrong, body.vault-active .cc-top .topbar-date.is-wrong { border-color: var(--rose, #e11d48) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--rose, #e11d48) 22%, transparent) !important; animation: ccWrong .38s ease; }
+.cc-top .topbar-date.is-wrong input { color: var(--rose, #e11d48) !important; }
+@keyframes ccWrong { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+.cc-root .cv-add.is-done { opacity: .45; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .cc-top .topbar-date.is-wrong { animation: none; } }

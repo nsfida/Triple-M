@@ -1675,3 +1675,19 @@ mark.ct-x { background: var(--rose); color: #fff; border-radius: 4px; padding: 0
 .dt.dt-wait tbody { opacity: .55; transition: opacity .15s ease .12s; pointer-events: none; } .dt.dt-wait .pager { opacity: .6; }
 .dt-sk td { padding: 11px 14px; } .dt-sk .skeleton { display: block; height: 15px; border-radius: 6px; }
 .dt [data-pickall][hidden] { display: none; }
+/* ---------- v131: date and time with AM | PM (core.js Time12) ---------- */
+.t12.t12 { position: relative; display: flex; align-items: center; width: 100%; min-width: 0; height: 34px; padding: 0 3px 0 0; font-size: 13.5px; font-weight: 400; border: 1px solid var(--border-2); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); transition: border-color .15s, box-shadow .15s; container-type: inline-size; }
+.t12.t12:focus-within { border-color: var(--brand); box-shadow: var(--ring); } .t12.t12.bad { border-color: var(--rose); } .t12.t12.bad:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--rose) 18%, transparent); } .t12.t12.off { background: var(--surface-2); opacity: .75; }
+.t12 input.t12-d, .t12 input.t12-t { flex: 1 1 auto; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0 !important; background: none !important; box-shadow: none !important; outline: none; border-radius: 0; font: inherit; font-size: 13.5px; font-variant-numeric: tabular-nums; color: inherit; }
+.t12 input.t12-d { flex: 1 1 116px; width: 116px; padding: 0 2px 0 12px; } .t12 input.t12-d::-webkit-calendar-picker-indicator { margin-inline-start: 2px; padding: 0; } .t12 input.t12-t { flex: 0 1 50px; width: 50px; text-align: center; border-left: 1px solid var(--border) !important; } .t12-only input.t12-t { flex: 1 1 60px; border-left: 0 !important; text-align: left; padding-left: 12px; }
+.t12-ap { flex: none; display: inline-flex; padding: 2px; border-radius: 8px; background: var(--surface-3); } .t12-ap button { height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 600 10.5px/1 inherit; font-family: inherit; cursor: pointer; } .t12-ap button:hover:not(:disabled) { color: var(--text); } .t12-ap button.on { background: var(--surface); color: var(--brand); box-shadow: 0 1px 2px rgba(15, 23, 42, .16); } .t12-ap button:disabled { cursor: default; } .t12-ap button:focus-visible { outline: 2px solid var(--brand); }
+.t12 > input.t12-src { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; min-width: 0; margin: 0; padding: 0; opacity: 0 !important; pointer-events: none !important; z-index: -1; }
+.t12.t12.sm { height: 30px; border-radius: 9px; } .t12.sm .t12-ap button { height: 19px; }
+@container (max-width: 226px) { .t12-d ~ .t12-ap button:not(.on) { display: none; } .t12-d ~ .t12-ap:not(:has(.on)) button:first-child { display: block; } .t12 input.t12-d { padding-left: 9px; font-size: 12.5px; } }
+[data-theme="dark"] .t12 input.t12-d { color-scheme: dark; }
+
+/* ---------- v131: search results show the module (icon of the home page) they come from ---------- */
+.gf-from { flex: none; display: inline-flex; align-items: center; gap: 7px; width: 138px; margin-left: auto; font-size: 11px; font-weight: 500; color: var(--muted); } .gf-from em { font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gf-from > .hm-art { width: 26px; height: 26px; flex: none; margin: -2px; filter: none; } .gf-from > .hm-generic, .gf-sign { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; background: linear-gradient(135deg, var(--c, #6366f1), var(--c2, #14b8a6)); color: #fff; } .gf-sign svg, .gf-from > .hm-generic svg { width: 12px; height: 12px; color: #fff; }
+.hm-cu-i.active .gf-from { color: var(--text-2); }
+@media (max-width: 560px) { .gf-from em { display: none; } .gf-from { width: auto; } }

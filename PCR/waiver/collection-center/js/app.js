@@ -9,9 +9,9 @@ import { createAccountPanel } from './account-panel.js?v=21';
 import { createPrsIntegration } from './prs-integration.js?v=1';
 import { createRestore, readCashSheet } from './restore.js?v=cc-4';
 import { createCashRepair } from './cash-repair.js?v=126';
-import { createVaultCard } from './vault-card.js?v=130';
+import { createVaultCard } from './vault-card.js?v=131';
 import { createTrnCheck, trnIndex, bestTrn, trnConflict, supplierKey, trnKey } from './trn-check.js?v=126';
-import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=130';
+import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=131';
 
 // Database access goes through the token-checked API of this project
 // (migrations/SQL_006.sql). Sign-in is shared with the Deposit Waiver
@@ -726,6 +726,33 @@ function workDate() {
   return el('cashAsOfDate').value || localDateString();
 }
 
+// v131: the working date is never in the future, and the page opens on the last day that has a cash count
+// (today only when today is added). Everything that follows the date is brought along in one place.
+let lastCashDay = '';          // told by the database at the start; every user gets it, also without access to the Cash Vault
+let goodWorkDate = '';         // the date before a wrong entry
+let workDateChosen = false;    // somebody chose a date (or added a day) since the page was opened
+const nextDay = iso => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+function lastCountDay() {
+  const today = localDateString();
+  if (!cashVaultLoaded) return lastCashDay && lastCashDay <= today ? lastCashDay : '';
+  return cashCounts.reduce((max, row) => (row.count_date && row.count_date <= today && row.count_date > max ? row.count_date : max), '');
+}
+const defaultWorkDate = () => lastCountDay() || localDateString();
+function setWorkDate(day, { auto = false } = {}) {
+  if (!auto) workDateChosen = true;
+  const box = el('cashAsOfDate');
+  box.max = localDateString();
+  box.value = day; goodWorkDate = day;
+  box.closest('.topbar-date').classList.remove('is-wrong');
+  onCashAsOfDateChange();
+}
+function futureDateNote(day) {
+  const box = el('cashAsOfDate').closest('.topbar-date');
+  box.classList.remove('is-wrong'); void box.offsetWidth; box.classList.add('is-wrong');
+  setTimeout(() => box.classList.remove('is-wrong'), 2600);
+  showToast(`${formatDateLabel(day)} is in the future. Future dates cannot be used: choose today or a past day.`, true);
+}
+
 // ---------------------------------------------------------------------------
 // Blank rows and automatic background saving
 // ---------------------------------------------------------------------------
@@ -1089,15 +1116,16 @@ function syncTrailingBlankRows() {
   ];
   pairs.forEach(({ kind, list, view, sheet, blank, loaded, append }) => {
     if (!loaded) return;
-    const last = list[list.length - 1];
-    if (last && blank(last)) {
-      last.entry_date = filterEntryDate(kind);
-      const shown = view || list;
-      const input = shown[shown.length - 1] === last ? sheet.rowElement(shown.length - 1)?.querySelector('input[data-field="entry_date"]') : null;
-      if (input) input.value = last.entry_date;
-    } else {
-      append();
+    const day = filterEntryDate(kind), shown = view || list;
+    for (let i = shown.length - 1, seen = 0; i >= 0 && seen < 200; i -= 1, seen += 1) {   // empty rows are at the end; a few may stand above it
+      const row = shown[i];
+      if (!blank(row) || row.entry_date === day) continue;
+      row.entry_date = day;
+      const input = sheet.rowElement(i)?.querySelector('input[data-field="entry_date"]');
+      if (input) input.value = day;
     }
+    const last = list[list.length - 1];
+    if (last && blank(last)) last.entry_date = day; else append();
   });
 }
 
@@ -1287,7 +1315,7 @@ function postCashAdjustment({ date, cents, note }) {
 // v94: Received / Expenses open filtered on that day (their own date filter, shown in the "date" button), so only that
 // day's entries are on screen; "All" in the date filter shows everything again.
 function openSheetOn(tab, date) {
-  if (date) { el('cashAsOfDate').value = date; el('cashAsOfDate').dispatchEvent(new Event('change')); }
+  if (date && date <= localDateString()) setWorkDate(date);
   setActiveTab(tab);
   if (date && (tab === 'received' || tab === 'expenses')) {
     setDateFilter(tab, { mode: 'custom', from: date, to: date });
@@ -1844,6 +1872,7 @@ function renderCashCountCell(row, column) {
 function updateCashCountToolbar() {
   updateSyncIndicatorSoon();
   cashAddButton.disabled = !canAdd('cash_vault');
+  paintAddDay();
   updateDeleteButton('cash');
   setText(el('cashVaultPermissionNote'), accessNoteText('cash_vault'));
 }
@@ -1949,11 +1978,7 @@ function renderCashCounts() {
 function selectCashCountRow(clientId) {
   selectedCashClientId = clientId;
   const row = cashCounts.find(item => item.clientId === clientId);
-  if (row?.count_date && el('cashAsOfDate').value !== row.count_date) {
-    el('cashAsOfDate').value = row.count_date;
-    syncCashDateControls();
-    refreshCashSummary();
-  }
+  if (row?.count_date && el('cashAsOfDate').value !== row.count_date && row.count_date <= localDateString()) setWorkDate(row.count_date);
   const selectedDate = workDate();
   cashTableBody.querySelectorAll('tr[data-client-id]').forEach(tr => {
     tr.classList.toggle('selected', tr.dataset.clientId === clientId);
@@ -1965,13 +1990,13 @@ function selectCashCountRow(clientId) {
 }
 
 // v121: a question / a warning in the app's own window. list: short lines shown under the text.
-function askBox(title, text, ok = 'OK', { list = [], cancel = 'Cancel' } = {}) {
+function askBox(title, text, ok = 'OK', { list = [], cancel = 'Cancel', other = '' } = {}) {   // other: a third button, answers 'other'
   return new Promise(resolve => {
     const box = document.createElement('dialog');
     box.className = 'dpr-confirm';
-    box.innerHTML = `<form method="dialog"><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p>${list.length ? `<ul class="ask-list">${list.slice(0, 12).map(line => `<li>${escapeHtml(line)}</li>`).join('')}${list.length > 12 ? `<li>… and ${list.length - 12} more</li>` : ''}</ul>` : ''}<div class="dpr-confirm-actions">${cancel ? `<button type="submit" value="no" class="sp-btn" ${ok ? 'autofocus' : ''}>${escapeHtml(cancel)}</button>` : ''}<button type="submit" value="yes" class="sp-btn sp-btn-primary" ${cancel ? '' : 'autofocus'}>${escapeHtml(ok)}</button></div></form>`;
+    box.innerHTML = `<form method="dialog"><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p>${list.length ? `<ul class="ask-list">${list.slice(0, 12).map(line => `<li>${escapeHtml(line)}</li>`).join('')}${list.length > 12 ? `<li>… and ${list.length - 12} more</li>` : ''}</ul>` : ''}<div class="dpr-confirm-actions">${cancel ? `<button type="submit" value="no" class="sp-btn" ${ok ? 'autofocus' : ''}>${escapeHtml(cancel)}</button>` : ''}${other ? `<button type="submit" value="other" class="sp-btn">${escapeHtml(other)}</button>` : ''}<button type="submit" value="yes" class="sp-btn sp-btn-primary" ${cancel ? '' : 'autofocus'}>${escapeHtml(ok)}</button></div></form>`;
     (document.querySelector('.cc-root.cc-workspace') || document.body).appendChild(box);
-    box.addEventListener('close', () => { resolve(box.returnValue === 'yes'); box.remove(); });
+    box.addEventListener('close', () => { resolve(other && box.returnValue === 'other' ? 'other' : box.returnValue === 'yes'); box.remove(); });
     box.showModal();
   });
 }
@@ -1982,7 +2007,8 @@ async function changeCashCountDate(row, input) {
   if (next === now) return;
   input.value = now;
   if (!next) return;
-  if (next < '2015-01-01' || next > `${Number(localDateString().slice(0, 4)) + 1}-12-31`) { showToast(`${formatDmy(next)} is not a valid day for a cash count.`, true); return; }
+  if (next < '2015-01-01') { showToast(`${formatDmy(next)} is not a valid day for a cash count.`, true); return; }
+  if (next > localDateString()) { showToast(`${formatDateLabel(next)} is in the future. A cash count can only be for today or a past day.`, true); return; }
   if (cashCounts.some(item => item !== row && item.count_date === next)) {
     await askBox(`${formatDmy(next)} already has a count`, `Each date can have only one count, so this count stays on ${formatDmy(now)}. Edit the count of ${formatDmy(next)} instead, or use “Check dates” when dates are mixed up.`, 'OK', { cancel: '' });
     return;
@@ -1991,7 +2017,7 @@ async function changeCashCountDate(row, input) {
   if (!cashCounts.includes(row) || cashCounts.some(item => item !== row && item.count_date === next)) return;
   row.count_date = next;
   row._dirty = true;
-  if (row.clientId === selectedCashClientId) { el('cashAsOfDate').value = next; onCashAsOfDateChange(); }
+  if (row.clientId === selectedCashClientId) setWorkDate(next);
   sortCashCounts();
   renderCashCounts();
   showCashRow(row);
@@ -2017,8 +2043,9 @@ function checkCashPaste(columns, list, matrix, startRow, startCol) {
     if (touched && calculateCashCountCents(row)) over.push(`${formatDmy(row.count_date)} · AED ${formatCashMoney(calculateCashCountCents(row) / 100)}`);
   });
   const seen = new Map(); dates.forEach((day, i) => { if (day) seen.set(day, [...(seen.get(day) || []), i]); });
+  const ahead = [...pastedRows].map(at => dates[at]).filter(day => day > localDateString()).map(day => formatDmy(day));
   const twice = [...seen].filter(([, at]) => at.length > 1 && at.some(i => pastedRows.has(i))).map(([day]) => formatDmy(day));
-  return { twice, moved, over };
+  return { twice, moved, over, ahead };
 }
 
 function handleCashCountInput(event) {
@@ -2219,7 +2246,7 @@ async function loadCashVault() {
   cashVaultLoading = true;
   cashAddButton.disabled = true;
   setCashVaultStatus('Loading daily cash counts…');
-  if (!el('cashAsOfDate').value) el('cashAsOfDate').value = localDateString();
+  if (!el('cashAsOfDate').value) el('cashAsOfDate').value = defaultWorkDate();
   syncCashDateControls();
   // The balance and the counts load at the same time.
   refreshCashSummary();
@@ -2228,6 +2255,8 @@ async function loadCashVault() {
     await reloadCashCountRows();
     if (cashSort === 'asc') scrollSheetToBottom(el('cashCountTable'));
     cashVaultLoaded = true;
+    if (!workDateChosen && workDate() !== defaultWorkDate()) setWorkDate(defaultWorkDate(), { auto: true });
+    paintAddDay();
     announceRestoredChanges();
     cashVaultLoading = false;
     cashAddButton.disabled = !canAdd('cash_vault');
@@ -2747,7 +2776,8 @@ async function callAccess(action, payload = {}) {
 }
 
 async function loadWorkspace() {
-  const [info] = await Promise.all([callAccess('me'), loadPaymentTypes(), loadCompany()]);
+  const [info, lastDay] = await Promise.all([callAccess('me'), supabase.rpc('last_cash_day').then(r => (r.error ? '' : r.data || ''), () => ''), loadPaymentTypes(), loadCompany()]);
+  lastCashDay = String(lastDay || '').slice(0, 10);
   currentUser = { ...info, name: info.name || info.label || (info.role === 'owner' ? 'Owner' : 'User') };
   permUser = { role: info.role === 'owner' ? 'admin' : 'agent', perms: info.perms || null, cc: info.permissions || {}, vc_access: info.vc_access, dw_access: info.dw_role && info.dw_role !== 'none' };
   permissions = normalisePermissions(info);
@@ -2782,7 +2812,9 @@ async function loadWorkspace() {
   cashPeopleLoading = false;
   cashPeopleLoadPromise = null;
   editingCashPersonId = null;
-  el('cashAsOfDate').value = localDateString();
+  workDateChosen = false;
+  el('cashAsOfDate').max = localDateString();
+  el('cashAsOfDate').value = goodWorkDate = defaultWorkDate();
   syncCashDateControls();
   buildTableHeader();
   buildReceivingTableHeader();
@@ -3181,7 +3213,10 @@ async function deleteSelectedRows(kind) {
   persistPendingLocally();
   if (kind === 'expenses') { renderTable(); scheduleCashPositionRender(); setSheetStatus(failure ? 'Some rows were not deleted' : 'Rows deleted'); }
   else if (kind === 'received') { renderReceivedTable(); scheduleCashPositionRender(); receivedSheetStatus.textContent = failure ? 'Some rows were not deleted' : 'Rows deleted'; receivedSheetStatus.classList.remove('dirty', 'error'); }
-  else { renderCashCounts(); setCashVaultStatus(failure ? 'Some rows were not deleted' : 'Cash count deleted'); }
+  else {
+    renderCashCounts(); setCashVaultStatus(failure ? 'Some rows were not deleted' : 'Cash count deleted');
+    if (removed.some(row => row.count_date === workDate())) setWorkDate(defaultWorkDate());   // the day on top is gone: back to the last one
+  }
   updateSyncIndicatorSoon();
   updateDeleteButton(kind);
   if (failure) showToast(`${removed.length ? `${removed.length} deleted. ` : ''}${failure}`, true);
@@ -3308,6 +3343,10 @@ function applyGridPaste(config, payload) {
   const modelRows = config.getRows();
   if (config.autosaveKey === 'cash' && !payload.confirmed) {
     const look = checkCashPaste(config.columns, modelRows, matrix, startRow, startCol);
+    if (look.ahead.length) {
+      askBox('Nothing was pasted', 'A cash count can only be for today or a past day. In the future:', 'OK', { list: look.ahead, cancel: '' });
+      return null;
+    }
     if (look.twice.length) {
       askBox('Nothing was pasted', `Each date can have only one count. After this paste ${look.twice.length === 1 ? 'this date' : 'these dates'} would be there twice:`, 'OK', { list: look.twice, cancel: '' });
       return null;
@@ -3450,24 +3489,63 @@ tableBody.addEventListener('click', event => {
   if (tr) selectRow(tr.dataset.clientId);
 });
 
-cashAddButton.addEventListener('click', () => {
-  if (!canEdit('cash_vault')) return;
-  const countDate = workDate();
-  const existing = cashCounts.find(row => row.count_date === countDate);
-  if (existing) {
-    selectCashCountRow(existing.clientId);
-    showToast(`A cash count already exists for ${formatDateLabel(countDate)}. Edit that row instead.`);
-    showCashRow(existing);
-    return;
-  }
-  const row = makeEmptyCashCountRow(countDate);
-  cashCounts.push(row);
-  sortCashCounts();
-  selectedCashClientId = row.clientId;
-  renderCashCounts();
-  setCashVaultStatus('New daily count — type the quantities, it saves automatically', 'dirty');
-  spreadsheetGrids.get(el('cashCountTable'))?.startEditing(showCashRow(row), 1);
-});
+// v131: "Add day" adds the day after the last one, with its notes and coins copied from the day before. Never a future day.
+function addDayPlan() {
+  const today = localDateString(), last = lastCountDay(), top = workDate(), next = last ? nextDay(last) : top;
+  const gap = last && top < last && !cashCounts.some(row => row.count_date === top) ? top : '';   // a day without a count between the others was chosen on top
+  return { today, last, next, gap, done: next > today };
+}
+function paintAddDay() {
+  const plan = addDayPlan(), closed = cashVaultLoaded && plan.done && !plan.gap;
+  cashAddButton.classList.toggle('is-done', closed);
+  cashAddButton.title = !cashVaultLoaded ? 'Add a day' : closed ? `${formatDateLabel(plan.last)} is added. ${formatDateLabel(plan.next)} can be added tomorrow` : `Add ${formatDateLabel(plan.gap || plan.next)}`;
+  cashAddButton.setAttribute('aria-label', cashAddButton.title);
+}
+let addingDay = false;
+async function addCashDay() {
+  if (!canAdd('cash_vault') || !cashVaultLoaded || addingDay) return;
+  addingDay = true;
+  try {
+    let plan = addDayPlan(), day = plan.next;
+    if (plan.gap) {
+      const choice = plan.done || await askBox('Which day do you want to add?', `${formatDateLabel(plan.gap)} is chosen on top and has no count yet. The next day after the last one is ${formatDateLabel(plan.next)}.`, `Add ${formatDateLabel(plan.gap)}`, { other: `Add ${formatDateLabel(plan.next)}` });
+      if (!choice) return;
+      if (choice !== 'other') day = plan.gap;
+      plan = addDayPlan();
+    }
+    if (day > plan.today) {
+      const row = cashCounts.find(item => item.count_date === plan.last);
+      if (row) { selectCashCountRow(row.clientId); showCashRow(row); }
+      showToast(`${formatDateLabel(plan.last)} is already added. ${formatDateLabel(day)} is ${day === nextDay(plan.today) ? 'tomorrow and can be added tomorrow' : 'in the future'}.`, true);
+      return;
+    }
+    // somebody else may have added it on another computer
+    const there = await supabase.from('cash_vault_counts').select('id,count_date').eq('count_date', day);
+    if (!there.error && (there.data || []).length && !cashCounts.some(row => row.count_date === day)) {
+      await reloadCashCountRows();
+      const row = cashCounts.find(item => item.count_date === day);
+      if (row) { selectCashCountRow(row.clientId); showCashRow(row); }
+      setWorkDate(day); paintAddDay();
+      showToast(`${formatDateLabel(day)} was already added by another user. It is open now.`);
+      return;
+    }
+    if (cashCounts.some(row => row.count_date === day)) return;
+    const before = cashCounts.reduce((best, row) => (row.count_date < day && (!best || row.count_date > best.count_date) ? row : best), null);
+    const row = makeEmptyCashCountRow(day);
+    if (before) CASH_QUANTITY_FIELDS.forEach(field => { row[field] = Number(before[field]) || 0; });
+    cashCounts.push(row);
+    sortCashCounts();
+    selectedCashClientId = row.clientId;
+    renderCashCounts();
+    setWorkDate(day);
+    paintAddDay();
+    spreadsheetGrids.get(el('cashCountTable'))?.selectCell(showCashRow(row), 1);
+    setCashVaultStatus(UNSYNCED_TEXT, 'dirty');
+    scheduleAutosave('cash');
+    showToast(before ? `${formatDateLabel(day)} added with the notes and coins of ${formatDateLabel(before.count_date)}. Change the numbers that are different.` : `${formatDateLabel(day)} added. Type the number of notes and coins.`);
+  } finally { addingDay = false; }
+}
+cashAddButton.addEventListener('click', addCashDay);
 el('cashSort').addEventListener('change', event => {
   cashSort = event.target.value === 'asc' ? 'asc' : 'desc';
   try { localStorage.setItem(CASH_SORT_KEY, cashSort); } catch (_) { /* storage blocked */ }
@@ -3491,9 +3569,11 @@ cashTableBody.addEventListener('click', event => {
   const tr = event.target.closest('tr[data-client-id]');
   if (tr) selectCashCountRow(tr.dataset.clientId);
 });
+el('cashAsOfDate').addEventListener('focus', () => { el('cashAsOfDate').max = localDateString(); });
 el('cashAsOfDate').addEventListener('change', () => {
-  if (!el('cashAsOfDate').value) el('cashAsOfDate').value = localDateString();
-  onCashAsOfDateChange();
+  const box = el('cashAsOfDate'), day = box.value;
+  if (day && day > localDateString()) { box.value = goodWorkDate || defaultWorkDate(); futureDateNote(day); return; }
+  setWorkDate(day || defaultWorkDate());
 });
 
 receivedAddButton.addEventListener('click', () => {
@@ -4246,7 +4326,7 @@ const cashSheet = registerSpreadsheet(el('cashCountTable'), {
   getRows: () => cashCounts,
   buildRow: buildCashCountRow,
   rowHeight: 36,
-  emptyHtml: 'No daily cash counts yet. Select “Add day” to enter today’s notes and coins.',
+  emptyHtml: 'No daily cash counts yet. Select “+” to add the first day.',
   afterChange: () => updateCashCountedSummary(),
   autosaveKey: 'cash',
   sumElementId: 'cashSelectionSum',
@@ -5014,7 +5094,8 @@ const depositRefunds = createDepositRefunds({
 enableRowReorder({ tableElement: table, tbody: tableBody, getRows: () => rows, render: renderTable, tableName: 'expense_records', dateField: 'entry_date', isBlank: isBlankExpenseRow });
 enableRowReorder({ tableElement: el('receivedTable'), tbody: receivedTableBody, getRows: () => receivedRows, render: renderReceivedTable, tableName: 'received_records', dateField: 'entry_date', isBlank: isBlankReceivedRow });
 
-el('cashAsOfDate').value = localDateString();
+el('cashAsOfDate').value = goodWorkDate = localDateString();
+el('cashAsOfDate').max = localDateString();
 syncCashDateControls();
 buildTableHeader();
 buildReceivingTableHeader();

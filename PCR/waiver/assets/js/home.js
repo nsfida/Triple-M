@@ -280,15 +280,9 @@ function showHome() {
   bindUserMenu(themeBtn);
   const s = $('#hmSearch');
   if (showHome.typed) { s.value = showHome.typed; }   // the page is drawn again (company name loaded): keep what was typed
-  s.addEventListener('input', () => { showHome.typed = s.value;
-    const q = s.value.trim().toLowerCase();
-    $('#hmGrid').classList.toggle('searching', !!q);   // while searching, hidden cards can be found too
-    const hits = $$('#hmGrid .hm-app').filter(a => !q || a.dataset.keys.includes(q) || a.textContent.toLowerCase().includes(q));
-    $$('#hmGrid .hm-app').forEach(a => { a.hidden = !!hits.length && !hits.includes(a); });   // no module matches: the icons stay
-    if (!hits.length) $('#hmGrid').classList.remove('searching');
-  });
+  s.addEventListener('input', () => { showHome.typed = s.value; });   // v131: the icons of the page stay as they are while searching
   window.PCR.Shell.user = u; Perms.current = u;
-  window.PCR.Find.bind(s, $('#hmCuRes'));   // v118: hub.js — one search for the whole of PRS (also Ctrl+K on every page)
+  window.PCR.Find.bind(s, $('#hmCuRes'), { art: a => art(a.art, a.icon) + titanArt(a.art) });   // v118: hub.js — one search for the whole of PRS (also Ctrl+K on every page)
   if (!showHome.shut) { showHome.shut = true; document.addEventListener('click', e => { const b = $('#hmCuRes'); if (b && e.target.isConnected && !e.target.closest('.hm-search-w')) b.hidden = true; }); }
   window.PCR.Notify.start();                 // v118: hub.js — bell, red number on the user, side panel
   if (s.value) { const f = document.activeElement === document.body; s.dispatchEvent(new Event('input')); if (f) s.focus(); }

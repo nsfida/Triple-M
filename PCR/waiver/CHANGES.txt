@@ -1,46 +1,35 @@
-PRS v130: files that are new or changed since v129. Upload to PCR/waiver/ in the same folders. No SQL to run.
+PRS v131: files that are new or changed since v130. First run migrations/SQL_094.sql in Supabase, then upload to PCR/waiver/ in the same folders.
 
 New files
-  assets/themes/default.webp
-  assets/themes/titanium/ap.webp
-  assets/themes/titanium/bg-dark.webp
-  assets/themes/titanium/bg.webp
-  assets/themes/titanium/cc.webp
-  assets/themes/titanium/cu.webp
-  assets/themes/titanium/dw.webp
-  assets/themes/titanium/hanken-grotesk-LICENSE.txt
-  assets/themes/titanium/hanken-grotesk-ext.woff2
-  assets/themes/titanium/hanken-grotesk.woff2
-  assets/themes/titanium/preview.webp
-  assets/themes/titanium/ra.webp
-  assets/themes/titanium/rs.webp
-  assets/themes/titanium/sl.webp
-  assets/themes/titanium/tb.webp
-  assets/themes/titanium/tf.webp
-  assets/themes/titanium/titanium.css
-  assets/themes/titanium/titanium.js
-  assets/themes/titanium/vc.webp
-  assets/themes/titanium/web.webp
+  migrations/SQL_094.sql
 
 Changed files
   assets/css/core.css
   assets/js/core.js
   assets/js/home.js
+  assets/js/hub.js
+  assets/themes/titanium/titanium.css
   attendance/index.html
-  collection-center/css/vault.css
+  collection-center/css/cc.css
   collection-center/index.html
   collection-center/js/app.js
+  collection-center/js/backend.js
   customers/index.html
   deposit-waiver/index.html
   index.html
   pay/index.html
+  payroll/app.js
   payroll/index.html
+  payroll/payroll.css
   refund/index.html
+  rentals/app.js
   rentals/index.html
+  rentals/web-res.js
   tools/index.html
   traffic/index.html
   upload/index.html
   users/index.html
+  vehicles/app.js
   vehicles/index.html
   website/index.html
 

@@ -11,15 +11,17 @@
 const { U, API, $, $$, icon, Toast, Modal, DataTable, Libs, Perms, Shell, Theme, ROOT, Brand, Skel, FileView, Files } = global.PCR;
 const esc = U.esc;
 const D = () => global.RaDocs;
+global.PCR.Time12.start();
 const money = n => (Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pad = n => String(n).padStart(2, '0');
 const localIso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const parseTs = s => s ? new Date(String(s).replace(' ', 'T').slice(0, 16)) : null;
 const addDays = (s, n) => { const d = parseTs(s); d.setDate(d.getDate() + n); return localIso(d); };
-const dmyhm = s => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : ''; };
+const hm12 = global.PCR.Time12.fmt;   // v131: times with AM / PM, like the printed documents
+const dmyhm = s => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}/${m[1]} ${hm12(`${m[4]}:${m[5]}`)}` : ''; };
 const dmy = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
 const titleCase = s => String(s || '').toLowerCase().replace(/(^|[\s'-])\S/g, m => m.toUpperCase());
-const when = s => new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const when = s => new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?([ap]m)$/i, (_, x) => ' ' + x.toUpperCase());
 const hoursBetween = (a, b) => (parseTs(b) - parseTs(a)) / 3600000;
 const today = () => localIso(new Date()).slice(0, 10);
 const uid = () => (global.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -1944,7 +1946,7 @@ async function resForm(id, preset = {}) {
   const dr = Panel.open(Panel.head(id ? `Edit ${esc(r.res_no)}` : 'New reservation', 'Vehicle · customer · dates · agreed rate', '', 'calendar') + `<div class="dr-body ra-form">
     <section class="panel"><h4>${icon('clock')}Rental period</h4>
       <div class="ra-grid3"><label class="field"><span>Opening date &amp; time</span><input class="input" type="datetime-local" name="open_at" value="${F.open_at}"></label>
-      <label class="field"><span>Closing date</span><input class="input" type="date" name="close_date" value="${String(F.close_at).slice(0, 10)}"><small data-ctime>Closes at ${esc(String(F.open_at).slice(11, 16))}, the opening time — rentals run in 24 h</small></label>
+      <label class="field"><span>Closing date</span><input class="input" type="date" name="close_date" value="${String(F.close_at).slice(0, 10)}"><small data-ctime>Closes at ${hm12(F.open_at)}, the opening time (1 day = 24 hours)</small></label>
       <div class="field"><span>Quick length</span><div class="ra-quick ra-quick-in">${[1, 3, 7, 30].map(n => `<button type="button" class="btn btn-xs" data-len="${n}">${n === 30 ? '1 month' : n === 7 ? '1 week' : n + ' day' + (n > 1 ? 's' : '')}</button>`).join('')}</div></div></div>
       <div class="ra-free"><label class="field"><span>Free days</span><div class="ra-free-in"><button type="button" class="icon-btn sm" data-free="-1" aria-label="One free day less">−</button><input class="input mono" type="number" min="0" max="90" step="1" name="free_days" value="${F.free}"><button type="button" class="icon-btn sm" data-free="1" aria-label="One free day more">${icon('plus')}</button></div></label>
         <div class="ra-quick">${[1, 2, 3, 5, 7].map(n => `<button type="button" class="btn btn-xs" data-freeset="${n}">${n} free</button>`).join('')}<button type="button" class="btn btn-xs ghost" data-freeset="0">None</button></div>
@@ -2265,7 +2267,7 @@ async function resForm(id, preset = {}) {
       if (t.name === 'open_at') F.open_at = t.value;
       const cd = nm('close_date').value || String(F.close_at || '').slice(0, 10), tm = String(F.open_at).slice(11, 16) || '10:00';
       if (cd) F.close_at = `${cd}T${tm}`;
-      const ct = $('[data-ctime]', dr); if (ct) ct.textContent = `Closes at ${tm}, the opening time — rentals run in 24 h`;
+      const ct = $('[data-ctime]', dr); if (ct) ct.textContent = `Closes at ${hm12(tm)}, the opening time (1 day = 24 hours)`;
       syncRate(); summary(); allowText(); clearTimeout(vehTimer); vehTimer = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400);
     }
     if (t.name === 'rate') { if (t.validity.badInput) return; F.rate = t.value === '' ? null : Number(t.value); F.rateTouched = true; syncRate(); summary(); }
@@ -2612,7 +2614,7 @@ async function finalizeRes(r) {
       ${hoDone(r.handover) < HO_CHECKS.length ? `<small class="muted">Handover checklist: ${hoDone(r.handover)} of ${HO_CHECKS.length} done.</small>` : ''}</section>
     <section class="panel"><h4>${icon('clock')}Rental</h4>
       <div class="ra-grid2"><label class="field"><span>From</span><input class="input" type="datetime-local" data-fzf="open_at" value="${F.open_at}"></label>
-        <label class="field"><span>To (date)</span><input class="input" type="date" data-fzto value="${F.close_at.slice(0, 10)}"><small data-fztime>Ends at ${esc(F.open_at.slice(11, 16))}, the same time as From</small></label></div>
+        <label class="field"><span>To (date)</span><input class="input" type="date" data-fzto value="${F.close_at.slice(0, 10)}"><small data-fztime>Ends at ${hm12(F.open_at)}, the same time as From</small></label></div>
       <div class="ra-grid3"><label class="field"><span>Rate per</span><select class="select" data-fzf="rate_basis" ${rateOk ? '' : 'disabled'}>${['day', 'week', 'month'].map(b => `<option ${F.rate_basis === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
         <label class="field"><span>Agreed rate (AED, excl. VAT)</span><input class="input mono" type="number" step="0.01" data-fzf="rate" value="${F.rate}" ${rateOk ? '' : 'readonly'}>${rateOk ? '' : '<small>Only authorised users change the rate.</small>'}</label>
         <label class="field"><span>Security deposit (AED)</span><input class="input mono" type="number" step="0.01" min="0" data-fzf="deposit" value="${F.deposit}"><small data-fzdep></small></label></div></section>
@@ -2638,7 +2640,7 @@ async function finalizeRes(r) {
   const paintEx = () => { $('[data-fzx]', dr).innerHTML = extrasHtml(); paintSum(); };
   dr.oninput = e => { const t = e.target, d = t.dataset;
     if (d.fzf) { F[d.fzf] = ['rate', 'deposit'].includes(d.fzf) ? Number(t.value || 0) : t.value;
-      if (d.fzf === 'open_at' && /T\d\d:\d\d/.test(F.open_at)) { F.close_at = F.close_at.slice(0, 10) + 'T' + F.open_at.slice(11, 16); const h = $('[data-fztime]', dr); if (h) h.textContent = `Ends at ${F.open_at.slice(11, 16)}, the same time as From`; }
+      if (d.fzf === 'open_at' && /T\d\d:\d\d/.test(F.open_at)) { F.close_at = F.close_at.slice(0, 10) + 'T' + F.open_at.slice(11, 16); const h = $('[data-fztime]', dr); if (h) h.textContent = `Ends at ${hm12(F.open_at)}, the same time as From`; }
       paintSum(); }
     if (t.matches('[data-fzto]')) { if (/^\d{4}-\d\d-\d\d$/.test(t.value)) { F.close_at = t.value + 'T' + F.open_at.slice(11, 16); paintSum(); } }
     if (d.fzl != null) { F.extras[+d.fzl].label = t.value; paintSum(); }
@@ -3618,7 +3620,7 @@ async function renewForm(a) {
   const rateOk = S.can.rates;
   const def = a.category === 'monthly' ? addDays(a.close_at, 30) : addDays(a.close_at, 1);
   const dr = Panel.open(Panel.head(`Extend / renew ${esc(a.agreement_no)}`, `Current closing ${dmyhm(a.close_at)} · AED ${money(a.rate)} per ${a.rate_basis}`, '', 'refresh') + `<div class="dr-body ra-form">
-    <div class="panel"><div class="ra-grid3"><label class="field"><span>New closing date</span><input class="input" type="date" name="to_date" value="${String(def).slice(0, 10)}"><small>Closes at ${esc(String(a.close_at).slice(11, 16))}, the same time as now</small></label>
+    <div class="panel"><div class="ra-grid3"><label class="field"><span>New closing date</span><input class="input" type="date" name="to_date" value="${String(def).slice(0, 10)}"><small>Closes at ${hm12(a.close_at)}, the same time as now</small></label>
       <label class="field"><span>Rate per</span><select class="select" name="rate_basis">${['day', 'week', 'month'].map(b => `<option value="${b}" ${a.rate_basis === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
       <label class="field"><span>Agreed rate (AED, excl. VAT)</span><input class="input" type="number" step="0.01" name="rate" value="${a.rate}" ${rateOk ? '' : 'readonly'}><small>${rateOk ? 'A new rate applies from the renewal date.' : 'Only authorised users can change the rate.'}</small></label></div>
       <div class="ra-quick">${[[1, '+1 day'], [7, '+1 week'], [30, '+1 month (30 days)']].map(([n, l]) => `<button type="button" class="btn btn-xs" data-plus="${n}">${l}</button>`).join('')}</div></div>

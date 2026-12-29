@@ -7,7 +7,7 @@
 (function () {
 'use strict';
 const { API, U, $, $$, icon, Toast, Modal, Prefs, Files, ROOT } = window.PCR, esc = U.esc;
-const money = v => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), when = v => (v ? new Date(v).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' }) : ''), dmy = v => (v ? String(v).slice(0, 10).split('-').reverse().join('/') : '—'), loc = v => (v ? `${dmy(v)} ${String(v).slice(11, 16)}` : '—');
+const money = v => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), when = v => (v ? new Date(v).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Dubai' }).replace(/\s?([ap]m)$/i, (_, x) => ' ' + x.toUpperCase()) : ''), dmy = v => (v ? String(v).slice(0, 10).split('-').reverse().join('/') : '—'), loc = v => (v ? `${dmy(v)} ${window.PCR.Time12.fmt(String(v).slice(0, 16))}` : '—');
 const chip = (t, l) => `<span class="chip t-${t}">${l}</span>`;
 
 /* ---------- bell ---------- */

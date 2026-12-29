@@ -20,6 +20,7 @@
 'use strict';
 const { API, U, $, $$, icon, Toast, Modal, DataTable, Theme, Shell, ROOT, Skel, Files, Libs } = window.PCR;
 const PCR = window.PCR;
+PCR.Time12.start();   // v131: AM / PM
 
 const S = { me: null, view: null, staff: [], settings: null, dash: null, devices: null, qr: null, bills: null, runs: null, built: {} };
 const esc = U.esc;
@@ -144,7 +145,7 @@ const Dash = {
   },
   dayCard(x) {
     const isToday = x.date === x.today, dow = new Date(x.date + 'T00:00:00').getDay(), wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dow];
-    const off = !x.workday, lateOf = r => r.late_h != null ? r.late_h : Att.lateH(hhmm(String(r.in_at || '').replace(' ', 'T')));
+    const off = !x.workday, lateOf = r => r.late_h != null ? r.late_h : Att.lateH(hhmm(String(r.in_at || '').replace(' ', 'T')), x.date);
     const st = o => o.status === 'leave' ? chip((o.leave && o.leave.short) || 'Leave', 't-violet plain') : o.status === 'off' ? chip('Day off', 't-slate plain') : o.status === 'not_yet' ? '' : chip('Absent', 't-rose plain');
     const away = (x.others || []).filter(o => o.status !== 'off');
     return `<div class="card-head ap-dayhead">
@@ -406,7 +407,7 @@ const Devices = {
 /* =============================== monthly attendance (v84: the month as a sheet) ===============================
    Rows = the days of the month, columns = employees, each with In / Out. Sundays (days not in work_days) and
    marked days off (public holiday, Eid…) are paid days off. Late: check-in after 09:15 = 1 h, after 10:15 = 2 h…;
-   early: check-out before 18:30 = 1 h, before 17:30 = 2 h… (Settings: late_after / early_before / late_step_min).
+   early: check-out before 18:30 = 1 h, before 17:30 = 2 h… (v131: the timing of each day comes from Office timings, see Hours below).
    Click a time → change it (with reason, kept in the log) · a date → day off · an employee → their month.
    Print / PDF / Excel of the same sheet, plus detailed reports (daily log, summary, days off, changes, refused). */
 const ST_LABEL = { present: ['Present', 't-green'], missing_out: ['No check-out', 't-amber'], missing_in: ['No check-in', 't-amber'], in: ['Checked in', 't-sky'],
@@ -681,11 +682,11 @@ const Sum = {
 
 const Att = {
   month: null, staff: '', G: null, el: null,
-  cfg() { const c = (Att.G && Att.G.settings) || S.settings || {}; return { la: c.late_after || '09:15', eb: c.early_before || '18:30', step: Number(c.late_step_min) || 60 }; },
-  lateH(t) { const c = Att.cfg(), m = minOf(t), a = minOf(c.la); return m != null && m > a ? Math.ceil((m - a) / c.step) : 0; },
-  earlyH(t) { const c = Att.cfg(), m = minOf(t), b = minOf(c.eb); return m != null && m < b ? Math.ceil((b - m) / c.step) : 0; },
+  cfg(date) { const h = Hours.of(date); return { la: h.late_after, eb: h.early_before, step: Number(h.step) || 60 }; },
+  lateH(t, date) { const c = Att.cfg(date), m = minOf(t), a = minOf(c.la); return m != null && m > a ? Math.ceil((m - a) / c.step) : 0; },
+  earlyH(t, date) { const c = Att.cfg(date), m = minOf(t), b = minOf(c.eb); return m != null && m < b ? Math.ceil((b - m) / c.step) : 0; },
   tabs(cur) {
-    return `<div class="tabs ap-atttabs" role="tablist"><a class="tab ${cur === 'sheet' ? 'active' : ''}" href="#/attendance" role="tab">${icon('calendar')}Sheet</a><a class="tab ${cur === 'summary' ? 'active' : ''}" href="#/attendance/summary/${Att.month || monthISO()}" role="tab">${icon('grid')}Summary</a><a class="tab ${cur === 'calendar' ? 'active' : ''}" href="#/calendar/${(Att.month || monthISO()).slice(0, 4)}" role="tab">${icon('calendar')}Year calendar</a></div>`;
+    return `<div class="tabs ap-atttabs" role="tablist"><a class="tab ${cur === 'sheet' ? 'active' : ''}" href="#/attendance" role="tab">${icon('calendar')}Sheet</a><a class="tab ${cur === 'summary' ? 'active' : ''}" href="#/attendance/summary/${Att.month || monthISO()}" role="tab">${icon('grid')}Summary</a><a class="tab ${cur === 'calendar' ? 'active' : ''}" href="#/calendar/${(Att.month || monthISO()).slice(0, 4)}" role="tab">${icon('calendar')}Year calendar</a></div><button type="button" class="btn btn-sm ap-hoursbtn" data-hours title="Office hours, Ramadan, late and early out">${icon('clock')}Office timings</button>`;
   },
   async render(el, parts) {
     if (parts && parts[0] === 'summary') return Sum.render(el, parts);
@@ -693,7 +694,6 @@ const Att = {
     const person = parts && parts[0] === 'p' ? Number(parts[1]) : null;
     if (parts && parts[2] && /^\d{4}-\d{2}$/.test(parts[2])) Att.month = parts[2];
     Att.month = Att.month || monthISO(); Att.person = person;
-    const c = Att.cfg();
     el.innerHTML = `${person ? '' : Att.tabs('sheet')}<div class="card ap-bar ap-attbar">
         ${person ? `<a class="btn btn-sm btn-ghost" href="#/attendance">← All employees</a>` : ''}
         <label class="field"><span>Month</span><input class="input input-sm" type="month" id="atMonth" value="${Att.month}"></label>
@@ -705,7 +705,7 @@ const Att = {
           <button data-r="d-people">${icon('pdf')}<span><b>Employee reports (PDF)</b><small>${person ? 'This employee' : 'One page per employee'} — every day, late / early hours, totals</small></span></button>
           <button data-r="d-sum">${icon('pdf')}<span><b>Monthly summary (PDF)</b><small>Present, late, early, absent, days off, hours per employee</small></span></button>
         </div></div></div></div>
-      <div class="ap-legend small muted">Late = check-in after <b>${esc(c.la)}</b> (1 h, after ${esc(Att.plusH(c.la, 1))} 2 h…) · Early = check-out before <b>${esc(c.eb)}</b> (1 h, before ${esc(Att.plusH(c.eb, -1))} 2 h…) ·
+      <div class="ap-legend small muted"><span id="atRule">${Att.ruleHtml()}</span>
         ${chip('late', 't-amber plain')} ${chip('early', 't-orange plain')} ${chip('absent', 't-rose plain')} ${chip('paid off', 't-slate plain')} ${chip('changed by hand', 't-sky plain')} ${chip('leave', 't-violet plain')} · click a time to change it, a date for a day off${person ? '' : ', a name for the employee\'s month'}</div>
       <div id="atBody">${Skel ? Skel.panel(5) : ''}</div>`;
     $('#atMonth', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { Att.month = e.target.value; Att.load(); } };
@@ -713,13 +713,14 @@ const Att = {
     el.onclick = e => Att.click(e);
     await Att.load();
   },
-  plusH(t, h) { const m = minOf(t) + h * 60; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; },
+  monthDays() { const m = Att.month || monthISO(), n = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate(); return Array.from({ length: n }, (_, i) => `${m}-${pad(i + 1)}`); },
+  ruleHtml() { return Hours.rule(Att.monthDays(), t => `<b>${esc(t)}</b>`); },
   async load() {
     const el = Att.el, box = $('#atBody', el);
     const sid = Att.person || (Att.staff ? Number(Att.staff) : null);
     const G = Att.G = await API.call('ap_att_grid', { p_month: `${Att.month}-01`, p_staff: sid });
     G.cell = {}; G.rows.forEach(r => { (G.cell[r.staff_id] = G.cell[r.staff_id] || {})[r.date] = r; });
-    G.dayBy = {}; G.days.forEach(d => { G.dayBy[d.date] = d; });
+    G.dayBy = {}; G.days.forEach(d => { G.dayBy[d.date] = d; }); { const r = $('#atRule', el); if (r) r.innerHTML = Att.ruleHtml(); }
     if (Att.person) return Att.renderPerson(box, G.staff.find(s => s.id === Att.person));
     const offN = G.days.filter(d => d.off_kind).length, hol = G.holidays.filter(h => h.active);
     const lvs = G.leaves || [], certOpen = lvs.filter(l => l.cert_status === 'pending').length;
@@ -769,6 +770,8 @@ const Att = {
            html: outT ? `${outT}${nd ? '<sup>+1</sup>' : ''}${r.early_h ? `<i class="ap-b early">${r.early_h}h</i>` : ''}${rv}` : (r.status === 'missing_out' ? '<span class="ap-missing">missing</span>' : r.status === 'in' ? '<span class="muted small">in office</span>' : '') },
       title: `${r.leave ? `On ${r.leave.label} — still checked in · ` : ''}${r.name} · ${dmy(r.date)}${r.hours != null ? ` · ${Number(r.hours).toFixed(2)} h` : ''}${r.late_h ? ` · ${r.late_h} h late` : ''}${r.early_h ? ` · ${r.early_h} h early` : ''}${r.corrected ? ` · changed: ${r.note}` : ''}${r.off_kind ? ` · worked on a day off (${r.off_reason})` : ''}${r.out_review === 'pending' ? ' · ⚠ checked out outside the office — waiting for approval' : r.out_review === 'approved' ? ` · check-out outside the office approved by ${r.out_review_by}` : r.out_review === 'rejected' ? ` · check-out outside the office rejected by ${r.out_review_by}` : ''}` };
   },
+  /** days with their own hours (Ramadan …) show them under the date */
+  hourMark(date) { const h = Hours.of(date); return h.kind === 'period' ? `<small class="ap-hp" title="${esc(h.name)}: ${h.start} – ${h.end}, late after ${h.late_after}, early out before ${h.early_before}">${h.start} – ${h.end}</small>` : ''; },
   sumRows(staff) {
     const s = x => x.summary || {};
     return [['Present (days)', x => s(x).present || 0], ['Late (days · hours)', x => s(x).late ? `${s(x).late} · ${s(x).late_hours} h` : '0'],
@@ -782,7 +785,7 @@ const Att = {
       <tr>${st.map(() => '<th class="ap-io">In</th><th class="ap-io">Out</th>').join('')}</tr></thead><tbody>`;
     G.days.forEach(d => {
       const off = !!d.off_kind, today = d.date === G.today;
-      h += `<tr class="${off ? 'off' : ''} ${off && d.off_kind !== 'weekly' ? 'hol' : ''} ${today ? 'today' : ''} ${d.dow === 7 ? 'sun' : ''}"><th class="ap-dc" data-day="${d.date}" title="${off ? esc(d.off_reason) + ' — click to change' : 'Click to mark as day off'}"><b>${d.date.slice(8)}</b> ${WD[d.dow]}${off ? `<small>${esc(d.off_kind === 'weekly' ? 'Paid off' : d.off_reason)}</small>` : ''}</th>`;
+      h += `<tr class="${off ? 'off' : ''} ${off && d.off_kind !== 'weekly' ? 'hol' : ''} ${today ? 'today' : ''} ${d.dow === 7 ? 'sun' : ''}"><th class="ap-dc" data-day="${d.date}" title="${off ? esc(d.off_reason) + ' — click to change' : 'Click to mark as day off'}"><b>${d.date.slice(8)}</b> ${WD[d.dow]}${off ? `<small>${esc(d.off_kind === 'weekly' ? 'Paid off' : d.off_reason)}</small>` : Att.hourMark(d.date)}</th>`;
       st.forEach(s => {
         const p = Att.pair((G.cell[s.id] || {})[d.date], d, G, s.id), k = `data-cell="${s.id}|${d.date}"`;
         h += p.one ? `<td colspan="2" class="ap-c ${p.cls}" ${k} title="${esc(p.title)}">${p.html}</td>`
@@ -809,7 +812,7 @@ const Att = {
         ${kpi('t-indigo', 'history', 'Hours worked', Number(m.hours || 0).toFixed(1), 'from check-in to check-out')}</div>
       <div class="card ap-mt"><div class="ap-sheetwrap"><table class="ap-sheet ap-psheet"><thead><tr><th class="ap-dh">Date</th><th>Check in</th><th>Check out</th><th>Hours</th><th>Late</th><th>Early out</th><th>Status</th><th>Remarks</th></tr></thead><tbody>
         ${rows.map(({ d, r }) => { const p = pairOf(r, d), k = `data-cell="${s.id}|${d.date}"`, off = !!d.off_kind;
-          return `<tr class="${off ? 'off' : ''} ${off && d.off_kind !== 'weekly' ? 'hol' : ''} ${d.date === G.today ? 'today' : ''}"><th class="ap-dc" data-day="${d.date}"><b>${d.date.slice(8)}</b> ${WD[d.dow]}</th>
+          return `<tr class="${off ? 'off' : ''} ${off && d.off_kind !== 'weekly' ? 'hol' : ''} ${d.date === G.today ? 'today' : ''}"><th class="ap-dc" data-day="${d.date}"><b>${d.date.slice(8)}</b> ${WD[d.dow]}${off ? '' : Att.hourMark(d.date)}</th>
             ${p.one ? `<td colspan="2" class="ap-c ${p.cls}" ${k}>${p.html}</td>` : `<td class="ap-c ${p.a.cls}" ${k}>${p.a.html}</td><td class="ap-c ${p.b.cls}" ${k}>${p.b.html}</td>`}
             <td class="ap-c r" ${k}>${r && r.hours != null ? Number(r.hours).toFixed(2) : ''}</td><td class="ap-c r ${r && r.late_h ? 'late' : ''}" ${k}>${r && r.late_h ? r.late_h + ' h' : ''}</td><td class="ap-c r ${r && r.early_h ? 'early' : ''}" ${k}>${r && r.early_h ? r.early_h + ' h' : ''}</td>
             <td class="ap-c txt" ${k}>${r ? chip((ST_LABEL[r.status] || [r.status])[0], (ST_LABEL[r.status] || [0, 't-slate'])[1]) : ''}</td>
@@ -835,8 +838,8 @@ const Att = {
     tab = tab || (info.day && info.day.out_review === 'pending' ? 'time' : lv || r.status === 'absent' || r.status === 'leave' || date > Att.G.today ? 'leave' : 'time');
     const dl = (x, def) => x ? String(x).slice(0, 16) : def;
     const dayInfo = Att.G.dayBy[date] || {};
-    // an empty day opens with that date and the working hours (09:00 / 19:30) filled in; a future check-out stays empty
-    const cs = Att.G.settings || {}, ws = (cs.work_start || '09:00').slice(0, 5), we = (cs.work_end || '19:30').slice(0, 5);
+    // an empty day opens with that date and the working hours of that day filled in; a future check-out stays empty
+    const cs = Att.G.settings || {}, hr = Hours.of(date, cs), ws = hr.start, we = hr.end;
     const nowL = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Dubai' })), nowS = `${nowL.getFullYear()}-${pad(nowL.getMonth() + 1)}-${pad(nowL.getDate())}T${pad(nowL.getHours())}:${pad(nowL.getMinutes())}`;
     const defIn = `${date}T${ws}`, defOut = `${date}T${we}` <= nowS ? `${date}T${we}` : '';
     const inV = dl(r.in_at, r.out_at ? '' : (defIn <= nowS ? defIn : '')), outV = dl(r.out_at, r.in_at || inV ? defOut : '');
@@ -892,7 +895,7 @@ const Att = {
       onOpen: m => {
         let cur2 = tab;
         const foot = () => { $('#atSave', m).innerHTML = `${icon('check')}${cur2 === 'leave' ? (lv ? 'Save leave' : 'Mark leave') : 'Save'}`; $('#atClear', m).textContent = cur2 === 'leave' ? 'Remove leave' : 'Remove attendance'; $('#atClear', m).hidden = cur2 === 'leave' && !lv; };
-        const calc = () => { const i = $('[name=in]', m).value, o = $('[name=out]', m).value, lh = i ? Att.lateH(i.slice(11)) : 0, eh = o && o.slice(0, 10) === date ? Att.earlyH(o.slice(11)) : 0;
+        const calc = () => { const i = $('[name=in]', m).value, o = $('[name=out]', m).value, lh = i ? Att.lateH(i.slice(11), date) : 0, eh = o && o.slice(0, 10) === date ? Att.earlyH(o.slice(11), date) : 0;
           const hrs = i && o ? (new Date(o) - new Date(i)) / 3600000 : null;
           $('#atCalc', m).innerHTML = `${hrs != null ? `<span>${hrs > 0 ? hrs.toFixed(2) + ' h worked' : '<b class="ap-bad">check-out before check-in</b>'}</span>` : ''}${lh ? `<span class="ap-warn">${lh} h late</span>` : i ? '<span>on time</span>' : ''}${eh ? `<span class="ap-warn">${eh} h early</span>` : ''}`; };
         const lvInfo = () => { const k = $('[name=lv_kind]', m).value, t = tOf(k), f = $('[name=lv_from]', m).value, to = $('[name=lv_to]', m).value;
@@ -1027,7 +1030,7 @@ const Att = {
         <table><thead>${m.head.map((r, ri) => `<tr>${r.map(c => Att.cellHtml(typeof c === 'string' ? { t: c } : c, 'th')).join('')}</tr>`).join('')}</thead>
         <tbody>${m.body.map(r => `<tr class="${r.off ? 'off' : ''}">${r.cells.map((c, ci) => Att.cellHtml(c, ci === 0 && !m.person ? 'th' : 'td')).join('')}</tr>`).join('')}</tbody>
         ${m.foot.length ? `<tfoot>${m.foot.map(r => `<tr>${r.map(c => Att.cellHtml(c)).join('')}</tr>`).join('')}</tfoot>` : ''}</table>
-        <div class="lg">Late = check-in after ${esc(Att.cfg().la)} (1 h; each further ${Att.cfg().step} min +1 h) · Early = check-out before ${esc(Att.cfg().eb)} · (+1h) late, (-1h) early · OFF = paid day off · printed ${esc(when(new Date().toISOString()))} by ${esc(S.me.username || '')}</div></div>`).join('')}
+        <div class="lg">${esc(Hours.rule(Att.monthDays()))} · (+1h) late, (-1h) early · OFF = paid day off · printed ${esc(when(new Date().toISOString()))} by ${esc(S.me.username || '')}</div></div>`).join('')}
       <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`);
     w.document.close();
   },
@@ -1067,7 +1070,7 @@ const Att = {
       aoa[offset + ri] = out; });
     put([m.head[0]], start); if (m.head[1]) put([m.head[1]], start + 1);
     const b0 = start + m.head.length; put(m.body.map(r => r.cells), b0); put(m.foot, b0 + m.body.length);
-    aoa.push([], [`Late = check-in after ${Att.cfg().la} (1 h; each further ${Att.cfg().step} min +1 h) · Early = check-out before ${Att.cfg().eb} · OFF = paid day off`]);
+    aoa.push([], [`${Hours.rule(Att.monthDays())} · OFF = paid day off`]);
     const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!merges'] = merges;
     ws['!cols'] = Array.from({ length: m.cols }, (_, i) => ({ wch: i === 0 ? (m.person ? 12 : 26) : m.person && i === 8 ? 40 : 12 }));
     ws['!freeze'] = { xSplit: 1, ySplit: b0 };
@@ -1647,12 +1650,141 @@ const Cal = {
   }
 };
 
+/* =============================== office timings (v131) ===============================
+   Side panel: normal hours (valid from a date) and periods with their own hours (Ramadan …). A day takes the period it is in,
+   otherwise the normal hours valid on that day, so a change never touches the late / early hours of other days (ap.office_hours). */
+const h12 = t => PCR.Time12.fmt(t).replace(' ', '\u00a0');      // the panel speaks AM / PM; the narrow sheet keeps 09:15
+const HH = { min: t => +t.slice(0, 2) * 60 + +t.slice(3, 5), str: m => `${pad(Math.floor(m / 60) % 24)}:${pad(((m % 60) + 60) % 60)}` };
+const Hours = {
+  /** the timing of a day out of the list that comes with the settings */
+  of(date, s) {
+    const l = (s || (Att.G && Att.G.settings) || S.settings || {}).office_hours || [], d = date || todayISO();
+    return l.find(h => h.kind === 'period' && h.from <= d && h.to >= d) || l.filter(h => h.kind === 'regular' && (!h.from || h.from <= d)).sort((a, b) => (b.from || '').localeCompare(a.from || ''))[0]
+      || { name: '', start: '09:00', end: '19:00', late_after: '09:15', early_before: '18:30', step: 60, late_min: 15, early_min: 30 };
+  },
+  /** the different timings of some days: [{ h, from, to }] in the order of the days */
+  parts(days) { const o = []; days.forEach(d => { const h = Hours.of(d), l = o[o.length - 1]; if (l && l.h === h) l.to = d; else o.push({ h, from: d, to: d }); }); return o; },
+  /** the rule in one line for the sheet, print, PDF and Excel */
+  rule(days, tag = t => t) {
+    const p = Hours.parts(days), one = p.length === 1, same = p.every(x => x.h.step === p[0].h.step), step = h => `1 h, each further ${h.step} min +1 h`;
+    if (one) return `${p[0].h.name ? tag(p[0].h.name) + ': late' : 'Late'} = check-in after ${tag(p[0].h.late_after)}, early = check-out before ${tag(p[0].h.early_before)} (${step(p[0].h)})`;
+    return p.map(x => `${tag(x.h.name || 'Normal hours')} ${dmy(x.from).slice(0, 5)} – ${dmy(x.to).slice(0, 5)}: late after ${tag(x.h.late_after)}, early before ${tag(x.h.early_before)}${same ? '' : ` (${step(x.h)})`}`).join(' · ') + (same ? ` (${step(p[0].h)})` : '');
+  },
+  days(from, to) { const o = []; for (let d = new Date(from + 'T12:00:00Z'), e = new Date(to + 'T12:00:00Z'); d <= e && o.length < 400; d.setUTCDate(d.getUTCDate() + 1)) o.push(d.toISOString().slice(0, 10)); return o; },
+  /** next Ramadan by the Umm al-Qura calendar (expected dates: the moon decides) */
+  ramadan(after) {
+    try {
+      const f = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', { month: 'numeric', timeZone: 'UTC' }); let from = '', to = '';
+      for (let i = 0, d = new Date(after + 'T12:00:00Z'); i < 420; i++, d.setUTCDate(d.getUTCDate() + 1)) { const r = parseInt(f.format(d), 10) === 9, iso = d.toISOString().slice(0, 10); if (r) { from = from || iso; to = iso; } else if (from) break; }
+      return from ? { name: `Ramadan ${from.slice(0, 4)}`, from, to } : null;
+    } catch (e) { return null; }
+  },
+  pay(map, from, to) { const m = Object.entries(map || {}).filter(([k]) => k >= String(from).slice(0, 7) && k <= String(to).slice(0, 7)), f = m.filter(x => x[1] === 'finalized').map(x => monLabel(x[0]));
+    return f.length ? `The finalized payroll of ${f.join(', ')} does not change.` : m.length ? 'Open the payroll draft and press “Recalculate” to use it there.' : ''; },
+
+  async open(tab) {
+    let sc = $('#hrScrim'), dr = $('#hrSide');
+    if (!dr) {
+      sc = document.createElement('div'); sc.id = 'hrScrim'; sc.className = 'scrim hr-scrim'; sc.hidden = true; dr = document.createElement('aside'); dr.id = 'hrSide'; dr.className = 'drawer hr-side';
+      dr.setAttribute('role', 'dialog'); dr.setAttribute('aria-modal', 'true'); dr.setAttribute('aria-label', 'Office timings'); dr.tabIndex = -1; document.body.append(sc, dr);
+      sc.onmousedown = () => Hours.leave(); document.addEventListener('keydown', e => { if (e.key === 'Escape' && dr.classList.contains('open') && $('#modalWrap').hidden) { e.preventDefault(); e.stopImmediatePropagation(); Hours.leave(); } }, true);
+      dr.addEventListener('click', e => Hours.click(e)); dr.addEventListener('input', e => { if (e.target.closest('.hr-form')) { Hours.dirty = true; Hours.live(e.target); } });
+    }
+    Hours.back = document.activeElement; Hours.tab = tab || Hours.tab || 'regular'; Hours.edit = null; Hours.dirty = false;
+    dr.innerHTML = `<div class="dr-head"><button class="icon-btn ghost close" data-h="close" title="Close" aria-label="Close">${icon('x')}</button><div class="dr-id"><span class="avatar hr-av">${icon('clock')}</span><div style="min-width:0"><h2>Office timings</h2><p>&nbsp;</p></div></div></div><div class="dr-body">${Skel ? Skel.panel(4) : ''}</div>`;
+    sc.hidden = false; requestAnimationFrame(() => { dr.classList.add('open'); dr.focus({ preventScroll: true }); });
+    try { Hours.D = await API.call('ap_hours_list'); Hours.draw(); }
+    catch (e) { $('.dr-body', dr).innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${/could not find|does not exist|schema cache/i.test(e.message) ? 'Run <b>migrations/SQL_094.sql</b> in Supabase first.' : esc(e.message)}</p></div>`; }
+  },
+  async leave() { if (Hours.dirty && !(await Modal.confirm('Close without saving?', 'The changed timing is not saved yet.', 'Close', true))) return; Hours.dirty = false; $('#hrSide').classList.remove('open'); $('#hrScrim').hidden = true; if (Hours.back && Hours.back.isConnected) Hours.back.focus(); if (/settings\/hours/.test(location.hash)) history.replaceState(null, '', '#/settings'); },
+
+  form(o) {
+    const per = o.kind === 'period';
+    return `<div class="card hr-form" data-kind="${o.kind}"><div class="hr-g">
+      ${per ? `<label class="field hr-n"><span>Name</span><input class="input" name="name" maxlength="60" value="${esc(o.name || '')}" placeholder="e.g. Ramadan 2027"></label>
+        <label class="field"><span>First day</span><input class="input" type="date" name="from" value="${o.from || ''}"></label><label class="field"><span>Last day</span><input class="input" type="date" name="to" value="${o.to || ''}"></label>` : ''}
+      <label class="field"><span>Office opens</span><input class="input hr-t" type="time" name="start" value="${o.start}"></label><label class="field"><span>Office closes</span><input class="input hr-t" type="time" name="end" value="${o.end}"></label>
+      ${per ? '' : `<label class="field"><span>Valid from</span>${o.id && !o.from ? '<input class="input" value="Since the start" disabled>' : `<input class="input" type="date" name="from" value="${o.from || Hours.D.today}">`}</label>`}
+      <label class="field"><span>Late, after opening</span><span class="hr-u"><input class="input" type="number" name="late_min" min="0" max="240" step="5" value="${o.late_min}"><i>min</i></span></label>
+      <label class="field"><span>Early, before closing</span><span class="hr-u"><input class="input" type="number" name="early_min" min="0" max="240" step="5" value="${o.early_min}"><i>min</i></span></label>
+      <label class="field"><span>Then 1 h more every</span><span class="hr-u"><input class="input" type="number" name="step" min="15" max="240" step="5" value="${o.step || 60}"><i>min</i></span></label></div>
+      <div class="hr-q">Closes at ${['16:00', '16:30', '17:00', '19:00'].map(t => `<button type="button" class="fchip" data-end="${t}">${h12(t)}</button>`).join('')}</div>
+      <div class="hr-live" aria-live="polite"></div>
+      <div class="hr-act"><small class="muted">${per ? 'Before and after these days the normal hours count.' : o.id ? (o.from ? '' : 'This changes all days without other hours.') : 'Days before this date keep the hours they have.'}</small><span class="spacer"></span>${o.cancel ? '<button type="button" class="btn btn-sm" data-h="cancel">Cancel</button>' : ''}<button type="button" class="btn btn-sm btn-primary" data-h="save">${icon('check')}${o.id ? 'Save changes' : per ? 'Save period' : 'Save hours'}</button></div></div>`;
+  },
+  line(h) {
+    const t = Hours.D.today, now = Hours.D.now && Hours.D.now.id === h.id, per = h.kind === 'period', old = per ? h.to < t : !now && (h.from || '') <= t && Hours.D.regular.some(x => x !== h && (x.from || '') > (h.from || '') && x.from <= t);
+    const next = per ? '' : Hours.D.regular.filter(x => (x.from || '') > (h.from || '')).map(x => x.from).sort()[0];
+    return `<div class="hr-l ${now ? 'now' : ''} ${old ? 'old' : ''}"><span class="hr-tm">${h12(h.start)} – ${h12(h.end)}</span><span class="grow"><b>${per ? esc(h.name) : h.from ? `From ${dmy(h.from)}` : 'Since the start'}${!per && next ? ` <small>until the hours from ${dmy(next)}</small>` : ''}</b><small>${per ? `${dmy(h.from)} – ${dmy(h.to)} · ` : ''}late after ${h12(h.late_after)} · early out before ${h12(h.early_before)}</small></span>
+      ${now ? chip('today', 't-green') : per && h.from > t ? chip('coming', 't-sky plain') : old ? chip('past', 't-slate plain') : !per && (h.from || '') > t ? chip('coming', 't-sky plain') : ''}
+      <button type="button" class="icon-btn ghost" data-ed="${h.id}" title="Change" aria-label="Change">${icon('edit')}</button>${per || h.from ? `<button type="button" class="icon-btn ghost" data-rm="${h.id}" title="Remove" aria-label="Remove">${icon('trash')}</button>` : '<span class="hr-sp"></span>'}</div>`;
+  },
+  draw() {
+    const D = Hours.D, n = D.now || {}, dr = $('#hrSide'), per = Hours.tab === 'periods', all = D.regular.concat(D.periods), e = Hours.edit;
+    const cur = D.regular.filter(h => (h.from || '') <= D.today).sort((a, b) => (b.from || '').localeCompare(a.from || ''))[0] || D.regular[0];
+    let form = '';
+    if (e && e.id) form = Hours.form({ ...all.find(h => h.id === e.id), cancel: true });
+    else if (per && e) { const last = D.periods[0], r = Hours.ramadan(D.today), free = r && !D.periods.some(p => p.from <= r.to && p.to >= r.from) ? r : { name: '', from: '', to: '' }; form = Hours.form({ kind: 'period', start: cur.start, end: last ? last.end : '16:00', late_min: cur.late_min, early_min: cur.early_min, step: cur.step, ...free, cancel: true }); if (free.from) form = form.replace('<div class="hr-live"', '<p class="hr-note">Expected dates of Ramadan. Change them when the first and last day are announced.</p><div class="hr-live"'); }
+    else if (!per) form = Hours.form({ ...cur, id: null, from: '', kind: 'regular' });
+    dr.innerHTML = `<div class="dr-head"><button class="icon-btn ghost close" data-h="close" title="Close" aria-label="Close">${icon('x')}</button><div class="dr-id"><span class="avatar hr-av">${icon('clock')}</span><div style="min-width:0"><h2>Office timings</h2><p>Today ${chip(n.name || 'Normal hours', n.name ? 't-violet' : 't-green')}<span><b>${h12(n.start)} – ${h12(n.end)}</b> · late after ${h12(n.late_after)} · early out before ${h12(n.early_before)}</span></p></div></div></div>
+      <div class="dr-tabs" role="tablist"><button type="button" role="tab" aria-selected="${!per}" class="${per ? '' : 'on'}" data-t="regular">Normal hours</button><button type="button" role="tab" aria-selected="${per}" class="${per ? 'on' : ''}" data-t="periods">Ramadan &amp; other periods${D.periods.length ? `<i>${D.periods.length}</i>` : ''}</button></div>
+      <div class="dr-body">${per && !e ? `<button type="button" class="btn hr-add" data-h="add">${icon('plus')}Add a period</button>` : ''}${form}
+        ${per ? (D.periods.length ? `<div class="card hr-list">${D.periods.map(Hours.line).join('')}</div>` : e ? '' : '<div class="card empty-state hr-e"><h3>No special periods</h3><p>Add Ramadan or any other days with their own hours. They start and end by themselves.</p></div>')
+      : `<div class="card hr-list"><h4>Normal hours by date</h4>${D.regular.map(Hours.line).join('')}</div>`}</div>`;
+    Hours.live();
+  },
+  read() { const f = $('#hrSide .hr-form'); if (!f) return null; const v = vals(f); return { ...v, kind: f.dataset.kind }; },
+  live(t) {
+    const f = $('#hrSide .hr-form'); if (!f) return; const v = Hours.read(), box = $('.hr-live', f), ok = /^\d\d:\d\d$/.test(v.start) && /^\d\d:\d\d$/.test(v.end);
+    if (t && t.name === 'from' && v.kind === 'period' && v.from && (!v.to || v.to < v.from)) { $('[name=to]', f).min = v.from; }
+    $$('[data-end]', f).forEach(b => b.classList.toggle('active', b.dataset.end === v.end));
+    const s = ok ? HH.min(v.start) : 0, e = ok ? HH.min(v.end) : 0, la = s + (+v.late_min || 0), eb = e - (+v.early_min || 0), st = +v.step || 60;
+    if (!ok || e <= s || eb <= la) { box.innerHTML = `<p class="hr-bad">${icon('alert')}${!ok ? 'Enter the opening and closing time.' : e <= s ? 'The closing time must be after the opening time.' : 'The minutes are too many for these hours.'}</p>`; return; }
+    const w = x => ((x - s) / (e - s) * 100).toFixed(2), at = m => h12(HH.str(m)), late = at(la), early = at(eb);
+    box.innerHTML = `<div class="hr-bar" aria-hidden="true"><i class="a" style="width:${w(la)}%"></i><i class="b" style="left:${w(la)}%;right:${(100 - w(eb)).toFixed(2)}%"></i><i class="c" style="left:${w(eb)}%"></i></div><div class="hr-ends" aria-hidden="true"><span>${h12(v.start)}</span><span>${h12(v.end)}</span></div>
+      <div class="hr-r"><span><b>In by ${late}</b> on time</span><span><b>${at(la + 1)} – ${at(la + st)}</b> 1 h late</span><span><b>${at(la + st + 1)}</b> on 2 h …</span></div>
+      <div class="hr-r e"><span><b>Out from ${early}</b> full day</span><span><b>${at(eb - st)} – ${at(eb - 1)}</b> 1 h early</span><span><b>before ${at(eb - st)}</b> 2 h …</span></div>`;
+  },
+  async click(e) {
+    const q = s => e.target.closest(s); let b;
+    if ((b = q('[data-end]'))) { const i = $('#hrSide [name=end]'); i.value = b.dataset.end; Hours.dirty = true; return Hours.live(i); }
+    if ((b = q('[data-t]')) || (b = q('[data-ed]')) || q('[data-h=add]') || q('[data-h=cancel]')) {
+      if (Hours.dirty && !(await Modal.confirm('Leave without saving?', 'The changed timing is not saved yet.', 'Leave', true))) return; Hours.dirty = false;
+      if (b && b.dataset.t) { Hours.tab = b.dataset.t; Hours.edit = null; } else if (b) Hours.edit = { id: +b.dataset.ed }; else Hours.edit = q('[data-h=add]') ? {} : null;
+      Hours.draw(); $('#hrSide .dr-body').scrollTop = 0; if (Hours.edit) { const i = $('#hrSide .hr-form input:not([disabled])'); if (i) i.focus(); } return;
+    }
+    if (q('[data-h=close]')) return Hours.leave();
+    if ((b = q('[data-rm]'))) {
+      const h = Hours.D.regular.concat(Hours.D.periods).find(x => x.id === +b.dataset.rm), per = h.kind === 'period';
+      if (!(await Modal.confirm(per ? `Remove “${h.name}”?` : `Remove the hours from ${dmy(h.from)}?`, per ? `${dmy(h.from)} – ${dmy(h.to)} get the normal hours again. Late and early hours of these days are counted again.` : 'The hours before them count on these days again. Late and early hours are counted again.', 'Remove', true))) return;
+      try { await Hours.after(await API.call('ap_hours_remove', { p_id: h.id }), 'Timing removed'); } catch (err) { Toast.err('Not removed', err.message); } return;
+    }
+    if ((b = q('[data-h=save]'))) {
+      const v = Hours.read(), id = (Hours.edit && Hours.edit.id) || null; busy(b, true, 'Saving…');
+      try { await Hours.after(await API.call('ap_hours_save', { p_id: id, p_data: v }), 'Office timing saved'); } catch (err) { busy(b, false); Toast.err('Not saved', err.message); }
+    }
+  },
+  async after(r, title) {
+    Hours.dirty = false; Hours.edit = null; const b = r.before, a = r.after;
+    const eff = b && a && (b.late !== a.late || b.early !== a.early) ? [b.late !== a.late ? `late hours ${b.late} → ${a.late}` : '', b.early !== a.early ? `early hours ${b.early} → ${a.early}` : ''].filter(Boolean).join(', ') : '';
+    Toast.ok(title, [eff && `All employees on these days: ${eff}.`, eff && Hours.pay(r.payroll, r.from, r.to)].filter(Boolean).join(' '));
+    const [D, s] = await Promise.all([API.call('ap_hours_list'), API.call('ap_settings_get')]); Hours.D = D; S.settings = s; if (Att.G) Att.G.settings = s;
+    if ($('#hrSide').classList.contains('open')) Hours.draw();
+    if (S.view === 'settings') { const c = $('#stHours'); if (c) c.innerHTML = Hours.card(); } else App.route();
+  },
+  /** the short line on the settings page */
+  card() { const h = Hours.of(todayISO(), S.settings), l = (S.settings.office_hours || []).filter(x => x.kind === 'period' && x.to >= todayISO()).sort((a, b) => a.from.localeCompare(b.from)).filter(x => x.from > todayISO());
+    return `<div class="hr-l now"><span class="hr-tm">${h12(h.start)} – ${h12(h.end)}</span><span class="grow"><b>${esc(h.name || 'Normal hours')} · today</b><small>late after ${h12(h.late_after)} · early out before ${h12(h.early_before)}${l[0] ? ` · next: ${esc(l[0].name)} from ${dmy(l[0].from)}, ${h12(l[0].start)} – ${h12(l[0].end)}` : ''}</small></span><button type="button" class="btn btn-sm" data-hours>${icon('clock')}Office timings</button></div>`; }
+};
+window.addEventListener('hashchange', () => { const d = $('#hrSide'); if (d && d.classList.contains('open') && !Hours.dirty && !/settings\/hours/.test(location.hash)) Hours.leave(); });   // browser back
+document.addEventListener('click', e => { const b = e.target.closest('[data-hours]'); if (b) Hours.open(b.dataset.hours || ''); });
+
 /* =============================== settings =============================== */
 const Settings = {
   ltRow(t) { return `<tr data-key="${esc(t.key || '')}"><td><input class="input input-sm" data-lt="label" value="${esc(t.label || '')}" placeholder="e.g. Study leave"></td><td><input class="input input-sm" data-lt="short" value="${esc(t.short || '')}" style="width:110px" placeholder="Short name"></td>
     <td><input type="checkbox" data-lt="paid" ${t.paid !== false ? 'checked' : ''}></td><td><input type="checkbox" data-lt="cert" ${t.cert ? 'checked' : ''}></td><td><input type="checkbox" data-lt="active" ${t.active !== false ? 'checked' : ''}></td></tr>`; },
-  async render(el) {
-    const s = S.settings = await API.call('ap_settings_get');
+  async render(el, parts) {
+    const s = S.settings = await API.call('ap_settings_get'); if (parts && parts[0] === 'hours') Hours.open(parts[1]);
     const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     el.innerHTML = `<div class="card"><div class="card-head"><h3>${icon('gear')}Attendance</h3></div><div class="card-body"><div class="form-grid ap-form">
         ${field('office_name', 'Office', s.office_name, { cls: 'span2' })}
@@ -1660,10 +1792,7 @@ const Settings = {
         ${field('radius_m', 'Allowed radius (m)', s.radius_m, { type: 'number', attrs: 'min="50" max="100" step="1"', hint: 'Between 50 and 100 m (default 75)' })}
         ${field('max_accuracy_m', 'Required GPS accuracy (±m)', s.max_accuracy_m, { type: 'number', attrs: 'min="10" max="150"', hint: 'Readings less accurate than this are refused' })}
         ${field('max_position_age_s', 'Maximum age of the reading (s)', s.max_position_age_s, { type: 'number', attrs: 'min="15" max="600"' })}
-        ${field('work_start', 'Working hours start', s.work_start, { type: 'time' })}${field('work_end', 'Working hours end', s.work_end, { type: 'time' })}
-        ${field('late_after', 'Late after', s.late_after || '09:15', { type: 'time', hint: 'Check-in after this = 1 hour late; each further step +1 hour' })}
-        ${field('early_before', 'Early out before', s.early_before || '18:30', { type: 'time', hint: 'Check-out before this = 1 hour early; each further step +1 hour' })}
-        ${field('late_step_min', 'Step (minutes)', s.late_step_min || 60, { type: 'number', attrs: 'min="15" max="240" step="5"', hint: '60: after 09:15 = 1 h, after 10:15 = 2 h…' })}
+        <div class="field span2"><span>Working hours, late and early out</span><div id="stHours">${Hours.card()}</div></div>
         <div class="field span2"><span>Overtime</span><label class="ap-chk"><input type="checkbox" id="stOt" ${s.ot_off_days !== false ? 'checked' : ''}>Pay the hours worked on a Sunday or public holiday<small class="muted"> (rate per hour = salary ÷ days ÷ 10)</small></label></div>
         <div class="field span2"><span>Working days</span><div class="ap-days">${DAYS.map((d, i) => `<label class="ap-chk"><input type="checkbox" data-wd="${i + 1}" ${(s.work_days || []).map(Number).includes(i + 1) ? 'checked' : ''}>${d}</label>`).join('')}</div><small>Other days (Sunday) are paid days off. Public holidays: click the date in Monthly Attendance.</small></div>
       </div><p class="muted small ap-mt">Map check: <a href="https://www.google.com/maps?q=${s.office_lat},${s.office_lng}" target="_blank" rel="noopener">open the office coordinates</a>.</p></div></div>
@@ -1691,7 +1820,7 @@ const Settings = {
       v.ot_off_days = !!($('#stOt', el) || {}).checked;
       v.work_days = $$('[data-wd]', el).filter(x => x.checked).map(x => Number(x.dataset.wd));
       v.du_nontaxable_codes = String(v.du_nontaxable_codes || '').split(/[\s,;]+/).filter(Boolean);
-      ['office_lat', 'office_lng', 'radius_m', 'max_accuracy_m', 'max_position_age_s', 'late_step_min'].forEach(k => { v[k] = Number(v[k]); });
+      ['office_lat', 'office_lng', 'radius_m', 'max_accuracy_m', 'max_position_age_s'].forEach(k => { v[k] = Number(v[k]); });
       busy(btn, true, 'Saving…');
       try { S.settings = await API.call('ap_settings_save', { p_data: v }); Toast.ok('Settings saved'); } catch (err) { Toast.err('Not saved', err.message); } finally { busy(btn, false); }
     };

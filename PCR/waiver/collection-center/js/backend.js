@@ -129,6 +129,7 @@ class Query {
 // RPC names used by the Collection Center → token-checked functions in SQL_006.
 const RPC = {
   get_cash_vault_summary: 'cc_get_cash_vault_summary',
+  last_cash_day: 'cc_last_cash_day',
   get_person_balances_as_of: 'cc_get_person_balances_as_of',
   add_staff_transaction: 'cc_add_staff_transaction',
   update_staff_transaction: 'cc_update_staff_transaction',

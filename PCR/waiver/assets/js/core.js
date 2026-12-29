@@ -66,7 +66,57 @@ window.addEventListener('wheel', e => {
   }));
   on('focusout', e => { if (isDate(e.target)) commit(e.target, true); });
 })();
-const ASSET_V = '130';   // set by the build (cache-busting)
+/* =====================================================================
+   Time with AM / PM (v131)
+   The time box of the browser follows the language of the computer (often 24 h) and cannot be told otherwise. On the pages that call
+   PCR.Time12.start(), every date-and-time or time box gets a date, a time and an AM | PM switch in its place. The original box stays in
+   the page (unseen, right behind it) and keeps the value in the same form as always (2026-12-30T14:00), with its name and its events, so
+   nothing that reads, sets or saves it has to know. Typing: 230, 2:30, 2 pm, 14:30 … ; ↑ ↓ change it by 15 minutes; A / P for AM / PM.
+   ===================================================================== */
+const Time12 = {
+  /** "14:05" → "2:05 PM" (also with a date in front of it) */
+  fmt(s) { const m = /(\d{2}):(\d{2})(?::\d{2})?$/.exec(String(s || '').slice(0, 19).replace(/^\d{4}-\d{2}-\d{2}[T ]/, '')); return m ? `${+m[1] % 12 || 12}:${m[2]} ${+m[1] >= 12 ? 'PM' : 'AM'}` : ''; },
+  /** what was typed → "HH:MM"; pm = the switch when the text does not say it */
+  parse(t, pm) {
+    const m = /^\s*(\d{1,2})(?:\s*[:.\s]\s*(\d{1,2})|(\d{2}))?\s*(a|p|am|pm|a\.m\.|p\.m\.)?\s*$/i.exec(String(t || '')); if (!m) return null;
+    let h = +m[1]; const n = +(m[2] || m[3] || 0); if (h > 23 || n > 59) return null;
+    if (m[4]) { if (h > 12 || !h) return null; h = h % 12 + (/^p/i.test(m[4]) ? 12 : 0); } else if (h >= 1 && h <= 12) h = h % 12 + (pm ? 12 : 0);
+    return `${String(h).padStart(2, '0')}:${String(n).padStart(2, '0')}`;
+  },
+  dress(src) {
+    if (src._t12 || src.closest('.t12')) return; const full = src.type === 'datetime-local';
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'), w = document.createElement('span');
+    w.className = `t12 ${full ? '' : 't12-only'} ${src.classList.contains('input-sm') ? 'sm' : ''}`; const label = (src.closest('.field') && src.closest('.field').querySelector('span') || {}).textContent || 'Time';
+    w.innerHTML = `${full ? `<input type="date" class="t12-d" aria-label="${U.esc(label)}: date">` : ''}<input type="text" class="t12-t" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="8" placeholder="--:--" aria-label="${U.esc(label)}: time"><span class="t12-ap" role="group" aria-label="AM or PM"><button type="button" tabindex="-1" data-ap="0">AM</button><button type="button" tabindex="-1" data-ap="1">PM</button></span>`;
+    const D = w.querySelector('.t12-d'), T = w.querySelector('.t12-t'), B = [...w.querySelectorAll('[data-ap]')]; let hm = '', pm = false;
+    src._t12 = w; src.before(w); w.append(src); src.classList.add('t12-src'); src.tabIndex = -1; src.setAttribute('aria-hidden', 'true');
+    const face = () => { B.forEach(b => { const on = !!hm && (b.dataset.ap === '1') === pm; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); };
+    const show = () => { const v = native.get.call(src), t = /(\d{2}:\d{2})/.exec(full ? v.slice(11) : v); hm = t ? t[1] : ''; if (hm) pm = +hm.slice(0, 2) >= 12; if (D && D.value !== v.slice(0, 10)) D.value = v.slice(0, 10); T.value = hm ? Time12.fmt(hm).slice(0, -3) : ''; w.classList.remove('bad'); face(); };
+    const look = () => { [D, T].concat(B).forEach(x => { if (x) x.disabled = src.disabled || src.readOnly; }); w.classList.toggle('off', src.disabled || src.readOnly); w.title = src.title || ''; if (D) { D.min = src.min.slice(0, 10); D.max = src.max.slice(0, 10); } };
+    const send = () => { const v = full ? (D.value && hm ? `${D.value}T${hm}` : '') : hm; if (v === native.get.call(src).slice(0, full ? 16 : 5)) return; native.set.call(src, v); src.dispatchEvent(new Event('input', { bubbles: true })); src.dispatchEvent(new Event('change', { bubbles: true })); };
+    const take = () => { if (!T.value.trim()) { hm = ''; face(); w.classList.remove('bad'); return send(); } const t = Time12.parse(T.value, pm); w.classList.toggle('bad', !t); if (!t) return; hm = t; pm = +t.slice(0, 2) >= 12; T.value = Time12.fmt(t).slice(0, -3); face(); send(); };
+    const half = to => { pm = to; if (hm) hm = Time12.parse(Time12.fmt(hm).slice(0, -3), pm); face(); send(); };
+    Object.defineProperty(src, 'value', { configurable: true, get() { return native.get.call(this); }, set(v) { native.set.call(this, v); show(); } });
+    ['input', 'change'].forEach(k => { src.addEventListener(k, show); [D, T].forEach(x => x && x.addEventListener(k, e => { e.stopPropagation(); if (k === 'change') { if (x === D) { if (D.value && !hm) { hm = '10:00'; pm = false; T.value = '10:00'; face(); } send(); } else take(); } })); });
+    src.addEventListener('focus', () => (D || T).focus());
+    T.addEventListener('focus', () => T.select());
+    T.addEventListener('keydown', e => {
+      if (/^[apAP]$/.test(e.key) && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (T.value.trim()) { const t = Time12.parse(T.value.replace(/\s*[ap].*$/i, ''), /p/i.test(e.key)); if (t) hm = t; } half(/p/i.test(e.key)); if (hm) T.value = Time12.fmt(hm).slice(0, -3); }
+      else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && hm) { e.preventDefault(); take(); const step = e.shiftKey ? 60 : 15; let n = +hm.slice(0, 2) * 60 + +hm.slice(3); n = e.key === 'ArrowUp' ? Math.floor(n / step) * step + step : Math.ceil(n / step) * step - step; n = (n + 1440) % 1440; hm = `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; pm = n >= 720; T.value = Time12.fmt(hm).slice(0, -3); face(); send(); T.select(); }
+      else if (/^m$/i.test(e.key) && !e.ctrlKey && !e.metaKey) e.preventDefault();      // the m of “pm”
+      else if (e.key === 'Enter') take();
+    });
+    w.addEventListener('click', e => { const b = e.target.closest('[data-ap]'); if (b) { e.preventDefault(); if (!b.disabled) half(B.some(x => !x.offsetParent) && b.classList.contains('on') ? !pm : b.dataset.ap === '1'); } });
+    new MutationObserver(look).observe(src, { attributes: true, attributeFilter: ['disabled', 'readonly', 'min', 'max', 'title'] });
+    show(); look();
+  },
+  start(root = document.body) {
+    if (root._t12on) return; root._t12on = true; const q = 'input[type="datetime-local"]:not(.t12-src), input[type="time"]:not(.t12-src)', all = n => { if (n.nodeType !== 1) return; if (n.matches(q)) Time12.dress(n); else n.querySelectorAll(q).forEach(Time12.dress); };
+    all(root); new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(all))).observe(root, { childList: true, subtree: true });
+  }
+};
+
+const ASSET_V = '131';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -1597,5 +1647,5 @@ const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen
   } catch (e) { /* the logo stays */ }
 })();
 
-global.PCR = Object.assign({ ROOT, EMBED, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Sync, Files, DataTable, Prefs, Exporter, Libs, LinkBatch, Service, vehicleUse, Contact, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, EMBED, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Sync, Files, DataTable, Time12, Prefs, Exporter, Libs, LinkBatch, Service, vehicleUse, Contact, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

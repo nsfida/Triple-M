@@ -9,6 +9,7 @@
 (function (global) {
 'use strict';
 const { U, API, $, $$, icon, Toast, Modal, DataTable, Exporter, Libs, Apps, Theme, ROOT, FileView, Skel, Files } = global.PCR;
+global.PCR.Time12.start();   // v131: AM / PM
 
 /* ------------------------------ vocabularies ------------------------------ */
 const STATUS = {
@@ -171,7 +172,7 @@ const V = {
     const d = V.daysTo(v.next_service_date); return d != null && d <= 7;
   },
   bookingText(b, short) {
-    const f = t => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(t || '')); return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : ''; };
+    const f = t => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(t || '')); return m ? `${m[3]}/${m[2]} ${global.PCR.Time12.fmt(`${m[4]}:${m[5]}`)}` : ''; };
     return short ? `${b.res_no} · ${b.customer || ''}${b.overdue ? ' · delivery overdue' : ''}` : `${b.res_no} for ${b.customer || ''} · ${f(b.open_at)} → ${f(b.close_at)}${b.overdue ? ' · delivery overdue' : ''}`;
   },
   // v123: an open work order puts a free car on "Under maintenance" by itself; a rented car stays Rented and is under maintenance as well
