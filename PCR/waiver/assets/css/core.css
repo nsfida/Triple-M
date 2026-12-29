@@ -1691,3 +1691,14 @@ mark.ct-x { background: var(--rose); color: #fff; border-radius: 4px; padding: 0
 .gf-from > .hm-art { width: 26px; height: 26px; flex: none; margin: -2px; filter: none; } .gf-from > .hm-generic, .gf-sign { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; background: linear-gradient(135deg, var(--c, #6366f1), var(--c2, #14b8a6)); color: #fff; } .gf-sign svg, .gf-from > .hm-generic svg { width: 12px; height: 12px; color: #fff; }
 .hm-cu-i.active .gf-from { color: var(--text-2); }
 @media (max-width: 560px) { .gf-from em { display: none; } .gf-from { width: auto; } }
+
+/* v133: a future date with one click (PCR.DateQuick) */
+.dq { display: grid; gap: 7px; min-width: 0; }
+.dq-in { display: flex; align-items: stretch; min-width: 0; } .dq-in input.input { flex: 1; min-width: 0; border-radius: 0; margin: 0; position: relative; } .dq-in input.input:focus { z-index: 1; }
+.dq-s { flex: none; width: 32px; display: grid; place-items: center; border: 1px solid var(--border-2); background: var(--surface); color: var(--text-2); border-radius: var(--radius-sm) 0 0 var(--radius-sm); border-right: 0; cursor: pointer; }
+.dq-s.next { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border-right: 1px solid var(--border-2); border-left: 0; } .dq-s svg { width: 14px; height: 14px; transform: rotate(180deg); } .dq-s.next svg { transform: none; } .dq-s:hover { background: var(--surface-3); color: var(--text); }
+.dq-q { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; } .dq-q span { font-size: 11.5px; color: var(--muted); }
+.dq-q button { height: 25px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; } .dq-q button:hover { border-color: var(--brand); color: var(--brand); } .dq-q button.on { background: var(--brand-soft); color: var(--brand); border-color: transparent; }
+.dq-h { font-size: 11.5px; color: var(--muted); min-height: 16px; }
+.dq-s:focus-visible, .dq-q button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+[data-theme="dark"] .dq input[type="date"], [data-theme="dark"] .rc-boxes input[type="date"] { color-scheme: dark; }

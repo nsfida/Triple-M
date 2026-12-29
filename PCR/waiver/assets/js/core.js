@@ -142,7 +142,7 @@ const Time12 = {
   }
 };
 
-const ASSET_V = '132';   // set by the build (cache-busting)
+const ASSET_V = '133';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -1295,7 +1295,7 @@ const PERM_MODULES = [
     ['web.reports', 'Statistics', 'Visits and reservations', ['view']]] },
   { id: 'tb', name: 'Tools Box', icon: 'wrench', color: '#8b5cf6', areas: [      // v132: every section of the Tools Box on its own
     ['tb.nrm', 'NRM Contracts', 'NRM contracts and drivers (view = saved contracts, add = make and save contracts, edit = driver details and replacing a saved contract)', ['view', 'add', 'edit']],
-    ['tb.returning', 'Returning Customers', 'Customers who are expected back after their rental (edit = change the date or remove, export = Excel / PDF)', ['view', 'edit', 'export']],
+    ['tb.returning', 'Returning Customers', 'Customers who are expected back after their rental (edit = add a customer, change the date or remove, export = Excel / PDF)', ['view', 'edit', 'export']],
     ['tb.quote', 'Quotation', 'Price offers (also needs Reservations, which decides who can add and edit them)', ['view']],
     ['tb.parking', 'Parking Messages', 'Parking and police messages to the renter (also needs Customers & drivers or Rental agreements)', ['view']],
     ['tb.link', 'Create Link', 'Payment-link batch file for the provider', ['view']],
@@ -1660,6 +1660,24 @@ const DDFloat = (() => {
   return { sync };
 })();
 
+/* ---------- DateQuick (v133): a future date with one click — ‹ day › and After 1 week, 2 weeks, 1 month, 3 months ----------
+   DateQuick.html('<input class="input" type="date" name="…" min="…">') gives the box; it works wherever it is put in the page.
+   The date box keeps its name, min and events (input + change), so forms read it as before. */
+const DateQuick = {
+  Q: [['7d', '1 week'], ['14d', '2 weeks'], ['1m', '1 month'], ['3m', '3 months']],
+  today: () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date()),
+  /** iso date + '7d' | '-1d' | '1m' (31 Jan + 1 month = 28 / 29 Feb) */
+  add(iso, step) { const n = parseInt(step, 10), d = new Date(iso + 'T12:00:00Z'); if (/m$/.test(step)) { const k = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n); d.setUTCDate(Math.min(k, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate())); } else d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); },
+  hint(iso) { if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return ''; const n = Math.round((Date.parse(iso) - Date.parse(DateQuick.today())) / 864e5); return `${new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })} · ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 0 ? `in ${n} days` : `${-n} day${n === -1 ? '' : 's'} ago`}`; },
+  html(input) { const v = (/ value="(\d{4}-\d{2}-\d{2})"/.exec(input) || [])[1] || ''; return `<div class="dq"><div class="dq-in"><button type="button" class="dq-s" data-dq="-1d" title="One day earlier" aria-label="One day earlier">${icon('chevron')}</button>${input}<button type="button" class="dq-s next" data-dq="1d" title="One day later" aria-label="One day later">${icon('chevron')}</button></div><div class="dq-q"><span>After</span>${DateQuick.Q.map(([k, l]) => `<button type="button" data-dq="${k}">${l}</button>`).join('')}</div><small class="dq-h">${DateQuick.hint(v)}</small></div>`; }
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-dq]'); if (!b) return; const i = b.closest('.dq').querySelector('input[type="date"]'), step = b.dataset.dq, t = DateQuick.today(); if (!i || i.disabled) return;
+  let v = /^-?1d$/.test(step) && i.value ? DateQuick.add(i.value, step) : DateQuick.add(t, step === '-1d' ? '1d' : step); if (i.min && v < i.min) v = i.min;
+  i.value = v; ['input', 'change'].forEach(k => i.dispatchEvent(new Event(k, { bubbles: true })));
+});
+['input', 'change'].forEach(k => document.addEventListener(k, e => { const w = e.target.type === 'date' && e.target.closest('.dq'); if (!w) return; w.querySelector('.dq-h').textContent = DateQuick.hint(e.target.value); const t = DateQuick.today(); w.querySelectorAll('.dq-q button').forEach(b => b.classList.toggle('on', DateQuick.add(t, b.dataset.dq) === e.target.value)); }));
+
 // Older module code calls these names (shared/apps.js); keep them working
 const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen(id, u), appsFor: u => Apps.forUser(u), norm: u => Apps.norm(u) };
 
@@ -1683,5 +1701,5 @@ const compat = { HOME: ROOT, navHtml: () => '', canOpen: (id, u) => Apps.canOpen
   } catch (e) { /* the logo stays */ }
 })();
 
-global.PCR = Object.assign({ ROOT, EMBED, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Sync, Files, DataTable, Time12, Prefs, Exporter, Libs, LinkBatch, Service, vehicleUse, Contact, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
+global.PCR = Object.assign({ ROOT, EMBED, VERSION: 'v' + ASSET_V, CONFIG, MONTHS, MON_SHORT, U, API, STORE_KEY, $, $$, icon, Toast, Modal, Skel, FileView, Cache, Sync, Files, DataTable, Time12, DateQuick, Prefs, Exporter, Libs, LinkBatch, Service, vehicleUse, Contact, Apps, Theme, mountShell, Brand, Perms, Shell, avatarHtml, DDFloat, can: (a, x) => Perms.me(a, x) }, compat);
 })(window);

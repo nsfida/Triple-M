@@ -1,18 +1,14 @@
-PRS v132: files that are new or changed since v131. First run migrations/SQL_095.sql in Supabase, then the separate file NRM_drivers.sql (not in this package: it holds personal details), then upload to PCR/waiver/ in the same folders.
+PRS v133: files that are new or changed since v132. First run migrations/SQL_096.sql in Supabase, then upload to PCR/waiver/ in the same folders.
 
 New files
-  migrations/SQL_095.sql
-  tools/nrm.js
-  tools/nrm/sheet.css
-  tools/nrm/sheet.html
-  tools/nrm/sheet.js
-  tools/returning.js
+  collection-center/js/staff-icons.js
+  migrations/SQL_096.sql
 
 Changed files
+  assets/css/core.css
   assets/js/core.js
-  assets/js/hub.js
-  assets/js/tools.js
   attendance/index.html
+  collection-center/css/cc.css
   collection-center/index.html
   collection-center/js/app.js
   customers/index.html
@@ -21,17 +17,15 @@ Changed files
   pay/index.html
   payroll/app.js
   payroll/index.html
-  payroll/sheets.js
   refund/index.html
   rentals/app.js
   rentals/index.html
-  rentals/rentals.css
-  tools/app.js
   tools/index.html
+  tools/nrm/sheet.html
+  tools/returning.js
   tools/tools.css
   traffic/index.html
   upload/index.html
-  users/app.js
   users/index.html
   vehicles/index.html
   website/index.html

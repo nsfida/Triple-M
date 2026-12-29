@@ -9,9 +9,10 @@ import { createAccountPanel } from './account-panel.js?v=21';
 import { createPrsIntegration } from './prs-integration.js?v=1';
 import { createRestore, readCashSheet } from './restore.js?v=cc-4';
 import { createCashRepair } from './cash-repair.js?v=126';
-import { createVaultCard } from './vault-card.js?v=132';
+import { lookOf, staffAvatar, iconPicker, guessIcon, STAFF_TONES } from './staff-icons.js?v=133';
+import { createVaultCard } from './vault-card.js?v=133';
 import { createTrnCheck, trnIndex, bestTrn, trnConflict, supplierKey, trnKey } from './trn-check.js?v=126';
-import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=132';
+import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=133';
 
 // Database access goes through the token-checked API of this project
 // (migrations/SQL_006.sql). Sign-in is shared with the Deposit Waiver
@@ -2351,9 +2352,11 @@ function showStaffView(view) {
   el('cashPeopleDialog').querySelector('.sp-body').scrollTop = 0;
 }
 
-function staffInitials(name) {
-  const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] || '?') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+// v133: icon and colour of a staff member or company (cc.people_look, SQL_096); without the update everyone has a fitting default
+let staffLooks = {};
+const staffLook = person => lookOf(staffLooks[person?.person_id], person?.person_name, Math.max(0, cashPeople.findIndex(item => item.person_id === person?.person_id)));
+async function loadStaffLooks() {
+  staffLooks = await callApi('cc_staff_looks', {}) || {};
 }
 
 function staffAmountClass(value) {
@@ -2365,15 +2368,16 @@ function staffAmountHtml(value) {
   return `${escapeHtml(formatSignedCashAdjustment(n))}<small>AED</small>`;
 }
 
+function paintStaffDate() { el('cashPeopleDateText').textContent = formatDateLabel(cashPeopleViewDate); }
+
 function renderCashPeopleData() {
   const count = cashPeople.length;
   const net = cashPeople.reduce((sum, person) => sum + Number(person.amount || 0), 0);
   el('cashPeopleCount').textContent = `${count} staff`;
   const chip = el('staffNetChip');
-  chip.textContent = `Net ${formatSignedCashAdjustment(net)} AED`;
-  chip.className = `sp-chip ${net > 0.0001 ? 'sp-chip-red' : net < -0.0001 ? 'sp-chip-green' : 'sp-chip-grey'}`;
-  el('staffPanelSubtitle').textContent = `Balances as of ${formatDmy(cashPeopleViewDate)}`;
-  el('cashPeopleListCaption').textContent = `STAFF · ${count}`;
+  chip.querySelector('strong').textContent = `${formatSignedCashAdjustment(net)} AED`;
+  chip.className = `sb-net ${staffAmountClass(net)}`;
+  paintStaffDate();
   el('staffAddNewButton').classList.toggle('hidden', !canEdit('cash_vault'));
 
   const list = el('cashPeopleBalanceList');
@@ -2381,17 +2385,20 @@ function renderCashPeopleData() {
     list.innerHTML = `<p class="muted sp-empty">No staff balances on or before ${escapeHtml(formatDmy(cashPeopleViewDate))}.${canEdit('cash_vault') ? ' Use “Add New” to add a staff member.' : ''}</p>`;
     return;
   }
-  list.innerHTML = cashPeople.map(person => {
+  const words = el('staffSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = cashPeople.filter(person => words.every(word => String(person.person_name).toLowerCase().includes(word)));
+  if (!shown.length) { list.innerHTML = '<p class="muted sp-empty">Nobody with this name.</p>'; return; }
+  list.innerHTML = shown.map(person => {
     const balance = Number(person.amount || 0);
-    const id = escapeHtml(person.person_id);
-    return `<article class="sp-item">
-      <button class="sp-item-main" type="button" data-staff-action="history" data-person-id="${id}" title="View history">
-        <span class="sp-item-icon">${escapeHtml(staffInitials(person.person_name))}</span>
-        <span class="sp-item-text"><strong>${escapeHtml(person.person_name)}</strong><small>Last entry ${escapeHtml(formatDmy(person.effective_date))}</small></span>
-        <span class="sp-item-amount ${staffAmountClass(balance)}">${staffAmountHtml(balance)}</span>
-        <span class="sp-chevron" aria-hidden="true">›</span>
+    const id = escapeHtml(person.person_id), name = escapeHtml(person.person_name);
+    return `<article class="sb-tile">
+      <button class="sb-main" type="button" data-staff-action="history" data-person-id="${id}" title="View history">
+        ${staffAvatar(staffLook(person))}
+        <span class="sb-name">${name}</span>
+        <span class="sb-amt ${staffAmountClass(balance)}">${staffAmountHtml(balance)}</span>
+        <span class="sb-last"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>Last entry ${escapeHtml(formatDateLabel(person.effective_date))}</span>
       </button>
-      ${canEdit('cash_vault') ? `<button class="sp-btn sp-btn-small" type="button" data-staff-action="add" data-person-id="${id}">+ Add</button>` : ''}
+      ${canEdit('cash_vault') ? `<button class="sb-plus" type="button" data-staff-action="add" data-person-id="${id}" title="Add amount" aria-label="Add amount for ${name}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg></button>` : ''}
     </article>`;
   }).join('');
 }
@@ -2405,10 +2412,11 @@ async function loadCashPeopleData({ force = false } = {}) {
 
   cashPeopleLoading = true;
   if (!cashPeopleViewDate) cashPeopleViewDate = el('cashAsOfDate').value || localDateString();
-  el('cashPeopleBalanceList').innerHTML = (window.PCR && PCR.Skel) ? PCR.Skel.lines([44, 44, 44, 44]) : '<p class="muted sp-empty">Loading staff…</p>';
+  paintStaffDate();
+  el('cashPeopleBalanceList').innerHTML = '<span class="sb-tile sb-sk" aria-hidden="true"><i class="skeleton"></i><i class="skeleton"></i><i class="skeleton"></i><i class="skeleton"></i></span>'.repeat(9);
   cashPeopleLoadPromise = (async () => {
     try {
-      const { data, error } = await supabase.rpc('get_person_balances_as_of', { p_as_of: cashPeopleViewDate });
+      const [{ data, error }] = await Promise.all([supabase.rpc('get_person_balances_as_of', { p_as_of: cashPeopleViewDate }), loadStaffLooks().catch(() => {})]);
       if (error) throw error;
       cashPeople = (data || []).slice().sort((a, b) => String(a.person_name).localeCompare(String(b.person_name)));
       renderCashPeopleData();
@@ -2429,8 +2437,10 @@ async function loadCashPeopleData({ force = false } = {}) {
 function openCashPeoplePanel() {
   cashPeopleViewDate = el('cashAsOfDate').value || localDateString();
   el('cashPeopleViewDate').value = cashPeopleViewDate;
+  el('staffSearch').value = '';
   showStaffView('list');
   el('cashPeopleDialog').showModal();
+  if (window.matchMedia('(hover: hover)').matches) el('staffSearch').focus(); else el('closeCashPeoplePanel').focus();
   loadCashPeopleData();
 }
 
@@ -2479,6 +2489,24 @@ async function refreshStaffFormBalance() {
   updateStaffPreview();
 }
 
+// the icon in the form: chosen by hand, otherwise a fitting one for the name while it is typed
+function paintStaffIcon(open) {
+  const look = staffState.look, picker = el('staffIconPicker'), toggle = el('staffIconToggle');
+  if (open !== undefined) picker.hidden = !open;
+  el('staffIconNow').innerHTML = staffAvatar(look, 'sa-m');
+  toggle.textContent = picker.hidden ? 'Change icon' : 'Done';
+  toggle.setAttribute('aria-expanded', String(!picker.hidden));
+  toggle.classList.toggle('hidden', staffState.mode === 'look');
+  if (picker.hidden) return;
+  const held = document.activeElement?.closest?.('#staffIconPicker [data-icon],#staffIconPicker [data-tone]');
+  const key = held ? (held.dataset.icon ? `[data-icon="${held.dataset.icon}"]` : `[data-tone="${held.dataset.tone}"]`) : '';
+  picker.innerHTML = iconPicker(look);
+  if (key) picker.querySelector(key)?.focus();
+}
+async function saveStaffLook(personId, look) {
+  staffLooks[personId] = await callApi('cc_staff_look_save', { p_person: personId, p_icon: look.icon, p_tone: look.tone }) || look;
+}
+
 function openStaffForm(mode, person = null, returnView = 'list', entry = null) {
   if (!canEdit('cash_vault')) { showToast('This access key is view-only. Staff Balance cannot be changed.', true); return; }
   staffState.mode = mode;
@@ -2488,15 +2516,22 @@ function openStaffForm(mode, person = null, returnView = 'list', entry = null) {
   staffState.entry = entry;
   const isNew = mode === 'new';
   const isEdit = mode === 'edit';
+  const isLook = mode === 'look';        // only the icon
   el('staffForm').reset();
+  staffState.lookSet = false;
+  staffState.look = isNew ? { icon: 'person', tone: STAFF_TONES[cashPeople.length % 4][0] } : staffLook(person);
+  staffState.lookWas = JSON.stringify(staffState.look);
+  document.querySelectorAll('#staffForm [data-entry]').forEach(node => node.classList.toggle('hidden', isLook));
+  el('staffIconField').classList.toggle('hidden', mode === 'add');
+  paintStaffIcon(isNew || isLook);
   el('staffNameField').classList.toggle('hidden', !isNew);
-  el('staffCurrentBalanceRow').classList.toggle('hidden', isNew || isEdit);
-  el('staffFormTitle').textContent = isNew ? 'Add new staff' : isEdit ? 'Edit entry' : 'Add amount';
+  el('staffCurrentBalanceRow').classList.toggle('hidden', isNew || isEdit || isLook);
+  el('staffFormTitle').textContent = isLook ? 'Change icon' : isNew ? 'Add new' : isEdit ? 'Edit entry' : 'Add amount';
   el('staffFormSubtitle').textContent = isNew
-    ? 'Create a staff member. An opening amount is optional.'
+    ? 'A staff member, a company or anything else. An opening amount is optional.'
     : person.person_name;
   el('staffAmountLabel').textContent = isNew ? 'Opening amount (AED, optional)' : 'Amount (AED)';
-  el('staffSaveButton').textContent = isNew ? 'Add staff' : isEdit ? 'Save changes' : 'Save';
+  el('staffSaveButton').textContent = isLook ? 'Save icon' : isNew ? 'Add' : isEdit ? 'Save changes' : 'Save';
   const today = localDateString();
   const dateInput = el('staffDate');
   dateInput.removeAttribute('min');
@@ -2512,8 +2547,8 @@ function openStaffForm(mode, person = null, returnView = 'list', entry = null) {
   el('staffPreview').classList.add('hidden');
   setStaffFormMessage('');
   showStaffView('form');
-  (isNew ? el('staffName') : el('staffAmount')).focus();
-  if (!isNew && !isEdit) refreshStaffFormBalance();
+  if (!isLook) (isNew ? el('staffName') : el('staffAmount')).focus();
+  if (!isNew && !isEdit && !isLook) refreshStaffFormBalance();
 }
 
 function closeStaffForm() {
@@ -2521,17 +2556,27 @@ function closeStaffForm() {
   else showStaffView('list');
 }
 
+const staffLookError = error => (/could not find|does not exist|schema cache|not set up/i.test(error?.message || '') ? 'Run migrations/SQL_096.sql in Supabase first.' : error?.message || 'The icon could not be saved.');
+
 async function submitStaffForm(event) {
   event.preventDefault();
   if (!canEdit('cash_vault')) return;
   const isNew = staffState.mode === 'new';
   const isEdit = staffState.mode === 'edit';
   setStaffFormMessage('');
+  if (staffState.mode === 'look') {
+    const button = el('staffSaveButton');
+    button.disabled = true;
+    try { await saveStaffLook(staffState.person.person_id, staffState.look); renderCashPeopleData(); showToast(`Icon of ${staffState.person.person_name} saved.`); closeStaffForm(); }
+    catch (error) { setStaffFormMessage(staffLookError(error)); }
+    finally { button.disabled = !canEdit('cash_vault'); }
+    return;
+  }
 
   let name = '';
   if (isNew) {
     name = el('staffName').value.trim();
-    if (!name) { setStaffFormMessage('Enter the staff name.'); el('staffName').focus(); return; }
+    if (!name) { setStaffFormMessage('Enter the name.'); el('staffName').focus(); return; }
     if (name.length > 100) { setStaffFormMessage('The name must be 100 characters or fewer.'); el('staffName').focus(); return; }
   } else {
     name = staffState.person?.person_name || '';
@@ -2576,6 +2621,10 @@ async function submitStaffForm(event) {
         });
     if (error) throw error;
     if (!data) throw new Error('The entry could not be saved.');
+    // the icon is saved apart: the entry above is safe even when this does not work
+    if (isNew || (isEdit && JSON.stringify(staffState.look) !== staffState.lookWas)) {
+      try { await saveStaffLook(isNew ? data : staffState.person.person_id, staffState.look); } catch (lookError) { showToast(`Saved, but not the icon: ${staffLookError(lookError)}`, true); }
+    }
 
     if (txnDate > cashPeopleViewDate) {
       cashPeopleViewDate = txnDate;
@@ -2606,6 +2655,8 @@ async function openStaffHistory(personId) {
   if (!person) return;
   staffState.person = { ...person };
   el('staffHistoryName').textContent = person.person_name;
+  el('staffHistoryIcon').innerHTML = `${staffAvatar(staffLook(person), 'sa-m')}${canEdit('cash_vault') ? '<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/></svg></i>' : ''}`;
+  el('staffHistoryIcon').disabled = !canEdit('cash_vault');
   el('staffHistorySub').textContent = 'Loading history…';
   el('staffHistoryList').innerHTML = '';
   el('staffHistoryAdd').classList.toggle('hidden', !canEdit('cash_vault'));
@@ -3625,6 +3676,22 @@ el('staffDate').addEventListener('change', () => { refreshStaffFormBalance(); up
 el('staffAddNewButton').addEventListener('click', () => openStaffForm('new'));
 el('staffFormBack').addEventListener('click', closeStaffForm);
 el('staffFormCancel').addEventListener('click', closeStaffForm);
+el('staffHistoryIcon').addEventListener('click', () => { if (staffState.person) openStaffForm('look', staffState.person, 'history'); });
+el('staffSearch').addEventListener('input', () => { if (!cashPeopleLoading) renderCashPeopleData(); });
+el('cashPeopleViewDate').addEventListener('click', () => { try { el('cashPeopleViewDate').showPicker(); } catch { /* the box itself */ } });
+el('staffIconToggle').addEventListener('click', () => paintStaffIcon(el('staffIconPicker').hidden));
+el('staffIconPicker').addEventListener('click', event => {
+  const button = event.target.closest('[data-icon],[data-tone]');
+  if (!button) return;
+  if (button.dataset.icon) { staffState.look = { ...staffState.look, icon: button.dataset.icon }; staffState.lookSet = true; }
+  else staffState.look = { ...staffState.look, tone: button.dataset.tone };
+  paintStaffIcon();
+});
+el('staffName').addEventListener('input', () => {
+  if (staffState.mode !== 'new' || staffState.lookSet) return;
+  const icon = guessIcon(el('staffName').value);
+  if (icon !== staffState.look.icon) { staffState.look = { ...staffState.look, icon }; paintStaffIcon(); }
+});
 el('staffHistoryBack').addEventListener('click', () => showStaffView('list'));
 el('staffHistoryAdd').addEventListener('click', () => {
   if (staffState.person) openStaffForm('add', staffState.person, 'history');

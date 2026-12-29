@@ -6,14 +6,14 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Collection Center · PRS</title>
   <meta name="description" content="Cash Vault, Expenses, Received, daily collections reconciliation and reports">
-  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=132">
+  <link rel="icon" type="image/png" href="../assets/brand/prs/prs_logo.png?v=133">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/core.css?v=132">
+  <link rel="stylesheet" href="../assets/css/core.css?v=133">
   <link rel="preload" href="fonts/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/cc.css?v=132">
-  <link rel="stylesheet" href="css/vault.css?v=132">
+  <link rel="stylesheet" href="css/cc.css?v=133">
+  <link rel="stylesheet" href="css/vault.css?v=133">
   <script>
     try { var t = localStorage.getItem('dw_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   </script>
@@ -21,7 +21,7 @@
 <body class="cc-page">
 
   <div id="boot" class="boot">
-    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=132" alt="PRS"></div>
+    <div class="boot-mark logo-boot prs-boot"><img src="../assets/brand/prs/prs_logo.png?v=133" alt="PRS"></div>
     <div class="boot-bar"><span></span></div>
   </div>
 
@@ -302,7 +302,7 @@
           </div>
         </div>
 
-  <dialog id="cashPeopleDialog" class="cash-side-panel staff-panel" aria-labelledby="cashPeopleTitle">
+  <dialog id="cashPeopleDialog" class="cash-side-panel staff-panel sb-panel" aria-labelledby="cashPeopleTitle">
     <div class="cash-side-panel-shell">
       <header class="sp-header">
         <div class="sp-avatar" aria-hidden="true">
@@ -310,29 +310,27 @@
         </div>
         <div class="sp-title">
           <h2 id="cashPeopleTitle">Staff Balance</h2>
-          <p id="staffPanelSubtitle" class="sp-sub">Cash given to or returned by staff</p>
-          <div class="sp-chips">
-            <span id="staffNetChip" class="sp-chip sp-chip-green">AED 0.00</span>
-            <span id="cashPeopleCount" class="sp-chip sp-chip-blue">0 staff</span>
-          </div>
+          <span id="cashPeopleCount" class="sp-chip">0 staff</span>
         </div>
-        <button id="closeCashPeoplePanel" class="sp-close" type="button" aria-label="Close">×</button>
+        <button id="closeCashPeoplePanel" class="sp-close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></button>
       </header>
 
       <div class="cash-side-panel-content sp-body">
         <!-- View 1: staff list -->
         <section id="staffViewList" class="sp-view">
-          <div class="sp-datebar">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>
-            <label for="cashPeopleViewDate">Balances as of</label>
-            <input id="cashPeopleViewDate" type="date" aria-label="Show staff balances as of this date">
-            <span class="sp-hint">Jump to any day to see the balances on that date.</span>
+          <div class="sb-top">
+            <div class="sb-sum">
+              <span id="staffNetChip" class="sb-net"><span>Net balance</span><strong>0.00 AED</strong></span>
+              <i class="sb-line" aria-hidden="true"></i>
+              <label class="sb-date" title="See the balances on any day"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M4 10h16"/></svg><span id="cashPeopleDateText"></span><svg class="sb-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                <input id="cashPeopleViewDate" type="date" aria-label="Show staff balances as of this date"></label>
+            </div>
+            <div class="sb-tools">
+              <label class="sb-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="staffSearch" type="search" placeholder="Search staff" aria-label="Search staff" autocomplete="off"></label>
+              <button id="staffAddNewButton" class="sp-btn sp-btn-primary sb-new" type="button">+ Add New</button>
+            </div>
           </div>
-          <div class="sp-toolbar">
-            <span id="cashPeopleListCaption" class="sp-section-label">STAFF</span>
-            <button id="staffAddNewButton" class="sp-btn sp-btn-primary" type="button">+ Add New</button>
-          </div>
-          <div id="cashPeopleBalanceList" class="sp-list">
+          <div id="cashPeopleBalanceList" class="sb-grid">
             <p class="muted">No staff added yet.</p>
           </div>
         </section>
@@ -346,23 +344,27 @@
               <p id="staffFormSubtitle" class="sp-sub"></p>
             </div>
             <div id="staffNameField" class="sp-field">
-              <label for="staffName">Staff name</label>
-              <input id="staffName" type="text" maxlength="100" placeholder="Enter staff name" autocomplete="off">
+              <label for="staffName">Name</label>
+              <input id="staffName" type="text" maxlength="100" placeholder="Name of the person or company" autocomplete="off">
+            </div>
+            <div id="staffIconField" class="sp-field sb-iconfield">
+              <span class="sb-iconrow"><span id="staffIconNow"></span><span><b>Icon</b><small id="staffIconHint">A person, a company or anything else</small></span><button id="staffIconToggle" class="sp-btn sp-btn-small" type="button" aria-expanded="false" aria-controls="staffIconPicker">Change icon</button></span>
+              <div id="staffIconPicker" class="sa-picker" hidden></div>
             </div>
             <div id="staffCurrentBalanceRow" class="sp-balance-box">
               <span>Current balance</span><strong id="staffCurrentBalance">AED 0.00</strong>
             </div>
-            <div class="sp-field">
+            <div class="sp-field" data-entry>
               <label id="staffAmountLabel" for="staffAmount">Amount (AED)</label>
               <input id="staffAmount" type="text" inputmode="decimal" placeholder="+500 or -500" autocomplete="off">
               <p class="sp-help">Use <b>+</b> to add (cash given to staff — reduces Available Cash) or <b>−</b> to subtract (cash returned — increases Available Cash).</p>
             </div>
             <div id="staffPreview" class="sp-preview hidden"></div>
-            <div class="sp-field">
+            <div class="sp-field" data-entry>
               <label for="staffDate">Date</label>
               <input id="staffDate" type="date">
             </div>
-            <div class="sp-field">
+            <div class="sp-field" data-entry>
               <label for="staffNote">Note <span class="sp-optional">(optional)</span></label>
               <input id="staffNote" type="text" maxlength="300" placeholder="e.g. Advance for PCR work" autocomplete="off">
             </div>
@@ -378,6 +380,7 @@
         <section id="staffViewHistory" class="sp-view hidden">
           <button id="staffHistoryBack" class="sp-btn sp-btn-ghost sp-back" type="button">‹ Back</button>
           <div class="sp-history-head">
+            <button id="staffHistoryIcon" class="sb-hicon" type="button" title="Change icon" aria-label="Change icon"></button>
             <div class="sp-history-name">
               <h3 id="staffHistoryName">Staff</h3>
               <p id="staffHistorySub" class="sp-sub"></p>
@@ -577,9 +580,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../assets/js/core.js?v=132"></script>
-  <script src="js/shell.js?v=132"></script>
-  <script src="../rentals/docs.js?v=132" defer></script>
-  <script type="module" src="js/app.js?v=132"></script>
+  <script src="../assets/js/core.js?v=133"></script>
+  <script src="js/shell.js?v=133"></script>
+  <script src="../rentals/docs.js?v=133" defer></script>
+  <script type="module" src="js/app.js?v=133"></script>
 </body>
 </html>
