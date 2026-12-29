@@ -60,12 +60,14 @@ function presetOf(perms, modId) {
   const m = MODS.find(x => x.id === modId);
   return Object.keys(Preset).find(kind => m.areas.every(a => sameJSON(ACTS.filter(x => (perms[a[0]] || []).includes(x)), ACTS.filter(x => Preset[kind](AREA[a[0]]).includes(x))))) || '';
 }
+// v132: the Tools Box is open for everyone unless an administrator takes a section away (the returning customers belong to the rentals)
+const TOOLS_START = () => ({ 'tb.nrm': ['view', 'add', 'edit'], 'tb.quote': ['view'], 'tb.parking': ['view'], 'tb.link': ['view'], 'tb.pdf': ['view'] });
 const TEMPLATES = [
   { id: 'viewer', label: 'Viewer · every module, view only', build: () => { const p = {}; MODS.forEach(m => applyPreset(p, m.id, 'view')); return p; } },
-  { id: 'cashier', label: 'Accounts / cashier · Collection Center', build: () => { const p = applyPreset({}, 'cc', 'standard'); delete p['cc.backup']; return p; } },
-  { id: 'agent', label: 'Collections agent · Deposit Waiver', build: () => ({ 'dw.dashboard': ['view'], 'dw.collections': ['view', 'edit', 'export'], 'dw.claims': ['view', 'edit'], 'dw.matching': ['view'], 'dw.records': ['view'], 'dw.activity': ['view'] }) },
-  { id: 'fleet', label: 'Fleet coordinator · Vehicles Center', build: () => applyPreset({}, 'vc', 'standard') },
-  { id: 'frontdesk', label: 'Front desk · Customers Base', build: () => applyPreset({}, 'cu', 'standard') },
+  { id: 'cashier', label: 'Accounts / cashier · Collection Center', build: () => { const p = applyPreset(TOOLS_START(), 'cc', 'standard'); delete p['cc.backup']; return p; } },
+  { id: 'agent', label: 'Collections agent · Deposit Waiver', build: () => ({ ...TOOLS_START(), 'dw.dashboard': ['view'], 'dw.collections': ['view', 'edit', 'export'], 'dw.claims': ['view', 'edit'], 'dw.matching': ['view'], 'dw.records': ['view'], 'dw.activity': ['view'] }) },
+  { id: 'fleet', label: 'Fleet coordinator · Vehicles Center', build: () => applyPreset(TOOLS_START(), 'vc', 'standard') },
+  { id: 'frontdesk', label: 'Front desk · Customers Base', build: () => applyPreset(TOOLS_START(), 'cu', 'standard') },
   { id: 'manager', label: 'Manager · standard in every module (no delete)', build: () => { const p = {}; MODS.forEach(m => applyPreset(p, m.id, 'standard')); return p; } },
   { id: 'everything', label: 'Everything (all actions, not administrator)', build: () => { const p = {}; MODS.forEach(m => applyPreset(p, m.id, 'full')); return p; } }
 ];
@@ -253,7 +255,7 @@ const Views = {
     box.innerHTML = `<div class="card" style="padding:14px 16px">${window.PCR.Skel.lines([16, 22, 22, 22])}</div>`;
     let d; try { d = await API.call('prs_space'); } catch (e) { box.innerHTML = /not set up|prs_space/i.test(e.message) ? `<div class="notice">${icon('info')}<span>Run migrations/SQL_089.sql to see what uses the space in the database.</span></div>` : ''; return; }
     if (!box.isConnected) return;
-    const N = { ra: 'Rentals & Reservations', cc: 'Collection Center', cu: 'Customers Base', vc: 'Vehicles Center', tr: 'Traffic (fines, Salik)', dw: 'Deposit Waiver, users, sign-ins', ap: 'Attendance & Payroll', tb: 'Tools', sys: 'Supabase’s own tables' };
+    const N = { ra: 'Rentals & Reservations', cc: 'Collection Center', cu: 'Customers Base', vc: 'Vehicles Center', tr: 'Traffic (fines, Salik)', dw: 'Deposit Waiver, users, sign-ins', ap: 'Attendance & Payroll', tb: 'Tools', nrm: 'NRM contracts', sys: 'Supabase’s own tables' };
     const LIM = 500 * 1048576, sum = d.areas.reduce((t, a) => t + a.bytes, 0), rest = Math.max(0, d.db - sum), A = d.areas.map(a => [N[a.area] || a.area, a.bytes, a.rows]).concat(rest > 65536 ? [['Database system', rest, null]] : []), top = Math.max(...A.map(a => a[1]));
     box.innerHTML = `<div class="card"><div class="card-head"><h3>${icon('layers')}Space in the database</h3><span class="spacer"></span><span class="chip ${d.db > LIM * .8 ? 't-rose' : d.db > LIM * .6 ? 't-amber' : 't-green'}">${kb(d.db)} of 500 MB · ${Math.round(d.db / LIM * 100)}%</span></div>
       <div class="card-body us-sp"><div><table class="tbl"><thead><tr><th>Section</th><th></th><th class="right">Size</th><th class="right">Records</th></tr></thead><tbody>${A.map(a => `<tr><td>${U.esc(a[0])}</td><td class="us-spb"><i style="width:${Math.max(1.5, a[1] / top * 100).toFixed(1)}%"></i></td><td class="right">${kb(a[1])}</td><td class="right muted">${a[2] == null ? '' : U.int(a[2])}</td></tr>`).join('')}</tbody></table></div>
@@ -510,7 +512,7 @@ const Editor = {
     this.el = el;
     if (id === 'new') {
       if (!S.E || !S.E.isNew) {
-        S.E = { isNew: true, id: null, username: '', full_name: '', job_title: '', email: '', phone: '', notes: '', is_admin: false, is_active: true, perms: {}, pw: '', pw2: '' };
+        S.E = { isNew: true, id: null, username: '', full_name: '', job_title: '', email: '', phone: '', notes: '', is_admin: false, is_active: true, perms: sortPerms(TOOLS_START()), pw: '', pw2: '' };
         S.E.orig = this.snapshot(S.E); S.tab = 'profile';
       }
     } else {

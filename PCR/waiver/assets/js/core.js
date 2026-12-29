@@ -71,7 +71,9 @@ window.addEventListener('wheel', e => {
    The time box of the browser follows the language of the computer (often 24 h) and cannot be told otherwise. On the pages that call
    PCR.Time12.start(), every date-and-time or time box gets a date, a time and an AM | PM switch in its place. The original box stays in
    the page (unseen, right behind it) and keeps the value in the same form as always (2026-12-30T14:00), with its name and its events, so
-   nothing that reads, sets or saves it has to know. Typing: 230, 2:30, 2 pm, 14:30 … ; ↑ ↓ change it by 15 minutes; A / P for AM / PM.
+   nothing that reads, sets or saves it has to know. Typing works in two parts like the browser's own box (v132): 0520 → 05:20, the hour is
+   complete after 05 and the next digits are the minutes; a click chooses the hour or the minutes; 2:30, 2 pm, 14:30 … also work.
+   ↑ ↓ change it by 15 minutes (hour part chosen: by an hour); A / P for AM / PM.
    ===================================================================== */
 const Time12 = {
   /** "14:05" → "2:05 PM" (also with a date in front of it) */
@@ -83,6 +85,16 @@ const Time12 = {
     if (m[4]) { if (h > 12 || !h) return null; h = h % 12 + (/^p/i.test(m[4]) ? 12 : 0); } else if (h >= 1 && h <= 12) h = h % 12 + (pm ? 12 : 0);
     return `${String(h).padStart(2, '0')}:${String(n).padStart(2, '0')}`;
   },
+  /** the time in the box: always two digits for the hour */
+  box(hm) { return Time12.fmt(hm).slice(0, -3).padStart(5, '0'); },
+  /** digits typed so far → hour and minutes apart: "05" → "05:", "0520" → "05:20", "230" → "2:30", "1730" → "17:30" */
+  split(t) {
+    if (/[^\d:]/.test(t)) return t;                                     // "2 pm", "2.30": read when it is finished
+    let [h, m] = t.includes(':') ? [t.slice(0, t.indexOf(':')), t.slice(t.indexOf(':') + 1).replace(/:/g, '')] : [t, null];
+    if (m == null) { if (!h) return ''; const two = /^(0\d|1[0-2])/.test(h) ? 2 : h.length > 3 ? 2 : 1; if (h.length === 1) return /[3-9]/.test(h) ? h + ':' : h; m = h.slice(two); h = h.slice(0, two); }
+    if (m.length > 2 && h.length === 1) { h += m[0]; m = m.slice(1); }
+    return `${h.slice(0, 2)}:${m.slice(0, 2)}`;
+  },
   dress(src) {
     if (src._t12 || src.closest('.t12')) return; const full = src.type === 'datetime-local';
     const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'), w = document.createElement('span');
@@ -91,18 +103,32 @@ const Time12 = {
     const D = w.querySelector('.t12-d'), T = w.querySelector('.t12-t'), B = [...w.querySelectorAll('[data-ap]')]; let hm = '', pm = false;
     src._t12 = w; src.before(w); w.append(src); src.classList.add('t12-src'); src.tabIndex = -1; src.setAttribute('aria-hidden', 'true');
     const face = () => { B.forEach(b => { const on = !!hm && (b.dataset.ap === '1') === pm; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); };
-    const show = () => { const v = native.get.call(src), t = /(\d{2}:\d{2})/.exec(full ? v.slice(11) : v); hm = t ? t[1] : ''; if (hm) pm = +hm.slice(0, 2) >= 12; if (D && D.value !== v.slice(0, 10)) D.value = v.slice(0, 10); T.value = hm ? Time12.fmt(hm).slice(0, -3) : ''; w.classList.remove('bad'); face(); };
+    const show = () => { const v = native.get.call(src), t = /(\d{2}:\d{2})/.exec(full ? v.slice(11) : v); hm = t ? t[1] : ''; if (hm) pm = +hm.slice(0, 2) >= 12; if (D && D.value !== v.slice(0, 10)) D.value = v.slice(0, 10); T.value = hm ? Time12.box(hm) : ''; w.classList.remove('bad'); face(); };
     const look = () => { [D, T].concat(B).forEach(x => { if (x) x.disabled = src.disabled || src.readOnly; }); w.classList.toggle('off', src.disabled || src.readOnly); w.title = src.title || ''; if (D) { D.min = src.min.slice(0, 10); D.max = src.max.slice(0, 10); } };
     const send = () => { const v = full ? (D.value && hm ? `${D.value}T${hm}` : '') : hm; if (v === native.get.call(src).slice(0, full ? 16 : 5)) return; native.set.call(src, v); src.dispatchEvent(new Event('input', { bubbles: true })); src.dispatchEvent(new Event('change', { bubbles: true })); };
-    const take = () => { if (!T.value.trim()) { hm = ''; face(); w.classList.remove('bad'); return send(); } const t = Time12.parse(T.value, pm); w.classList.toggle('bad', !t); if (!t) return; hm = t; pm = +t.slice(0, 2) >= 12; T.value = Time12.fmt(t).slice(0, -3); face(); send(); };
+    const take = () => { if (!T.value.trim()) { hm = ''; face(); w.classList.remove('bad'); return send(); } const t = Time12.parse(T.value.replace(/:\s*$/, ''), pm); w.classList.toggle('bad', !t); if (!t) return; hm = t; pm = +t.slice(0, 2) >= 12; T.value = Time12.box(t); face(); send(); };
     const half = to => { pm = to; if (hm) hm = Time12.parse(Time12.fmt(hm).slice(0, -3), pm); face(); send(); };
     Object.defineProperty(src, 'value', { configurable: true, get() { return native.get.call(this); }, set(v) { native.set.call(this, v); show(); } });
     ['input', 'change'].forEach(k => { src.addEventListener(k, show); [D, T].forEach(x => x && x.addEventListener(k, e => { e.stopPropagation(); if (k === 'change') { if (x === D) { if (D.value && !hm) { hm = '10:00'; pm = false; T.value = '10:00'; face(); } send(); } else take(); } })); });
     src.addEventListener('focus', () => (D || T).focus());
-    T.addEventListener('focus', () => T.select());
+    // two parts, hour and minutes: the hour is done after two digits (or 3 … 9), then the minutes; a complete time counts at once
+    const part = k => { const c = T.value.indexOf(':'); if (c < 0) return T.select(); T.setSelectionRange(k ? c + 1 : 0, k ? T.value.length : c); }, inHour = () => { const c = T.value.indexOf(':'); return c >= 0 && T.selectionEnd <= c; };
+    let first = false; T.addEventListener('focus', () => { first = true; T.select(); });   // the first click takes the whole time (type 0520), the next one the hour or the minutes
+    T.addEventListener('click', () => { if (first) { first = false; return T.select(); } if (T.selectionStart === T.selectionEnd && T.value.includes(':')) part(inHour() ? 0 : 1); });
+    T.addEventListener('input', e => {
+      if (e.inputType && !/^insert/.test(e.inputType)) return; const at = T.selectionStart, c = T.value.indexOf(':');
+      if (c >= 0 && at <= c) { const h = T.value.slice(0, c).replace(/\D/g, ''); const m = T.value.slice(c + 1);
+        if (h.length > 1 || /[2-9]/.test(h)) { T.value = `${h.slice(0, 2).padStart(2, '0')}:${m}`; part(1); if (/^\d\d$/.test(m)) { take(); part(1); } } return; }
+      if (at !== T.value.length) return; const v = Time12.split(T.value); if (v !== T.value) T.value = v;
+      if (/^\d\d:\d\d$/.test(v)) take();
+    });
     T.addEventListener('keydown', e => {
-      if (/^[apAP]$/.test(e.key) && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (T.value.trim()) { const t = Time12.parse(T.value.replace(/\s*[ap].*$/i, ''), /p/i.test(e.key)); if (t) hm = t; } half(/p/i.test(e.key)); if (hm) T.value = Time12.fmt(hm).slice(0, -3); }
-      else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && hm) { e.preventDefault(); take(); const step = e.shiftKey ? 60 : 15; let n = +hm.slice(0, 2) * 60 + +hm.slice(3); n = e.key === 'ArrowUp' ? Math.floor(n / step) * step + step : Math.ceil(n / step) * step - step; n = (n + 1440) % 1440; hm = `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; pm = n >= 720; T.value = Time12.fmt(hm).slice(0, -3); face(); send(); T.select(); }
+      first = false;
+      if (/^[apAP]$/.test(e.key) && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (T.value.trim()) { const t = Time12.parse(T.value.replace(/[\s:]*([ap].*)?$/i, ''), /p/i.test(e.key)); if (t) hm = t; } half(/p/i.test(e.key)); if (hm) T.value = Time12.box(hm); }
+      else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && hm) { e.preventDefault(); take(); const hr = inHour(), step = hr || e.shiftKey ? 60 : 15; let n = +hm.slice(0, 2) * 60 + +hm.slice(3); n = e.key === 'ArrowUp' ? Math.floor(n / step) * step + step : Math.ceil(n / step) * step - step; n = (n + 1440) % 1440; hm = `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; pm = n >= 720; T.value = Time12.box(hm); face(); send(); part(hr ? 0 : 1); }
+      else if ((e.key === ':' || e.key === 'ArrowRight') && inHour() && (e.key === ':' || T.selectionStart !== T.selectionEnd)) { e.preventDefault(); part(1); }
+      else if (e.key === 'ArrowLeft' && T.value.includes(':') && !inHour() && T.selectionEnd === T.value.length) { e.preventDefault(); part(0); }
+      else if (e.key === ':' && T.value.includes(':')) e.preventDefault();
       else if (/^m$/i.test(e.key) && !e.ctrlKey && !e.metaKey) e.preventDefault();      // the m of “pm”
       else if (e.key === 'Enter') take();
     });
@@ -116,7 +142,7 @@ const Time12 = {
   }
 };
 
-const ASSET_V = '131';   // set by the build (cache-busting)
+const ASSET_V = '132';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -1266,7 +1292,14 @@ const PERM_MODULES = [
     ['web.accounts', 'Website customers', 'Accounts, requests and messages', ['view', 'edit']],
     ['web.docs', 'Website documents', 'See and check documents sent on the website', ['view', 'edit']],
     ['web.settings', 'Website settings', 'Brand, registration, document rules, notifications, change log', ['view', 'edit']],
-    ['web.reports', 'Statistics', 'Visits and reservations', ['view']]] }
+    ['web.reports', 'Statistics', 'Visits and reservations', ['view']]] },
+  { id: 'tb', name: 'Tools Box', icon: 'wrench', color: '#8b5cf6', areas: [      // v132: every section of the Tools Box on its own
+    ['tb.nrm', 'NRM Contracts', 'NRM contracts and drivers (view = saved contracts, add = make and save contracts, edit = driver details and replacing a saved contract)', ['view', 'add', 'edit']],
+    ['tb.returning', 'Returning Customers', 'Customers who are expected back after their rental (edit = change the date or remove, export = Excel / PDF)', ['view', 'edit', 'export']],
+    ['tb.quote', 'Quotation', 'Price offers (also needs Reservations, which decides who can add and edit them)', ['view']],
+    ['tb.parking', 'Parking Messages', 'Parking and police messages to the renter (also needs Customers & drivers or Rental agreements)', ['view']],
+    ['tb.link', 'Create Link', 'Payment-link batch file for the provider', ['view']],
+    ['tb.pdf', 'PDF Tools', 'JPG to PDF and PDF to JPG in the browser', ['view']]] }
 ];
 const PERM_CATALOG = Object.fromEntries(PERM_MODULES.flatMap(m => m.areas.map(a => [a[0], a[3]])));
 
@@ -1301,6 +1334,9 @@ function legacyPerms(u) {
   if (u.vc_access === 'edit' || cc.received === 'edit') Object.assign(o, { 'ra.reservations': mgr ? ['view', 'add', 'edit', 'delete'] : ['view', 'add', 'edit'], 'ra.agreements': mgr ? ['view', 'add', 'edit', 'delete', 'export'] : ['view', 'add', 'edit', 'export'], 'ra.payments': mgr ? ['view', 'add', 'edit'] : ['view', 'add'], 'ra.fine_direct': mgr ? ['view', 'add', 'edit', 'delete'] : ['view', 'add'], 'ra.settings': mgr ? ['view', 'edit'] : ['view'] }, mgr ? { 'ra.rates': ['edit'] } : {});
   else if (u.vc_access === 'view' || cc.received === 'view') Object.assign(o, { 'ra.reservations': ['view'], 'ra.agreements': ['view'], 'ra.payments': ['view'], 'ra.fine_direct': ['view'], 'ra.settings': ['view'] });
   if (Object.keys(o).length) Object.assign(o, { 'cu.customers': mgr ? ['view', 'add', 'edit', 'import', 'export'] : ['view', 'add', 'edit'], 'cu.companies': ['view', 'add', 'edit'], 'cu.activity': ['view'] });
+  // Tools Box (SQL_095): the tools of before, NRM contracts, and the returning customers for whoever sees the rentals
+  Object.assign(o, { 'tb.nrm': ['view', 'add', 'edit'], 'tb.quote': ['view'], 'tb.parking': ['view'], 'tb.link': ['view'], 'tb.pdf': ['view'] });
+  if ((o['ra.agreements'] || []).includes('edit')) o['tb.returning'] = ['view', 'edit', 'export']; else if ((o['ra.agreements'] || []).includes('view')) o['tb.returning'] = ['view', 'export'];
   return o;
 }
 const Perms = {
@@ -1383,9 +1419,9 @@ const APPS = [
     keys: 'attendance payroll salary staff employees wps sif check in check out qr mobile bill du phone',
     access: n => n.admin },
   { id: 'tb', path: 'tools/', name: 'Tools Box', full: 'Tools Box', color: '#8b5cf6', color2: '#f43f5e',
-    desc: 'Quick utilities: payment-link batch file, JPG ⇄ PDF', icon: 'wrench', art: 'tb', assets: ['app.js?v=' + ASSET_V, 'tools.css?v=' + ASSET_V],
-    keys: 'tools box utilities create link payment link batch csv einvoice pdf tools jpg jpeg png image convert',
-    access: () => true },
+    desc: 'NRM contracts, returning customers, quotations, payment links, PDF', icon: 'wrench', art: 'tb', assets: ['app.js?v=' + ASSET_V, 'tools.css?v=' + ASSET_V],
+    keys: 'tools box utilities create link payment link batch csv einvoice pdf tools jpg jpeg png image convert nrm contracts drivers returning customers report quotation parking messages',
+    access: n => Perms.module(n.user, 'tb') },
   { id: 'users', path: 'users/', name: 'Users & Access', full: 'Users & Access', color: '#a855f7', color2: '#6366f1', system: true,
     desc: 'Create users, sign-ins and detailed access for every module', icon: 'users', art: 'users', assets: ['app.js?v=' + ASSET_V],
     keys: 'users access permissions roles administrator password sign in sessions team staff',

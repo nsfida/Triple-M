@@ -3390,6 +3390,10 @@ async function openAgr(id, tab = 'overview', back) {
         return reopen(id, 'fines');
       }
       if (act === 'depmode') { if (await depositModeDialog(a)) reopen(id, 'deposit'); return; }
+      if (act === 'returning') {   // v132
+        const v = await ask('Expected return of the customer', `<label class="field"><span>Expected return date${a.returning ? ' <small>empty = take off the list</small>' : ' *'}</span><input class="input" type="date" name="on" min="${addDays(today(), 1).slice(0, 10)}" value="${a.returning ? a.returning.expected_on : ''}"></label><label class="field"><span>Note</span><input class="input" name="note" maxlength="300" value="${esc(a.returning ? a.returning.note : '')}"></label>`, 'Save', `${esc(a.customer.name)} · ${esc(a.agreement_no)}`);
+        if (!v || (!v.on && !a.returning)) return; await API.call('ra_returning_save', { p_id: a.id, p_on: v.on || null, p_note: v.note || '' }); Toast.ok(v.on ? `Expected back on ${dmy(v.on)}` : 'Taken off the list', v.on ? 'It is in the Returning Customers Report (Tools Box).' : ''); return reopen(id, 'overview');
+      }
       if (act === 'cylink') { if (await cyLinkDialog(a)) reopen(id, 'overview'); return; }
       if (act === 'policy') {
         const v = await ask(`Mileage & fuel terms · ${a.agreement_no}`, `<div class="ra-grid2"><label class="field"><span>KM per 24 h</span><input class="input" type="number" name="km_limit_daily" value="${a.km_limit_daily ?? ''}"></label><label class="field"><span>KM per 30 days</span><input class="input" type="number" name="km_limit_month" value="${a.km_limit_month ?? ''}"></label>
@@ -3475,6 +3479,7 @@ function agTab(a, k) {
         <dt>Opening</dt><dd>${a.km_out != null ? Number(a.km_out).toLocaleString() + ' km' : '—'} · fuel ${a.fuel_out != null ? a.fuel_out + '%' : '—'}</dd>
         <dt>Allowance</dt><dd>${allowedKm(a, a.open_at, a.close_at).toLocaleString()} km for this period (${Number(a.km_limit_daily || 200)} km / 24 h · ${Number(a.km_limit_month || 4500).toLocaleString()} km / 30 days) · excess AED ${money(a.extra_km_rate ?? 0.5)}/km · fuel AED ${money(a.fuel_rate ?? 18.25)} per 5 % (+ VAT)</dd>
         ${a.returned_at ? `<dt>Returned</dt><dd>${dmyhm(a.returned_at)} · ${a.km_in != null ? Number(a.km_in).toLocaleString() + ' km' : '—'} · fuel ${a.fuel_in != null ? a.fuel_in + '%' : '—'}${a.damage_notes ? `<br>${esc(a.damage_notes)}` : ''}</dd>` : ''}
+        ${a.status === 'closed' && (a.returning || S.can.edit) ? `<dt>Will return</dt><dd>${a.returning ? `<b>${dmy(a.returning.expected_on)}</b>${a.returning.note ? ` · ${esc(a.returning.note)}` : ''}` : '<span class="muted">No date</span>'}${S.can.edit ? ` <button type="button" class="btn btn-xs ghost" data-a="returning">${a.returning ? 'Change' : 'Add the date'}</button>` : ''}</dd>` : ''}
         ${a.notes ? `<dt>Notes</dt><dd>${esc(a.notes)}</dd>` : ''}${a.cancel_reason ? `<dt>Cancelled</dt><dd>${esc(a.cancel_reason)}</dd>` : ''}</dl></div>
       ${partyPanel(a, true)}
       ${renewalsHtml(a, true)}
@@ -3974,7 +3979,9 @@ async function closeForm(a) {
       <label class="field"><span>Closing mileage (km)</span><input class="input" type="number" name="km_in" placeholder="${a.km_out ?? ''}"></label>
       <label class="field"><span>Closing fuel</span><select class="select" name="fuel_in">${fuelOpts(a.fuel_out ?? 100)}</select></label></div>
       <small class="muted" id="clKm"></small><div id="clSvc"></div>
-      <label class="field"><span>Vehicle condition / damage notes</span><textarea class="input" name="damage_notes" rows="2" placeholder="Scratches, dents, interior, missing items…"></textarea></label></div><div id="clEarly"></div></div>
+      <label class="field"><span>Vehicle condition / damage notes</span><textarea class="input" name="damage_notes" rows="2" placeholder="Scratches, dents, interior, missing items…"></textarea></label></div>
+      <div class="panel ra-clback"><label class="switch"><input type="checkbox" name="cl_back"><i></i><span><b>The customer will return</b><small>Kept for the Returning Customers Report in the Tools Box</small></span></label>
+        <div class="ra-grid2" id="clBack" hidden><label class="field"><span>Expected return date *</span><input class="input" type="date" name="cl_back_on" min="${addDays(today(), 1).slice(0, 10)}"></label><label class="field"><span>Note</span><input class="input" name="cl_back_note" maxlength="300" placeholder="Optional, e.g. wants the same car"></label></div></div><div id="clEarly"></div></div>
     <div data-clpane="charges" hidden><div class="panel"><h4>${icon('receipt')}Closing charges <span class="spacer"></span><small class="muted">suggested from the agreement terms — check and change</small></h4><div id="clLines"></div>
       <div class="ra-presets">${['Damage', 'Cleaning', 'Smoking (min. AED 500)', 'Lost key', 'Early termination', 'Other'].map(p => `<button type="button" class="ra-preset" data-add="${p}">+ ${p}</button>`).join('')}</div></div></div>
     <div data-clpane="settle" hidden><div id="clSettle"></div></div>
@@ -4052,7 +4059,7 @@ async function closeForm(a) {
     $('#clEarly', dr).innerHTML = rest ? `<div class="ra-okbox ra-clearly">${icon('wallet')}<span><b>AED ${money(rest)}</b> remains for the customer${unused ? ' (returned early)' : ''}. It goes to: <b>${esc(CT_)}</b>.</span><button type="button" class="btn btn-xs" data-cltab="settle">Change</button></div>` : '';
   };
   const all = () => [...lines, ...manual];
-  dr.addEventListener('change', e => { if (e.target.name === 'cl_credit') { opt.credit = e.target.value; opt.to = null; settle(); const w = nm('cl_why'); if (w) w.focus(); } if (e.target.name === 'cl_dep') { opt.dep = e.target.value; settle(); if (opt.dep === 'move' && !opt.to) pickMove(); } if (['returned_at', 'km_in', 'fuel_in'].includes(e.target.name)) suggest(); if (e.target.dataset.cv != null) { all()[+e.target.dataset.cv].vat = e.target.checked; paint(); } });
+  dr.addEventListener('change', e => { if (e.target.name === 'cl_back') { $('#clBack', dr).hidden = !e.target.checked; if (e.target.checked) nm('cl_back_on').focus(); return; } if (e.target.name === 'cl_credit') { opt.credit = e.target.value; opt.to = null; settle(); const w = nm('cl_why'); if (w) w.focus(); } if (e.target.name === 'cl_dep') { opt.dep = e.target.value; settle(); if (opt.dep === 'move' && !opt.to) pickMove(); } if (['returned_at', 'km_in', 'fuel_in'].includes(e.target.name)) suggest(); if (e.target.dataset.cv != null) { all()[+e.target.dataset.cv].vat = e.target.checked; paint(); } });
   dr.addEventListener('input', e => { const t = e.target; if (t.dataset.cl != null) all()[+t.dataset.cl].label = t.value; if (t.dataset.ca != null) { all()[+t.dataset.ca].amount = Number(t.value); } if (t.dataset.ca != null) settle(); if (t.name === 'cl_why') opt.why = t.value; if (t.name === 'km_in') { svcPaint(); clearTimeout(t._t); t._t = setTimeout(suggest, 400); } });
   const pickMove = async () => { const bal = r2(balOf(a) + all().reduce((t, l) => t + Number(l.amount || 0) + (l.vat === false ? 0 : vat(l.amount)), 0)), got = await depositMoveDialog(a, { deposit: r2(depHeld0 + (bal < -0.005 && opt.credit === 'deposit' ? -bal : 0)) }, 'own', { pick: true }); if (got) opt.to = got; else if (!opt.to) opt.dep = 'refund'; settle(); };
   dr.onclick = async e => {
@@ -4070,6 +4077,9 @@ async function closeForm(a) {
     if (b.dataset.cr) { const i = +b.dataset.cr; if (i < lines.length) { removed.push(lines[i]); lines.splice(i, 1); } else manual.splice(i - lines.length, 1); paint(); }
     if (b.id === 'clOk') {
       try {
+        // v132: the customer will rent again: the date goes with the closing
+        const back = nm('cl_back').checked ? nm('cl_back_on').value : '';
+        if (nm('cl_back').checked && !(back > today())) { clTab('return'); nm('cl_back_on').focus(); return Toast.err(back ? 'The expected return date must be in the future.' : 'Enter the expected return date.', 'Or turn off “The customer will return”.'); }
         if (opt.dep === 'move' && !opt.to) { clTab('settle'); return Toast.err('Choose where the deposit goes.'); }
         // returned after the paid period + 2 h: extend (renew) the rental first, so the extra day(s) get their invoice
         if (a.pending_renewal) return Toast.warn('A renewal is waiting for payment', 'Confirm it or cancel it (top of this panel), then close the rental.');
@@ -4092,7 +4102,7 @@ async function closeForm(a) {
           detail: (l.detail || '') + (l.calc != null && Math.abs(Number(l.amount) - l.calc) > 0.005 ? ` · calculated AED ${money(l.calc)}, changed: ${reason}` : '') }));
         const notes = [nm('damage_notes').value.trim(), removed.length ? `Calculated charges removed (${removed.map(l => `${l.label} AED ${money(l.calc)}`).join(', ')}): ${reason}` : ''].filter(Boolean).join('\n');
         const depTo = opt.dep === 'move' ? opt.to.data : opt.dep === 'keep' ? { to_kind: 'file', reason: '' } : null;
-        const res = await API.call('ra_agreement_close', { p_id: a.id, p_data: { returned_at: nm('returned_at').value, km_in: nm('km_in').value === '' ? null : Number(nm('km_in').value), fuel_in: Number(nm('fuel_in').value), damage_notes: notes, charges, credit_to: opt.credit, credit_note: opt.credit === 'adjust' ? opt.why.trim() : '', deposit_to: depTo } });
+        const res = await API.call('ra_agreement_close', { p_id: a.id, p_data: { returned_at: nm('returned_at').value, km_in: nm('km_in').value === '' ? null : Number(nm('km_in').value), fuel_in: Number(nm('fuel_in').value), damage_notes: notes, charges, credit_to: opt.credit, credit_note: opt.credit === 'adjust' ? opt.why.trim() : '', deposit_to: depTo, ...(back ? { returning_on: back, returning_note: nm('cl_back_note').value.trim() } : {}) } });
         const c = res.closing;
         CC.cache.clear(); prevDrop();
         Toast.ok(`${a.agreement_no} closed`, [charges.length ? 'A closing invoice / credit note was made.' : '', c && Number(c.credit) > 0.005 ? ({ credit: `AED ${money(c.credit)} is on the customer credit.`, deposit: `AED ${money(c.credit)} was added to the deposit.`, adjust: `The remaining AED ${money(c.credit)} was adjusted to zero.` })[c.credit_to] || '' : '',

@@ -12,16 +12,35 @@ const { API, $, $$, icon, U, Toast, Modal, ROOT, Prefs, Libs, Exporter, LinkBatc
 if (!LinkBatch) return;
 const V = '?v=' + String(window.PCR.VERSION || '').replace(/^v/, '');
 
-const TOOLS = [
-  { id: 'parking', icon: 'car', page: true, need: u => window.PCR.Perms.can(u, 'cu.customers') || window.PCR.Perms.can(u, 'ra.agreements'), title: 'Parking Messages', desc: 'Parkin pay-later SMS and Dubai Police “move your vehicle” messages → find the renter → e-mail / WhatsApp (recorded, never sent twice)', keys: 'parking messages parkin sms paylater pay later city walk mall emirates damac rigga customer whatsapp email' },
-  { id: 'quote', icon: 'doc', page: true, need: u => window.PCR.Perms.can(u, 'ra.reservations'), title: 'Quotation', desc: 'A price offer for a customer: vehicle, rate, days, free days, deposit or waiver — saved, edited and sent as a PDF', keys: 'quotation quote offer price estimate proposal customer rate days free deposit waiver pdf' },
-  { id: 'link', icon: 'link', title: 'Create Link', desc: 'Payment-link batch file for the provider — one or many customers at once', keys: 'create link payment link batch csv einvoice provider customer' },
-  { id: 'pdf', icon: 'pdf', title: 'PDF Tools', desc: 'JPG → PDF and PDF → JPG, right here in the browser', keys: 'pdf tools jpg jpeg png image convert merge pages' }
+const can = (u, a, x) => window.PCR.Perms.can(u, a, x || 'view');
+const TOOLS = [          // need = who sees it: the section itself (tb.*, Users & Access) and what the tool reads
+  { id: 'nrm', icon: 'file-check', page: true, need: u => can(u, 'tb.nrm'), title: 'NRM Contracts', desc: 'Make an NRM rental agreement: pick the driver and the car, print it, and find every saved contract', keys: 'nrm contracts contract rental agreement driver drivers signature print existing records' },
+  { id: 'returning', icon: 'calendar', page: true, need: u => can(u, 'tb.returning'), title: 'Returning Customers Report', desc: 'Customers who told us at closing when they will rent again, with Excel and PDF', keys: 'returning customers report expected return date come back closed rental follow up excel pdf' },
+  { id: 'parking', icon: 'car', page: true, need: u => can(u, 'tb.parking') && (can(u, 'cu.customers') || can(u, 'ra.agreements')), title: 'Parking Messages', desc: 'Parkin pay-later SMS and Dubai Police “move your vehicle” messages → find the renter → e-mail / WhatsApp (recorded, never sent twice)', keys: 'parking messages parkin sms paylater pay later city walk mall emirates damac rigga customer whatsapp email' },
+  { id: 'quote', icon: 'doc', page: true, need: u => can(u, 'tb.quote') && can(u, 'ra.reservations'), title: 'Quotation', desc: 'A price offer for a customer: vehicle, rate, days, free days, deposit or waiver — saved, edited and sent as a PDF', keys: 'quotation quote offer price estimate proposal customer rate days free deposit waiver pdf' },
+  { id: 'link', icon: 'link', need: u => can(u, 'tb.link'), title: 'Create Link', desc: 'Payment-link batch file for the provider — one or many customers at once', keys: 'create link payment link batch csv einvoice provider customer' },
+  { id: 'pdf', icon: 'pdf', need: u => can(u, 'tb.pdf'), title: 'PDF Tools', desc: 'JPG → PDF and PDF → JPG, right here in the browser', keys: 'pdf tools jpg jpeg png image convert merge pages' }
 ];
 
 const esc = U.esc;
 const money = v => U.money ? U.money(v) : Number(v || 0).toFixed(2);
 const ART = {
+  nrm: `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true"><defs>
+      <linearGradient id="tlN1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2f5b91"/><stop offset="1" stop-color="#1f3a5f"/></linearGradient>
+      <linearGradient id="tlN2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e8eef6"/></linearGradient></defs>
+    <rect x="16" y="8" width="58" height="76" rx="9" fill="url(#tlN2)" stroke="#c3d1e2" stroke-width="2"/>
+    <path d="M24 20h22" stroke="#1f3a5f" stroke-width="5" stroke-linecap="round"/><path d="M58 20h8" stroke="#dc2626" stroke-width="5" stroke-linecap="round"/>
+    <rect x="24" y="30" width="19" height="6" rx="2" fill="url(#tlN1)"/><rect x="47" y="30" width="19" height="6" rx="2" fill="url(#tlN1)"/>
+    <path d="M24 43h19M24 50h19M47 43h19M47 50h19" stroke="#a9bbd0" stroke-width="3.4" stroke-linecap="round"/><rect x="24" y="57" width="42" height="6" rx="2" fill="url(#tlN1)"/>
+    <path d="M27 75c4-7 7-7 7-1s4 3 7-1 4 1 9 0" fill="none" stroke="#1f3a5f" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M60 78l3-10 17-17a4.6 4.6 0 016.6 6.6l-17 17z" fill="#f59e0b" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg>`,
+  returning: `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true"><defs>
+      <linearGradient id="tlR1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14b8a6"/><stop offset="1" stop-color="#0d7c74"/></linearGradient>
+      <linearGradient id="tlR2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e6fbf7"/></linearGradient></defs>
+    <rect x="12" y="16" width="60" height="58" rx="11" fill="url(#tlR2)" stroke="#a7e8df" stroke-width="2"/><path d="M12 27a11 11 0 0111-11h38a11 11 0 0111 11v6H12z" fill="url(#tlR1)"/>
+    <path d="M27 10v11M57 10v11" stroke="#0f5f59" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="33" cy="47" r="6.5" fill="#14b8a6"/><path d="M21.5 66c1.4-7 6-10 11.5-10s10 3 11.5 10" fill="#14b8a6"/><path d="M52 45h12M52 54h9" stroke="#8fdcd1" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="70" cy="68" r="18" fill="#f97316" stroke="#fff" stroke-width="3"/><path d="M78 68a8 8 0 11-2.6-5.9M76 57v6h-6" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   quote: `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true"><defs>
       <linearGradient id="tlQ1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f59e0b"/><stop offset="1" stop-color="#ea580c"/></linearGradient>
       <linearGradient id="tlQ2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff7ed"/></linearGradient></defs>
@@ -372,19 +391,14 @@ function openPdf(tab = 'topdf') {
 
 window.PCRTools = { list: TOOLS, art: id => ART[id] || '',
   forUser: u => TOOLS.filter(t => !t.need || t.need(u || {})),
-  // a tool with its own page (not a dialog): drawn into the Tools Box section
+  // a tool with its own page (not a dialog): drawn into the Tools Box section; its script is loaded when it is opened
   page(id, el, user) {
-    if (id === 'quote') {   // v104
-      const goQ = () => window.PCRQuote.render(el, user);
-      if (window.PCRQuote) return goQ();
-      el.innerHTML = window.PCR.Skel ? window.PCR.Skel.panel(4) : '';
-      return Libs.script(ROOT + 'tools/quote.js' + V).then(goQ).catch(e => { el.innerHTML = `<div class="card empty-state"><h3>Could not open the tool</h3><p>${esc(e.message)}</p></div>`; });
-    }
-    if (id !== 'parking') return;
-    const go = () => window.PCRParking.render(el, user);
-    if (window.PCRParking) return go();
+    const [file, name] = { nrm: ['nrm.js', 'PCRNrm'], returning: ['returning.js', 'PCRReturning'], quote: ['quote.js', 'PCRQuote'], parking: ['parking.js', 'PCRParking'] }[id] || [];
+    if (!file) return;
+    const go = () => window[name].render(el, user); el.onclick = null;
+    if (window[name]) return go();
     el.innerHTML = window.PCR.Skel ? window.PCR.Skel.panel(4) : '';
-    return Libs.script(ROOT + 'tools/parking.js' + V).then(go).catch(e => { el.innerHTML = `<div class="card empty-state"><h3>Could not open the tool</h3><p>${esc(e.message)}</p></div>`; });
+    return Libs.script(ROOT + 'tools/' + file + V).then(go).catch(e => { el.innerHTML = `<div class="card empty-state"><h3>Could not open the tool</h3><p>${esc(e.message)}</p></div>`; });
   },
   open(id, user, onClose) {
     if (id === 'link') openLink(user); else if (id === 'pdf') openPdf(); else return;

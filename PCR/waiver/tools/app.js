@@ -6,6 +6,9 @@
      #/link        Create Link (payment-link batch file)
      #/pdf         PDF Tools (JPG → PDF, PDF → JPG)
      #/parking     Parking Messages (a page — tools/parking.js)
+     #/quote       Quotation (tools/quote.js)
+     #/nrm         NRM Contracts (tools/nrm.js, tools/nrm/), #/nrm/records, #/nrm/contract/<id>
+     #/returning   Returning Customers Report (tools/returning.js)
    ===================================================================== */
 (function () {
 'use strict';
@@ -36,12 +39,11 @@ const App = {
     $('#tbCount').textContent = TL.length;
     $('#tbNav').innerHTML = TL.map(t => `<a href="#/${t.id}" data-view="${t.id}">${icon(t.icon || 'wrench')}<span>${U.esc(t.title)}</span></a>`).join('');
     $('#view-all').innerHTML = `<div class="tb-wrap">
-        <div class="tb-intro">${icon('wrench')}<div><b>Quick utilities for the team</b><small>Everything runs in your browser · files never leave this computer unless you download them</small></div></div>
-        <div class="hm-grid tb-grid" id="tbGrid">
+        <div class="tb-intro">${icon('wrench')}<div><b>Quick utilities for the team</b><small>Contracts, reports, offers, messages and files in one place</small></div></div>
+        ${TL.length ? '' : '<div class="card empty-state" style="margin-top:14px"><h3>No tool is open for you</h3><p>An administrator can allow them in Users &amp; Access.</p></div>'}<div class="hm-grid tb-grid" id="tbGrid">
           ${TL.map(t => `<a class="hm-app tb-tool" href="#/${t.id}" data-tool="${t.id}" data-keys="${U.esc(t.keys)}">
               <span class="hm-icon">${T.art(t.id)}</span><b>${U.esc(t.title)}</b><small>${U.esc(t.desc)}</small><span class="hm-open">Open ${icon('arrow-right')}</span></a>`).join('')}
         </div>
-        <p class="tb-more muted small">${icon('info')}More tools will be added here.</p>
       </div>`;
   },
   bind() {

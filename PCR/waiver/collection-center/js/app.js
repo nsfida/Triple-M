@@ -9,9 +9,9 @@ import { createAccountPanel } from './account-panel.js?v=21';
 import { createPrsIntegration } from './prs-integration.js?v=1';
 import { createRestore, readCashSheet } from './restore.js?v=cc-4';
 import { createCashRepair } from './cash-repair.js?v=126';
-import { createVaultCard } from './vault-card.js?v=131';
+import { createVaultCard } from './vault-card.js?v=132';
 import { createTrnCheck, trnIndex, bestTrn, trnConflict, supplierKey, trnKey } from './trn-check.js?v=126';
-import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=131';
+import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=132';
 
 // Database access goes through the token-checked API of this project
 // (migrations/SQL_006.sql). Sign-in is shared with the Deposit Waiver

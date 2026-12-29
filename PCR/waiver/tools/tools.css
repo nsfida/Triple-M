@@ -6,8 +6,6 @@
 .tb-grid { margin: 28px 0 10px; --hm-cols-pref: 4; }
 .tb-grid .hm-app:hover .hm-icon { transform: scale(1.06) rotate(-2deg); }
 .tb-tool { cursor: pointer; }
-.tb-more { display: flex; align-items: center; gap: 6px; justify-content: center; }
-.tb-more svg { width: 14px; height: 14px; }
 
 /* ---------------- Parking Messages (v97) ---------------- */
 .pk-wrap { max-width: 1280px; margin: 0 auto; padding: 4px 2px 32px; }
@@ -157,3 +155,53 @@
   .qt-search { flex: 1 1 100%; }
   .qt-tools .btn { flex: 1 1 100%; justify-content: center; }
 }
+
+/* ---------------- NRM Contracts (v132) ---------------- */
+.nr-wrap { max-width: 1280px; margin: 0 auto; padding: 4px 2px 24px; }
+.nr-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 8px 10px; position: sticky; top: 0; z-index: 5; }
+.nr-bar .spacer { flex: 1; }
+.nr-tabs { display: inline-flex; gap: 4px; }
+.nr-tabs a { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px; border-radius: 9px; color: var(--text-2); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.nr-tabs a svg { width: 15px; height: 15px; } .nr-tabs a:hover { background: var(--surface-2); } .nr-tabs a.on { background: var(--brand-soft); color: var(--brand); }
+.nr-state { font-size: 11.5px; color: var(--muted); }
+.nr-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.nr-acts a.btn svg { transform: rotate(180deg); }
+.nr-old { margin-top: 10px; align-items: center; flex-wrap: wrap; } .nr-old .grow { flex: 1 1 320px; }
+.nr-frame { margin-top: 10px; }
+.nr-sheet { display: block; width: 100%; height: 1180px; border: 0; background: transparent; color-scheme: light; }
+.nr-sk { max-width: 794px; margin: 0 auto; }
+.nr-savedh { max-width: 794px; margin: 0 auto 6px; display: flex; gap: 4px 12px; align-items: baseline; flex-wrap: wrap; font-size: 12px; color: var(--muted); } .nr-savedh b { font-size: 14px; color: var(--text); }
+#nrList { margin-top: 10px; }
+.nr-prog { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; margin-top: 12px; } .nr-prog i { display: block; width: 0; height: 100%; background: var(--brand); transition: width .3s ease; }
+.nr-bad { color: var(--rose); }
+.drawer.nr-side { width: min(920px, 100vw); outline: 0; }
+.nr-dl { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px minmax(0, 1fr); }
+.nr-dlist { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-right: 1px solid var(--border); background: var(--surface); min-height: 0; }
+.nr-dq { position: relative; } .nr-dq svg { position: absolute; left: 10px; top: 9px; width: 15px; height: 15px; color: var(--muted); }
+.nr-dq input { width: 100%; height: 34px; padding: 0 10px 0 32px; border: 1px solid var(--border-2); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; }
+.nr-ditems { overflow-y: auto; display: grid; gap: 2px; align-content: start; min-height: 0; }
+.nr-ditems button { text-align: left; border: 0; background: none; padding: 8px 9px; border-radius: 9px; color: var(--text); font: inherit; cursor: pointer; }
+.nr-ditems button:hover { background: var(--surface-2); } .nr-ditems button.on { background: var(--brand-soft); }
+.nr-ditems b { display: block; font-size: 12px; font-weight: 600; line-height: 1.3; } .nr-ditems small { font-size: 11px; color: var(--muted); }
+.nr-dform { overflow-y: auto; padding: 14px 16px 24px; }
+.nr-g { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; } .nr-g .full { grid-column: 1 / -1; }
+.nr-sign { display: flex; gap: 14px; align-items: center; margin-top: 14px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.nr-sign b, .nr-sign small { display: block; } .nr-sign small { font-size: 11.5px; margin: 2px 0 8px; } .nr-sign label.btn { cursor: pointer; }
+.nr-signp { width: 170px; height: 96px; flex: none; display: grid; place-items: center; border-radius: 9px; background: #fff; border: 1px solid var(--border); overflow: hidden; } .nr-signp img { max-width: 92%; max-height: 92%; } .nr-signp .skeleton { width: 70%; height: 46%; }
+.nr-signp small { margin: 0; color: #64748b; }
+.nr-dfoot { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--surface); } .nr-dfoot .spacer { flex: 1; }
+.nr-side [hidden] { display: none; }
+@media (max-width: 760px) { .nr-dl { display: block; overflow-y: auto; } .nr-dlist { border-right: 0; border-bottom: 1px solid var(--border); } .nr-ditems { max-height: 156px; } .nr-dform { overflow: visible; } .nr-bar { position: static; } .nr-state { display: none; } }
+@media (max-width: 480px) { .nr-g { grid-template-columns: 1fr; } .nr-sign { flex-direction: column; align-items: flex-start; } .nr-dfoot .btn { padding: 0 9px; } }
+/* iPhone and iPad print the whole window: then only the agreement is shown, as one A4 page */
+@media print { body.nr-print > *:not(#app), body.nr-print .topbar, body.nr-print .sidebar, body.nr-print .nr-bar, body.nr-print #nrNote, body.nr-print .nr-savedh, body.nr-print [data-ns][hidden] { display: none !important; }
+  body.nr-print #app, body.nr-print .main, body.nr-print .views, body.nr-print .view, body.nr-print .nr-wrap, body.nr-print .nr-frame { display: block !important; margin: 0 !important; padding: 0 !important; max-width: none !important; width: auto !important; }
+  body.nr-print, body.nr-print #app { height: 290mm !important; min-height: 0 !important; overflow: hidden !important; }
+  body.nr-print .nr-sheet { position: absolute; left: 0; top: 0; z-index: 9; width: 210mm !important; height: 296mm !important; } }
+
+/* ---------------- Returning Customers Report (v132) ---------------- */
+.rc-wrap { max-width: 1280px; margin: 0 auto; padding: 4px 2px 32px; }
+.rc-f { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.rc-f button { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.rc-f button i { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 9px; background: var(--surface-3); color: var(--muted); } .rc-f button.on { background: var(--brand-soft); color: var(--brand); border-color: transparent; }
+.rc-note { display: block; max-width: 260px; white-space: normal; font-size: 12px; color: var(--text-2); } .rc-act { display: inline-flex; gap: 2px; }
