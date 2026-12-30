@@ -3074,7 +3074,8 @@ Views.reports = {
    ===================================================================== */
 Views.activity = {
   build(el) {
-    el.innerHTML = `<div class="filter-chips" id="acChips"></div><div id="acTable"><div class="skeleton" style="height:200px"></div></div>`;
+    el.innerHTML = `<div class="log-bar">${PCR.Shell.logsBtn('vehicles')}</div><div class="filter-chips" id="acChips"></div><div id="acTable"><div class="skeleton" style="height:200px"></div></div>`;
+    const lg = $('[data-logs]', el); if (lg) lg.addEventListener('click', () => PCR.Shell.logs(['vehicles'], () => this.load(el)));
     this.load(el);
   },
   async load(el) {

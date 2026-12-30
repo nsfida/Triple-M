@@ -142,7 +142,7 @@ const Time12 = {
   }
 };
 
-const ASSET_V = '134';   // set by the build (cache-busting)
+const ASSET_V = '135';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -1278,6 +1278,7 @@ const PERM_MODULES = [
     ['ra.reservations', 'Reservations', 'Bookings before finalisation (delete = cancel a reservation)', ['view', 'add', 'edit', 'delete']],
     ['ra.agreements', 'Rental agreements', 'Finalise (add), correct, extend / renew, close (edit), cancel (delete), print', ['view', 'add', 'edit', 'delete', 'export']],
     ['ra.payments', 'Payments', 'Post payments (add) and reverse them (edit)', ['view', 'add', 'edit']],
+    ['ra.pay_in', 'Customer payments: delete', 'Delete what customers sent through the payment page (receipts, card details, requests)', ['delete']],
     ['ra.fine_direct', 'Fines paid by the customer', 'Fines the customer paid straight to the department: mark (add), change the details (edit), revert (delete), see details and proof (view)', ['view', 'add', 'edit', 'delete']],
     ['ra.rates', 'Agreed rate', 'Agree a rate other than the vehicle rate, change it on renewal / correction', ['edit']],
     ['ra.settings', 'Settings', 'Renewal reminders, e-mail sender, Cc and signature', ['view', 'edit']]] },
@@ -1472,6 +1473,9 @@ const Shell = {
     try { const c = JSON.parse(sessionStorage.getItem('prs_nf:' + (this.user.id || this.user.username)) || 'null'), n = c ? c.items.filter(i => !i.read).length : 0; if (n) $$('.nf-num').forEach(b => { b.hidden = false; b.textContent = n > 99 ? '99+' : n; }); } catch (e) { /* */ }
     setTimeout(() => Libs.script(ROOT + 'assets/js/hub.js?v=' + ASSET_V).catch(() => { this._hub = false; }), 350);
   },
+  /** v135: "Clear log…" for administrators — [data-logs="key,key"] opens the panel (assets/js/logs.js); after = read the list again */
+  logsBtn(keys, cls = 'btn btn-sm') { return Perms.isAdmin(this.user || (API.loadSession() || {}).user) ? `<button type="button" class="${cls}" data-logs="${keys || ''}">${icon('trash')}Clear log…</button>` : ''; },
+  async logs(keys, after) { try { await Libs.script(ROOT + 'assets/js/logs.js?v=' + ASSET_V); global.PCR.Logs.open(keys, after); } catch (e) { Toast.err('Could not open', e.message); } },
   find() { if (global.PCR.Find) global.PCR.Find.open(); else { document.addEventListener('pcr:hub', () => global.PCR.Find.open(), { once: true }); this.hub(); } },
   setUser(u) { this.user = Object.assign({}, this.user, u); Perms.current = this.user; this.userCard(); },
   /* Sidebar header: PRS logo + current module; opens the module menu.

@@ -1728,7 +1728,7 @@ async function payPageUrl(x, renewalId) {
   const r = await API.call('ra_pay_request_link', { p_id: x.id, p_renewal: renewalId || null, p_days: 14 });
   return { url: new URL(global.PCR.ROOT + 'pay/', location.href).href + '#k=' + r.key, expires_at: r.expires_at };
 }
-const payCta = (pg, amount) => ({ url: pg.url, amount, label: amount ? `Pay AED ${amount} now` : 'Pay now', note: 'Secure payment page: pay by card, update your card details, or send a bank-transfer receipt' });
+const payCta = (pg, amount) => ({ url: pg.url, amount, label: amount ? `Pay AED ${amount} now` : 'Pay now', note: 'Secure payment page: pay by card, let us charge your card on file, update your card details, or send a bank-transfer receipt' });
 // the rich e-mail body (same layout as the refund e-mail) from the message text the user checked
 function mailBody(x, kind, key, body, subject, acc, pg) {
   const L = ledgerOf(x, kind), v = x.vehicle || {}, c = x.customer || {}, s = settings();
@@ -1827,7 +1827,7 @@ async function composeMessage(x, kind, tplKey, opts = {}) {
             Toast.ok(opened ? 'The e-mail is open in Outlook' : 'The e-mail was downloaded (.eml) — open it to send', to ? 'Check it and press Send.' : 'Add the recipient before sending.');
           } else {
             files.forEach(f => saveBlob(new Blob([f.bytes], { type: f.mime }), f.name));
-            const waText = pg && pg.provider ? (body.includes(pg.url) ? body : `${body}\n\n*Pay securely by card* (AED ${money(pg.amount)}): ${pg.url}`) : pg && !body.includes('/pay/') ? `${body}\n\n*Pay securely* (card, card update or bank transfer): ${pg.url}` : body;
+            const waText = pg && pg.provider ? (body.includes(pg.url) ? body : `${body}\n\n*Pay securely by card* (AED ${money(pg.amount)}): ${pg.url}`) : pg && !body.includes('/pay/') ? `${body}\n\n*Pay securely* (card, card on file, card update or bank transfer): ${pg.url}` : body;
             window.open(`https://wa.me/${to.replace(/\D/g, '')}?text=${encodeURIComponent(waText)}`, '_blank', 'noopener');
             Toast.ok('WhatsApp opened with the message', files.length ? `${files.length} file(s) downloaded to attach.` : 'Check it and press Send.');
           }
@@ -2991,7 +2991,7 @@ async function paymentDetail(g, x, kind) {
 }
 
 /* =============================== customer payments (from the secure payment page) =============================== */
-const PI_KIND = { card: ['Card details', 'idcard'], bank_receipt: ['Bank-transfer receipt', 'building'], link_receipt: ['Payment-link receipt', 'link'] };
+const PI_KIND = { card: ['Card details', 'idcard'], bank_receipt: ['Bank-transfer receipt', 'building'], link_receipt: ['Payment-link receipt', 'link'], card_on_file: ['Charge the card on file', 'wallet'] };
 /* ---------- Deposits (v124): every deposit after its rental was closed ---------- */
 const DP = { tab: 'due', q: '', d: null };
 const depCount = d => { const n = d.held.filter(x => x.due_on <= d.today).length, b = $('[data-badge="deposits"]'); if (b) b.textContent = n || ''; };
@@ -3027,24 +3027,31 @@ async function renderPayIn(el) {
   let list = []; try { list = await API.call('ra_pay_inbox', { p_status: st }); } catch (e) { el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(e.message)}</p></div>`; return; }
   payCount();
   if (S.piFocus && !list.some(x => x.id === S.piFocus) && st !== 'all') { S.piSt = 'all'; return renderPayIn(el); }
-  const canEditPay = can('ra.payments', 'edit');
-  el.innerHTML = `<div class="notice">${icon('shield')}<span>What customers sent through their <b>secure payment page</b> (the Pay button in rental e-mails). Card numbers are stored encrypted and shown only to users who may edit payments — every view is logged with its reason. They are erased 30 days after the rental closes, or when you choose <b>Erase card number</b>. A CVV / PIN is never asked for.</span></div>
+  const canEditPay = can('ra.payments', 'edit'), canDel = can('ra.pay_in', 'delete'), sel = new Set(), hasFile = x => x.has_file === undefined ? x.kind !== 'card' : x.has_file;
+  el.innerHTML = `<div class="notice">${icon('shield')}<span>What customers sent through their <b>secure payment page</b> (the Pay button in rental e-mails). Card numbers are stored encrypted and shown only to users who may edit payments — every view is logged with its reason. They are erased 30 days after the rental closes, or when you choose <b>Erase card number</b>. A CVV / PIN is never asked for. PRS charges no card by itself: a request to charge the card on file is done by your team.</span></div>
     <div class="filter-chips mt">${[['new', 'To check'], ['done', 'Done'], ['rejected', 'Rejected'], ['all', 'All']].map(([k, l]) => `<a class="fchip ${st === k ? 'active' : ''}" data-pist="${k}">${l}</a>`).join('')}</div>
-    <div class="mt">${list.map(x => { const k = PI_KIND[x.kind] || [x.kind, 'info']; return `<div class="ra-pi" data-pi="${x.id}"><span class="ra-pi-ico">${icon(k[1])}</span>
+    <div class="ra-pi-bar">${canDel && list.length ? `<label class="check"><input type="checkbox" data-piall><span></span><b data-pin>Select all</b></label><button type="button" class="btn btn-sm btn-danger" data-pidelsel hidden>${icon('trash')}Delete</button>` : ''}<span class="spacer"></span><span class="ra-pi-st" data-pist2></span></div>
+    <div>${list.map(x => { const k = PI_KIND[x.kind] || [x.kind, 'info']; return `<div class="ra-pi" data-pi="${x.id}">${canDel ? `<label class="check ra-pi-ck"><input type="checkbox" data-pick="${x.id}" aria-label="Select"><span></span></label>` : ''}<span class="ra-pi-ico">${icon(k[1])}</span>
       <div class="grow"><b>${k[0]}</b> · <a href="#" data-openagr="${x.agreement_id}" class="mono">${esc(x.agreement_no)}</a> · ${esc(x.customer)} · <span class="ra-plate">${esc(x.plate || '')}</span>
-        ${x.kind === 'card' ? `<div class="ra-pi-card">${esc(x.brand || '')} •••• •••• •••• ${esc(x.last4 || '')} · exp. ${esc(x.exp || '')} · ${esc(x.holder || '')}</div><small>${x.has_number ? 'Full number stored (encrypted)' : `Number erased${x.purged_at ? ' ' + when(x.purged_at) : ''} — last 4 digits kept`}</small>` : `<small>${x.amount ? `AED ${money(x.amount)} · ` : ''}${esc(x.reference || '')}${x.note ? ' · ' + esc(x.note) : ''} · ${esc(x.file_mime || '')} ${x.file_size ? kb(x.file_size) : ''}</small>`}
+        ${x.kind === 'card' ? `<div class="ra-pi-card">${esc(x.brand || '')} •••• •••• •••• ${esc(x.last4 || '')} · exp. ${esc(x.exp || '')} · ${esc(x.holder || '')}</div><small>${x.has_number ? 'Full number stored (encrypted)' : `Number erased${x.purged_at ? ' ' + when(x.purged_at) : ''} — last 4 digits kept`}</small>` : x.kind === 'card_on_file' ? `<div class="ra-pi-charge"><b>AED ${money(x.amount)}</b> ${x.last4 ? `to the ${esc(x.brand || 'card')} ending <b>${esc(x.last4)}</b>` : 'to the registered card of the customer'}</div><small>The customer authorised it on the payment page${x.note ? ' · “' + esc(x.note) + '”' : ''}</small>` : `<small>${[x.amount ? `AED ${money(x.amount)}` : '', esc(x.reference || ''), esc(x.note || ''), hasFile(x) ? `${esc(x.file_mime || '')} ${x.file_size ? kb(x.file_size) : ''}` : x.file_deleted_at ? `file deleted ${when(x.file_deleted_at)}${x.file_deleted_by ? ' by ' + esc(x.file_deleted_by) : ''}` : ''].filter(Boolean).join(' · ')}</small>`}
         <small>Sent ${when(x.created_at)}${x.reviewed_by ? ` · ${x.status} by ${esc(x.reviewed_by)} ${when(x.reviewed_at)}${x.review_note ? ' — ' + esc(x.review_note) : ''}` : ''}</small></div>
-      ${x.kind !== 'card' ? `<button type="button" class="ra-pi-thumb" data-pifile="${x.id}" data-mime="${esc(x.file_mime || '')}">${/pdf/.test(x.file_mime) ? 'PDF' : ''}</button>` : ''}
+      ${hasFile(x) ? `<button type="button" class="ra-pi-thumb" data-pifile="${x.id}" data-mime="${esc(x.file_mime || '')}">${/pdf/.test(x.file_mime) ? 'PDF' : ''}</button>` : ''}
       <span class="chip sm ${({ new: 't-amber', done: 't-green', rejected: 't-slate' })[x.status]}">${x.status === 'new' ? 'to check' : x.status}</span>
-      ${dots([x.kind === 'card' && x.has_number && canEditPay && ['Show full card number', `data-pireveal="${x.id}"`], x.kind !== 'card' && ['Open receipt', `data-pifile="${x.id}" data-mime="${esc(x.file_mime || '')}"`],
+      ${dots([x.kind === 'card' && x.has_number && canEditPay && ['Show full card number', `data-pireveal="${x.id}"`], hasFile(x) && ['Open receipt', `data-pifile="${x.id}" data-mime="${esc(x.file_mime || '')}"`],
         x.status === 'new' && x.kind !== 'card' && ['Post the payment…', `data-pipost="${x.id}"`], x.status === 'new' && ['Mark done', `data-pidone="${x.id}"`], x.status === 'new' && ['Reject…', `data-pirej="${x.id}"`, true],
-        x.kind === 'card' && x.has_number && canEditPay && ['Erase card number', `data-pierase="${x.id}"`, true]], 'Actions')}</div>`; }).join('') || `<div class="card empty-state"><h3>Nothing here</h3><p>${st === 'new' ? 'Nothing waiting to be checked.' : 'No items in this list.'}</p></div>`}</div>`;
+        x.kind === 'card' && x.has_number && canEditPay && ['Erase card number', `data-pierase="${x.id}"`, true],
+        x.kind === 'card_on_file' && x.card_file && x.card_file.has_number && canEditPay && ['Show the card number…', `data-pireveal="${x.id}"`], canDel && hasFile(x) && ['Delete the file only…', `data-pidelfile="${x.id}"`, true], canDel && ['Delete…', `data-pidel="${x.id}"`, true]], 'Actions')}</div>`; }).join('') || `<div class="card empty-state"><h3>Nothing here</h3><p>${st === 'new' ? 'Nothing waiting to be checked.' : 'No items in this list.'}</p></div>`}</div>`;
   if (S.piFocus) { const it = $(`.ra-pi[data-pi="${S.piFocus}"]`, el); S.piFocus = null; if (it) { it.classList.add('ra-focus'); setTimeout(() => it.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80); } }
   // receipt thumbnails
-  list.filter(x => x.kind !== 'card' && /^image\/(jpeg|png|webp)/.test(x.file_mime || '')).forEach(async x => { try { const f = await API.call('ra_pay_file', { p_id: x.id }); const t = $(`.ra-pi-thumb[data-pifile="${x.id}"]`, el); if (t) t.style.backgroundImage = `url("${URL.createObjectURL(new Blob([await Files.bytes(f, 'b64')], { type: f.mime }))}")`; } catch (e) { /* */ } });
+  piStorage(el); const bar = () => { const b = $('[data-pidelsel]', el); if (!b) return; b.hidden = !sel.size; b.innerHTML = `${icon('trash')}Delete ${sel.size} selected`; $('[data-pin]', el).textContent = sel.size ? `${sel.size} of ${list.length} selected` : 'Select all'; const a = $('[data-piall]', el); a.checked = sel.size === list.length; a.indeterminate = sel.size > 0 && sel.size < list.length; $$('.ra-pi', el).forEach(n => n.classList.toggle('sel', sel.has(Number(n.dataset.pi)))); };
+  el.onchange = e => { const t = e.target; if (t.dataset.piall !== undefined) { sel.clear(); if (t.checked) list.forEach(x => sel.add(x.id)); $$('[data-pick]', el).forEach(c => { c.checked = t.checked; }); bar(); } else if (t.dataset.pick) { sel[t.checked ? 'add' : 'delete'](Number(t.dataset.pick)); bar(); } };
+  list.filter(x => hasFile(x) && /^image\/(jpeg|png|webp)/.test(x.file_mime || '')).forEach(async x => { try { const f = await API.call('ra_pay_file', { p_id: x.id }); const t = $(`.ra-pi-thumb[data-pifile="${x.id}"]`, el); if (t) t.style.backgroundImage = `url("${URL.createObjectURL(new Blob([await Files.bytes(f, 'b64')], { type: f.mime }))}")`; } catch (e) { /* */ } });
   el.onclick = async e => {
     const f = e.target.closest('[data-pist]'); if (f) { S.piSt = f.dataset.pist; return renderPayIn(el); }
     const oa = e.target.closest('[data-openagr]'); if (oa) { e.preventDefault(); return openAgr(Number(oa.dataset.openagr), 'money'); }
+    if (e.target.closest('[data-pidelsel]')) return void await piDelete(el, list.filter(x => sel.has(x.id)), false);
+    if (e.target.closest('[data-pismall]')) return piSmaller(el);
+    const dl = e.target.closest('[data-pidel],[data-pidelfile]'); if (dl) return void await piDelete(el, list.filter(x => x.id === Number(dl.dataset.pidel || dl.dataset.pidelfile)), !!dl.dataset.pidelfile);
     const b = e.target.closest('[data-pifile],[data-pireveal],[data-pipost],[data-pidone],[data-pirej],[data-pierase]'); if (!b) return;
     const d = b.dataset, id = Number(d.pifile || d.pireveal || d.pipost || d.pidone || d.pirej || d.pierase), x = list.find(y => y.id === id);
     try {
@@ -3056,7 +3063,7 @@ async function renderPayIn(el) {
         if (/^image\/(jpeg|png|webp)/.test(r.mime)) Modal.open({ title: `${PI_KIND[x.kind][0]} · ${esc(x.agreement_no)}`, size: 'wide ra-print', body: `<div class="ra-imgview"><img src="${url}" alt=""></div>`, foot: `<button class="btn" data-close>Close</button><a class="btn btn-primary" href="${url}" download="receipt-${esc(x.agreement_no)}">${icon('download')}Download</a>` });
         else window.open(url, '_blank', 'noopener'); return; }
       if (d.pireveal) { const v = await ask('Show the full card number', '<p class="muted" style="margin:0 0 8px">The view is logged on the rental with your name and the reason.</p><label class="field"><span>Reason *</span><input class="input" name="reason" placeholder="e.g. Charge renewal invoice INV-… on the card machine"></label>', 'Show');
-        if (!v) return; const r = await API.call('ra_card_reveal', { p_id: id, p_reason: v.reason });
+        if (!v) return; const r = await API.call('ra_card_reveal', { p_id: x.kind === 'card_on_file' ? x.card_file.id : id, p_reason: v.reason });
         Modal.open({ title: `${esc(r.brand)} card · ${esc(x.agreement_no)}`, sub: 'Do not copy it anywhere else. It is erased automatically 30 days after the rental closes.', body: `<dl class="kv"><dt>Card holder</dt><dd>${esc(r.holder)}</dd><dt>Number</dt><dd class="ra-pi-card" style="font-size:18px">${esc(r.number.replace(/(\d{4})(?=\d)/g, '$1 '))}</dd><dt>Expiry</dt><dd>${esc(r.exp)}</dd></dl>`,
           foot: '<button class="btn btn-primary" data-close>Close</button>', onOpen: m => { setTimeout(() => { if (m.isConnected && !$('#modalWrap').hidden) Modal.close(); }, 90000); } }); return; }
       if (d.pipost) { const ag = await API.call('ra_get', { p_kind: 'agreement', p_id: x.agreement_id }); await receiveDialog(ag, 'agreement', async () => { await API.call('ra_pay_review', { p_id: id, p_status: 'done', p_note: 'Payment posted' }); renderPayIn(el); }); return; }
@@ -3065,6 +3072,37 @@ async function renderPayIn(el) {
       if (d.pierase) { if (!(await Modal.confirm('Erase the card number?', 'Only the last 4 digits, the holder and the expiry stay. This can not be undone.', 'Erase', true))) return; await API.call('ra_pay_review', { p_id: id, p_status: x.status, p_note: x.review_note || '', p_erase: true }); Toast.ok('Card number erased'); return renderPayIn(el); }
     } catch (err) { Toast.err(err.message); }
   };
+}
+/* v135: delete (one, many, only the file) and make the stored receipts smaller. The payments of the rentals are never touched */
+function piDelete(el, L, fileOnly) {
+  if (!L.length) return; const n = L.length, open = L.filter(x => x.status === 'new').length, size = L.reduce((a, x) => a + (x.has_file ? Number(x.file_size || 0) : 0), 0), cards = L.filter(x => x.kind === 'card' && x.has_number).length;
+  const names = L.slice(0, 5).map(x => `<li><b>${(PI_KIND[x.kind] || [x.kind])[0]}</b> · ${esc(x.agreement_no)} · ${esc(x.customer)}${x.amount ? ` · AED ${money(x.amount)}` : ''}</li>`).join('') + (n > 5 ? `<li>and ${n - 5} more</li>` : '');
+  Modal.open({ title: fileOnly ? 'Delete the file?' : n === 1 ? 'Delete this item?' : `Delete ${n} items?`, size: 'narrow',
+    body: `<ul class="ra-dl">${names}</ul>
+      ${!fileOnly && open ? `<div class="notice amber">${icon('alert')}<span><b>${open === n ? (n === 1 ? 'It is' : 'They are') : `${open} of them ${open === 1 ? 'is' : 'are'}`} still to check.</b> After deleting, nobody is reminded of ${open === 1 ? 'it' : 'them'} any more.</span></div>` : ''}
+      <div class="notice rose mt-sm">${icon('trash')}<span><b>This cannot be undone.</b> ${fileOnly ? 'The receipt is deleted from the storage. The line with the amount and the reference stays.' : `${size ? 'The receipts' : 'The details'}${cards ? ' and the card numbers' : ''} are deleted for good.`}${size ? ` It frees ${kb(size)}.` : ''}</span></div>
+      <p class="small muted mt-sm">Payments already posted on the rental stay. The history of the rental keeps one line saying who deleted it.</p>
+      <label class="check mt-sm"><input type="checkbox" data-sure><span></span>Yes, delete ${fileOnly ? 'the file' : n === 1 ? 'it' : 'them'} permanently</label>`,
+    foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-danger" data-go disabled>${icon('trash')}Delete${n > 1 ? ' ' + n : ''}</button>`,
+    onOpen: m => { const go = $('[data-go]', m); $('[data-sure]', m).onchange = e => { go.disabled = !e.target.checked; };
+      go.onclick = async () => { go.disabled = true; try { let k = 0, b = 0; for (let i = 0; i < n; i += 200) { const r = await API.call('ra_pay_in_delete', { p_ids: L.slice(i, i + 200).map(x => x.id), p_file_only: fileOnly }); k += r.n; b += Number(r.bytes || 0); }
+        Files.sweep({ force: true }); Modal.close(); Toast.ok(fileOnly ? 'File deleted' : k === 1 ? 'Deleted' : `${k} items deleted`, b ? `${kb(b)} freed` : ''); await renderPayIn(el); } catch (e) { go.disabled = false; Toast.err('Not deleted', /ra_pay_in|schema cache/i.test(e.message) ? 'Run migrations/SQL_098.sql in Supabase first.' : e.message); } }; } });
+}
+let piBusy = false;
+async function piStorage(el) {
+  let r; try { r = await API.call('ra_pay_in_storage'); } catch (e) { return; } const b = $('[data-pist2]', el); if (!b || piBusy) return; S.piBig = r.big;
+  b.innerHTML = `${r.files ? `${r.files} file${r.files === 1 ? '' : 's'} · ${kb(r.bytes)}` : 'No files stored'}${r.big.length && can('ra.payments', 'edit') ? `<button type="button" class="btn btn-sm" data-pismall title="Older receipts were stored larger than needed. They stay readable.">${icon('layers')}Make ${r.big.length} file${r.big.length === 1 ? '' : 's'} smaller</button>` : ''}`;
+}
+async function piSmaller(el) {
+  const L = S.piBig || []; if (piBusy || !L.length || !(await Modal.confirm(`Make ${L.length} receipt${L.length === 1 ? '' : 's'} smaller?`, 'Large photos and PDFs are stored again in a smaller size that stays easy to read. The larger originals are deleted; this cannot be undone.', 'Make smaller'))) return;
+  piBusy = true; let n = 0, saved = 0, same = 0, bad = 0;
+  try { await Libs.script('../assets/js/shrink.js?v=' + global.PCR.VERSION.slice(1));
+    for (const x of L) { const b = $('[data-pist2]', el); if (b) b.textContent = `Making smaller… ${++n} of ${L.length}`; else n++;
+      try { const f = await API.call('ra_pay_file', { p_id: x.id }), o = new Blob([await Files.bytes(f, 'b64')], { type: f.mime }), s = await global.PCR.Shrink.file(o);
+        if (s.after >= s.before) { same++; await API.call('ra_pay_in_smaller', { p_id: x.id, p_b64: null }); continue; }
+        const u = new Uint8Array(await s.blob.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); await API.call('ra_pay_in_smaller', { p_id: x.id, p_b64: btoa(t) }); saved += s.before - s.after; } catch (e) { bad++; } }
+    Files.sweep({ force: true, rounds: 3 }); Toast.ok(`${kb(saved)} freed`, [same ? `${same} already as small as possible` : '', bad ? `${bad} could not be read and stay as they are` : ''].filter(Boolean).join(' · ')); } catch (e) { Toast.err(e.message); } finally { piBusy = false; }
+  await renderPayIn(el);
 }
 let lastPayN = null;
 async function payCount(notify) {

@@ -334,7 +334,8 @@ const Views = {
       catch (e) { el.innerHTML = /Could not find|not set up/i.test(e.message) ? missingHtml() : `<div class="notice rose">${icon('alert')}<span>${U.esc(e.message)}</span></div>`; return; }
     }
     el.innerHTML = `<div class="us-actbar"><label class="field us-inline"><span>User</span><select class="select" id="actUser"><option value="">Everyone</option>${S.users.map(u => `<option value="${U.esc(u.username)}" ${S.actUser === u.username ? 'selected' : ''}>${U.esc(u.full_name || u.username)} (@${U.esc(u.username)})</option>`).join('')}</select></label>
-      <span class="muted small">Last ${U.int(S.activity.length)} entries · sign-ins, user changes, imports, restores and deletions</span></div><div id="actTable"></div>`;
+      <span class="muted small">Last ${U.int(S.activity.length)} entries · sign-ins, user changes, imports, restores and deletions</span><span style="flex:1"></span>${PCR.Shell.logsBtn('')}</div><div id="actTable"></div>`;
+    const lg = $('[data-logs]', el); if (lg) lg.addEventListener('click', () => PCR.Shell.logs(null, () => Views.activity(el, [], true)));
     $('#actUser', el).addEventListener('change', e => { S.actUser = e.target.value; Views.activity(el, [], true); });
     S.tables.activity = new DataTable($('#actTable', el), {
       columns: activityCols(), rowKey: a => a.id, title: 'Sign-in and change log', exportName: 'prs_activity', pageSize: 50, totals: false, sort: { key: 'at', dir: 'desc' }

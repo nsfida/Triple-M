@@ -1365,7 +1365,7 @@ const Views = {
     el.innerHTML = '<div class="skeleton" style="height:120px"></div>';
     let list = [];
     try { list = await API.call('cu_events', { p_limit: 3000 }); } catch (e) { el.innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(errMsg(e))}</span></div>`; return; }
-    el.innerHTML = '<div id="acTable"></div>';
+    el.innerHTML = `<div class="log-bar">${PCR.Shell.logsBtn('customers')}</div><div id="acTable"></div>`; const lg = $('[data-logs]', el); if (lg) lg.addEventListener('click', () => PCR.Shell.logs(['customers'], () => Views.activity(el)));
     const KIND = { created: 'green', updated: 'blue', imported: 'teal', archived: 'slate', restored: 'green', assigned: 'violet', removed: 'amber', transferred: 'indigo', driver: 'sky' };
     const t = new DataTable($('#acTable', el), {
       title: 'Customers Base activity', exportName: 'customers_activity', rowKey: x => x.id, sort: { key: 'at', dir: 'desc' }, canExport: exportOk(), pageSize: 50,

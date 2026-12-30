@@ -630,7 +630,7 @@ const Sum = {
     if (['xlsx', 'pdf', 'oldxlsx', 'oldpdf'].includes(k)) {   // v119: payroll/sheets.js — one sheet model for Excel and PDF
       busy(btn, true, 'Preparing…');
       try {
-        if (!window.PCRSheets) await Libs.script(new URL('sheets.js?v=134', document.baseURI).href);
+        if (!window.PCRSheets) await Libs.script(new URL('sheets.js?v=135', document.baseURI).href);
         const old = k.startsWith('old'), X = window.PCRSheets, m = old ? X.oldModel(Sum.S, Sum.month) : X.newModel(Sum.S, Sum.month), file = old ? `Calculation_${Sum.month}` : name;
         if (k.endsWith('xlsx')) download(X.xlsx(m), file + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         else {
@@ -1807,7 +1807,7 @@ const Settings = {
       <div class="card ap-mt"><div class="card-head"><h3>${icon('shield')}How the location check works</h3></div><div class="card-body small ap-howto">
         <p>The phone's browser reports its GPS position and how accurate it is. The <b>database</b> (not the phone) checks the distance to the office, the accuracy (±${esc(s.max_accuracy_m)} m or better) and how old the reading is, and uses its own clock for the time. Refused attempts are kept with the reason.</p>
         <p><b>Limits of browser location:</b> a phone with developer tools or a "fake GPS" app can report a false position — no web page can fully prevent that. Protection here: only approved phones (a random device key, approved by you), fresh high-accuracy readings, server time, a log of every attempt with coordinates and accuracy, and a rate limit. Look at the refused-attempts list and unusual distances in the monthly sheet.</p></div></div>
-      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}Activity log</h3></div><div class="card-body"><div id="logTable"></div></div></div>`;
+      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}Activity log</h3><span class="spacer"></span>${PCR.Shell.logsBtn('payroll')}</div><div class="card-body"><div id="logTable"></div></div></div>`;
     $('#ltAdd', el).onclick = () => { $('#ltBody', el).insertAdjacentHTML('beforeend', Settings.ltRow({ key: '', label: '', short: '', paid: true, cert: false, active: true })); $('#ltBody tr:last-child [data-lt="label"]', el).focus(); };
     $('#stSaveSet', el).onclick = async e => {
       const btn = e.target.closest('button'), v = vals(el);
@@ -1828,6 +1828,7 @@ const Settings = {
     const t = new DataTable($('#logTable', el), { title: 'Activity', exportName: 'attendance_payroll_log', rowKey: a => a.id, pageSize: 50, search: true, sort: { key: 'at', dir: 'desc' },
       columns: [{ key: 'at', label: 'When', html: a => when(a.at) }, { key: 'username', label: 'User', html: a => esc(a.username || 'system / phone') }, { key: 'entity', label: 'What' }, { key: 'summary', label: 'Change', html: a => esc(a.summary) }], emptyText: 'Nothing yet.' });
     t.setRows(log);
+    const lg = $('[data-logs]', el); if (lg) lg.onclick = () => PCR.Shell.logs(['payroll'], async () => { try { t.setRows(await API.call('ap_audit', { p_limit: 500 })); } catch (e) { /* the list stays */ } });
   }
 };
 

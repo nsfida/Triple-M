@@ -17,6 +17,7 @@ const META = { payment: ['coins', 'green'], link: ['link', 'green'], receipt: ['
 const CATS = [['customers', 'From customers', 'people'], ['payments', 'Payments', 'coins'], ['rentals', 'Rentals', 'key'], ['attendance', 'Attendance & staff', 'clock'], ['vehicles', 'Vehicles', 'car'], ['fines', 'Fines & Salik', 'tag'], ['collection', 'Collection', 'wallet'], ['system', 'Security', 'shield']];
 const EVERY = 45000, IDLE = 2 * 3600e3;
 const N = { items: [], at: 0, err: '', off: false, cat: 'all', only: false, timer: null, act: Date.now(), busy: null };
+const boss = () => Perms.isAdmin(P.Shell.user || (API.loadSession() || {}).user);      // v135: only administrators delete notifications
 const uid = () => (P.Shell.user && (P.Shell.user.id || P.Shell.user.username)) || 'x';
 const KEY = () => 'prs_nf:' + uid();
 /* v119 · what each user wants to get — every kind on its own switch, saved for the user (all his devices):
@@ -67,8 +68,23 @@ async function mark(keys, read = true) {
   const l = [...k]; for (let i = 0; i < l.length; i += 400) await API.call('dw_notif_read', { p_keys: l.slice(i, i + 400), p_read: read }).catch(e => { if (!missingFn(e)) Toast.warn('Not saved as read', e.message); });
 }
 const panel = () => $('#nfPanel');
+/* v135 · delete (administrators): the notification goes for every user; the payment, document or rental behind it is not touched */
+let doomed = null;
+function sure(l) {
+  const s = $('.nf-sure', panel()); doomed = l && l.length ? l.map(i => i.key) : null; s.hidden = !doomed; if (!doomed) return $('.nf-list', panel()).focus({ preventScroll: true });
+  const n = l.length, a = l.filter(i => i.act).length;
+  s.innerHTML = `${icon('trash')}<span><b>${n === 1 ? `Delete “${esc(l[0].title)}”?` : `Delete ${n} notifications?`} This cannot be undone.</b><small>${n === 1 ? 'It disappears' : 'They disappear'} for every user.${a ? ` ${a === n ? (n === 1 ? 'It is' : 'They are') : `${a} of them ${a === 1 ? 'is' : 'are'}`} still to do: the work itself stays in its section.` : ' The records themselves stay.'}</small></span><button type="button" class="btn btn-sm" data-nf-no>Cancel</button><button type="button" class="btn btn-sm btn-danger" data-nf-yes>Delete</button>`;
+  $('[data-nf-yes]', s).focus();
+}
+async function remove(b) {
+  const k = doomed; if (!k) return; b.disabled = true;
+  try { for (let i = 0; i < k.length; i += 400) await API.call('dw_notif_delete', { p_keys: k.slice(i, i + 400) }); const g = new Set(k); N.items = N.items.filter(i => !g.has(i.key)); if (!shown().length) N.cat = 'all'; store(); sure(null); badge(); paint(); Toast.ok(k.length === 1 ? 'Notification deleted' : `${k.length} notifications deleted`); }
+  catch (e) { b.disabled = false; Toast.err('Not deleted', missingFn(e) ? 'Run migrations/SQL_098.sql in Supabase first.' : e.message); }
+}
+const del = i => boss() ? `<button type="button" class="nf-del" data-nf-del="${esc(i.key)}" title="Delete for everybody" aria-label="Delete">${icon('trash')}</button>` : '';
+const shown = () => list().filter(i => (N.cat === 'all' || i.cat === N.cat) && (!N.only || !i.read));
 function rows() {
-  const l = list().filter(i => (N.cat === 'all' || i.cat === N.cat) && (!N.only || !i.read));
+  const l = shown();
   if (N.err && !N.items.length) return `<div class="nf-empty">${icon('alert')}<b>Could not check</b><small>Trying again in a moment.</small></div>`;
   if (!N.at) return P.Skel.lines([46, 46, 46, 46, 46]);
   const cf = cfg(), hid = N.items.length - list().length;
@@ -76,15 +92,16 @@ function rows() {
   const t = new Date(); t.setHours(0, 0, 0, 0); const day = iso => { const d = new Date(iso); return d >= t ? 'Today' : d >= new Date(t - 864e5) ? 'Yesterday' : 'Earlier'; }, g = {}; l.forEach(i => (g[day(i.at)] = g[day(i.at)] || []).push(i));
   return ['Today', 'Yesterday', 'Earlier'].filter(k => g[k]).map(k => `<div class="nf-day">${k}<span>${g[k].length}</span></div>${g[k].map(i => { const m = META[i.kind] || ['info', 'slate'];
     if (cf.view !== 'detailed') return `<div class="nf-row v-${cf.view} ${i.read ? '' : 'new'}"><a href="${ROOT}${esc(i.url)}" data-nf="${esc(i.key)}" title="${esc(`${i.title} · ${tidy(i.detail)} · ${i.module}`)}"><span class="nf-dt t-${m[1]}"></span><span class="nf-tx"><b>${esc(i.title)}${cf.view === 'minimal' ? ` <small>${esc(tidy(i.detail).split(' · ')[0])}</small>` : ''}</b>${cf.view === 'compact' ? `<small>${esc(tidy(i.detail))}</small>` : ''}</span>${i.act ? '<span class="chip sm t-amber plain">to do</span>' : ''}<time>${ago(i.at).replace(' ago', '')}</time></a>
-      <button type="button" class="nf-mk" data-nf-mk="${esc(i.key)}" title="${i.read ? 'Mark as unread' : 'Mark as read'}" aria-label="${i.read ? 'Mark as unread' : 'Mark as read'}"><i></i></button></div>`;
+      <button type="button" class="nf-mk" data-nf-mk="${esc(i.key)}" title="${i.read ? 'Mark as unread' : 'Mark as read'}" aria-label="${i.read ? 'Mark as unread' : 'Mark as read'}"><i></i></button>${del(i)}</div>`;
     return `<div class="nf-row ${i.read ? '' : 'new'}"><a href="${ROOT}${esc(i.url)}" data-nf="${esc(i.key)}"><span class="nf-ic t-${m[1]}">${icon(m[0])}</span><span class="nf-tx"><b>${esc(i.title)}</b><small>${esc(tidy(i.detail))}</small><em>${esc(i.module)} · ${ago(i.at)}${i.act ? ' · <span class="chip sm t-amber plain">to do</span>' : ''}</em></span></a>
-      <button type="button" class="nf-mk" data-nf-mk="${esc(i.key)}" title="${i.read ? 'Mark as unread' : 'Mark as read'}" aria-label="${i.read ? 'Mark as unread' : 'Mark as read'}"><i></i></button></div>`; }).join('')}`).join('');
+      <button type="button" class="nf-mk" data-nf-mk="${esc(i.key)}" title="${i.read ? 'Mark as unread' : 'Mark as read'}" aria-label="${i.read ? 'Mark as unread' : 'Mark as read'}"><i></i></button>${del(i)}</div>`; }).join('')}`).join('');
 }
 function paint() {
   const p = panel(); if (!p || p.hidden || draft) return;
   const all = list(), n = unread().length, c = k => all.filter(i => i.cat === k);
   $('.nf-sub', p).textContent = all.length ? `${U.plural(all.length, 'notification')}${n ? ` · ${n} new` : ' · all read'}` : 'Nothing waiting';
   $('[data-nf-all]', p).hidden = !n;
+  const da = $('[data-nf-delall]', p); if (da) { const k = shown().length; da.hidden = !k; da.innerHTML = `${icon('trash')}Delete ${N.cat === 'all' && !N.only ? 'all' : 'these'} (${k})`; }
   $('.nf-cats', p).innerHTML = [['all', 'All', 'bell']].concat(CATS.filter(x => c(x[0]).length)).map(([k, l]) => { const a = k === 'all' ? all : c(k), u = a.filter(i => !i.read).length; return `<button type="button" class="fchip ${N.cat === k ? 'active' : ''}" data-nf-cat="${k}">${l}<i>${a.length}</i>${u ? '<em class="nf-pip"></em>' : ''}</button>`; }).join('');
   $('.nf-list', p).innerHTML = rows();
   $('.nf-foot small', p).textContent = N.err ? 'Could not check — trying again' : N.at ? `Checked ${ago(new Date(N.at).toISOString())}` : 'Checking…';
@@ -120,14 +137,14 @@ function setChange(e) {
   setPaint(); return true;
 }
 let back = null;
-function close() { const p = panel(); if (!p || p.hidden) return; if (draft) settings(false); p.classList.remove('open'); setTimeout(() => { p.hidden = true; }, 180); document.documentElement.classList.remove('nf-lock'); if (back && back.isConnected) back.focus(); }
+function close() { const p = panel(); if (!p || p.hidden) return; sure(null); if (draft) settings(false); p.classList.remove('open'); setTimeout(() => { p.hidden = true; }, 180); document.documentElement.classList.remove('nf-lock'); if (back && back.isConnected) back.focus(); }
 function open() {
   let p = panel(); back = document.activeElement;
   if (!p) {
     p = document.createElement('div'); p.id = 'nfPanel'; p.className = 'nf-wrap'; p.hidden = true;
     p.innerHTML = `<div class="nf-back" data-nf-x></div><aside class="nf-side" role="dialog" aria-modal="true" aria-label="Notifications"><header><span class="nf-hic">${icon('bell')}</span><div><h3>Notifications</h3><p class="nf-sub"></p></div><span class="spacer"></span>
         <button type="button" class="btn btn-sm" data-nf-all>${icon('check')}Mark all read</button><button type="button" class="icon-btn ghost" data-nf-gear title="Notification settings" aria-label="Notification settings">${icon('gear')}</button><button type="button" class="icon-btn ghost" data-nf-x aria-label="Close">${icon('x')}</button></header>
-      <div class="nf-set" hidden></div><div class="nf-bar"><div class="nf-cats filter-chips"></div><label class="nf-only"><input type="checkbox" data-nf-only>New only</label></div><div class="nf-list" tabindex="-1"></div><footer class="nf-foot"><small></small><span class="spacer"></span><button type="button" class="btn btn-sm" data-nf-re>${icon('refresh')}Check now</button></footer></aside>`;
+      <div class="nf-set" hidden></div><div class="nf-bar"><div class="nf-cats filter-chips"></div><label class="nf-only"><input type="checkbox" data-nf-only>New only</label></div><div class="nf-list" tabindex="-1"></div><div class="nf-sure" hidden></div><footer class="nf-foot"><small></small><span class="spacer"></span>${boss() ? '<button type="button" class="btn btn-sm nf-da" data-nf-delall hidden></button>' : ''}<button type="button" class="btn btn-sm" data-nf-re>${icon('refresh')}Check now</button></footer></aside>`;
     document.body.appendChild(p);
     p.addEventListener('click', e => {
       const q = s => e.target.closest(s); let b;
@@ -136,6 +153,10 @@ function open() {
       if (q('[data-nf-gear]')) return settings(!draft);
       if (draft && q('.nf-set')) return void setClick(e);
       if (q('[data-nf-re]')) return load(true);
+      if (q('[data-nf-delall]')) return sure(shown());
+      if ((b = q('[data-nf-del]'))) return sure(N.items.filter(i => i.key === b.dataset.nfDel));
+      if (q('[data-nf-no]')) return sure(null);
+      if (q('[data-nf-yes]')) return remove(q('[data-nf-yes]'));
       if ((b = q('[data-nf-cat]'))) { N.cat = b.dataset.nfCat; paint(); $('.nf-list', p).scrollTop = 0; return; }
       if ((b = q('[data-nf-mk]'))) { const i = N.items.find(x => x.key === b.dataset.nfMk); return i && mark([i.key], !i.read); }
       if ((b = q('a[data-nf]'))) {

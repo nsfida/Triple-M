@@ -2935,7 +2935,8 @@ Views.activity = {
   labels: { whatsapp: ['WhatsApp sent', 'green'], call: ['Call logged', 'teal'], case_update: ['Case updated', 'indigo'], sync: ['Reports synced', 'violet'], login: ['Signed in', 'slate'], settings: ['Settings changed', 'amber'], note: ['Note', 'sky'], claim_pack: ['Claim pack', 'orange'], statement: ['Statement PDF', 'sky'], remark: ['Remark', 'teal'], link_batch: ['Link batch CSV', 'violet'], po_import: ['Cardoo invoice imported', 'violet'], cardoo_settlement: ['Cardoo settlement', 'green'], cardoo_settlement_deleted: ['Settlement deleted', 'rose'] },
   build(el) {
     el.innerHTML = `<div class="filters"><label>${icon('filter')}Show</label><select class="select input-sm" id="acAction"><option value="">All actions</option>${Object.entries(this.labels).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
-      <button class="btn btn-sm" id="acReload">${icon('refresh')}Reload</button></div><div id="acTable"></div>`;
+      <button class="btn btn-sm" id="acReload">${icon('refresh')}Reload</button>${PCR.Shell.logsBtn('system,signin')}</div><div id="acTable"></div>`;
+    const lg = $('[data-logs]', el); if (lg) lg.addEventListener('click', () => PCR.Shell.logs(['system', 'signin'], () => this.fetch()));
     $('#acAction', el).value = State.ui.activity.action;
     $('#acAction', el).addEventListener('change', e => { State.ui.activity.action = e.target.value; this.filter(); });
     $('#acReload', el).addEventListener('click', () => this.fetch());
