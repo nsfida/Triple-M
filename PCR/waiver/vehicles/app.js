@@ -1102,7 +1102,7 @@ const Drawer = {
     const v = State.byId.get(this.id);
     if (!v) return this.close();
     const d = $('#drawer'), wos = (State.wos || []).filter(w => w.vehicle_id === v.id);
-    const tabs = [['overview', 'Overview'], ['registration', 'Registration'], ['rates', 'Rates'], ['salik', 'Salik'], ['service', 'Service'], ['workorders', 'Work orders', wos.length], ['details', 'All details'], ['history', 'History', this.events ? this.events.length : '']];
+    const tabs = [['overview', 'Overview'], ['registration', 'Registration'], ['rates', 'Rates'], ['salik', 'Salik'], ['service', 'Service'], ...(can('vc.deals') ? [['deals', 'Purchase & sale']] : []), ['workorders', 'Work orders', wos.length], ['details', 'All details'], ['history', 'History', this.events ? this.events.length : '']];
     const st = STATUS[v.status] || { tone: 'slate', icon: 'car' };
     d.innerHTML = `
       <div class="dr-head">
@@ -1252,6 +1252,8 @@ const Drawer = {
     if (global.VCMaint && can('vc.maintenance')) { setTimeout(() => global.VCMaint.profile(v.id), 0); return `<div id="mtProfile">${global.VCMaint.head(v)}${Skel ? Skel.table(4) : ''}</div>${own}`; }
     return `${this.form(v, ['odometer', 'odometer_date', 'last_service_date', 'last_service_km', 'service_interval_km', 'next_service_km', 'next_service_date'], 'fSvc')}${own}`;
   },
+  /** v134: purchase invoices and money received (deals.js) */
+  tab_deals(v) { setTimeout(() => global.VCDeals && global.VCDeals.list(v.id, $('#dlList')), 0); return `<div id="dlList" class="dl-pane">${Skel ? Skel.table(3) : ''}</div>`; },
   tab_workorders(v, wos) {
     return `${can('vc.workorders', 'add') ? `<div><button class="btn btn-sm btn-primary" data-newwo>${icon('plus')}New work order</button></div>` : ''}
       <div class="panel"><h4>${icon('wrench')}Work orders · total ${gen().currency} ${U.money(U.sum(wos.filter(w => w.status !== 'cancelled'), w => +w.total))}</h4>${WO.mini(wos)}</div>`;
@@ -1403,48 +1405,61 @@ const Forms = {
       }
     });
   },
-  /** Change status for one or many vehicles */
+  /** Change status for one or many vehicles. v134: a side panel; money received (sold, total loss …) only when its switch is on */
   status(rows) {
-    const one = rows.length === 1 ? rows[0] : null;
+    const one = rows.length === 1 ? rows[0] : null, Dl = global.VCDeals, deals = !!Dl && Dl.may('add'), OFF = ['sold', 'total_loss', 'stolen', 'inactive'];
     const cur = one ? one.status : '';
-    Modal.open({
-      title: one ? `Status · ${U.esc(one.plate)}` : `Change status · ${U.plural(rows.length, 'vehicle')}`,
-      sub: one ? `${U.esc(V.title(one))} · now ${STATUS[cur] ? STATUS[cur].label : cur}` : 'The same status, note and date are applied to every selected vehicle.',
-      body: `<div class="vc-status-grid" id="stGrid">${Object.entries(STATUS).map(([k, s]) => `<button type="button" class="vc-st t-${s.tone} ${k === cur ? 'cur' : ''}" data-st="${k}">${icon(s.icon)}<b>${s.label}</b>${k === cur ? '<small>current</small>' : ''}</button>`).join('')}</div>
-        <div class="form-grid mt" style="grid-template-columns:1fr 1fr">
+    Side.open({
+      ico: 'flag', tone: one && STATUS[cur] ? STATUS[cur].tone : '', title: one ? 'Change status' : `Change status of ${U.plural(rows.length, 'vehicle')}`,
+      sub: one ? `${R.plate(one)}<span>${U.esc(V.title(one))}, now ${STATUS[cur] ? STATUS[cur].label : cur}</span>` : 'The same status, note and date for every selected vehicle.', wide: rows.length > 1,
+      tabs: deals ? [['main', 'Status'], ['deal', 'Money received']] : null,
+      body: `<div class="dl-pane" data-pane="main"><div class="panel"><h4>${icon('flag')}New status</h4><div class="vc-status-grid" id="stGrid">${Object.entries(STATUS).map(([k, s]) => `<button type="button" class="vc-st t-${s.tone} ${k === cur ? 'cur' : ''}" data-st="${k}">${icon(s.icon)}<b>${s.label}</b>${k === cur ? '<small>current</small>' : ''}</button>`).join('')}</div></div>
+        <div class="panel"><h4>${icon('calendar')}Details</h4><div class="wo-g2">
           <label class="field"><span>Effective from</span><input class="input" type="datetime-local" id="stSince" value="${this.nowLocal()}"></label>
           <label class="field"><span>Location / branch</span><input class="input" id="stLoc" value="${U.esc(one && one.location || '')}" placeholder="optional"></label>
         </div>
         <label class="field mt-sm"><span>Note</span><input class="input" id="stNote" placeholder="E.g. contract #12345, police report number, garage name…"></label>
-        <div class="form-grid mt-sm" id="stSold" hidden style="grid-template-columns:repeat(3,1fr)">
+        <div class="wo-g3 mt-sm" id="stSold" hidden>
           <label class="field"><span>Sale date</span><input class="input" type="date" id="stSaleDate" value="${U.todayISO()}"></label>
-          <label class="field"><span>Sale price</span><input class="input" type="number" step="0.01" id="stSalePrice"></label>
-          <label class="field"><span>Buyer</span><input class="input" id="stBuyer"></label>
-        </div>`,
-      foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="stGo" disabled>${icon('check')}Apply</button>`,
+          <label class="field" data-plain><span>Sale price</span><input class="input" type="number" step="0.01" id="stSalePrice"></label>
+          <label class="field" data-plain><span>Buyer</span><input class="input" id="stBuyer"></label>
+        </div></div>${deals ? `<div class="panel" id="stMoney" hidden>${Dl.toggle('sale', 'dlOn')}</div>` : ''}</div>${deals ? '<div class="dl-pane dl-form" data-pane="deal" hidden></div>' : ''}`,
+      foot: `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="stGo" disabled>${icon('check')}Apply</button>`,
       onOpen: m => {
         let pick = null;
+        const dl = deals ? Dl.attach(m, { kind: 'sale', at: '#dlOn', cars: () => rows.map(v => ({ key: String(v.id), plate: R.plate(v), name: U.esc(V.title(v)) })) }) : null;
+        const plain = () => $$('[data-plain]', m).forEach(x => { x.hidden = !!dl && dl.on(); });      // price and buyer come from the money received
+        if (dl) $('#dlOn input', m).addEventListener('change', () => setTimeout(plain, 0));
         $('#stGrid', m).addEventListener('click', e => {
           const b = e.target.closest('[data-st]'); if (!b) return;
-          pick = b.dataset.st; $$('.vc-st', m).forEach(x => x.classList.toggle('on', x === b));
+          pick = b.dataset.st; Side.dirty = true; $$('.vc-st', m).forEach(x => x.classList.toggle('on', x === b));
           $('#stSold', m).hidden = pick !== 'sold'; $('#stGo', m).disabled = false;
+          if (dl) { const off = OFF.includes(pick); $('#stMoney', m).hidden = !off; dl.show(off); dl.reason(pick); plain(); }
         });
         $('#stGo', m).addEventListener('click', async () => {
           if (!pick) return;
-          const since = $('#stSince', m).value, note = $('#stNote', m).value.trim(), loc = $('#stLoc', m).value.trim();
+          const since = $('#stSince', m).value, note = $('#stNote', m).value.trim(), loc = $('#stLoc', m).value.trim(), money = !!dl && dl.on();
           const patch = { status: pick, status_note: note || null };
           if (since) patch.status_since = new Date(since).toISOString();
           if (loc || (one && one.location)) patch.location = loc || null;
-          if (pick === 'sold') { patch.sale_date = $('#stSaleDate', m).value || null; const sp = $('#stSalePrice', m).value; if (sp) patch.sale_price = +sp; const by = $('#stBuyer', m).value.trim(); if (by) patch.buyer = by; }
-          const b = $('#stGo', m); b.disabled = true;
+          if (pick === 'sold') { patch.sale_date = $('#stSaleDate', m).value || null; if (!money) { const sp = $('#stSalePrice', m).value; if (sp) patch.sale_price = +sp; const by = $('#stBuyer', m).value.trim(); if (by) patch.buyer = by; } }
+          const b = $('#stGo', m), patchOf = v => { const p = Object.assign({}, patch); if (v.status === pick) delete p.status_since; return p; };
+          if (money) {   // the status, the money and the entry together, or nothing
+            if (dl.check()) return; b.disabled = true; let ack = false; const nets = new Map(dl.form.nets().map(x => [x.key, x.net]));
+            for (;;) {
+              try { const r = await API.call('vc_status_deal', { p_vehicles: rows.map(v => ({ id: v.id, net: nets.get(String(v.id)), patch: v.status === pick && !note && !loc ? { status: pick } : patchOf(v) })), p_deal: Object.assign(dl.form.payload(), ack ? { ack } : {}) });
+                Side.dirty = false; await Dl.done(r, dl.form); Side.close(); if (State.tables.fleet) State.tables.fleet.clearSel(); if (Drawer.id) Drawer.loadEvents(); Toast.ok(`Status set to ${STATUS[pick].label}`, Dl.text(r)); return; }
+              catch (e) { if (/CONFIRM:/.test(e.message)) { if (!ack && await Dl.confirm(m, e)) { ack = true; continue; } } else Toast.err('Nothing was saved', Dl.msg(e)); b.disabled = false; return; }
+            }
+          }
+          b.disabled = true;
           let ok = 0; const fail = [];
           for (const v of rows) {
             if (v.status === pick && !note && !loc) { ok++; continue; }
-            const p = Object.assign({}, patch); if (v.status === pick) delete p.status_since;
-            try { await saveVehicle(v.id, p, true); ok++; b.innerHTML = `${icon('refresh')}${ok} / ${rows.length}`; }
+            try { await saveVehicle(v.id, patchOf(v), true); ok++; b.innerHTML = `${icon('refresh')}${ok} / ${rows.length}`; }
             catch (e) { fail.push(`${v.plate}: ${e.message}`); }
           }
-          Modal.close();
+          Side.close();
           if (State.tables.fleet) State.tables.fleet.clearSel();
           if (fail.length) Toast.err(`${fail.length} not changed`, fail.slice(0, 3).join(' · ')); else Toast.ok(`Status set to ${STATUS[pick].label}`, U.plural(ok, 'vehicle'));
           if (Drawer.id) Drawer.loadEvents();

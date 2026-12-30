@@ -1,14 +1,12 @@
-PRS v133: files that are new or changed since v132. First run migrations/SQL_096.sql in Supabase, then upload to PCR/waiver/ in the same folders.
+PRS v134: files that are new or changed since v133. First run migrations/SQL_097.sql in Supabase, then upload to PCR/waiver/ in the same folders.
 
 New files
-  collection-center/js/staff-icons.js
-  migrations/SQL_096.sql
+  migrations/SQL_097.sql
+  vehicles/deals.js
 
 Changed files
-  assets/css/core.css
   assets/js/core.js
   attendance/index.html
-  collection-center/css/cc.css
   collection-center/index.html
   collection-center/js/app.js
   customers/index.html
@@ -18,16 +16,16 @@ Changed files
   payroll/app.js
   payroll/index.html
   refund/index.html
-  rentals/app.js
   rentals/index.html
   tools/index.html
   tools/nrm/sheet.html
-  tools/returning.js
-  tools/tools.css
   traffic/index.html
   upload/index.html
   users/index.html
+  vehicles/app.js
   vehicles/index.html
+  vehicles/reconcile.js
+  vehicles/vehicles.css
   website/index.html
 
 Delete on the server

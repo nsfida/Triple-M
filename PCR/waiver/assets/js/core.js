@@ -142,7 +142,7 @@ const Time12 = {
   }
 };
 
-const ASSET_V = '133';   // set by the build (cache-busting)
+const ASSET_V = '134';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -1257,6 +1257,7 @@ const PERM_MODULES = [
     ['vc.fleet', 'Vehicles', 'Vehicle list, details, status and notes', ['view', 'add', 'edit', 'delete', 'export']],
     ['vc.registrations', 'Registrations', 'Registration dates, passing, remarks and registration cards', ['view', 'edit', 'delete', 'import']],
     ['vc.salik', 'Salik tags', 'Tags and accounts (import = Salik list)', ['view', 'edit', 'import']],
+    ['vc.deals', 'Purchase & sale', 'Purchase invoices, dealers and money received for sold vehicles (an entry in Expenses / Received also needs that access)', ['view', 'add', 'edit', 'delete']],
     ['vc.rates', 'Rental rates', 'Daily / weekly / monthly rates, deposits, km limits', ['view', 'edit']],
     ['vc.workorders', 'Work orders', 'Maintenance work orders (export = print)', ['view', 'add', 'edit', 'delete', 'export']],
     ['vc.maintenance', 'Maintenance', 'Service status, mileage and schedule (import = Caryaati files, delete = correct a mileage / open a finished order again)', ['view', 'edit', 'import', 'delete', 'export']],
@@ -1321,7 +1322,7 @@ function legacyPerms(u) {
   if (v === 'view' || v === 'edit') {
     const e = v === 'edit';
     Object.assign(o, { 'vc.dashboard': ['view'], 'vc.fleet': e ? ['view', 'add', 'edit', 'export'] : ['view', 'export'], 'vc.registrations': e ? ['view', 'edit'] : ['view'],
-      'vc.salik': e ? ['view', 'edit', 'import'] : ['view'], 'vc.rates': e ? ['view', 'edit'] : ['view'], 'vc.workorders': e ? ['view', 'add', 'edit', 'export'] : ['view', 'export'],
+      'vc.salik': e ? ['view', 'edit', 'import'] : ['view'], ...(e ? { 'vc.deals': ['view', 'add', 'edit'] } : {}), 'vc.rates': e ? ['view', 'edit'] : ['view'], 'vc.workorders': e ? ['view', 'add', 'edit', 'export'] : ['view', 'export'],
       'vc.reports': ['view', 'export'], 'vc.activity': ['view'], 'vc.settings': e ? ['view', 'edit'] : ['view'] });
     if (e) o['vc.import'] = ['import'];
     o['vc.maintenance'] = e ? ['view', 'edit', 'import', 'export'] : ['view']; if (e) o['vc.maint_contact'] = ['view', 'edit'];   // SQL_081

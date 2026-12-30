@@ -127,20 +127,42 @@ const Rc = global.VCRta = {
 
   /* ---------- 3. side panels ---------- */
   addPanel(items) {
+    const Dl = global.VCDeals, deals = !!Dl && Dl.may('add');   // v134: the purchase invoice, only when its switch is on
     const inp = (i, k, l, type, val, need, ph) => `<label class="field"><span>${l}${need ? ' *' : ''}</span><input class="input ${need && !val ? 'rx-need' : ''}" data-f="${k}" type="${type}" value="${esc(val == null ? '' : val)}" placeholder="${esc(ph || '')}"></label>`;
     const one = i => { const d = i.data; return `<div class="panel" data-item="${i.id}"><h4>${icon('car')}${nm(d)}<span class="spacer"></span><span class="mono small">${esc(i.chassis_no)}</span></h4>
       <div class="wo-g3">${inp(i, 'plate_code', 'Plate code', 'text', d.plate_code, 1)}${inp(i, 'plate_no', 'Registration number', 'text', d.plate_no, 1)}${inp(i, 'reg_expiry_date', 'Registration expiry', 'date', d.reg_expiry_date, 1)}</div>
       <div class="wo-g3 mt-sm">${inp(i, 'make', 'Make', 'text', d.make, 1)}${inp(i, 'model', 'Model', 'text', d.model, 1)}${inp(i, 'model_year', 'Year', 'number', d.model_year, 1)}</div>
       <div class="wo-g3 mt-sm">${inp(i, 'color', 'Colour', 'text', '', 0)}${inp(i, 'fleet_no', 'Fleet no.', 'text', d.fleet_no, 0)}${inp(i, 'salik_tag_id', 'Salik tag number', 'text', '', 0, 'needed before the first rental')}</div>
       <div data-msg></div></div>`; };
-    Side.open({ ico: 'plus', tone: 'green', title: items.length === 1 ? 'Add this vehicle to the fleet' : `Add ${items.length} vehicles to the fleet`, sub: `From the RTA report ${esc(this.last.file)}`, wide: items.length > 1,
-      body: `<div class="notice">${icon('tag')}<span>A vehicle without its <b>Salik tag number</b> can be added, but it cannot be rented until the tag is entered.</span></div>${items.map(one).join('')}
-        <label class="check rx-conf"><input type="checkbox" id="rcOk"><span></span>I checked the chassis number${items.length === 1 ? '' : 's'}: ${items.length === 1 ? 'this is a new vehicle' : 'these are new vehicles'} of the company and not one that is already in the fleet.</label>`,
+    Side.open({ ico: 'plus', tone: 'green', title: items.length === 1 ? 'Add this vehicle to the fleet' : `Add ${items.length} vehicles to the fleet`, sub: `From the RTA report ${esc(this.last.file)}`, wide: items.length > 1, tabs: deals ? [['main', items.length === 1 ? 'Vehicle' : `Vehicles`], ['deal', 'Purchase invoice']] : null,
+      body: `<div class="dl-pane" data-pane="main"><div class="notice">${icon('tag')}<span>A vehicle without its <b>Salik tag number</b> can be added, but it cannot be rented until the tag is entered.</span></div>${items.map(one).join('')}${deals ? `<div class="panel">${Dl.toggle('purchase', 'dlOn')}</div>` : ''}
+        <label class="check rx-conf"><input type="checkbox" id="rcOk"><span></span>I checked the chassis number${items.length === 1 ? '' : 's'}: ${items.length === 1 ? 'this is a new vehicle' : 'these are new vehicles'} of the company and not one that is already in the fleet.</label></div>${deals ? '<div class="dl-pane dl-form" data-pane="deal" hidden></div>' : ''}`,
       foot: `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rcAdd" disabled>${icon('check')}Add ${items.length === 1 ? 'the vehicle' : items.length + ' vehicles'}</button>`,
       onOpen: m => {
         $('#rcOk', m).onchange = e => { $('#rcAdd', m).disabled = !e.target.checked; };
+        const dl = deals ? Dl.attach(m, { kind: 'purchase', at: '#dlOn', cars: () => items.map(i => ({ key: String(i.id), plate: pltS(i.plate), name: nm(i.data) })) }) : null;
+        const read = box => { const data = {}; $$('[data-f]', box).forEach(f => { const v = f.value.trim(); if (v) data[f.dataset.f] = v; }); return data; };
+        const say = (box, t, h) => { $('[data-msg]', box).innerHTML = h ? `<div class="notice ${t} mt-sm">${icon(t === 'green' ? 'check' : 'alert')}<span>${h}</span></div>` : ''; };
+        /** with the invoice: all the vehicles, the invoice and the entry together, or nothing */
+        const withDeal = async btn => {
+          if (dl.check()) return; const boxes = $$('[data-item]', m), more = {}; let ack = false; btn.disabled = true; boxes.forEach(b => say(b));
+          if (boxes.some(b => b.dataset.done)) { btn.disabled = false; return Toast.warn('Some of these vehicles are already added', 'Turn the invoice off, and add it on the vehicles under Purchase & sale.'); }
+          for (;;) {
+            try {
+              const nets = new Map(dl.form.nets().map(x => [x.key, x.net]));
+              const r = await API.call('vc_rta_add_deal', { p_items: boxes.map(b => ({ item: +b.dataset.item, net: nets.get(b.dataset.item), data: Object.assign(read(b), more[b.dataset.item] || {}) })), p_deal: Object.assign(dl.form.payload(), ack ? { ack } : {}) });
+              Side.dirty = false; await Dl.done(r, dl.form); await this.refresh(); Side.close(); Toast.ok(boxes.length === 1 ? 'Vehicle added' : `${boxes.length} vehicles added`, Dl.text(r)); return;
+            } catch (e) {
+              const it = /ITEM (\d+): ([\s\S]*)/.exec(e.message), box = it && boxes.find(b => b.dataset.item === it[1]);
+              if (box) { Side.tab('main'); if (/PLATE_KNOWN:/.test(it[2]) && !more[it[1]] && await ask(m, err(it[2]), 'Yes, another car')) { more[it[1]] = { confirm_plate: true }; continue; } say(box, 'rose', esc(err(it[2]))); box.scrollIntoView({ block: 'center' }); }
+              else if (/CONFIRM:/.test(e.message) && !ack && await Dl.confirm(m, e)) { ack = true; continue; }
+              else if (!/CONFIRM:/.test(e.message)) Toast.err('Nothing was saved', Dl.msg(e));
+              btn.disabled = false; Side.dirty = true; return;
+            }
+          }
+        };
         $('#rcAdd', m).onclick = async () => {
-          const btn = $('#rcAdd', m); btn.disabled = true; let done = 0;
+          const btn = $('#rcAdd', m); if (dl && dl.on()) return withDeal(btn); btn.disabled = true; let done = 0;
           for (const box of $$('[data-item]', m)) {
             if (box.dataset.done) { done++; continue; }
             const data = {}; $$('[data-f]', box).forEach(f => { const v = f.value.trim(); if (v) data[f.dataset.f] = v; });
@@ -156,21 +178,33 @@ const Rc = global.VCRta = {
       } });
   },
   decidePanel(items) {
-    let reason = null;
-    Side.open({ ico: 'search', tone: 'amber', title: items.length === 1 ? 'Why is this vehicle missing?' : `Why are these ${items.length} vehicles missing?`, sub: `Not in the RTA report ${esc(this.last.file)}`,
-      body: `<div class="panel"><h4>${icon('car')}${items.length === 1 ? 'Vehicle' : 'Vehicles — the same answer for all'}</h4><div class="rx-cars">${items.map(i => { const v = i.vehicle || {}; return `<div class="mini-item"><div class="grow"><b>${esc(v.name || '')}</b><small class="muted" style="display:block">${esc(i.chassis_no)}</small></div>${pltS(i.plate)}${v.status ? R.status(v.status, true) : ''}${i.data.rental ? `<span class="chip sm t-blue">Rental ${esc(i.data.rental.no)}</span>` : ''}</div>`; }).join('')}</div></div>
+    let reason = null; const Dl = global.VCDeals, deals = !!Dl && Dl.may('add');   // v134: money received, only when its switch is on
+    Side.open({ ico: 'search', tone: 'amber', title: items.length === 1 ? 'Why is this vehicle missing?' : `Why are these ${items.length} vehicles missing?`, sub: `Not in the RTA report ${esc(this.last.file)}`, tabs: deals ? [['main', 'What happened'], ['deal', 'Money received']] : null,
+      body: `<div class="dl-pane" data-pane="main"><div class="panel"><h4>${icon('car')}${items.length === 1 ? 'Vehicle' : 'Vehicles — the same answer for all'}</h4><div class="rx-cars">${items.map(i => { const v = i.vehicle || {}; return `<div class="mini-item"><div class="grow"><b>${esc(v.name || '')}</b><small class="muted" style="display:block">${esc(i.chassis_no)}</small></div>${pltS(i.plate)}${v.status ? R.status(v.status, true) : ''}${i.data.rental ? `<span class="chip sm t-blue">Rental ${esc(i.data.rental.no)}</span>` : ''}</div>`; }).join('')}</div></div>
         <div class="panel"><h4>${icon('flag')}What happened?</h4><div class="vc-status-grid" id="rcR">${Object.entries(REASON).map(([k, [l, ic, t]]) => `<button type="button" class="vc-st t-${t}" data-r="${k}">${icon(ic)}<b>${l}</b></button>`).join('')}</div></div>
         <div class="panel" id="rcD"><h4>${icon('calendar')}Details</h4><div class="wo-g2"><label class="field"><span id="rcDl">Effective date *</span><input class="input" type="date" id="rcDate" max="${U.todayISO()}"></label><label class="field"><span>Reference (contract, police report, claim…)</span><input class="input" id="rcRef"></label></div><label class="field mt-sm"><span>Notes</span><textarea class="input" id="rcNote" rows="3"></textarea></label></div>
-        <div class="notice" id="rcInfo">${icon('info')}<span>Choose the reason. Rentals, documents and history of the vehicle always stay in PRS.</span></div>`,
+        <div class="notice" id="rcInfo">${icon('info')}<span>Choose the reason. Rentals, documents and history of the vehicle always stay in PRS.</span></div>${deals ? `<div class="panel" id="rcMoney" hidden>${Dl.toggle('sale', 'dlOn')}</div>` : ''}</div>${deals ? '<div class="dl-pane dl-form" data-pane="deal" hidden></div>' : ''}`,
       foot: `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rcSave" disabled>${icon('check')}Confirm</button>`,
       onOpen: m => {
+        const dl = deals ? Dl.attach(m, { kind: 'sale', at: '#dlOn', cars: () => items.map(i => ({ key: String(i.id), plate: pltS(i.plate), name: esc((i.vehicle || {}).name || '') })) }) : null;
         $('#rcR', m).onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; reason = b.dataset.r; Side.dirty = true; $$('[data-r]', m).forEach(x => x.classList.toggle('on', x === b)); $('#rcSave', m).disabled = false; const ns = reason === 'not_sure';
+          if (dl) { $('#rcMoney', m).hidden = ns; dl.show(!ns); dl.reason(reason); }
           $('#rcDl', m).textContent = ns ? 'Date (optional)' : 'Effective date *';
           $('#rcInfo', m).innerHTML = `${icon('info')}<span>${ns ? 'The status does <b>not</b> change. The vehicle stays under “Manual review” until somebody knows.' : `The vehicle leaves the active fleet: <b>${['sold', 'stolen', 'total_loss'].includes(reason) ? STATUS[reason].label : 'Inactive · ' + REASON[reason][0]}</b>. It cannot be reserved or rented any more. Its rentals, documents and history stay.`}</span>`; };
         $('#rcSave', m).onclick = async () => {
-          const btn = $('#rcSave', m); btn.disabled = true;
+          const btn = $('#rcSave', m), money = !!dl && dl.on();
+          if (money) { if (!$('#rcDate', m).value) { Side.tab('main'); $('#rcDate', m).focus(); return Toast.warn('Enter the effective date'); } if (dl.check()) return; }
+          btn.disabled = true;
           const d = { reason, effective_date: $('#rcDate', m).value, reference: $('#rcRef', m).value, notes: $('#rcNote', m).value };
           const go = more => API.call('vc_rta_decide', { p_items: items.map(i => i.id), p_data: Object.assign({}, d, more) });
+          if (money) {   // the status, the money and the entry together, or nothing
+            const nets = dl.form.nets().map(x => ({ item: +x.key, net: x.net })), ack = {};
+            for (;;) {
+              try { const r = await API.call('vc_rta_decide_deal', { p_items: nets, p_data: Object.assign({}, d, ack.car ? { ack: true } : {}), p_deal: Object.assign(dl.form.payload(), ack.deal ? { ack: true } : {}) });
+                Side.dirty = false; await Dl.done(r, dl.form); await this.refresh(); Side.close(); Toast.ok(`Marked ${REASON[reason][0].toLowerCase()}`, Dl.text(r)); return; }
+              catch (e) { const k = /Money received is saved already/.test(e.message) ? 'deal' : 'car'; if (/CONFIRM:/.test(e.message)) { if (!ack[k] && await ask(m, err(e), k === 'deal' ? 'Yes, add another one' : 'Mark it anyway')) { ack[k] = 1; continue; } } else Toast.err('Nothing was saved', Dl.msg(e)); btn.disabled = false; return; }
+            }
+          }
           try { let r; try { r = await go(); } catch (e) { if (!/CONFIRM:/.test(e.message)) throw e; if (!(await ask(m, err(e), 'Mark it anyway'))) { btn.disabled = false; return; } r = await go({ ack: true }); }
             (r.vehicles || []).forEach(v => V.upsert(v)); await this.refresh(); Side.close(); Toast.ok(reason === 'not_sure' ? 'Kept for review' : `Marked ${REASON[reason][0].toLowerCase()}`, `${r.n} vehicle${r.n === 1 ? '' : 's'}`); }
           catch (e) { Toast.err('Not saved', noSql(e)); btn.disabled = false; }
