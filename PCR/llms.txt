@@ -11,30 +11,47 @@
 - Sunday: Closed
 
 ## Cars
-- [Kaiyi X3 Pro](https://triplem.vip/PCR/cars/kaiyi-x3-pro/): 5 seats, automatic
-- [Kia Picanto](https://triplem.vip/PCR/cars/kia-picanto/): 4 seats, automatic
-- [MG 3](https://triplem.vip/PCR/cars/mg-3/): 5 seats, automatic
-- [MG ZS](https://triplem.vip/PCR/cars/mg-zs/): 5 seats, automatic
-- [Nissan Sunny](https://triplem.vip/PCR/cars/nissan-sunny/): 5 seats, automatic
-- [Toyota Fortuner](https://triplem.vip/PCR/cars/toyota-fortuner/): 7 seats, automatic
-- [Hyundai Accent](https://triplem.vip/PCR/cars/hyundai-accent/): 5 seats, automatic
-- [Hyundai Creta](https://triplem.vip/PCR/cars/hyundai-creta/): 5 seats, automatic
-- [Hyundai Stargazer](https://triplem.vip/PCR/cars/hyundai-stargazer/): 7 seats, automatic
-- [Hyundai Tucson](https://triplem.vip/PCR/cars/hyundai-tucson/): 5 seats, automatic
-- [Kaiyi X7](https://triplem.vip/PCR/cars/kaiyi-x7/): 7 seats, automatic
-- [Kia K5](https://triplem.vip/PCR/cars/kia-k5/): 5 seats, automatic
-- [Kia Pegas](https://triplem.vip/PCR/cars/kia-pegas/): 5 seats, automatic
-- [Kia Sportage](https://triplem.vip/PCR/cars/kia-sportage/): 5 seats, automatic
-- [MG GT](https://triplem.vip/PCR/cars/mg-gt/): 5 seats, automatic
-- [Mazda 3](https://triplem.vip/PCR/cars/mazda-3/): 5 seats, automatic
-- [Mazda 6](https://triplem.vip/PCR/cars/mazda-6/): 5 seats, automatic
-- [Mazda CX-5](https://triplem.vip/PCR/cars/mazda-cx-5/): 5 seats, automatic
-- [Nissan Kicks](https://triplem.vip/PCR/cars/nissan-kicks/): 5 seats, automatic
-- [Renault Duster](https://triplem.vip/PCR/cars/renault-duster/): 5 seats, automatic
-- [Renault Koleos](https://triplem.vip/PCR/cars/renault-koleos/): 5 seats, automatic
-- [Toyota Corolla Cross](https://triplem.vip/PCR/cars/toyota-corolla-cross/): 5 seats, automatic
-- [Toyota Raize](https://triplem.vip/PCR/cars/toyota-raize/): 5 seats, automatic
-- [Toyota Yaris](https://triplem.vip/PCR/cars/toyota-yaris/): 5 seats, automatic
+- [Kaiyi X3 Pro 2026](https://triplem.vip/PCR/cars/kaiyi-x3-pro-2026/): 5 seats, automatic
+- [Kia Picanto 2023](https://triplem.vip/PCR/cars/kia-picanto-2023/): 4 seats, automatic
+- [MG 3 2025](https://triplem.vip/PCR/cars/mg-3-2025/): 5 seats, automatic
+- [MG ZS 2025](https://triplem.vip/PCR/cars/mg-zs-2025/): 5 seats, automatic
+- [Nissan Sunny 2024](https://triplem.vip/PCR/cars/nissan-sunny-2024/): 5 seats, automatic
+- [Toyota Fortuner 2024](https://triplem.vip/PCR/cars/toyota-fortuner-2024/): 7 seats, automatic
+- [Kaiyi X3 Pro 2024](https://triplem.vip/PCR/cars/kaiyi-x3-pro-2024/): 5 seats, automatic
+- [Kia Picanto 2022](https://triplem.vip/PCR/cars/kia-picanto-2022/): 4 seats, automatic
+- [MG 3 2026](https://triplem.vip/PCR/cars/mg-3-2026/): 5 seats, automatic
+- [Nissan Sunny 2025](https://triplem.vip/PCR/cars/nissan-sunny-2025/): 5 seats, automatic
+- [Nissan Sunny 2023](https://triplem.vip/PCR/cars/nissan-sunny-2023/): 5 seats, automatic
+- [Nissan Sunny 2022](https://triplem.vip/PCR/cars/nissan-sunny-2022/): 5 seats, automatic
+- [Toyota Fortuner 2025](https://triplem.vip/PCR/cars/toyota-fortuner-2025/): 7 seats, automatic
+- [Hyundai Accent 2024](https://triplem.vip/PCR/cars/hyundai-accent-2024/): 5 seats, automatic
+- [Hyundai Accent 2023](https://triplem.vip/PCR/cars/hyundai-accent-2023/): 5 seats, automatic
+- [Hyundai Creta 2024](https://triplem.vip/PCR/cars/hyundai-creta-2024/): 5 seats, automatic
+- [Hyundai Creta 2023](https://triplem.vip/PCR/cars/hyundai-creta-2023/): 5 seats, automatic
+- [Hyundai Stargazer 2025](https://triplem.vip/PCR/cars/hyundai-stargazer-2025/): 7 seats, automatic
+- [Hyundai Tucson 2024](https://triplem.vip/PCR/cars/hyundai-tucson-2024/): 5 seats, automatic
+- [Kaiyi X7 2024](https://triplem.vip/PCR/cars/kaiyi-x7-2024/): 7 seats, automatic
+- [Kia K5 2023](https://triplem.vip/PCR/cars/kia-k5-2023/): 5 seats, automatic
+- [Kia Pegas 2025](https://triplem.vip/PCR/cars/kia-pegas-2025/): 5 seats, automatic
+- [Kia Pegas 2023](https://triplem.vip/PCR/cars/kia-pegas-2023/): 5 seats, automatic
+- [Kia Pegas 2022](https://triplem.vip/PCR/cars/kia-pegas-2022/): 5 seats, automatic
+- [Kia Sportage 2023](https://triplem.vip/PCR/cars/kia-sportage-2023/): 5 seats, automatic
+- [Kia Sportage 2022](https://triplem.vip/PCR/cars/kia-sportage-2022/): 5 seats, automatic
+- [MG GT 2024](https://triplem.vip/PCR/cars/mg-gt-2024/): 5 seats, automatic
+- [Mazda 3 2026](https://triplem.vip/PCR/cars/mazda-3-2026/): 5 seats, automatic
+- [Mazda 6 2023](https://triplem.vip/PCR/cars/mazda-6-2023/): 5 seats, automatic
+- [Mazda CX-5 2026](https://triplem.vip/PCR/cars/mazda-cx-5-2026/): 5 seats, automatic
+- [Mazda CX-5 2024](https://triplem.vip/PCR/cars/mazda-cx-5-2024/): 5 seats, automatic
+- [Nissan Kicks 2025](https://triplem.vip/PCR/cars/nissan-kicks-2025/): 5 seats, automatic
+- [Nissan Kicks 2024](https://triplem.vip/PCR/cars/nissan-kicks-2024/): 5 seats, automatic
+- [Renault Duster 2025](https://triplem.vip/PCR/cars/renault-duster-2025/): 5 seats, automatic
+- [Renault Koleos 2024](https://triplem.vip/PCR/cars/renault-koleos-2024/): 5 seats, automatic
+- [Toyota Corolla Cross 2025](https://triplem.vip/PCR/cars/toyota-corolla-cross-2025/): 5 seats, automatic
+- [Toyota Corolla Cross 2023](https://triplem.vip/PCR/cars/toyota-corolla-cross-2023/): 5 seats, automatic
+- [Toyota Raize 2023](https://triplem.vip/PCR/cars/toyota-raize-2023/): 5 seats, automatic
+- [Toyota Raize 2022](https://triplem.vip/PCR/cars/toyota-raize-2022/): 5 seats, automatic
+- [Toyota Yaris 2026](https://triplem.vip/PCR/cars/toyota-yaris-2026/): 5 seats, automatic
+- [Toyota Yaris 2023](https://triplem.vip/PCR/cars/toyota-yaris-2023/): 5 seats, automatic
 
 ## Pages
 - [Frequently asked questions](https://triplem.vip/PCR/faq/): Documents, deposit, kilometres, Salik, delivery and payment by card on delivery: answers about renting a car with Premium Car Rentals in Dubai.
