@@ -20,7 +20,7 @@ let mode = solid || saver || weak ? 'plain' : chromium ? 'live' : 'photo'; try {
 /* ---------- the surfaces: selector → its glass. bezel = width of the bevel, depth = how strongly it bends, blur = frost ---------- */
 const SET = [
   ['.hdr .hb', { bezel: 24, depth: 58, blur: 4.5 }], ['.hdr .logo', { bezel: 20, depth: 46, blur: 3.5 }], ['.qk', { bezel: 18, depth: 46, blur: .8, photo: '.hero picture img' }], ['.hero .btn.gl', { bezel: 14, depth: 30, blur: 1, photo: '.hero picture img' }], ['.ch-b', { bezel: 20, depth: 52, blur: 2 }], ['.tray', { bezel: 22, depth: 50, blur: 4 }],
-  ['.hx .find', { bezel: 30, depth: 74, blur: 5 }], ['.find.in', { bezel: 28, depth: 56, blur: 3 }], ['.gc', { bezel: 44, depth: 62, blur: 0, ch: .07, pre: 1 }], ['.stg .cats', { bezel: 22, depth: 56, blur: 1.5 }], ['.ftr-g', { bezel: 60, depth: 120, blur: 0 }],
+  ['.hx .find', { bezel: 30, depth: 74, blur: 5 }], ['.find.in', { bezel: 28, depth: 56, blur: 3 }], ['.gc', { bezel: 44, depth: 62, blur: 0, ch: .07, pre: 1 }], ['.stg .cats', { bezel: 22, depth: 56, blur: 1.5 }], ['.hx-p', { bezel: 24, depth: 58, blur: 3, photo: '.hero picture img' }],
   ['.car .fav,.car .gb,.cp-i .gb', { bezel: 14, depth: 30, blur: .4, photo: '.car-pic img,.cp-i img' }], ['.qv .gb,.qv-n,.gal-z', { bezel: 14, depth: 28, blur: 1, photo: 'img' }], ['.lb button', { bezel: 16, depth: 34, blur: 1, photo: 'img' }], ['.toast', { bezel: 16, depth: 30, blur: 9 }], ['.stick', { bezel: 24, depth: 54, blur: 5 }], ['.pop.lgp', { bezel: 14, depth: 22, blur: 14 }], ['.mp-s', { bezel: 16, depth: 30, blur: 8 }], ['.tbs .ink', { bezel: 12, depth: 16, blur: 0, zoom: .06 }]
 ];
 /* sheets of glass that lie on the page: rim, band of light and glare, but nothing to bend behind them */

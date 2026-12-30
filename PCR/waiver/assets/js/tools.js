@@ -16,6 +16,7 @@ const can = (u, a, x) => window.PCR.Perms.can(u, a, x || 'view');
 const TOOLS = [          // need = who sees it: the section itself (tb.*, Users & Access) and what the tool reads
   { id: 'nrm', icon: 'file-check', page: true, need: u => can(u, 'tb.nrm'), title: 'NRM Contracts', desc: 'Make an NRM rental agreement: pick the driver and the car, print it, and find every saved contract', keys: 'nrm contracts contract rental agreement driver drivers signature print existing records' },
   { id: 'returning', icon: 'calendar', page: true, need: u => can(u, 'tb.returning'), title: 'Returning Customers Report', desc: 'Customers who told us at closing when they will rent again, with Excel and PDF', keys: 'returning customers report expected return date come back closed rental follow up excel pdf' },
+  { id: 'replacement', icon: 'refresh', page: true, need: u => can(u, 'tb.replacement'), title: 'Replacement Cars', desc: 'Contracts that drive a replacement car: see when the booked car is available, tell the customer, arrange the exchange', keys: 'replacement car cars exchange waiting booked vehicle available whatsapp email follow up' },
   { id: 'parking', icon: 'car', page: true, need: u => can(u, 'tb.parking') && (can(u, 'cu.customers') || can(u, 'ra.agreements')), title: 'Parking Messages', desc: 'Parkin pay-later SMS and Dubai Police “move your vehicle” messages → find the renter → e-mail / WhatsApp (recorded, never sent twice)', keys: 'parking messages parkin sms paylater pay later city walk mall emirates damac rigga customer whatsapp email' },
   { id: 'quote', icon: 'doc', page: true, need: u => can(u, 'tb.quote') && can(u, 'ra.reservations'), title: 'Quotation', desc: 'A price offer for a customer: vehicle, rate, days, free days, deposit or waiver — saved, edited and sent as a PDF', keys: 'quotation quote offer price estimate proposal customer rate days free deposit waiver pdf' },
   { id: 'link', icon: 'link', need: u => can(u, 'tb.link'), title: 'Create Link', desc: 'Payment-link batch file for the provider — one or many customers at once', keys: 'create link payment link batch csv einvoice provider customer' },
@@ -41,6 +42,12 @@ const ART = {
     <path d="M27 10v11M57 10v11" stroke="#0f5f59" stroke-width="5" stroke-linecap="round"/>
     <circle cx="33" cy="47" r="6.5" fill="#14b8a6"/><path d="M21.5 66c1.4-7 6-10 11.5-10s10 3 11.5 10" fill="#14b8a6"/><path d="M52 45h12M52 54h9" stroke="#8fdcd1" stroke-width="4" stroke-linecap="round"/>
     <circle cx="70" cy="68" r="18" fill="#f97316" stroke="#fff" stroke-width="3"/><path d="M78 68a8 8 0 11-2.6-5.9M76 57v6h-6" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  replacement: `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true"><defs>
+      <linearGradient id="tlX1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#2447d8"/></linearGradient>
+      <linearGradient id="tlX2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3e8f2"/><stop offset="1" stop-color="#b6c0d3"/></linearGradient></defs>
+    <path d="M10 37l6-12.500a7 7 0 016.300-4h18.400a7 7 0 016.300 4L53 37v14a3.500 3.500 0 01-3.500 3.500h-3A3.500 3.500 0 0143 51v-2H20v2a3.500 3.500 0 01-3.500 3.500h-3A3.500 3.500 0 0110 51z" fill="url(#tlX2)"/><path d="M18.500 34l3.600-7.600a2.500 2.500 0 012.300-1.400h14.200a2.500 2.500 0 012.300 1.400L44.500 34z" fill="#fff"/><circle cx="18" cy="41.500" r="3" fill="#fff"/><circle cx="45" cy="41.500" r="3" fill="#fff"/>
+    <path d="M38 65l7-14.500a8 8 0 017.200-4.500h20.600a8 8 0 017.200 4.500L87 65v16a4 4 0 01-4 4h-3.500a4 4 0 01-4-4v-2.500h-26V81a4 4 0 01-4 4H42a4 4 0 01-4-4z" fill="url(#tlX1)" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M47.500 61.500l4.200-8.800a3 3 0 012.700-1.700h16.200a3 3 0 012.700 1.700l4.200 8.800z" fill="#eaf2ff"/><circle cx="47.500" cy="70.500" r="3.400" fill="#fff"/><circle cx="77.500" cy="70.500" r="3.400" fill="#fff"/>
+    <path d="M62 14c9 0 15 5 17 12m1.500-9.500L79.500 27l-10-2.500M28 82c-8 0-13.500-4.500-15.500-11m-2 9.500L12 70.500l9.500 3" fill="none" stroke="#f59e0b" stroke-width="4.600" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   quote: `<svg viewBox="0 0 96 96" class="hm-art" aria-hidden="true"><defs>
       <linearGradient id="tlQ1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f59e0b"/><stop offset="1" stop-color="#ea580c"/></linearGradient>
       <linearGradient id="tlQ2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff7ed"/></linearGradient></defs>
@@ -393,7 +400,7 @@ window.PCRTools = { list: TOOLS, art: id => ART[id] || '',
   forUser: u => TOOLS.filter(t => !t.need || t.need(u || {})),
   // a tool with its own page (not a dialog): drawn into the Tools Box section; its script is loaded when it is opened
   page(id, el, user) {
-    const [file, name] = { nrm: ['nrm.js', 'PCRNrm'], returning: ['returning.js', 'PCRReturning'], quote: ['quote.js', 'PCRQuote'], parking: ['parking.js', 'PCRParking'] }[id] || [];
+    const [file, name] = { nrm: ['nrm.js', 'PCRNrm'], returning: ['returning.js', 'PCRReturning'], replacement: ['replacement.js', 'PCRReplacement'], quote: ['quote.js', 'PCRQuote'], parking: ['parking.js', 'PCRParking'] }[id] || [];
     if (!file) return;
     const go = () => window[name].render(el, user); el.onclick = null;
     if (window[name]) return go();

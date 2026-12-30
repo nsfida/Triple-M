@@ -142,7 +142,7 @@ const Time12 = {
   }
 };
 
-const ASSET_V = '136';   // set by the build (cache-busting)
+const ASSET_V = '137';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -1300,6 +1300,7 @@ const PERM_MODULES = [
   { id: 'tb', name: 'Tools Box', icon: 'wrench', color: '#8b5cf6', areas: [      // v132: every section of the Tools Box on its own
     ['tb.nrm', 'NRM Contracts', 'NRM contracts and drivers (view = saved contracts, add = make and save contracts, edit = driver details and replacing a saved contract)', ['view', 'add', 'edit']],
     ['tb.returning', 'Returning Customers', 'Customers who are expected back after their rental (edit = add a customer, change the date or remove, export = Excel / PDF)', ['view', 'edit', 'export']],
+    ['tb.replacement', 'Replacement Cars', 'Contracts that drive a replacement car until their own car is available (edit = messages, notes, mark as done, add a rental)', ['view', 'edit']],
     ['tb.quote', 'Quotation', 'Price offers (also needs Reservations, which decides who can add and edit them)', ['view']],
     ['tb.parking', 'Parking Messages', 'Parking and police messages to the renter (also needs Customers & drivers or Rental agreements)', ['view']],
     ['tb.link', 'Create Link', 'Payment-link batch file for the provider', ['view']],
@@ -1341,6 +1342,7 @@ function legacyPerms(u) {
   // Tools Box (SQL_095): the tools of before, NRM contracts, and the returning customers for whoever sees the rentals
   Object.assign(o, { 'tb.nrm': ['view', 'add', 'edit'], 'tb.quote': ['view'], 'tb.parking': ['view'], 'tb.link': ['view'], 'tb.pdf': ['view'] });
   if ((o['ra.agreements'] || []).includes('edit')) o['tb.returning'] = ['view', 'edit', 'export']; else if ((o['ra.agreements'] || []).includes('view')) o['tb.returning'] = ['view', 'export'];
+  if (o['tb.returning']) o['tb.replacement'] = (o['ra.agreements'] || []).includes('edit') ? ['view', 'edit'] : ['view'];      // SQL_100
   return o;
 }
 const Perms = {
@@ -1423,8 +1425,8 @@ const APPS = [
     keys: 'attendance payroll salary staff employees wps sif check in check out qr mobile bill du phone',
     access: n => n.admin },
   { id: 'tb', path: 'tools/', name: 'Tools Box', full: 'Tools Box', color: '#8b5cf6', color2: '#f43f5e',
-    desc: 'NRM contracts, returning customers, quotations, payment links, PDF', icon: 'wrench', art: 'tb', assets: ['app.js?v=' + ASSET_V, 'tools.css?v=' + ASSET_V],
-    keys: 'tools box utilities create link payment link batch csv einvoice pdf tools jpg jpeg png image convert nrm contracts drivers returning customers report quotation parking messages',
+    desc: 'NRM contracts, returning customers, replacement cars, quotations, payment links, PDF', icon: 'wrench', art: 'tb', assets: ['app.js?v=' + ASSET_V, 'tools.css?v=' + ASSET_V],
+    keys: 'tools box utilities create link payment link batch csv einvoice pdf tools jpg jpeg png image convert nrm contracts drivers returning customers report replacement car exchange quotation parking messages',
     access: n => Perms.module(n.user, 'tb') },
   { id: 'users', path: 'users/', name: 'Users & Access', full: 'Users & Access', color: '#a855f7', color2: '#6366f1', system: true,
     desc: 'Create users, sign-ins and detailed access for every module', icon: 'users', art: 'users', assets: ['app.js?v=' + ASSET_V],

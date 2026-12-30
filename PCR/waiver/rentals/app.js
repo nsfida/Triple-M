@@ -20,6 +20,8 @@ const addDays = (s, n) => { const d = parseTs(s); d.setDate(d.getDate() + n); re
 const hm12 = global.PCR.Time12.fmt;   // v131: times with AM / PM, like the printed documents
 const dmyhm = s => { const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}/${m[1]} ${hm12(`${m[4]}:${m[5]}`)}` : ''; };
 const dmy = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+// a car name for people: "NISSAN SUNNY 2025" → "Nissan Sunny 2025", short names (MG, ZS, X70) stay
+const carNice = t => String(t || '').split(' ').map(x => (x.length < 4 || /\d/.test(x) || /[a-z]/.test(x) ? x : titleCase(x))).join(' ');
 const titleCase = s => String(s || '').toLowerCase().replace(/(^|[\s'-])\S/g, m => m.toUpperCase());
 const when = s => new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?([ap]m)$/i, (_, x) => ' ' + x.toUpperCase());
 const hoursBetween = (a, b) => (parseTs(b) - parseTs(a)) / 3600000;
@@ -125,7 +127,7 @@ async function route(force) {
   if (v !== 'agreements') S.prevView = null;
   if (v === 'agreements') {
     // #/agreements/id/<id>[/deprefund | credit | money] — open one rental (links from the Customers Base / Vehicles Center)
-    if (parts[1] === 'id' && Number(parts[2])) { S.deep = { id: Number(parts[2]), act: parts[3] || '' }; history.replaceState(null, '', '#/agreements/list'); parts[1] = 'list'; }
+    if (parts[1] === 'id' && Number(parts[2])) { S.deep = { id: Number(parts[2]), act: parts[3] || '', arg: Number(parts[4]) || 0 }; history.replaceState(null, '', '#/agreements/list'); parts[1] = 'list'; }
     let nv = AG_VIEWS[parts[1]] ? parts[1] : 'today';
     if (['open', 'all'].includes(nv)) { S.f = Object.assign(BLANK_F(), { status: nv === 'all' ? '' : nv }); S.fd = { ...S.f }; S.prevView = 'list'; history.replaceState(null, '', '#/agreements/list'); nv = 'list'; }
     // entering a list from another view: today's rentals only (lazy — the rest is loaded on request)
@@ -732,7 +734,7 @@ function vehicleTab(a) {
         <small class="muted">${esc(e.new_plate)}: handed over at ${Number(e.new_km_out).toLocaleString()} km, fuel ${e.new_fuel_out}%${e.damage_notes ? ' · ' + esc(e.damage_notes) : ''} · by ${esc(e.created_by || '')}</small></div>`).join('') || '<small class="muted">No exchange — the same vehicle since the start.</small>'}
     <p class="muted ra-note">An exchange keeps the same contract number, invoices and payments. Fines and Salik trips are matched to this rental for each vehicle's own part of the period.</p></div>`;
 }
-async function exchangeForm(a) {
+async function exchangeForm(a, want) {
   const now = localIso(new Date());
   const OLD_ST = [['available', 'Available'], ['maintenance', 'Maintenance'], ['accident', 'Accident'], ['confiscated', 'Confiscated'], ['stolen', 'Stolen'], ['total_loss', 'Total loss'], ['sold', 'Sold'], ['inactive', 'Inactive']];
   let nv = null;
@@ -743,7 +745,7 @@ async function exchangeForm(a) {
       <label class="field"><span>Status after the exchange</span><select class="select" name="old_status">${OLD_ST.map(s => `<option value="${s[0]}">${s[1]}</option>`).join('')}</select></label></div>
       <div class="ra-grid2"><label class="field"><span>Status note (Vehicles Center)</span><input class="input" name="old_status_note" placeholder="e.g. AC repair at workshop"></label><label class="field"><span>Condition / damage notes</span><input class="input" name="damage_notes"></label></div><div id="exSvcOld"></div><div id="exMile"></div></div></div>
     <div data-expane="new" hidden>
-    <div class="panel"><h4>${icon('unlock')}New vehicle</h4><div class="ra-search">${icon('search')}<input id="exQ" type="search" placeholder="Plate number of the new vehicle"></div><div id="exList" class="ra-vlist"></div><div id="exSel"></div>
+    <div class="panel"><h4>${icon('unlock')}New vehicle</h4><div id="exWant"></div><div class="ra-search">${icon('search')}<input id="exQ" type="search" placeholder="Plate number of the new vehicle"></div><div id="exList" class="ra-vlist"></div><div id="exSel"></div>
       <div class="ra-grid2"><label class="field"><span>Opening km of the new vehicle</span><input class="input" type="number" name="new_km_out"></label><label class="field"><span>Opening fuel</span><select class="select" name="new_fuel_out">${fuelOpts(100)}</select></label></div><small class="muted" id="exSrc"></small><div id="exSvcNew"></div><div id="exAhead"></div></div></div>
     <p class="muted ra-note">Same contract, same invoices and payments — no new contract or payment. The mileage allowance covers the whole contract; km on every vehicle are added up at closing.</p></div>`,
     `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="exNext">Next: new vehicle</button><button class="btn btn-primary" id="exOk" hidden>Exchange vehicle</button>`, true);
@@ -763,6 +765,11 @@ async function exchangeForm(a) {
     $('#exMile', dr).innerHTML = mu ? mileHtml(mu) + (mu.over ? `<label class="ra-chk ra-milechk"><input type="checkbox" id="exMail" ${mail ? 'checked' : ''}>Open the mileage notice for the customer after the exchange <small>(you press Send)</small></label>` : '') : '';
   };
   Svc.load(true).then(svcPaint);
+  // v137: a replacement car: the cars the customer is waiting for are offered at once
+  API.call('ra_repl_get', { p_kind: 'agreement', p_id: a.id }).then(async x => { if (!x || x.status !== 'waiting' || !dr.isConnected) return; const box = $('#exWant', dr); if (!box) return;
+    box.innerHTML = `<div class="ra-exw">${icon('refresh')}<span>The customer waits for <b>${esc(carNice(x.want.label))}</b>${x.free.length ? ', available now:' : '. No such car is available now.'}</span>${x.free.slice(0, 6).map(f => `<button type="button" class="ra-plate" data-exw="${f.id}" title="${esc(carNice(f.name))}">${esc(f.plate)}</button>`).join('')}</div>`;
+    if (want) { const f = x.free.find(y => y.id === want); if (f) pickWant(f.id); } }).catch(() => {});
+  const pickWant = async vid => { [list] = [await API.call('ra_vehicle_search', { p_id: vid, p_open: nm('at').value || null, p_close: String(a.close_at).slice(0, 16) })]; const x = list[0]; if (x) { const b = document.createElement('button'); b.dataset.exv = x.id; b.hidden = true; dr.append(b); b.click(); b.remove(); } };
   dr.addEventListener('input', e => { if (['old_km_in', 'new_km_out', 'at'].includes(e.target.name)) svcPaint(); if (e.target.id === 'exAck') ack = e.target.checked; if (e.target.id === 'exMail') mail = e.target.checked; });
   const search = async () => {
     const t = $('#exQ', dr).value.trim(), s = ++seq; if (!t) { $('#exList', dr).innerHTML = ''; return; }
@@ -775,6 +782,7 @@ async function exchangeForm(a) {
   dr.onclick = async e => {
     const xt = e.target.closest('[data-extab]'); if (xt) return tab(xt.dataset.extab);
     if (e.target.closest('#exNext')) { if (nm('old_km_in').value === '') { nm('old_km_in').focus(); return Toast.err('Enter the closing km of the returned vehicle.'); } return tab('new'); }
+    const ew = e.target.closest('[data-exw]'); if (ew) return pickWant(Number(ew.dataset.exw)).catch(err => Toast.err(err.message));
     const v = e.target.closest('[data-exv]');
     if (v) { const x = list.find(y => String(y.id) === v.dataset.exv); if (!x.selectable) return Toast.warn('Not available', x.reason || ''); nv = x; $('#exTick', dr).hidden = false; $('#exList', dr).innerHTML = '';
       $('#exSel', dr).innerHTML = `<div class="ra-chosen"><span class="ra-plate">${esc(x.plate)}</span> <b>${esc([x.make, x.model, x.model_year].filter(Boolean).join(' '))}</b></div>`;
@@ -2004,7 +2012,7 @@ async function resForm(id, preset = {}) {
   const dr = Panel.open(`<div class="dr-head rf-head"><div class="dr-id"><span class="avatar">${icon('t-cal-plus')}</span><div style="min-width:0"><h2 id="rfTitle"></h2><p id="rfSub"></p></div></div>
       <label class="rf-status" title="Status of the reservation"><i></i><select name="status" aria-label="Status"><option value="pending">Pending</option><option value="confirmed">Confirmed</option></select></label>
       <button class="icon-btn ghost close" data-close aria-label="Close">${icon('x')}</button></div><div class="dr-body ra-form rfx">
-    ${sec('t-car', 'Vehicle selection', `<div id="raVehSel"></div>
+    ${sec('t-car', 'Vehicle selection', `<div id="raVehSel"></div><div id="raRepl"></div>
       <div class="ra-search" id="raVehBox">${icon('t-search')}<input id="raVehQ" type="search" placeholder="Type the plate number, e.g. 43723 or V 43723…" autocomplete="off" aria-label="Plate number"></div>
       <div class="ra-pick" id="raVehList"></div><div id="raConf"></div>`, `<button type="button" class="btn btn-sm rf-r" data-unset="vehicle" id="rfChange" hidden>${icon('t-search')}Change vehicle</button>`)}
     ${sec('t-calendar', 'Rental period', `<div class="rf-when"><div class="field"><span>Pickup</span><span class="rf-dt"><input class="input" type="datetime-local" name="open_at" value="${F.open_at}"><span class="rf-tm"><select data-tm aria-label="Pickup time, choose from a list" tabindex="-1"></select></span></span></div><span class="rf-arrow">${icon('arrow-right')}</span>
@@ -2088,6 +2096,41 @@ async function resForm(id, preset = {}) {
   // it is set to 0 and the waiver fee has to be entered instead. Removing the waiver brings the deposit back.
   const DEP_DEFAULT = () => Number(settings().deposit_default || 1000);
   const hasWaiver = () => F.extras.some(x => /w(?:ai|ie|ia)ver/i.test(x.label || '') && !x.discount);
+  // v137: remarks written by the form itself: deposit waiver, CDW, replacement car. One line each; what is typed by hand stays.
+  // A line that the user deletes is not written again until the choice is made again.
+  const RM = { waiver: /^No Deposit(?: \(.*deposit waiver.*\))?$/i, cdw: /^CDW \(Full Insurance\)(?: - AED .*)?$/i, repl: /^This is replacement vehicle for .*$/i }, rmOff = {}, rmWas = {};
+  const aedN = n => { const v = r2(n); return Number.isInteger(v) ? v.toLocaleString('en-US') : money(v); };
+  const rmText = k => {
+    if (k === 'repl') return RP.on && RP.want ? `This is replacement vehicle for ${carNice(RP.want.label)}${RP.want.vehicle_id && RP.want.plate ? ` (${RP.want.plate})` : ''}` : '';
+    const x = F.extras.find(e => !e.discount && (k === 'waiver' ? /w(?:ai|ie|ia)ver/i : /\bcdw\b|full insurance/i).test(e.label || '')); if (!x) return '';
+    const n = Number(x.amount), vatT = x.vat === false ? '' : '+VAT'; if (k === 'waiver') return n > 0 ? `No Deposit (AED ${aedN(n)}${vatT} is deposit waiver fee)` : 'No Deposit (deposit waiver)';
+    if (!(n > 0)) return 'CDW (Full Insurance)';
+    // the amount is for the whole rental: per day / week / month only when it comes out exactly, else for the number of days
+    const days = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at) ? calc(F.open_at, F.close_at, F.rate_basis, F.rate).days : 0, len = { day: 1, week: 7, month: 30 }[F.rate_basis], u = days / len, per = n / u, fair = u >= 1 && Math.abs(per * 100 - Math.round(per * 100)) < 1e-6;
+    return `CDW (Full Insurance) - AED ${fair ? `${aedN(per)}${vatT} per ${F.rate_basis}` : `${aedN(n)}${vatT} for ${days} days`}`;
+  };
+  function remark(k, add) {      // add = the choice was just made; else an existing line only follows the amount and the period
+    const ta = nm('notes'); if (!ta) return; const l = ta.value.split('\n'), i = l.findIndex(x => RM[k].test(x.trim())), t = rmText(k);
+    if (!t) { if (i >= 0) l.splice(i, 1); delete rmOff[k]; delete rmWas[k]; } else if (i >= 0) l[i] = t; else { if (rmWas[k] && !add) rmOff[k] = true; if (!add || rmOff[k]) return; while (l.length && !l[l.length - 1].trim()) l.pop(); l.push(t); }
+    const v = l.join('\n'); if (t) rmWas[k] = true; if (v === ta.value) return; ta.value = v; F.notes = v; ta.rows = Math.max(2, Math.min(6, v.split('\n').length)); if (v.trim()) box('notes', true); else if (!v) box('notes', false);
+  }
+  const remarks = add => { remark('waiver', add); remark('cdw', add); remark('repl', add); };
+  // v137: this car is given in place of another one (a model, or one certain car) the customer is waiting for → Tools Box › Replacement Cars
+  const RP = { on: false, want: null, was: null, row: null, q: '', list: null, seq: 0 };
+  const rpSame = (a, b) => JSON.stringify(a && [a.vehicle_id || 0, a.make, a.model, a.year || 0]) === JSON.stringify(b && [b.vehicle_id || 0, b.make, b.model, b.year || 0]);
+  function paintRepl() {
+    const el = q('#raRepl'); if (!el) return; if (!F.vehicle && !RP.on) { el.innerHTML = ''; return; } const w = RP.want;
+    el.innerHTML = `<div class="rf-repl ${RP.on ? 'on' : ''}"><label class="switch"><input type="checkbox" data-rpon ${RP.on ? 'checked' : ''}><i></i><span><b>Replacement car</b><small>${RP.on ? 'Given until the customer’s car is available' : 'Is this car given in place of another one?'}</small></span></label>
+      ${!RP.on ? '' : w ? `<div class="rf-rw">${icon('car')}<span><small>Customer waits for</small><b>${esc(carNice(w.label))}${w.plate ? ` <span class="ra-plate">${esc(w.plate)}</span>` : ''}</b></span>${w.free ? `<span class="rf-tag ok">${icon('t-check')}${w.vehicle_id ? 'Available now' : `${w.free} available now`}</span>` : '<span class="rf-tag wait">Not available yet</span>'}<button type="button" class="btn btn-sm" data-rpx>Change</button></div>`
+        : `<div class="ra-search">${icon('t-search')}<input id="raReplQ" type="search" autocomplete="off" value="${esc(RP.q)}" placeholder="Which car should the customer have? Model or plate, e.g. Nissan Sunny 2025" aria-label="The car this one replaces"></div><div class="rf-rl" id="raReplList"></div>`}</div>`;
+    if (RP.on && !w && RP.list) replList();
+  }
+  function replList() {
+    const el = q('#raReplList'), d = RP.list; if (!el || !d) return; const it = (x, k, i) => `<button type="button" class="ra-item" data-rp${k}="${i}">${k === 'c' ? `<span class="ra-plate">${esc(x.plate)}</span>` : ''}<span><b>${esc(carNice(x.label))}${k === 'm' && !x.year ? ', any year' : ''}</b></span>${k === 'c' ? vehStatusChip(x.status) : `<span class="chip ${x.free ? 't-green' : 't-amber'}">${x.free ? `${x.free} available` : 'none available'}</span>`}</button>`;
+    el.innerHTML = d.models.map((x, i) => it(x, 'm', i)).join('') + (d.cars.length ? `<p class="rf-rh">Only this car</p>${d.cars.map((x, i) => it(x, 'c', i)).join('')}` : '') || '<div class="ra-empty">No car found. Type the model (Sunny) or the plate number.</div>';
+  }
+  let rpT; const replFind = v => { RP.q = v; clearTimeout(rpT); const n = ++RP.seq; if (v.trim().length < 2) { RP.list = null; const el = q('#raReplList'); if (el) el.innerHTML = ''; return; }
+    rpT = setTimeout(async () => { try { const d = await API.call('ra_repl_find', { p_q: v.trim() }); if (n !== RP.seq) return; RP.list = d; replList(); } catch (e) { const el = q('#raReplList'); if (el) el.innerHTML = `<div class="ra-err">${/could not find|does not exist|schema cache/i.test(e.message) ? 'Run migrations/SQL_100.sql in Supabase first.' : esc(e.message)}</div>`; } }, 260); };
   // v93: where the deposit comes from — already held in Caryaati, or the deposit still held on one of the customer's
   // closed rentals (transfer). Saved with the reservation (ra_reservation_deposit); a cancelled reservation reverses both.
   const DS = { opts: null, cid: null, cy: { on: false, amount: null, ref: '' }, tr: { on: false, from: null, amount: null }, had: false };
@@ -2204,7 +2247,7 @@ async function resForm(id, preset = {}) {
     if (v && !Svc.at) Svc.load().then(() => { if (F.vehicle === v && Svc.chip(v.id) && q('#raVehSel')) paintSel(); });
     const was = id && r && r.vehicle, changed = was && (!v || v.id !== r.vehicle.id);
     q('#raVehSel').insertAdjacentHTML('beforeend', changed ? `<div class="ra-vehswap">${icon('info')}<span>Reserved now: <span class="ra-plate">${esc(r.vehicle.plate)}</span> ${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))} — ${v ? 'it becomes <b>available again</b> when you save.' : 'search the vehicle to give instead. It becomes available again when you save.'}</span><button type="button" class="btn btn-xs ghost" data-keepveh="1">Keep ${esc(r.vehicle.plate)}</button></div>` : '');
-    q('#raVehBox').hidden = !!v; if (v) q('#raVehList').innerHTML = '';
+    q('#raVehBox').hidden = !!v; if (v) q('#raVehList').innerHTML = ''; paintRepl();
     q('#raCustSel').innerHTML = c ? custCard(c) + genderAsk(c) + '<div id="raPrevBox" class="ra-prevbox"></div>' : '';
     if (c) loadPrevBox();
     q('#raCustBox').hidden = !!c; if (c) q('#raCustList').innerHTML = '';
@@ -2238,6 +2281,7 @@ async function resForm(id, preset = {}) {
   function summary() {
     if (!q('#raDur')) return;                 // the form was closed
     const ok = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at);
+    if (F.live) remark('cdw');
     const c = ok ? calc(F.open_at, F.close_at, F.rate_basis, F.rate) : null;
     q('#rfCat').innerHTML = ok ? catChip(c.cat) : '';
     const hrs = ok ? Math.round(c.h * 10) / 10 : 0, len = ok ? (hrs === 24 ? '24 hours' : `${c.days} day${c.days === 1 ? '' : 's'}`) : '';
@@ -2362,8 +2406,12 @@ async function resForm(id, preset = {}) {
       else if (t.dataset.linkco) { await API.call('cu_assign', { p_company: F.company.id, p_customers: [F.customer.id] }); Toast.ok(`${F.customer.name} linked to ${F.company.name}`, 'Customers Base'); await pickCustomer(F.customer.id); }
       else if (t.id === 'raNewComp') { const co = await cuForm().company(null, { preset: { name: q('#raCompQ').value.trim() || q('#raCustQ').value.trim() } }); if (co) { F.company = co; if (F.customer) { const ok = await inPanel({ ico: 'building', title: 'Link the customer to this company?', body: `<p>${esc(F.customer.name)} becomes a member of ${esc(co.name)} in the Customers Base.</p>`, ok: 'Link', no: 'No' }); if (ok) { await API.call('cu_assign', { p_company: co.id, p_customers: [F.customer.id] }); await pickCustomer(F.customer.id); } } paintSel(); } }
       else if (t.id === 'raNewDrv') { if (!F.customer) return Toast.warn('Choose the customer first', 'An additional driver belongs to the main customer.'); const d = await cuForm().driver({ id: F.customer.id, name: F.customer.name }); if (d) { F.drivers.push((await API.call('cu_get', { p_id: d.id })).customer); box('drv', true); await pickCustomer(F.customer.id); } }
-      else if (t.dataset.extra) { F.extras.push(t.dataset.extra === 'Discount' ? { label: 'Discount: ', amount: '', vat: true, discount: true } : { label: t.dataset.extra === 'Other' ? '' : t.dataset.extra, amount: '', vat: true }); box(t.dataset.extra === 'Discount' ? 'disc' : 'extras', true); depositRule(); paintSel(); const i = dr.querySelector(`[data-xa="${F.extras.length - 1}"]`); if (i) i.focus(); }
-      else if (t.dataset.xr) { F.extras.splice(Number(t.dataset.xr), 1); depositRule(); paintSel(); }
+      else if (t.dataset.extra) { F.extras.push(t.dataset.extra === 'Discount' ? { label: 'Discount: ', amount: '', vat: true, discount: true } : { label: t.dataset.extra === 'Other' ? '' : t.dataset.extra, amount: '', vat: true }); box(t.dataset.extra === 'Discount' ? 'disc' : 'extras', true); depositRule(); if (/waiver/i.test(t.dataset.extra)) { delete rmOff.waiver; remark('waiver', true); } if (/cdw/i.test(t.dataset.extra)) { delete rmOff.cdw; remark('cdw', true); } paintSel(); const i = dr.querySelector(`[data-xa="${F.extras.length - 1}"]`); if (i) i.focus(); }
+      else if (t.dataset.xr) { F.extras.splice(Number(t.dataset.xr), 1); depositRule(); remark('waiver'); remark('cdw'); paintSel(); }
+      else if (t.dataset.rpx != null) { RP.want = null; paintRepl(); const i = q('#raReplQ'); if (i) i.focus(); }
+      else if (t.dataset.rpm != null || t.dataset.rpc != null) { const x = t.dataset.rpm != null ? RP.list.models[+t.dataset.rpm] : RP.list.cars[+t.dataset.rpc];
+        if (t.dataset.rpc != null && F.vehicle && x.id === F.vehicle.id) return Toast.warn('That is the car the customer gets now', 'Choose the car that it replaces.');
+        RP.want = t.dataset.rpm != null ? { make: x.make, model: x.model, year: x.year, label: x.label, free: x.free } : { vehicle_id: x.id, label: x.label, plate: x.plate, free: x.status === 'available' ? 1 : 0 }; delete rmOff.repl; remark('repl', true); paintRepl(); summary(); }
       else if (t.id === 'raNewCust') { const typed = q('#raCustQ').value.trim(); const c = await cuForm().customer(null, { preset: /\d{5,}|@/.test(typed) ? {} : { name: typed.toUpperCase() } }); if (c) await pickCustomer(c.id); }
       else if (t.id === 'raSave' || t.id === 'raSaveFin') { if (dr.dataset.busy) return; dr.dataset.busy = '1'; try { if (t.id === 'raSave') await saveOnly(t); else await finalise(); } finally { delete dr.dataset.busy; } }
     } catch (err) { Toast.err(err.message); }
@@ -2390,8 +2438,9 @@ async function resForm(id, preset = {}) {
     }
     if (t.name === 'km_out') { F.km_out = t.value === '' ? null : Number(t.value); F.kmTouched = true; q('#raKmSrc').textContent = 'entered by hand'; }
     if (['km_limit_daily', 'km_limit_month', 'extra_km_rate', 'fuel_rate'].includes(t.name)) { F.pol = Object.assign({}, F.pol, { [t.name]: t.value === '' ? null : Number(t.value) }); allowText(); }
-    if (t.dataset.xl != null) { const had = hasWaiver(); F.extras[+t.dataset.xl].label = t.value; if (had !== hasWaiver()) { depositRule(); summary(); } }
-    if (t.dataset.xa != null) { const x = F.extras[+t.dataset.xa]; x.amount = x.discount && t.value !== '' ? -Math.abs(Number(t.value)) : t.value; summary(); }
+    if (t.dataset.xl != null) { const had = hasWaiver(); F.extras[+t.dataset.xl].label = t.value; if (had !== hasWaiver()) { depositRule(); summary(); } remark('waiver', !had && hasWaiver()); remark('cdw', /\bcdw\b|full insurance/i.test(t.value) && !rmWas.cdw); }
+    if (t.dataset.xa != null) { const x = F.extras[+t.dataset.xa]; x.amount = x.discount && t.value !== '' ? -Math.abs(Number(t.value)) : t.value; if (!x.discount) { remark('waiver', !rmWas.waiver); remark('cdw', !rmWas.cdw); } summary(); }
+    if (t.id === 'raReplQ') replFind(t.value);
   });
   dr.addEventListener('change', e => {
     const t = e.target;
@@ -2404,7 +2453,8 @@ async function resForm(id, preset = {}) {
     }
     if (t.name === 'fuel_out') { F.fuel_out = Number(t.value); F.fuelTouched = true; q('#raFuelSrc').textContent = 'entered by hand'; paintFuel(); }
     if (t.name === 'status') paintStatus(); if (t.name === 'notes') summary();
-    if (t.dataset.xv != null) { F.extras[+t.dataset.xv].vat = t.checked; summary(); }
+    if (t.dataset.xv != null) { F.extras[+t.dataset.xv].vat = t.checked; remark('waiver'); remark('cdw'); summary(); }
+    if (t.dataset.rpon != null) { RP.on = t.checked; if (RP.on) delete rmOff.repl; remark('repl', true); paintRepl(); summary(); const i = q('#raReplQ'); if (i) i.focus(); }
   });
   // everything that must be right before anything is saved; true = go on
   async function ready(fin) {
@@ -2413,6 +2463,8 @@ async function resForm(id, preset = {}) {
     if (!(F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at))) { Toast.warn('The return must be after the pickup.'); return at(nm('close_date')); }
     const wv = F.extras.find(x => /w(?:ai|ie|ia)ver/i.test(x.label || '') && !x.discount);
     if (wv && !(Number(wv.amount) > 0)) { box('extras', true); Toast.err('Enter the deposit waiver fee.', 'With a deposit waiver there is no security deposit: the waiver fee is charged instead.'); return at(`[data-xa="${F.extras.indexOf(wv)}"]`); }
+    if (RP.on && !RP.want) { Toast.err('Choose the car that this car replaces.', 'Or switch “Replacement car” off.'); return at('#raReplQ'); }
+    if (RP.on && RP.want.vehicle_id && RP.want.vehicle_id === F.vehicle.id) { Toast.err('This is the car the customer is waiting for.', 'Switch “Replacement car” off, or choose the other car.'); return at('#raRepl', false); }
     if (!F.customer) { Toast.err('Choose or create the customer.'); return at('#raCustQ'); }
     if (fin) {
       if (F.vehicle.salik_missing || (r && r.salik_missing && r.vehicle.id === F.vehicle.id)) { Toast.err('Salik Tag Missing', 'This vehicle cannot be assigned to a rental until its Salik tag number is added.'); return at('#raVehSel', false); }   // the database refuses it too
@@ -2469,6 +2521,11 @@ async function resForm(id, preset = {}) {
         catch (e) { if (!/function|schema/i.test(e.message)) throw e; await API.call('ra_old_balance_set', { p_kind: 'reservation', p_id: saved.id, p_on: on }); }
         saved.old_balance_on = r.old_balance_on = on; saved.old_balance_skip = r.old_balance_skip = skip; prevDrop(); }
       catch (e) { Toast.err(`${saved.res_no} is saved, but the old balance could not be set`, e.message); }
+    }
+    // v137: replacement car (its own record; the rental made from this reservation keeps it)
+    if (RP.on ? !RP.row || !rpSame(RP.want, RP.was) || RP.car !== F.vehicle.id : !!RP.row) {
+      try { RP.row = await API.call('ra_repl_set', { p_kind: 'reservation', p_id: saved.id, p_data: RP.on ? { on: true, vehicle_id: RP.want.vehicle_id || null, make: RP.want.make, model: RP.want.model, year: RP.want.year || null } : { on: false } }); RP.was = RP.on ? RP.want : null; RP.car = F.vehicle.id; }
+      catch (e) { Toast.err(`${saved.res_no} is saved, but not as a replacement car`, /could not find|does not exist|schema cache/i.test(e.message) ? 'Run migrations/SQL_100.sql in Supabase first.' : e.message); }
     }
     saved.changedFrom = was && was.vehicle && was.vehicle.id !== saved.vehicle_id ? was.vehicle.plate : '';
     return saved;
@@ -2542,10 +2599,16 @@ async function resForm(id, preset = {}) {
   if (id && F.customer && F.customer.id) { try { await pickCustomer(F.customer.id); } catch (e) { /* keep the saved snapshot */ } }
   if (F.drivers.length) { F.drivers = await Promise.all(F.drivers.map(d => API.call('cu_get', { p_id: d.id }).then(x => x.customer).catch(() => d))); }
   if (F.extras.some(x => !x.discount)) box('extras', true); if (F.extras.some(x => x.discount)) box('disc', true); if (F.free) box('free', true); if (F.company) box('comp', true); if (F.drivers.length) box('drv', true); if (F.notes) box('notes', true);
-  paintSel(); syncRate(); summary();
+  if (id) { try { const x = await API.call('ra_repl_get', { p_kind: 'reservation', p_id: id }); if (x && x.status === 'waiting') { RP.on = true; RP.row = x; RP.want = RP.was = { vehicle_id: x.want.vehicle_id || null, make: x.want.make, model: x.want.model, year: x.want.year, label: x.want.label, plate: x.want.plate, free: x.free.length }; RP.car = F.vehicle && F.vehicle.id; } } catch (e) { /* SQL_100 is not run yet */ } }
+  { const ta = nm('notes'); Object.keys(RM).forEach(k => { rmWas[k] = ta.value.split('\n').some(x => RM[k].test(x.trim())); if (!rmWas[k]) delete rmWas[k]; }); ta.rows = Math.max(2, Math.min(6, ta.value.split('\n').length)); }
+  paintSel(); syncRate(); summary(); F.live = true;
   if (F.vehicle) recheckVehicle();
   setTimeout(() => { const f = !F.vehicle ? q('#raVehQ') : !F.customer ? q('#raCustQ') : null; if (f) f.focus(); }, 150);
 }
+// v137: "replacement car, waiting for …" in the details of a rental / reservation, filled when the line appears
+const replLine = async dt => { const [k, i] = dt.dataset.repl.split(':'); dt.removeAttribute('data-repl'); let x; try { x = await API.call('ra_repl_get', { p_kind: k, p_id: Number(i) }); } catch (e) { return; } if (!x || !dt.isConnected) return; const dd = dt.nextElementSibling, n = x.free.length; dt.hidden = dd.hidden = false;
+  const link = global.PCR.Perms.can(Shell.user || {}, 'tb.replacement') ? ` <a href="${ROOT}tools/#/replacement/${x.id}">Open</a>` : ''; dd.innerHTML = x.status === 'done' ? `<span class="chip sm t-green">Done</span> ${esc(carNice(x.want.label))}${link}` : `Waits for <b>${esc(carNice(x.want.label))}</b>${x.want.plate ? ` <span class="ra-plate">${esc(x.want.plate)}</span>` : ''} <span class="chip sm ${n ? 't-green' : 't-amber'}">${n ? 'available now' : 'not available yet'}</span>${link}`; };
+new MutationObserver(() => document.querySelectorAll('#raDrawer dt[data-repl]').forEach(replLine)).observe(document.body, { childList: true, subtree: true });
 const cuForm = () => global.PCRCustomerForm || null;
 const VEH_ST = { available: 't-green', rented: 't-indigo', reserved: 't-violet', maintenance: 't-amber', accident: 't-rose', confiscated: 't-rose' };
 // v116: service status of the cars (the same rule as Vehicles Center → Maintenance: PCR.Service), read once a minute
@@ -2667,6 +2730,7 @@ async function openRes(id, tab = 'overview') {
       ${r.conflicts.length && active ? r.conflicts.map(x => `<div class="${x.block ? 'ra-err' : 'ra-warnbox'}">${x.kind === 'caryaati' ? `Caryaati contract ${esc(x.no)} (${esc(x.customer)}) is still open on this vehicle.` : x.kind === 'status' ? `Vehicle status: ${esc(x.status)}` : `Overlaps ${esc(x.no)} ${esc(x.customer)}`}</div>`).join('') : ''}
       ${active ? `<div class="panel"><h4>${icon('flag')}Stage <span class="spacer"></span><small class="muted">${r.stage_at ? 'since ' + when(r.stage_at) : ''}</small></h4><div class="ra-stages">${Object.entries(RES_STAGE).map(([k, [tone, label]]) => `<button type="button" class="ra-stage ${(r.stage || r.status) === k ? 'on' : ''}" data-stage="${k}" ${can('ra.reservations', 'edit') ? '' : 'disabled'}>${label}</button>`).join('')}</div></div>` : ''}
       <div class="panel"><h4>${icon('clock')}Period &amp; rate</h4><dl class="kv"><dt>Opening</dt><dd>${dmyhm(r.open_at)}</dd><dt>Closing</dt><dd>${dmyhm(r.close_at)}</dd><dt>Duration</dt><dd>${Number(r.free_days) ? `${c.days} paid day(s) + <b>${r.free_days} free day${Number(r.free_days) === 1 ? '' : 's'}</b> = ${c.days + Number(r.free_days)} days` : `${c.days} day(s) · ${c.hours} h`}</dd>
+        <dt data-repl="reservation:${r.id}" hidden>Replacement car</dt><dd hidden></dd>
         <dt>Agreed rate</dt><dd>AED ${money(r.rate)} per ${r.rate_basis}${r.rate_default != null && Number(r.rate) !== Number(r.rate_default) ? ` <span class="chip t-amber">vehicle rate ${money(r.rate_default)}</span>` : ''}</dd>
         ${extras.map(x => `<dt>${esc(x.label)}</dt><dd>AED ${money(x.amount)}${x.vat === false ? ' (no VAT)' : ''}</dd>`).join('')}
         <dt>Opening</dt><dd>${r.km_out != null ? Number(r.km_out).toLocaleString() + ' km' : '—'} · fuel ${r.fuel_out != null ? r.fuel_out + '%' : '—'}</dd>
@@ -2788,11 +2852,12 @@ async function postHandoverPay(a, pay, P, step) {
 
 /* =============================== agreements =============================== */
 async function openDeep(dp) {
-  await openAgr(dp.id, dp.act === 'deprefund' || dp.act === 'deposit' ? 'deposit' : dp.act === 'vehicle' ? 'vehicle' : dp.act ? 'money' : 'overview');
+  await openAgr(dp.id, dp.act === 'deprefund' || dp.act === 'deposit' ? 'deposit' : dp.act === 'vehicle' || dp.act === 'exchange' ? 'vehicle' : dp.act ? 'money' : 'overview');
   if (!dp.act || dp.act === 'vehicle' || dp.act === 'money' || dp.act === 'deposit') return;
   const x = await API.call('ra_get', { p_kind: 'agreement', p_id: dp.id }), reopen = () => openAgr(dp.id, 'money');
   if (dp.act === 'deprefund') { if (await depositRefund(x, ledgerOf(x, 'agreement'))) openAgr(dp.id, 'deposit'); }
   if (dp.act === 'credit') await creditDialog(x, 'agreement', reopen);
+  if (dp.act === 'exchange' && x.status === 'open' && S.can.edit) await exchangeForm(x, dp.arg);   // v137: from the replacement cars
 }
 async function loadAgr() {
   const f = Object.assign({ view: S.view === 'list' ? 'all' : S.view, renew_days: settings().renew_days || 3 }, DAY_VIEWS.includes(S.view) && !S.f.day ? { limit: 2000 } : {}, S.f.day ? { day: S.f.day } : {}, S.f.status ? { status: S.f.status } : {}, S.f.q ? { q: S.f.q } : {}, S.f.from ? { from: S.f.from, date_field: S.f.date_field } : {}, S.f.to ? { to: S.f.to, date_field: S.f.date_field } : {},
@@ -3576,6 +3641,7 @@ function agTab(a, k) {
       <div class="panel"><h4>${icon('clock')}Rental<span class="spacer"></span>${a.status !== 'cancelled' && (S.can.edit || S.can.rates) ? `<span class="ra-dots"><button type="button" class="btn btn-xs ghost ra-edit-btn" data-dots title="Edit">${icon('edit')}Edit</button><span class="ra-dots-menu" hidden>${S.can.edit ? '<button type="button" data-a="edit">Rental details — dates, rate, extras (new version)</button>' : ''}${a.status === 'open' && S.can.rates ? '<button type="button" data-a="policy">Mileage &amp; fuel terms</button>' : ''}${S.can.edit ? `<button type="button" data-a="depmode">${hasWaiver(a) ? 'Change back to security deposit' : 'Change deposit to deposit waiver'}</button><button type="button" data-a="cylink">Same contract in Caryaati…</button>` : ''}</span></span>` : ''}</h4><dl class="kv"><dt>Opened</dt><dd>${dmyhm(a.open_at)}</dd><dt>Closes</dt><dd>${dmyhm(a.close_at)}${a.first_close_at !== a.close_at ? ` <small class="muted">(first period to ${dmyhm(a.first_close_at)})</small>` : ''}</dd>
         <dt>Duration</dt><dd>${D().daysOf(a.open_at, a.close_at)} day(s) · ${Math.round(hoursBetween(a.open_at, a.close_at))} h · ${a.category === 'monthly' ? 'monthly' : 'short-term'}</dd>
         ${Number(a.free_days) ? `<dt>Free days</dt><dd><span class="chip sm t-green">${a.free_days} free day${Number(a.free_days) === 1 ? '' : 's'}</span> included · rent charged ${D().daysOf(a.open_at, freePeriod(a).from)} day(s) to ${dmyhm(freePeriod(a).from)}, free until ${dmyhm(freePeriod(a).to)}</dd>` : ''}
+        <dt data-repl="agreement:${a.id}" hidden>Replacement car</dt><dd hidden></dd>
         <dt>Agreed rate</dt><dd>AED ${money(a.rate)} per ${a.rate_basis}</dd>${a.cy_contract_no ? `<dt>Caryaati</dt><dd>Same contract: ${esc(a.cy_contract_no)}</dd>` : ''}${extras.map(x => `<dt>${esc(x.label)}</dt><dd>AED ${money(x.amount)}</dd>`).join('')}
         <dt>Opening</dt><dd>${a.km_out != null ? Number(a.km_out).toLocaleString() + ' km' : '—'} · fuel ${a.fuel_out != null ? a.fuel_out + '%' : '—'}</dd>
         <dt>Allowance</dt><dd>${allowedKm(a, a.open_at, a.close_at).toLocaleString()} km for this period (${Number(a.km_limit_daily || 200)} km / 24 h · ${Number(a.km_limit_month || 4500).toLocaleString()} km / 30 days) · excess AED ${money(a.extra_km_rate ?? 0.5)}/km · fuel AED ${money(a.fuel_rate ?? 18.25)} per 5 % (+ VAT)</dd>
