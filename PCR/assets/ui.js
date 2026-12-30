@@ -60,3 +60,33 @@ const up = r => { if (r.nodeType !== 1) return; (r.matches('select:not([data-ui]
 up(document.body); new MutationObserver(l => { for (const m of l) for (const n of m.addedNodes) up(n); if (op && !op.field.isConnected) shut(false); }).observe(document.body, { childList: true, subtree: true });
 window.PCRUI = { close: shut, isOpen: () => !!op };
 })();
+
+/* =====================================================================
+   The cars of the first picture (v137): the first one drives in once its photo is ready; the arrows (or a swipe) send it on its way and
+   bring the next one with its name and prices. The photos of the neighbours are loaded beforehand.
+   ===================================================================== */
+(function () {
+'use strict';
+const el = document.querySelector('.hx'), box = el && el.querySelector('.hx-c'), info = el && el.querySelector('.hx-d'), list = el && el.querySelector('.hx-l'); if (!box || !info || !list) return;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || !box.animate, rtl = document.documentElement.dir === 'rtl' ? -1 : 1, kept = new Map(); let at = 0, busy = null, idle = 0;
+const cars = () => [...list.children], src = x => x.dataset.i, load = x => { if (!x) return Promise.resolve(); const u = src(x); if (!kept.has(u)) { const i = new Image(); i.decoding = 'async'; i.src = u; kept.set(u, i.decode ? i.decode().catch(() => {}) : new Promise(r => { i.onload = i.onerror = r; })); } return kept.get(u); };
+const near = () => { clearTimeout(idle); idle = setTimeout(() => { const l = cars(), n = l.length; if (n > 1) { load(l[(at + 1) % n]); load(l[(at - 1 + n) % n]); } }, 250); };
+/* the car rolls in, brakes (the nose goes down a little) and stands */
+const come = (i, d, ms) => { const x = `${74 * d}vw`; i.animate([{ translate: `${x} 0` }, { translate: '0 0' }], { duration: ms, easing: 'cubic-bezier(.13,.82,.26,1)', fill: 'backwards' }); return i.animate([{ rotate: '0deg' }, { rotate: `${.7 * d}deg`, offset: .34 }, { rotate: `${-.55 * d}deg`, offset: .6 }, { rotate: `${.16 * d}deg`, offset: .8 }, { rotate: '0deg' }], { duration: ms * 1.12, easing: 'ease-in-out' }); };
+const go = (i, d) => { i.animate([{ rotate: '0deg' }, { rotate: `${.8 * d}deg`, offset: .3 }, { rotate: '0deg' }], { duration: 760, easing: 'ease-out' }); return i.animate([{ translate: '0 0' }, { translate: `${-82 * d}vw 0` }], { duration: 760, easing: 'cubic-bezier(.55,.02,.85,.42)', fill: 'forwards' }); };
+/* the words leave upwards and come from below, one after the other */
+function words(x, d) { const html = x.innerHTML; if (calm) { info.innerHTML = html; return; } const parts = () => [...info.querySelectorAll('.hx-t1,li,.btn')], out = parts(); out.forEach((p, i) => p.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-9px)' }], { duration: 190, delay: i * 22, easing: 'ease-in', fill: 'forwards' })); clearTimeout(words.t); words.t = setTimeout(() => { info.innerHTML = html; parts().forEach((p, i) => p.animate([{ opacity: 0, transform: 'translateY(13px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 60 + i * 60, easing: 'cubic-bezier(.16,.84,.3,1)', fill: 'backwards' })); }, d ? 300 : 0); }
+async function show(n, d) {
+  const l = cars(); if (l.length < 2) return; at = (n + l.length) % l.length; const x = l[at], me = busy = {}; words(x, 1); const old = [...box.querySelectorAll('.hx-i')], cur = old.pop(); old.forEach(i => i.remove()); if (calm) { await load(x); if (busy === me) { cur.src = src(x); cur.alt = x.dataset.n; } return near(); }
+  const a = go(cur, d * rtl); a.onfinish = () => cur.remove(); await load(x); if (busy !== me) return; const i = document.createElement('img'); i.className = 'hx-i'; i.width = i.height = 800; i.alt = x.dataset.n; i.src = src(x); i.style.visibility = 'hidden'; box.append(i); setTimeout(() => { if (busy !== me && !i.isConnected) return; i.style.visibility = ''; come(i, d * rtl, 1450); }, 430); near();
+}
+el.addEventListener('click', x => { const b = x.target.closest('[data-hv]'); if (b) show(at + +b.dataset.hv, +b.dataset.hv); });
+{ let x0 = null, y0 = 0; el.addEventListener('touchstart', x => { const t = x.touches[0]; x0 = x.touches.length === 1 && x.target.closest('.hx-c,.hx-t,.hx-w,.hx-p') ? t.clientX : null; y0 = t.clientY; }, { passive: true }); el.addEventListener('touchend', x => { if (x0 == null) return; const t = x.changedTouches[0], dx = t.clientX - x0; if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(t.clientY - y0) * 1.6) { const d = dx < 0 ? 1 : -1; show(at + d * rtl, d * rtl); } x0 = null; }, { passive: true }); }
+/* newer prices from PRS: the shown car keeps its place, only its numbers change */
+let fresh = null; const news = new Promise(r => { fresh = r; });
+el.addEventListener('cars', () => { const l = cars(), cur = box.querySelector('.hx-i:last-child'), i = l.findIndex(x => x.dataset.n === (cur || {}).alt); at = i; if (i >= 0) { if (info.innerHTML !== l[i].innerHTML) info.innerHTML = l[i].innerHTML; } else if (l[0] && !el.classList.contains('hx-on')) { at = 0; cur.src = src(l[0]); cur.alt = l[0].dataset.n; info.innerHTML = l[0].innerHTML; } fresh(); if (el.classList.contains('hx-on')) near(); });
+/* the first car: once, after its photo is there */
+/* page files without prices: the newest list of PRS is awaited for a moment, so that the first car comes with its price */
+const one = box.querySelector('.hx-i'), dec = () => (one.decode ? one.decode().catch(() => {}) : Promise.resolve()), wait = ms => new Promise(r => setTimeout(r, ms)), ready = Promise.race([(list.querySelector('[data-p]') ? Promise.resolve() : Promise.race([news, wait(2200)])).then(dec), wait(4000)]);
+ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add('hx-on'); if (!calm && scrollY < innerHeight * .5) { come(one, rtl, 1750); [...info.querySelectorAll('.hx-t1,li,.btn')].forEach((p, i) => p.animate([{ opacity: 0, transform: 'translateY(13px)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: 620 + i * 80, easing: 'cubic-bezier(.16,.84,.3,1)', fill: 'backwards' })); } setTimeout(near, 1200); })));
+})();
