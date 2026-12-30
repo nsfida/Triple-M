@@ -31,3 +31,5 @@
 .wb-save { position: sticky; bottom: -1px; z-index: 3; display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 -8px 24px -12px rgba(0, 0, 0, .3); } .wb-save span { flex: 1; font-weight: 600; } .wb-save svg { vertical-align: -3px; margin-right: 6px; }
 @media (max-width: 640px) { .wb-save { flex-wrap: wrap; } .wb-save span { flex: 1 0 100%; } }
 .wb-go .tx small { display: block; margin-top: 2px; }
+/* v136: delivered photos are cut-out pictures on a light ground */
+.website img.cut, img.cut { object-fit: cover; object-position: 50% 53%; background: radial-gradient(62% 46% at 50% 64%, #fff 0, #f3f4f7 58%, #e6e9ee 100%) !important; } .wb-shot:has(> img.cut) { position: relative; } .wb-shot > img.cut { position: absolute; inset: 0; } .wb-gi img.cut, .wb-lg.cut { aspect-ratio: 16/10; width: 100%; height: auto; display: block; }

@@ -147,6 +147,7 @@ async function route(force) {
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === navKey));
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
   const t = v === 'renewals' ? ['Monthly Renewals', 'Monthly rentals ending soon: renew, payment links, billing e-mails — in a few clicks'] : v === 'dashboard' ? ['Today', 'Deliveries, returns, collections and balances to collect'] : v === 'calendar' ? [S.sec === 'res' ? 'Availability calendar' : 'Fleet calendar', 'Every vehicle with its reservations and rentals'] : v === 'reservations' ? [RES_VIEWS[S.resView][0], RES_VIEWS[S.resView][1]] : v === 'settings' ? ['Settings', 'Renewal reminders and e-mails'] : v === 'deposits' ? ['Deposits', 'Security deposits of closed rentals: when to refund, what was moved, what is on customer accounts'] : v === 'payments' ? ['Customer payments', 'Cards, bank-transfer and payment-link receipts customers sent through their secure payment page'] : AG_VIEWS[S.view];
+  document.body.classList.toggle('rs-look', v === 'reservations'); $('#rsCrumb').innerHTML = v === 'reservations' ? `<a href="#/reservations/active">Reservations</a>${icon('chevron')}<b>${esc(t[0])}</b>` : '';
   $('#pageTitle').textContent = t[0]; $('#pageSub').textContent = t[1]; Shell.title(t[0]);
   const el = $('#view-' + v);
   try {
@@ -215,34 +216,59 @@ const RES_STAGE = { draft: ['t-slate', 'Draft'], pending: ['t-amber', 'Pending c
   ready: ['t-indigo', 'Ready for delivery'], out: ['t-violet', 'Out for delivery'], delivered: ['t-green', 'Delivered — awaiting office'] };
 const resStatusChip = r => r.status === 'cancelled' ? '<span class="chip t-slate">Cancelled</span>' : r.status === 'no_show' ? '<span class="chip t-rose">No-show</span>'
   : (([tone, label]) => `<span class="chip ${tone}">${label}</span>`)(RES_STAGE[r.stage] || RES_STAGE[r.status] || ['t-slate', r.status]);
+const resF0 = () => ({ cat: '', stage: '', from: '', to: '' });
+const day1 = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? U.fmtDate(m[0]) : ''; };
+const initials = n => String(n || '').trim().split(/\s+/).filter(Boolean).filter((x, i, a) => i === 0 || i === a.length - 1).map(x => x[0]).join('').toUpperCase() || '?';
+const mon0 = n => money(n).replace(/\.00$/, ''), telSp = t => String(t || '').replace(/^\+971(\d{2})(\d{3})(\d{4})$/, '+971 $1 $2 $3');
 function renderRes(el) {
-  const c = S.resCounts;
+  const c = S.resCounts, F = S.resF = S.resF || resF0(), stat = (tone, ico, n, label, rv) => `<button type="button" class="rs-stat ${tone} ${S.resView === rv ? 'on' : ''}" data-rv="${rv}"><span class="kpi-ico">${icon(ico)}</span><span><b>${n || 0}</b><small>${label}</small></span></button>`;
+  const keep = S.resTable && S.resTable.el.isConnected ? S.resTable.opened : null;      // rows that are open stay open when the list is read again
   el.innerHTML = `
-    <div class="kpis ra-kpis">
-      ${kpi('t-teal', 'calendar', 'Active reservations', c.active || 0, 'pending or confirmed', 'data-rv="active"')}
-      ${kpi('t-amber', 'clock', 'Today & tomorrow', c.soon || 0, 'deliver / hand over', 'data-rv="soon"')}
-      ${kpi('t-green', 'check', 'Ready / out for delivery', c.delivery || 0, 'then finalise at the office', 'data-rv="delivery"')}
-      ${kpi('t-slate', 'x', 'Cancelled / no-show', c.closed || 0, 'kept for the history', 'data-rv="closed"')}
-    </div>
-    <div class="ra-bar"><b class="ra-viewname">${esc((RES_VIEWS[S.resView] || RES_VIEWS.active)[0])}</b><small class="muted">${S.res.length} reservation(s)</small>
-      <span class="spacer"></span>${global.PCR.RaWeb ? global.PCR.RaWeb.button() : ''}<select class="select input-sm" id="resSrc" aria-label="Source" title="Where the reservation was made"><option value="">All sources</option><option value="website" ${S.resSrc === 'website' ? 'selected' : ''}>Website</option><option value="prs" ${S.resSrc === 'prs' ? 'selected' : ''}>PRS office</option></select><div class="ra-search">${icon('search')}<input id="resQ" type="search" placeholder="Search number, customer, mobile, plate, company…" value="${esc(S.resQ)}"></div></div>
-    <div id="resTable"></div>`;
-  const t = new DataTable($('#resTable', el), { title: 'Reservations', exportName: 'reservations', rowKey: r => r.id, pageSize: 50, psKey: 'ra_ps', search: false, sort: { key: 'open_at', dir: 'asc' },
+    <div class="card rs-stats">${stat('t-indigo', 't-calendar', c.active, 'Active reservations', 'active')}${stat('t-amber', 't-clock', c.soon, 'Today &amp; tomorrow', 'soon')}${stat('t-teal', 't-car', c.delivery, 'Ready / delivery', 'delivery')}${stat('t-slate', 't-xc', c.closed, 'Cancelled / no-show', 'closed')}</div>
+    <div id="resTable" class="rs-table"></div>`;
+  const web = global.PCR.RaWeb, can1 = { edit: can('ra.reservations', 'edit'), fin: can('ra.agreements', 'add'), pay: can('ra.payments', 'add'), del: can('ra.reservations', 'delete') };
+  const mob = r => (r.customer.mobile ? '+' + r.customer.mobile : ''), two = v => `<span class="rs-d">${day1(v)}</span><span class="ra-sub">${hm12(String(v).slice(0, 16))}</span>`;
+  const detail = r => { const act = resOpen(r), free = Number(r.free_days) || 0, b = (a, ico, l, cls = '') => `<button type="button" class="btn ${cls}" data-ra="${a}" data-id="${r.id}">${icon(ico)}${l}</button>`, pend = r.status === 'pending' && ['', 'draft', 'pending'].includes(r.stage || '');
+    const main = !act ? '' : pend && can1.edit ? b('confirm', 't-check', 'Confirm reservation', 'btn-primary') : can1.fin ? b('finalize', 't-check', 'Finalise', 'btn-primary') : '';
+    const menu = [[`${icon('external')}Open the reservation`, `data-ra="open" data-id="${r.id}"`], act && can1.fin && pend && can1.edit && [`${icon('check')}Finalise`, `data-ra="finalize" data-id="${r.id}"`], act && can1.pay && [`${icon('cash')}Receive payment`, `data-ra="pay" data-id="${r.id}"`], act && can1.pay && [`${icon('link')}Payment link`, `data-ra="paylink" data-id="${r.id}"`], [`${icon('mail')}Message the customer`, `data-ra="message" data-id="${r.id}"`],
+      act && can1.del && [`${icon('user')}No-show`, `data-ra="noshow" data-id="${r.id}"`, true], act && can1.del && [`${icon('x')}Cancel the reservation`, `data-ra="cancel" data-id="${r.id}"`, true]];
+    return `<div class="rs-x"><div class="rs-pic">${carImg(r.vehicle)}</div>
+      <div class="rs-per"><h4>Rental period ${catChip(r.calc.category)}</h4><div class="rs-line"><i></i><span>${r.calc.days} day${r.calc.days === 1 ? '' : 's'}${free ? ` + ${free} free` : ''}</span><i></i></div><div class="rs-ends"><div><b>${day1(r.open_at)}</b><small>${hm12(String(r.open_at).slice(0, 16))}</small></div><div><b>${day1(r.close_at)}</b><small>${hm12(String(r.close_at).slice(0, 16))}</small></div></div>
+        ${!act && r.cancel_reason ? `<p class="muted small">Reason: ${esc(r.cancel_reason)}</p>` : ''}<div class="rs-print">${b('print', 't-print', 'Print Agreement', 'rs-line-btn')}${act ? b('invoice', 't-print', 'Print Invoice', 'rs-line-btn') : ''}</div></div>
+      <div class="rs-act">${main}${act && can1.edit ? b('edit', 't-edit', 'Edit reservation') : ''}${!act ? b('open', 'external', 'Open the reservation') : ''}${dots(menu).replace('class="btn btn-xs ghost ra-dots-btn"', 'class="btn ra-dots-btn"').replace(/(data-dots[^>]*>)(.*?)<\/button>/, `$1$2More actions</button>`)}</div></div>`; };
+  const t = S.resTable = new DataTable($('#resTable', el), { title: 'Reservations', exportName: 'reservations', rowKey: r => r.id, pager: true, pageSize: 50, psKey: 'ra_ps', search: false, sort: { key: 'open_at', dir: 'asc' }, expand: detail,
+    toolbar: `${web ? web.button() : ''}<select class="select" id="resSrc" aria-label="Source" title="Where the reservation was made"><option value="">All sources</option><option value="website" ${S.resSrc === 'website' ? 'selected' : ''}>Website</option><option value="prs" ${S.resSrc === 'prs' ? 'selected' : ''}>PRS office</option></select><button type="button" class="btn" id="resFb" aria-expanded="false">${icon('t-sliders')}Filters<i class="rs-n" hidden></i></button>`,
     columns: [
-      { key: 'res_no', label: 'Contract', get: r => `${r.contract_no || ''} ${r.res_no}`, html: r => `<b class="mono">${esc(r.contract_no || r.res_no)}</b><span class="ra-sub">${esc(r.res_no)}${r.agreement_id ? ' · finalised' : ''}</span>${global.PCR.RaWeb ? global.PCR.RaWeb.chip(r) : ''}` },
-      { key: 'customer', label: 'Customer', html: r => `<span class="ra-name">${esc(r.customer.name)}</span><span class="ra-sub">${esc(r.company ? r.company.name : r.customer.mobile ? '+' + r.customer.mobile : '')}</span>`, get: r => r.customer.name },
-      { key: 'vehicle', label: 'Vehicle', html: r => `<span class="ra-plate">${esc(r.vehicle.plate)}</span><span class="ra-sub">${esc([r.vehicle.make, r.vehicle.model, r.vehicle.model_year].filter(Boolean).join(' '))}</span>`, get: r => r.vehicle.plate },
-      { key: 'open_at', label: 'Opening', html: r => `<span class="mono">${dmyhm(r.open_at)}</span>${dueChip(r.open_at, r.status)}` },
-      { key: 'close_at', label: 'Closing', html: r => `<span class="mono">${dmyhm(r.close_at)}</span><span class="ra-sub">${r.calc.days} day(s)${Number(r.free_days) ? ` + ${r.free_days} free` : ''}</span>` },
-      { key: 'cat', label: 'Category', html: r => catChip(r.calc.category), get: r => r.calc.category },
-      { key: 'rate', label: 'Agreed rate', align: 'right', numeric: true, html: r => `${money(r.rate)}<span class="ra-sub">per ${r.rate_basis}${r.rate_default != null && Number(r.rate) !== Number(r.rate_default) ? ' · agreed' : ''}</span>`, get: r => Number(r.rate) },
-      { key: 'rent', label: 'Rent', align: 'right', numeric: true, html: r => `<b>${money(r.calc.rent)}</b>`, get: r => Number(r.calc.rent) },
+      { key: 'res_no', label: 'Contract', get: r => `${r.contract_no || ''} ${r.res_no}`, html: r => `<b class="rs-no">${esc(r.contract_no || r.res_no)}</b><span class="ra-sub">${esc(r.res_no)}${r.agreement_id ? ' · finalised' : ''}</span>${web ? web.chip(r) : ''}` },
+      { key: 'customer', label: 'Customer', html: r => `<span class="rs-cu"><i>${esc(initials(r.customer.name))}</i><span><span class="ra-name">${esc(niceName(r.customer.name))}</span><span class="ra-sub">${esc(r.company ? niceName(r.company.name) : telSp(mob(r)))}</span></span></span>`, get: r => r.customer.name },
+      { key: 'mobile', label: 'Mobile', hidden: true, get: mob }, { key: 'vehicle', label: 'Vehicle', html: r => `${plateD(r.vehicle)}<span class="ra-sub" title="${esc(carTitle(r.vehicle))}">${esc(carTitle(r.vehicle))}</span>`, get: r => r.vehicle.plate },
+      { key: 'model', label: 'Model', hidden: true, get: r => [r.vehicle.make, r.vehicle.model, r.vehicle.model_year].filter(Boolean).join(' ') },
+      { key: 'open_at', label: 'Pickup', html: r => `${two(r.open_at)}${dueChip(r.open_at, r.status)}`, get: r => r.open_at, exp: r => dmyhm(r.open_at) },
+      { key: 'close_at', label: 'Return', html: r => two(r.close_at), get: r => r.close_at, exp: r => dmyhm(r.close_at) },
+      { key: 'days', label: 'Days', hidden: true, get: r => r.calc.days }, { key: 'free', label: 'Free days', hidden: true, get: r => Number(r.free_days) || 0 }, { key: 'cat', label: 'Category', hidden: true, get: r => (r.calc.category === 'monthly' ? 'Monthly' : 'Short-term') },
+      { key: 'rate', label: 'Rate', numeric: true, html: r => `<span class="rs-m"${r.rate_default != null && Number(r.rate) !== Number(r.rate_default) ? ` title="Agreed rate. Vehicle rate: AED ${money(r.rate_default)}"` : ''}>AED ${mon0(r.rate)} / ${r.rate_basis}</span>`, get: r => Number(r.rate) },
+      { key: 'basis', label: 'Rate per', hidden: true, get: r => r.rate_basis }, { key: 'rent', label: 'Rent', numeric: true, html: r => `<b class="rs-m">AED ${mon0(r.calc.rent)}</b>`, get: r => Number(r.calc.rent) },
       { key: 'status', label: 'Status', html: resStatusChip, get: r => r.stage || r.status }
     ], onRowClick: r => openRes(r.id), emptyText: S.resView === 'active' ? 'No active reservation. Use “New reservation”.' : 'Nothing here.' });
-  const src = () => t.setRows(S.resSrc ? S.res.filter(x => (x.source === 'website' ? 'website' : 'prs') === S.resSrc) : S.res); src(); $('#resSrc', el).onchange = e => { S.resSrc = e.target.value; src(); }; if (global.PCR.RaWeb) global.PCR.RaWeb.paint();
-  el.onclick = e => { const b = e.target.closest('[data-rv]'); if (b) location.hash = '#/reservations/' + b.dataset.rv; };
-  if (S.resView === 'closed' && !S.res.length) { /* empty state below */ }
-  let tm; $('#resQ', el).oninput = e => { clearTimeout(tm); tm = setTimeout(async () => { S.resQ = e.target.value.trim(); await loadRes(); renderRes(el); $('#resQ', el).focus(); }, 350); };
+  if (keep) t.opened = new Set(keep);
+  // search (in the database) and the filters
+  $('.dt-bar', t.el).insertAdjacentHTML('afterbegin', `<div class="ra-search rs-q">${icon('t-search')}<input id="resQ" type="search" placeholder="Search by customer, plate or contract…" value="${esc(S.resQ)}" aria-label="Search the reservations"></div>`);
+  $('.dt-bar', t.el).insertAdjacentHTML('afterend', `<div class="rs-filters" id="resFil" ${S.resFo ? '' : 'hidden'}><label class="field"><span>Length</span><select class="select" data-rf="cat"><option value="">All</option><option value="short">Short-term</option><option value="monthly">Monthly</option></select></label><label class="field"><span>Status</span><select class="select" data-rf="stage"><option value="">All</option>${Object.entries(RES_STAGE).map(([k, x]) => `<option value="${k}">${x[1]}</option>`).join('')}</select></label>
+    <label class="field"><span>Pickup from</span><input class="input" type="date" data-rf="from"></label><label class="field"><span>Pickup to</span><input class="input" type="date" data-rf="to"></label><button type="button" class="btn btn-ghost" id="resFc">Clear filters</button></div>`);
+  $$('[data-rf]', el).forEach(i => { i.value = F[i.dataset.rf]; });
+  const src = () => { const n = Object.values(F).filter(Boolean).length, b = $('.rs-n', el); b.hidden = !n; b.textContent = n; $('#resFb', el).classList.toggle('on', !!S.resFo || n > 0); $('#resFb', el).setAttribute('aria-expanded', !!S.resFo); $('#resFc', el).hidden = !n;
+    t.setRows(S.res.filter(x => (!S.resSrc || (x.source === 'website' ? 'website' : 'prs') === S.resSrc) && (!F.cat || (x.calc.category === 'monthly' ? 'monthly' : 'short') === F.cat) && (!F.stage || (x.stage || x.status) === F.stage) && (!F.from || String(x.open_at).slice(0, 10) >= F.from) && (!F.to || String(x.open_at).slice(0, 10) <= F.to))); };
+  src(); $('#resSrc', el).onchange = e => { S.resSrc = e.target.value; src(); }; if (web) web.paint();
+  $('#resFil', el).onchange = e => { const k = e.target.dataset.rf; if (k) { F[k] = e.target.value; src(); } }; $('#resFb', el).onclick = () => { S.resFo = !S.resFo; $('#resFil', el).hidden = !S.resFo; src(); }; $('#resFc', el).onclick = () => { Object.assign(F, resF0()); $$('[data-rf]', el).forEach(i => { i.value = ''; }); src(); };
+  const again = async () => { await loadRes(); renderRes(el); };
+  el.onclick = async e => {
+    const v = e.target.closest('[data-rv]'); if (v) { location.hash = '#/reservations/' + v.dataset.rv; return; }
+    const b = e.target.closest('[data-ra]'); if (!b) return; const id = Number(b.dataset.id), a = b.dataset.ra;
+    if (a === 'open') return openRes(id); if (a === 'edit') return resForm(id).catch(x => Toast.err(x.message));
+    b.disabled = true; b.classList.add('rs-wait');
+    try { const { r, mo } = await resLoad(id); await resDo(a, r, mo, { again, gone: again }); } catch (x) { Toast.err(x.message); } finally { b.disabled = false; b.classList.remove('rs-wait'); }
+  };
+  let tm; $('#resQ', el).oninput = e => { clearTimeout(tm); tm = setTimeout(async () => { const at = e.target.selectionStart; S.resQ = e.target.value.trim(); await loadRes(); renderRes(el); const q = $('#resQ', el); q.focus(); try { q.setSelectionRange(at, at); } catch (x) { /* */ } }, 350); };
 }
 function kpi(tone, ico, label, value, sub, attr = '') {
   return `<div class="card kpi ${tone} ${attr ? 'click' : ''}" ${attr}><div class="kpi-top"><span class="kpi-ico">${icon(ico)}</span><span class="kpi-label">${label}</span></div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div>`;
@@ -266,9 +292,11 @@ const Panel = {
       dr = document.createElement('aside'); dr.className = 'drawer ra-drawer'; dr.id = 'raDrawer';
       document.body.append(scrim, dr);
       scrim.addEventListener('mousedown', () => Panel.close());
-      document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#raDrawer').classList.contains('open') && $('#modalWrap').hidden && !document.body.classList.contains('cu-side-open') && !document.querySelector('.cu-pick')) Panel.close(); });
+      // Escape closes only what is on top: looked at before the window above closes itself (v136: the panel under a customer form closed too)
+      let top = false; document.addEventListener('keydown', e => { if (e.key === 'Escape') top = $('#raDrawer').classList.contains('open') && $('#modalWrap').hidden && !document.body.classList.contains('cu-side-open') && !document.querySelector('.cu-pick'); }, true);
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && top) Panel.close(); });
     } else { const fresh = dr.cloneNode(false); dr.replaceWith(fresh); dr = fresh; }   // v80: a clean drawer each time (no listeners left from the panel before)
-    dr.classList.toggle('wide', !!wide);
+    dr.classList.toggle('wide', !!wide); dr.classList.remove('rf');
     dr.innerHTML = html + (foot ? `<div class="ra-foot">${foot}</div>` : '');
     scrim.hidden = false; requestAnimationFrame(() => dr.classList.add('open'));
     $$('[data-close]', dr).forEach(b => b.addEventListener('click', () => Panel.close()));
@@ -1932,8 +1960,34 @@ async function swapCar(v, mode) {
     return true;
   } catch (e) { Toast.err('The car was not changed', e.message); return false; }
 }
+/* ---------- v136: the photo of the car and the plate as on the car ----------
+   The photos (PNG 800 × 800, transparent, used as they were sent) are kept once: website/site/cars/<make>-<model>-<year>.png, for PRS and the website.
+   A car gets the photo of its make, model and model year; without that year the nearest one. A model without a photo shows the drawing (CAR_DUMMY).
+   New photo: put the file there, add it below and to website/site/cars/photos.json. */
+const flatName = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const CAR_PICS = 'hyundai-accent 2023 2024|hyundai-creta 2023 2024|hyundai-stargazer 2025|hyundai-tucson 2024|jaecoo-j5 2027|kaiyi-e5-luxury 2024|kaiyi-x3-pro 2024 2026|kaiyi-x7 2024|kia-k5 2023|kia-pegas 2022 2024 2025|kia-picanto 2022 2023|kia-sportage 2022 2023|mazda-3 2026|mazda-6 2023|mazda-cx5 2024 2026|mg-gt 2024|mg-mg3 2025 2026|mg-zs 2025|nissan-kicks 2024|nissan-sunny 2022 2023 2024 2025|omoda-c5 2027|renault-duster 2025|renault-koleos-suv 2024|toyota-camry 2026|toyota-corolla-cross 2023 2025|toyota-fortuner 2024 2025|toyota-raize 2022 2023|toyota-yaris 2023 2026'
+  .split('|').map(x => { const [k, ...y] = x.split(' ');
+    // names written another way in the Vehicles Center: MG 3 / MG3, E5 / E5 Luxury, Koleos / Koleos SUV
+    return { k, y: y.map(Number), a: [flatName(k), flatName(k).replace(/^mgmg/, 'mg'), flatName(k).replace(/luxury$|suv$/, '')] }; });
+function carPic(v) {
+  const mk = flatName(v && v.make), md = flatName(v && v.model); if (!md) return null; const full = md.startsWith(mk) ? md : mk + md;
+  const hit = CAR_PICS.map(c => [c, Math.max(...c.a.map(a => (full === a || (full.startsWith(a) && !/^\d/.test(full.slice(a.length))) ? a.length : 0)))]).filter(x => x[1]).sort((a, b) => b[1] - a[1])[0]; if (!hit) return null;
+  const y = Number(v.model_year) || Math.max(...hit[0].y), year = hit[0].y.slice().sort((a, b) => Math.abs(a - y) - Math.abs(b - y) || b - a)[0]; return { src: `../website/site/cars/${hit[0].k}-${year}.png`, year };
+}
+(global.PCR = global.PCR || {}).carPhoto = carPic;
+const CAR_DUMMY = `<svg class="ra-pic dummy" viewBox="0 0 320 140" role="img" aria-label="No photo yet"><title>No photo yet</title><ellipse cx="160" cy="121" rx="140" ry="7" class="sh"/><path class="bd" d="M22 98c-5-1-8-5-8-11l2-15c1-7 6-11 13-13l45-9 34-23c7-5 15-7 24-7h52c10 0 19 3 27 9l27 20 44 7c13 2 21 9 23 20l2 11c1 6-3 11-9 11h-39a26 26 0 0 0-52 0H104a26 26 0 0 0-52 0z"/><path class="gl" d="M88 52l28-19c5-3 10-5 16-5h20v25zM161 28h22c7 0 14 2 19 7l21 18h-62z"/><path class="ln" d="M156 58v36M22 74h16M282 70h18M168 66h12"/><g class="wh"><circle cx="78" cy="99" r="20"/><circle cx="233" cy="99" r="20"/></g><g class="hb"><circle cx="78" cy="99" r="9"/><circle cx="233" cy="99" r="9"/></g></svg>`;
+const carImg = v => { const p = carPic(v); return p ? `<span class="ra-pic ph"><img src="${p.src}" alt="${esc(carTitle(v))}" title="Photo of the model ${p.year}" width="800" height="800" decoding="async"></span>` : CAR_DUMMY; };
+const EMI = { dubai: ['DUBAI', 'دبي'], 'abu dhabi': ['ABU DHABI', 'أبوظبي'], sharjah: ['SHARJAH', 'الشارقة'], ajman: ['AJMAN', 'عجمان'], 'umm al quwain': ['UAQ', 'أم القيوين'], 'ras al khaimah': ['RAK', 'رأس الخيمة'], fujairah: ['FUJAIRAH', 'الفجيرة'] };
+const plateD = v => { const e = EMI[String(v.emirate || 'Dubai').toLowerCase()] || EMI.dubai; return v.plate_no ? `<span class="ra-plate ra-plate-d" title="${esc(v.plate)}"><b>${esc([v.plate_code, v.plate_no].filter(Boolean).join(' '))}</b><i><em>${e[0]}</em><em lang="ar">${e[1]}</em></i></span>` : `<span class="ra-plate">${esc(v.plate || '')}</span>`; };
+const carTitle = v => [v.make, v.model, v.model_year].filter(Boolean).map(x => /[a-z]/.test(x) || String(x).length < 4 || /\d/.test(x) ? x : titleCase(x)).join(' ').replace(/^(\S+) \1/i, '$1 $1');
+const niceName = n => (/[a-z]/.test(n || '') ? n : titleCase(n));
+
+/* ---------- v136: one panel for a new reservation, for changing one and for finalising one ----------
+   opts.finalize: opened with "Finalise" (the same panel, everything can still be changed); opts.back: Cancel goes back to the reservation.
+   Extra charges, discount, free days, company, drivers and notes open on the same page; questions are asked inside the panel (inPanel). */
 async function resForm(id, preset = {}) {
-  let r = id ? await API.call('ra_get', { p_kind: 'reservation', p_id: id }) : null;
+  let r = null, MO = null;
+  if (id) { if (preset.back || preset.finalize) Panel.loading('calendar'); [r, MO] = await Promise.all([API.call('ra_get', { p_kind: 'reservation', p_id: id }), API.call('ra_res_money', { p_id: id }).catch(() => null)]); }
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
   // v104: in the form the closing is the end of the PAID days; the free days come after it (saved: close_at = the end of the whole contract)
   const F = r ? { vehicle: r.vehicle, customer: r.customer, company: r.company, drivers: r.drivers.slice(), open_at: String(r.open_at).slice(0, 16), free: Number(r.free_days) || 0,
@@ -1943,49 +1997,72 @@ async function resForm(id, preset = {}) {
     : { vehicle: null, customer: null, company: null, drivers: [], free: 0, open_at: localIso(now), close_at: addDays(localIso(now), 1), rate_basis: 'day', rate: null, rateTouched: false, basisTouched: false, deposit: null, extras: [], km_out: null, fuel_out: 100, notes: '', status: 'pending', pol: null, polSaved: null };
   const rateOk = can('ra.rates', 'edit');
   if (F.customer && !F.customer.gender) F.customer = Object.assign({}, F.customer, { gender: await liveGender(F.customer.id) });
-  const dr = Panel.open(Panel.head(id ? `Edit ${esc(r.res_no)}` : 'New reservation', 'Vehicle · customer · dates · agreed rate', '', 'calendar') + `<div class="dr-body ra-form">
-    <section class="panel"><h4>${icon('clock')}Rental period</h4>
-      <div class="ra-grid3"><label class="field"><span>Opening date &amp; time</span><input class="input" type="datetime-local" name="open_at" value="${F.open_at}"></label>
-      <label class="field"><span>Closing date</span><input class="input" type="date" name="close_date" value="${String(F.close_at).slice(0, 10)}"><small data-ctime>Closes at ${hm12(F.open_at)}, the opening time (1 day = 24 hours)</small></label>
-      <div class="field"><span>Quick length</span><div class="ra-quick ra-quick-in">${[1, 3, 7, 30].map(n => `<button type="button" class="btn btn-xs" data-len="${n}">${n === 30 ? '1 month' : n === 7 ? '1 week' : n + ' day' + (n > 1 ? 's' : '')}</button>`).join('')}</div></div></div>
-      <div class="ra-free"><label class="field"><span>Free days</span><div class="ra-free-in"><button type="button" class="icon-btn sm" data-free="-1" aria-label="One free day less">−</button><input class="input mono" type="number" min="0" max="90" step="1" name="free_days" value="${F.free}"><button type="button" class="icon-btn sm" data-free="1" aria-label="One free day more">${icon('plus')}</button></div></label>
-        <div class="ra-quick">${[1, 2, 3, 5, 7].map(n => `<button type="button" class="btn btn-xs" data-freeset="${n}">${n} free</button>`).join('')}<button type="button" class="btn btn-xs ghost" data-freeset="0">None</button></div>
-        <small class="muted" data-freehint>Added after the closing date, at no charge: the contract runs longer and a free-days invoice (AED 0) shows them.</small></div>
-      <div class="ra-durbar" id="raDur"></div></section>
-    <section class="panel"><h4>${icon('car')}Vehicle <span class="spacer"></span><small class="muted">Vehicles Center · only Available vehicles free for the period can be chosen</small></h4>
-      <div id="raVehSel"></div>
-      <div class="ra-search" id="raVehBox">${icon('search')}<input id="raVehQ" type="search" placeholder="Type the plate number, e.g. 43723 or V 43723…" autocomplete="off"></div>
-      <div class="ra-pick" id="raVehList"></div></section>
-    <section class="panel"><h4>${icon('people')}Customer <span class="spacer"></span>${cuForm() && cuForm().can('add') ? `<button type="button" class="btn btn-xs" id="raNewCust">${icon('user-plus')}New customer</button>` : ''}</h4>
-      <div id="raCustSel"></div>
-      <div class="ra-search" id="raCustBox">${icon('search')}<input id="raCustQ" type="search" placeholder="Search name, mobile, e-mail, Emirates ID, passport, licence, company…" autocomplete="off"></div>
+  const canCust = cuForm() && cuForm().can('add'), canComp = cuForm() && cuForm().canCompany('add'), canFin = can('ra.agreements', 'add'), ro = rateOk ? '' : 'readonly';
+  const sec = (ico, title, body, right = '', cls = '') => `<section class="rf-sec ${cls}"><h3>${icon(ico)}<span>${title}</span>${right}</h3>${body}</section>`;
+  const aed = (name, attr = '') => `<span class="rf-u"><i>AED</i><input class="input" type="number" step="0.01" min="0" name="${name}" ${attr}></span>`, km = (name, attr = '') => `<span class="rf-u km"><input class="input" type="number" min="0" name="${name}" ${attr}><i>km</i></span>`;
+  const more = (k, ico, label) => `<button type="button" class="rf-more" data-more="${k}" aria-expanded="false">${icon(ico)}<span>${label}</span><i data-moren="${k}"></i></button>`;
+  const dr = Panel.open(`<div class="dr-head rf-head"><div class="dr-id"><span class="avatar">${icon('t-cal-plus')}</span><div style="min-width:0"><h2 id="rfTitle"></h2><p id="rfSub"></p></div></div>
+      <label class="rf-status" title="Status of the reservation"><i></i><select name="status" aria-label="Status"><option value="pending">Pending</option><option value="confirmed">Confirmed</option></select></label>
+      <button class="icon-btn ghost close" data-close aria-label="Close">${icon('x')}</button></div><div class="dr-body ra-form rfx">
+    ${sec('t-car', 'Vehicle selection', `<div id="raVehSel"></div>
+      <div class="ra-search" id="raVehBox">${icon('t-search')}<input id="raVehQ" type="search" placeholder="Type the plate number, e.g. 43723 or V 43723…" autocomplete="off" aria-label="Plate number"></div>
+      <div class="ra-pick" id="raVehList"></div><div id="raConf"></div>`, `<button type="button" class="btn btn-sm rf-r" data-unset="vehicle" id="rfChange" hidden>${icon('t-search')}Change vehicle</button>`)}
+    ${sec('t-calendar', 'Rental period', `<div class="rf-when"><div class="field"><span>Pickup</span><span class="rf-dt"><input class="input" type="datetime-local" name="open_at" value="${F.open_at}"><span class="rf-tm"><select data-tm aria-label="Pickup time, choose from a list" tabindex="-1"></select></span></span></div><span class="rf-arrow">${icon('arrow-right')}</span>
+        <div class="field"><span>Return</span><span class="rf-ret"><input class="input" type="date" name="close_date" aria-label="Return date" value="${String(F.close_at).slice(0, 10)}"><span class="rf-lock" data-ctime title="The return time is always the pickup time: one rental day = 24 hours">${icon('t-clock')}<b>${hm12(F.open_at)}</b><select data-tm aria-label="Return time (the same as the pickup time)"></select></span></span></div></div>
+      <div class="rf-len"><div class="rf-seg" role="group" aria-label="Quick length">${[[1, '1 day'], [3, '3 days'], [7, '1 week'], [30, '1 month']].map(([n, l]) => `<button type="button" data-len="${n}">${l}</button>`).join('')}</div><span class="rf-dur" id="raDur"></span></div>`, '<span id="rfCat"></span>')}
+    ${sec('t-gauge', 'Opening mileage &amp; fuel', `<div class="rf-kmf"><label class="field"><span>Opening mileage</span>${km('km_out')}<small class="ra-src" id="raKmSrc"></small></label>
+        <div class="field"><span>Opening fuel</span><span class="rf-fuel"><span class="rf-tank" role="group" aria-label="Fuel level">${icon('fuel')}${[20, 40, 60, 80, 100].map(n => `<button type="button" data-fuelbar="${n}" title="${n}%" aria-label="${n}%"><i></i></button>`).join('')}</span><select class="select" name="fuel_out" aria-label="Opening fuel">${fuelOpts(F.fuel_out)}</select></span><small class="ra-src" id="raFuelSrc"></small></div></div>`)}
+    ${sec('t-coins', 'Rate &amp; charges', `<div class="ra-grid3"><label class="field"><span>Rate per</span><select class="select" name="rate_basis"><option value="day">Day</option><option value="week">Week</option><option value="month">Month (30 days)</option></select></label>
+        <label class="field"><span>Agreed rate (excl. VAT)</span>${aed('rate', ro)}<small id="raRateHint"></small></label><label class="field"><span>Security deposit</span>${aed('deposit')}<small id="raDepHint"></small></label></div>
+      <div class="rf-mores">${more('extras', 't-plus', 'Extra charges')}${rateOk ? more('disc', 't-plus', 'Discount') : ''}${more('free', 't-plus', 'Add free day(s)')}</div>
+      <div class="rf-box" data-box="extras" hidden><div id="raExtras"></div><div class="ra-presets">${['Delivery', 'Pick-up', 'CDW (Full Insurance)', 'Deposit waiver', 'Child seat', 'Additional driver', 'Other'].map(x => `<button type="button" class="ra-preset" data-extra="${x}">+ ${x}</button>`).join('')}</div></div>
+      <div class="rf-box" data-box="disc" hidden><div id="raDiscs"></div><div class="ra-presets"><button type="button" class="ra-preset disc" data-extra="Discount">+ Another discount</button></div></div>
+      <div class="rf-box rf-free" data-box="free" hidden><div class="rf-cnt"><button type="button" data-free="-1" aria-label="One free day less">−</button><input type="number" min="0" max="90" step="1" name="free_days" value="${F.free}" aria-label="Free days"><button type="button" data-free="1" aria-label="One free day more">+</button></div>
+        <div class="rf-picks">${[0, 1, 2, 3, 5, 7].map(n => `<button type="button" data-freeset="${n}">${n || 'None'}</button>`).join('')}</div><small class="muted" data-freehint>Added after the return date at no charge. A free-days invoice (AED 0) shows them.</small></div>
+      <div id="raDepSrc" class="ra-depsrc"></div>`)}
+    ${sec('road', 'Mileage allowance', `<div class="ra-policy"><label class="field"><span>Per 24 hours</span>${km('km_limit_daily', ro)}</label><label class="field"><span>Per 30 days</span>${km('km_limit_month', ro)}</label><label class="field"><span>Excess / km</span>${aed('extra_km_rate', ro)}</label><label class="field"><span>Fuel / 5%</span>${aed('fuel_rate', ro)}</label></div>
+      <small class="muted" id="raAllow"></small>`)}
+    ${sec('t-user', 'Customer selection', `<div id="raCustSel"></div>
+      <div class="ra-search" id="raCustBox">${icon('t-search')}<input id="raCustQ" type="search" placeholder="Search by name, phone, Emirates ID or passport" autocomplete="off" aria-label="Find the customer"></div>
       <div class="ra-pick" id="raCustList"></div>
-      <div class="ra-sub2"><b>Company</b> (optional — the agreement is billed to it)<span class="spacer"></span>${cuForm() && cuForm().canCompany('add') ? `<button type="button" class="btn btn-xs ghost" id="raNewComp">${icon('building')}New company</button>` : ''}</div><div id="raCompSel"></div>
-      <div class="ra-sub2"><b>Additional drivers</b><span class="spacer"></span>${cuForm() && cuForm().can('add') ? `<button type="button" class="btn btn-xs ghost" id="raNewDrv">${icon('user-plus')}New additional driver</button>` : ''}</div><div id="raDrvSel"></div>
-      <div class="ra-search">${icon('search')}<input id="raDrvQ" type="search" placeholder="Add an additional driver: search the Customers Base…" autocomplete="off"></div><div class="ra-pick" id="raDrvList"></div></section>
-    <section class="panel"><h4>${icon('coins')}Rate &amp; charges</h4>
-      <div class="ra-grid3"><label class="field"><span>Rate per</span><select class="select" name="rate_basis"><option value="day">day</option><option value="week">week</option><option value="month">month (30 days)</option></select></label>
-      <label class="field"><span>Agreed rate (AED, excl. VAT)</span><input class="input" type="number" step="0.01" min="0" name="rate" ${rateOk ? '' : 'readonly'}><small id="raRateHint"></small></label>
-      <label class="field"><span>Security deposit (AED)</span><input class="input" type="number" step="0.01" min="0" name="deposit"><small id="raDepHint"></small></label></div>
-      <div id="raDepSrc" class="ra-depsrc"></div>
-      <div class="ra-sub2"><b>Extra charges</b></div><div id="raExtras"></div>
-      <div class="ra-presets">${['Delivery', 'Pick-up', 'CDW (Full Insurance)', 'Deposit waiver', 'Child seat', 'Additional driver', 'Other', ...(can('ra.rates', 'edit') ? ['Discount'] : [])].map(p => `<button type="button" class="ra-preset ${p === 'Discount' ? 'disc' : ''}" data-extra="${p}">${p === 'Discount' ? '− ' : '+ '}${p}</button>`).join('')}</div></section>
-    <section class="panel"><h4>${icon('gauge')}Opening mileage &amp; fuel</h4>
-      <div class="ra-grid3"><label class="field"><span>Opening mileage (km)</span><input class="input" type="number" min="0" name="km_out"><small class="ra-src" id="raKmSrc"></small></label>
-      <label class="field"><span>Opening fuel</span><select class="select" name="fuel_out">${fuelOpts(F.fuel_out)}</select><small class="ra-src" id="raFuelSrc"></small></label>
-      <label class="field"><span>Status</span><select class="select" name="status"><option value="pending">Pending</option><option value="confirmed">Confirmed</option></select></label></div>
-      <div class="ra-sub2"><b>Mileage allowance &amp; charges</b><span class="spacer"></span><small class="muted">${rateOk ? 'kept on this contract — Settings changes do not affect it' : 'only authorised users can change these'}</small></div>
-      <div class="ra-policy">
-        <label class="field"><span>KM per 24 h (short-term)</span><input class="input" type="number" min="0" name="km_limit_daily" ${rateOk ? '' : 'readonly'}></label>
-        <label class="field"><span>KM per 30 days (monthly)</span><input class="input" type="number" min="0" name="km_limit_month" ${rateOk ? '' : 'readonly'}></label>
-        <label class="field"><span>Excess km (AED / km + VAT)</span><input class="input" type="number" step="0.01" min="0" name="extra_km_rate" ${rateOk ? '' : 'readonly'}></label>
-        <label class="field"><span>Fuel (AED per 5 % + VAT)</span><input class="input" type="number" step="0.01" min="0" name="fuel_rate" ${rateOk ? '' : 'readonly'}></label>
-      </div><small class="muted" id="raAllow"></small>
-      <label class="field"><span>Notes / remarks (printed on the agreement)</span><textarea class="input" name="notes" rows="2">${esc(F.notes || '')}</textarea></label></section>
-    <section class="panel ra-summary" id="raSum"></section>
-  </div>`, `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn" id="raSave">Save reservation</button>${can('ra.agreements', 'add') ? '<button class="btn btn-primary" id="raSaveFin">Save &amp; finalise</button>' : ''}`, true);
+      <div class="rf-mores">${more('comp', 't-building', '+ Company')}${more('drv', 't-user-plus', '+ Additional driver')}${more('notes', 't-doc', '+ Notes')}</div>
+      <div class="rf-box" data-box="comp" hidden><div id="raCompSel"></div><div class="rf-find" id="raCompBox"><div class="ra-search">${icon('t-search')}<input id="raCompQ" type="search" placeholder="Search the company by name or TRN" autocomplete="off" aria-label="Find the company"></div>${canComp ? `<button type="button" class="btn btn-sm" id="raNewComp">${icon('t-plus')}New company</button>` : ''}</div><div class="ra-pick" id="raCompList"></div><small class="muted">Optional. The agreement and the invoice are made out to the company.</small></div>
+      <div class="rf-box" data-box="drv" hidden><div id="raDrvSel"></div><div class="rf-find"><div class="ra-search">${icon('t-search')}<input id="raDrvQ" type="search" placeholder="Search the additional driver" autocomplete="off" aria-label="Find the additional driver"></div>${canCust ? `<button type="button" class="btn btn-sm" id="raNewDrv">${icon('t-plus')}New driver</button>` : ''}</div><div class="ra-pick" id="raDrvList"></div></div>
+      <div class="rf-box" data-box="notes" hidden><label class="field"><span>Notes / remarks (printed on the agreement)</span><textarea class="input" name="notes" rows="2">${esc(F.notes || '')}</textarea></label></div>`,
+      canCust ? `<button type="button" class="btn btn-sm rf-r" id="raNewCust">${icon('t-plus')}New customer</button>` : '')}
+  </div>`, `<div class="rf-sum" id="raSum"></div><div class="rf-btns"><button class="btn" ${preset.back || preset.finalize ? 'data-rfback' : 'data-close'}>${preset.back || preset.finalize ? 'Back' : 'Cancel'}</button><span class="spacer"></span><button class="btn rf-save" id="raSave">Save reservation</button>${canFin ? `<button class="btn btn-primary" id="raSaveFin">${icon('t-check')}Save &amp; finalise</button>` : ''}</div>`, true);
+  dr.classList.add('rf');
+  const heading = () => { $('#rfTitle', dr).textContent = !id ? 'New reservation' : preset.finalize ? `Finalise ${r.contract_no || r.res_no}` : `Edit ${r.res_no}`; $('#rfSub', dr).textContent = !id ? '' : preset.finalize ? 'Check everything, change what is needed, then finalise' : r.contract_no || ''; };
+  heading();
+  // the sections that open on the same page
+  const boxOpen = k => { const b = $(`[data-box="${k}"]`, dr); return !!b && !b.hidden; };
+  const box = (k, on) => { const b = $(`[data-box="${k}"]`, dr), m = $(`[data-more="${k}"]`, dr); if (!b || !m) return; b.hidden = !on; m.classList.toggle('on', on); m.setAttribute('aria-expanded', on); };
+  const FL = { part: false, cary: false };   // questions already answered with yes
+  // a question inside the panel (never over the whole page) → true / false
+  const inPanel = (o) => new Promise(resolve => {
+    const w = document.createElement('div'); w.className = 'rf-pop'; w.setAttribute('role', 'alertdialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-label', String(o.title).replace(/<[^>]+>/g, ''));
+    w.innerHTML = `<div class="rf-pop-c ${o.wide ? 'wide' : ''}"><div class="rf-pop-h"><span class="rf-pop-i ${o.tone || ''}">${icon(o.ico || 'info')}</span><h3>${o.title}</h3></div><div class="rf-pop-b">${o.body}</div><div class="rf-pop-f"><button type="button" class="btn" data-no>${o.no || 'Go back'}</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-yes>${o.ok || 'OK'}</button></div></div>`;
+    const was = document.activeElement, end = v => { document.removeEventListener('keydown', key, true); w.remove(); if (was && was.isConnected && was.focus) was.focus({ preventScroll: true }); resolve(v); };
+    const key = e => { if (e.key !== 'Escape' || !$('#modalWrap').hidden) return; if (!w.isConnected) return document.removeEventListener('keydown', key, true); if ([...dr.querySelectorAll('.rf-pop')].pop() !== w) return; e.preventDefault(); e.stopImmediatePropagation(); if (!w.dataset.busy) end(false); };
+    document.addEventListener('keydown', key, true); dr.append(w);
+    w.addEventListener('mousedown', e => { if (e.target === w && !w.dataset.busy) end(false); });
+    $('[data-no]', w).onclick = () => end(false); $('[data-yes]', w).onclick = () => (o.run ? o.run(w, end) : end(true));
+    if (o.onOpen) o.onOpen(w); $('[data-yes]', w).focus();
+  });
+  // read as on the design while nothing is typed: "30 Dec 2026", "24,580 km", "AED 150.00" (only shown so, the value itself stays as entered)
+  const face = () => { if (!$('#raDur', dr)) return;
+    $$('.rf-when input[type="date"]', dr).forEach(i => { if (i.value) i.dataset.d = U.fmtDate(i.value); else delete i.dataset.d; });
+    $$('.rf-u', dr).forEach(u => { const i = $('input', u), n = Number(i.value); if (i.value === '' || !Number.isFinite(n)) return delete u.dataset.f; u.dataset.f = u.classList.contains('km') ? `${n.toLocaleString('en-US')} km` : `AED ${money(n)}`; });
+    ['raKmSrc', 'raFuelSrc', 'raRateHint', 'raDepHint', 'raAllow'].forEach(k => { const e = $('#' + k, dr), f = k === 'raAllow' ? $('.ra-policy', dr) : e && e.closest('.field'); if (f) f.title = e.textContent.trim(); });
+    const tm = String(F.open_at || '').slice(11, 16); $$('[data-tm]', dr).forEach(x => { if (!x.options.length) x.innerHTML = Array.from({ length: 48 }, (_, k) => `${String(k >> 1).padStart(2, '0')}:${k % 2 ? '30' : '00'}`).map(t => `<option value="${t}">${hm12('2000-01-01T' + t)}</option>`).join('');
+      const own = $('[data-own]', x); if (own && own.value !== tm) own.remove(); if (tm && ![...x.options].some(o => o.value === tm)) x.insertAdjacentHTML('afterbegin', `<option data-own value="${tm}">${hm12('2000-01-01T' + tm)}</option>`); x.value = tm; }); };
+  const faceSoon = () => setTimeout(() => { if (dr.isConnected) face(); }, 0);
+  dr.addEventListener('focusout', faceSoon); dr.addEventListener('input', faceSoon);
+  dr.addEventListener('change', e => { const t = e.target; if (t.dataset.tm != null && F.open_at) { const i = dr.querySelector('[name="open_at"]'); i.value = `${F.open_at.slice(0, 10)}T${t.value}`; i.dispatchEvent(new Event('input', { bubbles: true })); if (t.closest('.rf-lock')) Toast.show('Pickup and return time are the same', 'info', 'One rental day is 24 hours, so both times were changed.'); } faceSoon(); });
   const q = sel => $(sel, dr), nm = n => dr.querySelector(`[name="${n}"]`);
   nm('rate_basis').value = F.rate_basis; nm('status').value = F.status === 'confirmed' ? 'confirmed' : 'pending';
+  const paintStatus = () => { nm('status').closest('.rf-status').classList.toggle('ok', nm('status').value === 'confirmed'); }; paintStatus();
+  const paintFuel = () => { const v = Number(nm('fuel_out').value || 0); $$('[data-fuelbar]', dr).forEach(b => { b.firstElementChild.style.width = Math.max(0, Math.min(100, (v - (Number(b.dataset.fuelbar) - 20)) * 5)) + '%'; }); $('.rf-tank', dr).classList.toggle('low', v <= 20); };
   const vehRate = () => F.vehicle ? Number(F.vehicle[{ day: 'rate_daily', week: 'rate_weekly', month: 'rate_monthly' }[F.rate_basis]] || 0) || null : null;
   const endAt = () => (F.free > 0 && F.close_at ? addDays(F.close_at, F.free).slice(0, 16) : F.close_at);
   const autoBasis = () => { const d = calc(F.open_at, F.close_at).days; return d >= 30 ? 'month' : d >= 7 ? 'week' : 'day'; };
@@ -1995,8 +2072,8 @@ async function resForm(id, preset = {}) {
     const v = F.vehicle, last = (v && v.last) || {}, d = settings();
     if (v && !F.kmTouched && last.km != null) F.km_out = last.km;
     if (v && !F.fuelTouched && last.fuel != null) F.fuel_out = last.fuel;
-    nm('km_out').value = F.km_out ?? ''; nm('fuel_out').value = String(F.fuel_out ?? 100);
-    q('#raKmSrc').textContent = F.kmTouched && id ? '' : v ? (last.km != null ? `last reading: ${last.source}` : 'no reading on file — enter it (first record of this vehicle)') : '';
+    nm('km_out').value = F.km_out ?? ''; nm('fuel_out').value = String(F.fuel_out ?? 100); paintFuel();
+    q('#raKmSrc').innerHTML = F.kmTouched && id ? '' : v ? (last.km != null ? `last reading: ${esc(last.source)}` : '<span class="ra-warn-t">no reading on file, enter it</span>') : '';
     q('#raFuelSrc').textContent = F.fuelTouched && id ? '' : v ? (last.fuel != null ? `last reading: ${last.source}` : 'no fuel reading on file') : '';
     if (!F.pol && v) F.pol = { km_limit_daily: v.km_limit_daily || d.km_day || 200, km_limit_month: v.km_limit_monthly || d.km_month || 4500, extra_km_rate: v.extra_km_rate ?? d.km_rate ?? 0.5, fuel_rate: d.fuel_rate ?? 18.25 };
     if (F.pol) ['km_limit_daily', 'km_limit_month', 'extra_km_rate', 'fuel_rate'].forEach(k => { nm(k).value = F.pol[k] ?? ''; });
@@ -2042,7 +2119,7 @@ async function resForm(id, preset = {}) {
     const cyAmt = DS.cy.amount != null ? DS.cy.amount : Math.max(dep - heldOther, 0);
     const src = prev.find(p => p.agreement_id === DS.tr.from) || prev[0];
     const trAmt = DS.tr.amount != null ? DS.tr.amount : src ? Math.min(Number(src.held), Math.max(dep - heldOther - (DS.cy.on ? cyAmt : 0), 0)) : 0;
-    const covered = heldOther + (DS.cy.on ? cyAmt : 0) + (DS.tr.on ? trAmt : 0);
+    const part = heldOther + (DS.cy.on ? cyAmt : 0) + (DS.tr.on ? trAmt : 0), covered = part + Math.min(Math.max(Number(o.on_file) || 0, 0), Math.max(dep - part, 0));   // v136: the money on the customer account counts, it moves on saving
     box.innerHTML = `<div class="ra-depsrc-box"><b>Where the deposit comes from</b>
       <label class="ra-chk"><input type="checkbox" data-ds="cy" ${DS.cy.on ? 'checked' : ''}>Deposit available in Caryaati <small class="muted">already paid, held in Caryaati — not collected again</small></label>
       <div class="ra-grid3" ${DS.cy.on ? '' : 'hidden'}><label class="field"><span>Amount held in Caryaati (AED)</span><input class="input mono" type="number" step="0.01" min="0" data-ds="cyamt" value="${cyAmt}"></label>
@@ -2096,17 +2173,17 @@ async function resForm(id, preset = {}) {
       paintDepSrc(); summary(); }; });
   }
   function depositRule() {
-    const box = nm('deposit'), hint = q('#raDepHint');
+    const inp = nm('deposit'), hint = q('#raDepHint');
     if (hasWaiver()) {
-      F.deposit = 0; box.value = 0; box.readOnly = true;
-      if (hint) hint.innerHTML = '<span class="ra-warn-t">Deposit waiver chosen — no security deposit. Enter the waiver fee in the charges.</span>';
+      F.deposit = 0; inp.value = 0; inp.readOnly = true;
+      if (hint) hint.innerHTML = '<span class="ra-warn-t">Deposit waiver: no deposit. Enter the waiver fee in the charges.</span>';
       paintDepSrc();
       return;
     }
-    box.readOnly = false;
+    inp.readOnly = false;
     if (F.deposit == null || (F.depAuto && !F.depTouched)) { F.deposit = F.vehicle && Number(F.vehicle.deposit_amount) > 0 ? Number(F.vehicle.deposit_amount) : DEP_DEFAULT(); F.depAuto = true; }
-    box.value = F.deposit;
-    if (hint) hint.textContent = F.depTouched ? '' : `Standard deposit${F.vehicle && Number(F.vehicle.deposit_amount) > 0 ? ' of this vehicle' : ''} — a deposit waiver sets it to 0`;
+    inp.value = F.deposit;
+    if (hint) hint.textContent = F.depTouched ? '' : `Standard deposit${F.vehicle && Number(F.vehicle.deposit_amount) > 0 ? ' of this vehicle' : ''}`;
     loadDepSrc();
   }
   function syncRate() {
@@ -2114,15 +2191,16 @@ async function resForm(id, preset = {}) {
     if (!F.rateTouched || !rateOk) F.rate = vehRate();
     const rb = nm('rate'); if (!(F.rateTouched && document.activeElement === rb)) rb.value = F.rate != null ? F.rate : '';   // v123: never rewritten while it is typed ("140." became "140")
     const vr = vehRate();
-    q('#raRateHint').innerHTML = F.vehicle ? (vr ? `Vehicle rate: AED ${money(vr)} per ${F.rate_basis}${F.rate != null && Number(F.rate) !== vr ? ' · <b>agreed rate differs</b>' : ''}` : `<span class="ra-warn-t">The vehicle has no ${F.rate_basis} rate — enter the agreed rate</span>`) : 'Choose the vehicle';
+    q('#raRateHint').innerHTML = F.vehicle ? (vr ? `${F.rate != null && Number(F.rate) !== vr ? '<b>Differs from the</b> vehicle rate' : 'Vehicle rate'} AED ${money(vr)} per ${F.rate_basis}` : `<span class="ra-warn-t">No ${F.rate_basis} rate on the vehicle, enter it</span>`) : 'Choose the vehicle';
     depositRule();
     openingDefaults();
   }
   function paintSel() {
     const v = F.vehicle, c = F.customer;
-    q('#raVehSel').innerHTML = v ? `<div class="ra-selected ${F.vehicleBad ? 'bad' : ''}"><span class="ra-plate">${esc(v.plate)}</span><b>${esc([v.make, v.model, v.model_year].filter(Boolean).join(' '))}</b>${vehStatusChip(v.status)}<span class="muted">${esc([v.color, v.body_type].filter(Boolean).join(' · '))}</span>
-      <span class="muted">Day ${money(v.rate_daily)} · Week ${money(v.rate_weekly)} · Month ${money(v.rate_monthly)}</span><span class="spacer"></span><button type="button" class="btn btn-xs" data-unset="vehicle" title="Choose another vehicle">${icon('refresh')}Change vehicle</button>
-      ${F.vehicleBad ? `<span class="ra-selnote">${esc(F.vehicleBad)}</span>` : ''}${Svc.chip(v.id) ? `<span class="ra-selsvc">${global.PCR.Service.chip(Svc.of(v.id), true)}</span>` : ''}</div>` : '';
+    q('#raVehSel').innerHTML = v ? `<div class="rf-car ${F.vehicleBad ? 'bad' : ''}" title="${esc([v.color, v.body_type].filter(Boolean).map(titleCase).join(' · '))}${v.color || v.body_type ? ' · ' : ''}Day ${money(v.rate_daily)} · Week ${money(v.rate_weekly)} · Month ${money(v.rate_monthly)}">${carImg(v)}<div class="rf-car-t"><b>${esc(carTitle(v))}</b>${plateD(v)}</div>
+      <span class="rf-car-s">${F.vehicleBad ? '<span class="rf-tag bad">Not free</span>' : v.status === 'available' ? `<span class="rf-tag ok">${icon('t-check')}Available</span>` : vehStatusChip(v.status)}${Svc.chip(v.id) ? global.PCR.Service.chip(Svc.of(v.id), true) : ''}</span>
+      ${F.vehicleBad ? `<span class="ra-selnote">${esc(F.vehicleBad)}</span>` : ''}</div>` : '';
+    q('#rfChange').hidden = !v;
     if (v && !Svc.at) Svc.load().then(() => { if (F.vehicle === v && Svc.chip(v.id) && q('#raVehSel')) paintSel(); });
     const was = id && r && r.vehicle, changed = was && (!v || v.id !== r.vehicle.id);
     q('#raVehSel').insertAdjacentHTML('beforeend', changed ? `<div class="ra-vehswap">${icon('info')}<span>Reserved now: <span class="ra-plate">${esc(r.vehicle.plate)}</span> ${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))} — ${v ? 'it becomes <b>available again</b> when you save.' : 'search the vehicle to give instead. It becomes available again when you save.'}</span><button type="button" class="btn btn-xs ghost" data-keepveh="1">Keep ${esc(r.vehicle.plate)}</button></div>` : '');
@@ -2130,33 +2208,54 @@ async function resForm(id, preset = {}) {
     q('#raCustSel').innerHTML = c ? custCard(c) + genderAsk(c) + '<div id="raPrevBox" class="ra-prevbox"></div>' : '';
     if (c) loadPrevBox();
     q('#raCustBox').hidden = !!c; if (c) q('#raCustList').innerHTML = '';
+    q('#raCompBox').hidden = !!F.company; if (F.company) q('#raCompList').innerHTML = '';
     q('#raCompSel').innerHTML = F.company ? `<div class="ra-selected"><b>${icon('building')} ${esc(F.company.name)}</b><span class="muted">${esc([F.company.trn ? 'TRN ' + F.company.trn : '', F.company.trade_licence ? 'licence ' + F.company.trade_licence : '', F.company.email].filter(Boolean).join(' · '))}</span>
       ${c && F.companiesOfCustomer && !F.companiesOfCustomer.some(co => co.id === F.company.id) ? `<button type="button" class="btn btn-xs" data-linkco="1" title="Add the customer to this company in the Customers Base">Link ${esc(c.name.split(' ')[0])} to this company</button>` : c ? '<span class="chip sm t-green">customer belongs to it</span>' : ''}
       <button type="button" class="icon-btn sm ghost" data-unset="company">${icon('x')}</button></div>`
-      : (F.companiesOfCustomer || []).length ? `<div class="ra-quick">${F.companiesOfCustomer.map(co => `<button type="button" class="btn btn-xs" data-comp="${co.id}">${esc(co.name)}</button>`).join('')}</div>` : '<small class="muted">Search the company in the customer search above, or leave empty.</small>';
-    q('#raDrvSel').innerHTML = (F.drivers.length ? F.drivers.map((d, i) => d.category !== undefined ? personCard(d, { driver: true, index: i }) : `<span class="ra-tag">${esc(d.name)}<button type="button" data-rmdrv="${i}">×</button></span>`).join('') : '<small class="muted">None yet.</small>')
+      : (F.companiesOfCustomer || []).length ? `<div class="ra-quick"><small class="muted">Companies of this customer:</small>${F.companiesOfCustomer.map(co => `<button type="button" class="btn btn-xs" data-comp="${co.id}">${icon('plus')}${esc(co.name)}</button>`).join('')}</div>` : '';
+    q('#raDrvSel').innerHTML = (F.drivers.length ? F.drivers.map((d, i) => d.category !== undefined ? personCard(d, { driver: true, index: i }) : `<span class="ra-tag">${esc(d.name)}<button type="button" data-rmdrv="${i}">×</button></span>`).join('') : '')
       + ((F.ownDrivers || []).filter(d => !F.drivers.some(x => x.id === d.id)).length ? `<div class="ra-quick"><small class="muted">Drivers of this customer:</small>${F.ownDrivers.filter(d => !F.drivers.some(x => x.id === d.id)).map(d => `<button type="button" class="btn btn-xs ghost" data-adddrv="${d.id}">+ ${esc(d.name)}</button>`).join('')}</div>` : '');
-    q('#raExtras').innerHTML = F.extras.map((x, i) => `<div class="ra-extra ${x.discount ? 'disc' : ''}"><input class="input input-sm" data-xl="${i}" value="${esc(x.label)}" placeholder="${x.discount ? 'Discount: reason (e.g. loyal customer)' : 'What for'}"><input class="input input-sm mono" type="number" step="0.01" min="0" data-xa="${i}" value="${x.discount ? (x.amount === '' || x.amount == null ? '' : Math.abs(Number(x.amount))) : (x.amount ?? '')}" placeholder="${x.discount ? 'discount' : '0.00'}" title="${x.discount ? 'Discount amount (taken off the total)' : ''}">
-      <label class="ra-chk"><input type="checkbox" data-xv="${i}" ${x.vat === false ? '' : 'checked'}>VAT</label><button type="button" class="icon-btn sm ghost" data-xr="${i}">${icon('x')}</button></div>`).join('') || '<small class="muted">No extra charges.</small>';
+    const exRow = (x, i) => `<div class="ra-extra ${x.discount ? 'disc' : ''}"><input class="input input-sm" data-xl="${i}" value="${esc(x.label)}" aria-label="${x.discount ? 'Reason of the discount' : 'What for'}" placeholder="${x.discount ? 'Discount: reason (e.g. loyal customer)' : 'What for'}"><input class="input input-sm mono" type="number" step="0.01" min="0" data-xa="${i}" value="${x.discount ? (x.amount === '' || x.amount == null ? '' : Math.abs(Number(x.amount))) : (x.amount ?? '')}" aria-label="Amount" placeholder="${x.discount ? 'discount' : '0.00'}" title="${x.discount ? 'Discount amount (taken off the total)' : ''}">
+      <label class="ra-chk"><input type="checkbox" data-xv="${i}" ${x.vat === false ? '' : 'checked'}>VAT</label><button type="button" class="icon-btn sm ghost" data-xr="${i}" aria-label="Remove">${icon('x')}</button></div>`;
+    const rows = d => F.extras.map((x, i) => (!!x.discount === d ? exRow(x, i) : '')).join('');
+    q('#raExtras').innerHTML = rows(false); q('#raDiscs').innerHTML = rows(true); if (!F.extras.some(x => x.discount)) box('disc', false);
     summary();
+  }
+  // money already received on the reservation (finalising shows what is still to collect)
+  const hadId = !!id;
+  const posted = ((MO && MO.payments) || []).filter(p => p.status === 'posted'), sumOf = k => posted.filter(p => p.kind === k).reduce((t, p) => t + Number(p.amount), 0);
+  const paidRent = r2(sumOf('rent')), paidDep = r2(Number((MO && MO.deposit_held) || 0) || sumOf('deposit') - sumOf('deposit_refund'));
+  function sums() {
+    const ok = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at), c = ok ? calc(F.open_at, F.close_at, F.rate_basis, F.rate) : null, rent = c ? c.rent : 0, ex = F.extras.filter(x => Number(x.amount));
+    const exNet = r2(ex.reduce((t, x) => t + Number(x.amount), 0)), v = r2(vat(rent) + ex.reduce((t, x) => t + (x.vat === false ? 0 : vat(x.amount)), 0)), dep = hasWaiver() ? 0 : r2(Number(F.deposit || 0)), total = r2(rent + exNet + v);
+    // the deposit already held: on this reservation, in Caryaati, on an earlier rental (moved on saving), on the customer account
+    let held = paidDep;
+    if (DS.opts && dep > 0) { const mine = (DS.opts.links || []).filter(l => l.status === 'active').reduce((t, l) => t + Number(l.amount), 0), other = Math.max(Number(DS.opts.held || 0) - mine, 0), cy = DS.cy.on ? (DS.cy.amount != null ? DS.cy.amount : Math.max(dep - other, 0)) : 0, src = (DS.opts.previous || []).find(p => p.agreement_id === DS.tr.from) || (DS.opts.previous || [])[0];
+      const tr = DS.tr.on ? (DS.tr.amount != null ? DS.tr.amount : src ? Math.min(Number(src.held), Math.max(dep - other - cy, 0)) : 0) : 0; held = r2(Math.max(other + cy + tr + Number(DS.opts.on_file || 0), id && !DS.had ? paidDep : 0)); }
+    return { c, rent, ex: exNet, v, total, dep, held: Math.min(held, dep), rentDue: Math.max(r2(total - paidRent), 0), depDue: Math.max(r2(dep - held), 0) };
   }
   let confTimer;
   function summary() {
     if (!q('#raDur')) return;                 // the form was closed
     const ok = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at);
     const c = ok ? calc(F.open_at, F.close_at, F.rate_basis, F.rate) : null;
-    q('#raDur').innerHTML = ok ? `${catChip(c.cat)} <b>${c.days} day(s)</b>${F.free ? ` <span class="chip sm t-green">+ ${F.free} free day${F.free === 1 ? '' : 's'}</span> <b>= ${c.days + F.free} days</b> <span class="muted">· contract ends ${dmyhm(endAt())}</span>` : ` <span class="muted">· ${Math.round(c.h * 10) / 10} hours · one day = 24 h · ${c.cat === 'monthly' ? '30 rental days or more = monthly' : 'under 30 rental days = short-term'}</span>`}` : '<span class="ra-warn-t">The closing must be after the opening.</span>';
-    const ex = F.extras.filter(x => Number(x.amount));
-    const sub = (c ? c.rent : 0) + ex.reduce((s, x) => s + Number(x.amount), 0);
-    const v = vat(c ? c.rent : 0) + ex.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
-    q('#raSum').innerHTML = `<h4>${icon('receipt')}Summary</h4><div class="money-grid ra-money"><div class="money"><small>Rent (${c ? c.days : 0} d × ${money(F.rate)} / ${F.rate_basis})</small><b>${money(c ? c.rent : 0)}</b></div>
-      <div class="money"><small>Extras</small><b>${money(sub - (c ? c.rent : 0))}</b></div><div class="money"><small>VAT 5%</small><b>${money(v)}</b></div><div class="money ok"><small>Total</small><b>AED ${money(sub + v)}</b></div><div class="money"><small>Deposit</small><b>${money(F.deposit)}</b></div>${F.free ? `<div class="money ra-freem"><small>Free days</small><b>${F.free} · AED 0</b></div>` : ''}</div><div id="raConf"></div>`;
-    clearTimeout(confTimer);
+    q('#rfCat').innerHTML = ok ? catChip(c.cat) : '';
+    const hrs = ok ? Math.round(c.h * 10) / 10 : 0, len = ok ? (hrs === 24 ? '24 hours' : `${c.days} day${c.days === 1 ? '' : 's'}`) : '';
+    face();
+    q('#raDur').innerHTML = ok ? `${icon('t-clock')}<b>${len}</b>${F.free ? `<span class="chip sm t-green">+ ${F.free} free</span><span class="muted">= ${c.days + F.free} days, until ${dmyhm(endAt())}</span>` : ''}` : '<span class="ra-warn-t">The return must be after the pickup.</span>';
+    $$('[data-len]', dr).forEach(b => { const on = ok && hrs === Number(b.dataset.len) * 24; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    $$('[data-freeset]', dr).forEach(b => b.classList.toggle('on', Number(b.dataset.freeset) === F.free));
+    const z = sums(), exN = F.extras.filter(x => !x.discount && Number(x.amount)), dsN = F.extras.filter(x => x.discount && Number(x.amount)), cnt = (k, t) => { const m = $(`[data-moren="${k}"]`, dr); if (m) { m.textContent = t || ''; m.parentNode.classList.toggle('has', !!t); } };
+    cnt('extras', exN.length ? `AED ${money(exN.reduce((t, x) => t + Number(x.amount), 0))}` : ''); cnt('disc', dsN.length ? `− AED ${money(Math.abs(dsN.reduce((t, x) => t + Number(x.amount), 0)))}` : ''); cnt('free', F.free ? String(F.free) : '');
+    cnt('comp', F.company ? titleCase(F.company.name) : (F.companiesOfCustomer || []).length ? `${F.companiesOfCustomer.length} on file` : ''); cnt('drv', F.drivers.length ? String(F.drivers.length) : ''); cnt('notes', nm('notes').value.trim() ? '1' : '');
+    q('#raSum').innerHTML = `<div class="rf-sum-g"><div><small>Rent</small><b>AED ${money(z.rent)}</b></div><div><small>${z.ex < 0 ? 'Discount' : 'Extras'}</small><b>${z.ex < 0 ? '− ' : ''}AED ${money(Math.abs(z.ex))}</b></div><div><small>VAT 5%</small><b>AED ${money(z.v)}</b></div><div class="tot"><small>Total</small><b>AED ${money(z.total)}</b></div></div>
+      <p ${F.free || paidRent + paidDep > 0.005 ? '' : 'hidden'}>${F.free ? `<span>Free days <b>${F.free} · AED 0</b></span>` : ''}${paidRent + paidDep > 0.005 ? `<span>Already received <b>AED ${money(paidRent + paidDep)}</b></span>` : ''}</p>`;
+    clearTimeout(confTimer); if (!F.vehicle) q('#raConf').innerHTML = '';
     if (ok && F.vehicle) confTimer = setTimeout(async () => {
       try {
         const conf = await API.call('ra_conflicts', { p_vehicle: F.vehicle.id, p_open: F.open_at, p_close: endAt(), p_skip_res: id || null });
         const box = q('#raConf'); if (!box) return;
-        box.innerHTML = conf.map(x => `<div class="${x.block ? 'ra-err' : 'ra-warnbox'}">${x.kind === 'status' ? `Vehicle status: <b>${esc(x.status)}</b>${x.block ? ' — it cannot be rented.' : ''}` : x.kind === 'caryaati' ? `Caryaati still has contract <b>${esc(x.no)}</b> (${esc(x.customer)}) open on this vehicle since ${dmyhm(x.from)}.` : `Booked: <b>${esc(x.no)}</b> ${esc(x.customer)} · ${dmyhm(x.from)} – ${dmyhm(x.to)}`}</div>`).join('') || '<div class="ra-okbox">The vehicle is free for this period.</div>';
+        box.innerHTML = conf.map(x => `<div class="${x.block ? 'ra-err' : 'ra-warnbox'}">${x.kind === 'status' ? `Vehicle status: <b>${esc(x.status)}</b>${x.block ? ' — it cannot be rented.' : ''}` : x.kind === 'caryaati' ? `Caryaati still has contract <b>${esc(x.no)}</b> (${esc(x.customer)}) open on this vehicle since ${dmyhm(x.from)}.` : `Booked: <b>${esc(x.no)}</b> ${esc(x.customer)} · ${dmyhm(x.from)} – ${dmyhm(x.to)}`}</div>`).join('');
       } catch (e) { /* the save checks again */ }
     }, 300);
   }
@@ -2193,21 +2292,23 @@ async function resForm(id, preset = {}) {
   q('#raVehQ').oninput = () => { clearTimeout(vehTimer); vehTimer = setTimeout(loadVehicles, 250); };
   // customer search (Customers Base)
   let custTimer;
-  const custSearch = async (inp, out, drivers) => {
+  const custSearch = async (inp, out, drivers, onlyComp) => {
     const s = inp.value.trim(); if (s.length < 2) { out.innerHTML = ''; return; }
-    const r = await API.call('cu_search', { p_q: s, p_limit: 12 });
+    const r = await API.call('cu_search', { p_q: s, p_limit: 12 }); if (onlyComp) r.customers = [];
     out.innerHTML = r.customers.filter(c => drivers || !c.driver_of).map(c => `<button type="button" class="ra-item" data-${drivers ? 'drv' : 'cust'}="${c.id}"><span><b>${esc(c.name)}</b><small>${esc([c.mobile ? '+' + c.mobile : '', c.email, c.nationality, c.main_name ? 'driver of ' + c.main_name : '', c.companies].filter(Boolean).join(' · '))}</small></span></button>`).join('')
       + (!drivers ? r.companies.map(co => `<button type="button" class="ra-item" data-company="${co.id}"><span><b>${icon('building')} ${esc(co.name)}</b><small>Company${co.trn ? ' · TRN ' + esc(co.trn) : ''} · ${co.members} member(s)</small></span></button>`).join('') : '')
-      || '<small class="muted">Nothing found — use “New customer”.</small>';
+      || `<small class="muted">Nothing found. Use “${onlyComp ? 'New company' : drivers ? 'New driver' : 'New customer'}”.</small>`;
   };
   q('#raCustQ').oninput = e => { clearTimeout(custTimer); custTimer = setTimeout(() => custSearch(e.target, q('#raCustList'), false), 300); };
+  q('#raCompQ').oninput = e => { clearTimeout(custTimer); custTimer = setTimeout(() => custSearch(e.target, q('#raCompList'), false, true), 300); };
   q('#raDrvQ').oninput = e => { clearTimeout(custTimer); custTimer = setTimeout(() => custSearch(e.target, q('#raDrvList'), true), 300); };
   async function pickCustomer(cid) {
     const g = await API.call('cu_get', { p_id: Number(cid) });
     const c = g.customer;
     F.customer = c;
     F.companiesOfCustomer = g.companies || []; F.ownDrivers = (g.drivers || []).map(d => ({ id: d.id, name: d.name }));
-    if (!F.company && F.companiesOfCustomer.length === 1) F.company = { id: F.companiesOfCustomer[0].id, name: F.companiesOfCustomer[0].name, trn: F.companiesOfCustomer[0].trn };
+    if (!F.company && F.companiesOfCustomer.length === 1) { F.company = { id: F.companiesOfCustomer[0].id, name: F.companiesOfCustomer[0].name, trn: F.companiesOfCustomer[0].trn }; box('comp', true); }
+    if (!F.company && F.companiesOfCustomer.length) box('comp', true);
     q('#raCustList').innerHTML = ''; q('#raCustQ').value = '';
     paintSel();
     loadDepSrc();
@@ -2218,13 +2319,21 @@ async function resForm(id, preset = {}) {
     }).catch(() => {});
   }
   async function useVehicle(v) {
-    if ((F.kmTouched || F.fuelTouched) && F.vehicle && !(await Modal.confirm('Replace the opening mileage and fuel?', `The opening readings entered for ${esc(F.vehicle.plate)} are replaced by the last readings of ${esc(v.plate)}.`, 'Replace'))) return;
+    if ((F.kmTouched || F.fuelTouched) && F.vehicle && !(await inPanel({ ico: 'gauge', title: 'Replace the opening mileage and fuel?', body: `<p>The opening readings entered for ${esc(F.vehicle.plate)} are replaced by the last readings of ${esc(v.plate)}.</p>`, ok: 'Replace' }))) return;
     const hadVehicle = !!F.vehicle;
     F.vehicle = v; F.vehicleBad = ''; if (!F.depTouched) F.deposit = null; F.km_out = null; F.kmTouched = false; F.fuelTouched = false; if (hadVehicle && !(F.polSaved)) F.pol = null; q('#raVehQ').value = ''; syncRate(); paintSel();
   }
   dr.addEventListener('click', async e => {
-    const t = e.target.closest('button'); if (!t) return;
+    const t = e.target.closest('button'); if (!t || t.closest('.rf-pop')) return;
     try {
+      if (t.dataset.rfback != null) return openRes(id);
+      if (t.dataset.more) {   // opens / closes on the same page; the first discount line is added at once
+        const k = t.dataset.more, on = !boxOpen(k); box(k, on); if (!on) return;
+        if (k === 'disc' && !F.extras.some(x => x.discount)) { F.extras.push({ label: 'Discount: ', amount: '', vat: true, discount: true }); paintSel(); box(k, true); }
+        const f = k === 'disc' ? $$('#raDiscs [data-xa]', dr).pop() : k === 'extras' ? null : $(`[data-box="${k}"] input:not([type=checkbox]), [data-box="${k}"] textarea`, dr); if (f && f.offsetParent) f.focus();
+        $(`[data-box="${k}"]`, dr).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return;
+      }
+      if (t.dataset.fuelbar) { F.fuel_out = Number(t.dataset.fuelbar); nm('fuel_out').value = String(F.fuel_out); F.fuelTouched = true; q('#raFuelSrc').textContent = 'entered by hand'; paintFuel(); return; }
       if (t.dataset.free || t.dataset.freeset != null) { F.free = Math.max(0, Math.min(90, t.dataset.freeset != null ? Number(t.dataset.freeset) : F.free + Number(t.dataset.free))); nm('free_days').value = F.free; summary(); loadVehicles(); recheckVehicle(); return; }
       if (t.dataset.len) { F.close_at = addDays(F.open_at, Number(t.dataset.len)); nm('close_date').value = F.close_at.slice(0, 10); syncRate(); summary(); loadVehicles(); recheckVehicle(); }
       else if (t.dataset.swapHere || t.dataset.swapThere) {
@@ -2243,20 +2352,20 @@ async function resForm(id, preset = {}) {
       else if (t.dataset.keepveh) { const [v] = await vehSearch({ p_id: r.vehicle.id, p_open: F.open_at || null, p_close: endAt() || null }, id); F.vehicle = v || r.vehicle; F.vehicleBad = ''; F.km_out = r.km_out; F.fuel_out = r.fuel_out; F.kmTouched = true; F.fuelTouched = true; if (!F.depTouched) F.deposit = r.deposit; q('#raVehQ').value = ''; syncRate(); paintSel(); recheckVehicle(); }
       else if (t.dataset.cust) await pickCustomer(t.dataset.cust);
       else if (t.dataset.setg) { await setGender(F.customer, t.dataset.setg); paintSel(); }
-      else if (t.dataset.company) { const co = await API.call('cu_company_get', { p_id: Number(t.dataset.company) }); F.company = co.company; q('#raCustList').innerHTML = ''; paintSel(); }
+      else if (t.dataset.company) { const co = await API.call('cu_company_get', { p_id: Number(t.dataset.company) }); F.company = co.company; q('#raCustList').innerHTML = ''; q('#raCompList').innerHTML = ''; q('#raCompQ').value = ''; box('comp', true); paintSel(); }
       else if (t.dataset.comp) { const co = F.companiesOfCustomer.find(x => String(x.id) === t.dataset.comp); F.company = { id: co.id, name: co.name, trn: co.trn }; paintSel(); }
-      else if (t.dataset.drv || t.dataset.adddrv) { const idd = Number(t.dataset.drv || t.dataset.adddrv); if (F.customer && idd === F.customer.id) return Toast.warn('That is the main customer.'); if (!F.drivers.some(d => d.id === idd)) F.drivers.push((await API.call('cu_get', { p_id: idd })).customer); q('#raDrvList').innerHTML = ''; q('#raDrvQ').value = ''; paintSel(); }
+      else if (t.dataset.drv || t.dataset.adddrv) { const idd = Number(t.dataset.drv || t.dataset.adddrv); if (F.customer && idd === F.customer.id) return Toast.warn('That is the main customer.'); if (!F.drivers.some(d => d.id === idd)) F.drivers.push((await API.call('cu_get', { p_id: idd })).customer); q('#raDrvList').innerHTML = ''; q('#raDrvQ').value = ''; box('drv', true); paintSel(); }
       else if (t.dataset.rmdrv) { F.drivers.splice(Number(t.dataset.rmdrv), 1); paintSel(); }
-      else if (t.dataset.unset) { F[t.dataset.unset] = null; if (t.dataset.unset === 'vehicle') { F.vehicleBad = ''; syncRate(); } if (t.dataset.unset === 'customer') { F.companiesOfCustomer = []; F.ownDrivers = []; } paintSel(); const inp = q(t.dataset.unset === 'vehicle' ? '#raVehQ' : '#raCustQ'); if (inp && t.dataset.unset !== 'company') inp.focus(); }
+      else if (t.dataset.unset) { F[t.dataset.unset] = null; if (t.dataset.unset === 'vehicle') { F.vehicleBad = ''; syncRate(); } if (t.dataset.unset === 'customer') { F.companiesOfCustomer = []; F.ownDrivers = []; } paintSel(); const inp = q(t.dataset.unset === 'vehicle' ? '#raVehQ' : '#raCustQ'); if (inp && t.dataset.unset !== 'company') { inp.focus(); inp.scrollIntoView({ block: 'nearest' }); } }
       else if (t.dataset.editcust) { const saved = await cuForm().customer(F.customer.id, t.dataset.focus ? { focus: F.customer.missing } : {}); if (saved) await pickCustomer(saved.id); }
       else if (t.dataset.editdrv) { const d = F.drivers[Number(t.dataset.editdrv)]; const saved = await cuForm().customer(d.id, t.dataset.focus ? { focus: d.missing } : {}); if (saved) { F.drivers[Number(t.dataset.editdrv)] = (await API.call('cu_get', { p_id: saved.id })).customer; paintSel(); } }
       else if (t.dataset.linkco) { await API.call('cu_assign', { p_company: F.company.id, p_customers: [F.customer.id] }); Toast.ok(`${F.customer.name} linked to ${F.company.name}`, 'Customers Base'); await pickCustomer(F.customer.id); }
-      else if (t.id === 'raNewComp') { const co = await cuForm().company(null, { preset: { name: q('#raCustQ').value.trim() } }); if (co) { F.company = co; if (F.customer) { const ok = await Modal.confirm('Link the customer to this company?', `${F.customer.name} becomes a member of ${co.name} in the Customers Base.`, 'Link'); if (ok) { await API.call('cu_assign', { p_company: co.id, p_customers: [F.customer.id] }); await pickCustomer(F.customer.id); } } paintSel(); } }
-      else if (t.id === 'raNewDrv') { if (!F.customer) return Toast.warn('Choose the customer first', 'An additional driver belongs to the main customer.'); const d = await cuForm().driver({ id: F.customer.id, name: F.customer.name }); if (d) { F.drivers.push((await API.call('cu_get', { p_id: d.id })).customer); await pickCustomer(F.customer.id); } }
-      else if (t.dataset.extra) { F.extras.push(t.dataset.extra === 'Discount' ? { label: 'Discount: ', amount: '', vat: true, discount: true } : { label: t.dataset.extra === 'Other' ? '' : t.dataset.extra, amount: '', vat: true }); depositRule(); paintSel(); const i = dr.querySelector(`[data-xa="${F.extras.length - 1}"]`); if (i) i.focus(); }
+      else if (t.id === 'raNewComp') { const co = await cuForm().company(null, { preset: { name: q('#raCompQ').value.trim() || q('#raCustQ').value.trim() } }); if (co) { F.company = co; if (F.customer) { const ok = await inPanel({ ico: 'building', title: 'Link the customer to this company?', body: `<p>${esc(F.customer.name)} becomes a member of ${esc(co.name)} in the Customers Base.</p>`, ok: 'Link', no: 'No' }); if (ok) { await API.call('cu_assign', { p_company: co.id, p_customers: [F.customer.id] }); await pickCustomer(F.customer.id); } } paintSel(); } }
+      else if (t.id === 'raNewDrv') { if (!F.customer) return Toast.warn('Choose the customer first', 'An additional driver belongs to the main customer.'); const d = await cuForm().driver({ id: F.customer.id, name: F.customer.name }); if (d) { F.drivers.push((await API.call('cu_get', { p_id: d.id })).customer); box('drv', true); await pickCustomer(F.customer.id); } }
+      else if (t.dataset.extra) { F.extras.push(t.dataset.extra === 'Discount' ? { label: 'Discount: ', amount: '', vat: true, discount: true } : { label: t.dataset.extra === 'Other' ? '' : t.dataset.extra, amount: '', vat: true }); box(t.dataset.extra === 'Discount' ? 'disc' : 'extras', true); depositRule(); paintSel(); const i = dr.querySelector(`[data-xa="${F.extras.length - 1}"]`); if (i) i.focus(); }
       else if (t.dataset.xr) { F.extras.splice(Number(t.dataset.xr), 1); depositRule(); paintSel(); }
       else if (t.id === 'raNewCust') { const typed = q('#raCustQ').value.trim(); const c = await cuForm().customer(null, { preset: /\d{5,}|@/.test(typed) ? {} : { name: typed.toUpperCase() } }); if (c) await pickCustomer(c.id); }
-      else if (t.id === 'raSave' || t.id === 'raSaveFin') await save(t.id === 'raSaveFin');
+      else if (t.id === 'raSave' || t.id === 'raSaveFin') { if (dr.dataset.busy) return; dr.dataset.busy = '1'; try { if (t.id === 'raSave') await saveOnly(t); else await finalise(); } finally { delete dr.dataset.busy; } }
     } catch (err) { Toast.err(err.message); }
   });
   dr.addEventListener('input', e => {
@@ -2267,7 +2376,7 @@ async function resForm(id, preset = {}) {
       if (t.name === 'open_at') F.open_at = t.value;
       const cd = nm('close_date').value || String(F.close_at || '').slice(0, 10), tm = String(F.open_at).slice(11, 16) || '10:00';
       if (cd) F.close_at = `${cd}T${tm}`;
-      const ct = $('[data-ctime]', dr); if (ct) ct.textContent = `Closes at ${hm12(tm)}, the opening time (1 day = 24 hours)`;
+      const ct = $('[data-ctime] b', dr); if (ct) ct.textContent = hm12(tm);
       syncRate(); summary(); allowText(); clearTimeout(vehTimer); vehTimer = setTimeout(() => { loadVehicles(); recheckVehicle(); }, 400);
     }
     if (t.name === 'rate') { if (t.validity.badInput) return; F.rate = t.value === '' ? null : Number(t.value); F.rateTouched = true; syncRate(); summary(); }
@@ -2293,34 +2402,52 @@ async function resForm(id, preset = {}) {
       if (need && F.open_at && !(hrs >= need * 24)) { F.close_at = addDays(F.open_at, need); nm('close_date').value = F.close_at.slice(0, 10); Toast.show(`Closing date set to ${F.close_at.slice(8, 10)}/${F.close_at.slice(5, 7)}/${F.close_at.slice(0, 4)}`, 'info', `${need === 30 ? 'One month' : 'One week'} for the ${t.value === 'month' ? 'monthly' : 'weekly'} rate — change it if needed.`); loadVehicles(); recheckVehicle(); }
       syncRate(); summary();
     }
-    if (t.name === 'fuel_out') { F.fuel_out = Number(t.value); F.fuelTouched = true; q('#raFuelSrc').textContent = 'entered by hand'; }
+    if (t.name === 'fuel_out') { F.fuel_out = Number(t.value); F.fuelTouched = true; q('#raFuelSrc').textContent = 'entered by hand'; paintFuel(); }
+    if (t.name === 'status') paintStatus(); if (t.name === 'notes') summary();
     if (t.dataset.xv != null) { F.extras[+t.dataset.xv].vat = t.checked; summary(); }
   });
-  async function save(finalize, force) {
-    if (!F.vehicle) return Toast.err('Choose the vehicle.');
+  // everything that must be right before anything is saved; true = go on
+  async function ready(fin) {
+    const at = (sel, on) => { const n = typeof sel === 'string' ? q(sel) : sel; if (n) { n.scrollIntoView({ block: 'center', behavior: 'smooth' }); if (on !== false && n.focus) n.focus({ preventScroll: true }); } return false; };
+    if (!F.vehicle) { Toast.err('Choose the vehicle.'); return at('#raVehQ'); }
+    if (!(F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at))) { Toast.warn('The return must be after the pickup.'); return at(nm('close_date')); }
     const wv = F.extras.find(x => /w(?:ai|ie|ia)ver/i.test(x.label || '') && !x.discount);
-    if (wv && !(Number(wv.amount) > 0)) { const i = dr.querySelector(`[data-xa="${F.extras.indexOf(wv)}"]`); if (i) i.focus(); return Toast.err('Enter the deposit waiver fee.', 'With a deposit waiver there is no security deposit — the waiver fee is charged instead.'); }
-    if (!F.customer) return Toast.err('Choose or create the customer.');
+    if (wv && !(Number(wv.amount) > 0)) { box('extras', true); Toast.err('Enter the deposit waiver fee.', 'With a deposit waiver there is no security deposit: the waiver fee is charged instead.'); return at(`[data-xa="${F.extras.indexOf(wv)}"]`); }
+    if (!F.customer) { Toast.err('Choose or create the customer.'); return at('#raCustQ'); }
+    if (fin) {
+      if (F.vehicle.salik_missing || (r && r.salik_missing && r.vehicle.id === F.vehicle.id)) { Toast.err('Salik Tag Missing', 'This vehicle cannot be assigned to a rental until its Salik tag number is added.'); return at('#raVehSel', false); }   // the database refuses it too
+      if (F.vehicleBad) { Toast.err('The vehicle is not free for this period', F.vehicleBad); return at('#raVehSel', false); }
+      if (!(Number(F.rate) > 0)) { Toast.warn('Enter the agreed rate.'); return at(nm('rate')); }
+    }
+    { const i = F.extras.findIndex(x => Number(x.amount) && !String(x.label || '').trim()); if (fin && i >= 0) { box(F.extras[i].discount ? 'disc' : 'extras', true); Toast.warn('Give each extra a name (what it is for).'); return at(`[data-xl="${i}"]`); } }
     // a monthly / weekly rate for a shorter period: only that part is charged — make sure it is meant
-    { const per = { month: 30, week: 7 }[F.rate_basis], hrs = (Date.parse(F.close_at) - Date.parse(F.open_at)) / 3600000;
-      if (per && hrs < per * 24 && !force) {
-        const days = Math.max(Math.ceil(hrs / 24 - 1e-9), 1), part = Math.round(Number(F.rate || 0) * days / per * 100) / 100;
-        const ok = await Modal.confirm(`Only ${days} day(s) at a ${F.rate_basis === 'month' ? 'monthly' : 'weekly'} rate?`,
-          `The period ${esc(F.open_at.replace('T', ' '))} → ${esc(F.close_at.replace('T', ' '))} is ${days} day(s), so the rent is ${days}/${per} of AED ${money(F.rate)} = <b>AED ${money(part)}</b> + VAT, not the full ${F.rate_basis === 'month' ? 'month' : 'week'}.<br>For a full ${F.rate_basis === 'month' ? 'month' : 'week'}, cancel and set the closing date (or use the “1 ${F.rate_basis}” button).`, `Save ${days} day(s)`);
-        if (!ok) return;
+    { const per = { month: 30, week: 7 }[F.rate_basis], hrs = (Date.parse(F.close_at) - Date.parse(F.open_at)) / 3600000, key = [F.open_at, F.close_at, F.rate_basis, F.rate].join('|');
+      if (per && hrs < per * 24 && FL.part !== key) {
+        const days = Math.max(Math.ceil(hrs / 24 - 1e-9), 1), part = Math.round(Number(F.rate || 0) * days / per * 100) / 100, w = F.rate_basis === 'month' ? 'month' : 'week';
+        if (!(await inPanel({ ico: 'calendar', tone: 'amber', title: `Only ${days} day${days === 1 ? '' : 's'} at a ${w}ly rate?`, ok: `Yes, ${days} day${days === 1 ? '' : 's'}`,
+          body: `<p>${dmyhm(F.open_at)} to ${dmyhm(F.close_at)} is ${days} day${days === 1 ? '' : 's'}, so the rent is ${days}/${per} of AED ${money(F.rate)} = <b>AED ${money(part)}</b> + VAT, not the full ${w}.</p><p>For a full ${w}, go back and press “1 ${w}”.</p>` }))) return false;
+        FL.part = key;
       } }
-    if (!F.customer.gender) { const gb = q('.ra-gneed'); if (gb) { gb.classList.add('flash'); gb.scrollIntoView({ block: 'center', behavior: 'smooth' }); } return Toast.warn('Choose the customer’s gender (Male / Female)', 'It is printed on the rental agreement.'); }
+    if (!F.customer.gender) { const gb = q('.ra-gneed'); if (gb) { gb.classList.add('flash'); gb.scrollIntoView({ block: 'center', behavior: 'smooth' }); } Toast.warn('Choose the customer’s gender (Male / Female)', 'It is printed on the rental agreement.'); return false; }
     await Promise.all([OB.p, DS.p]);   // the previous balance / deposit of the customer is known before it is saved
-    const data = { vehicle_id: F.vehicle.id, customer_id: F.customer.id, company_id: F.company ? F.company.id : null, drivers: F.drivers.map(d => d.id), open_at: F.open_at, close_at: endAt(), free_days: F.free,
-      rate_basis: F.rate_basis, rate: F.rate, deposit: F.deposit, extras: F.extras.filter(x => x.label || Number(x.amount)).map(x => ({ label: x.label || 'Other', amount: Number(x.amount || 0), vat: x.vat !== false })),
-      km_out: F.km_out, fuel_out: F.fuel_out, notes: nm('notes').value.trim(), status: nm('status').value, force: !!force,
+    return true;
+  }
+  // saves the reservation with everything on it; null = the user went back at the Caryaati question
+  async function persist() {
+    const was = r, data = { vehicle_id: F.vehicle.id, customer_id: F.customer.id, company_id: F.company ? F.company.id : null, drivers: F.drivers.map(d => d.id), open_at: F.open_at, close_at: endAt(), free_days: F.free,
+      rate_basis: F.rate_basis, rate: F.rate, deposit: F.deposit, extras: F.extras.filter(x => x.label && !(x.discount && !Number(x.amount)) || Number(x.amount)).map(x => ({ label: x.label || 'Other', amount: Number(x.amount || 0), vat: x.vat !== false })),
+      km_out: F.km_out, fuel_out: F.fuel_out, notes: nm('notes').value.trim(), status: nm('status').value, force: !!FL.cary,
       ...(F.pol && rateOk ? { km_limit_daily: F.pol.km_limit_daily, extra_km_rate: F.pol.extra_km_rate } : {}) };
     let saved;
     try { saved = await API.call('ra_reservation_save', { p_id: id || null, p_data: data }); }
     catch (e) {
-      if (/CARYAATI_OPEN/.test(e.message)) { if (await Modal.confirm('Caryaati contract still open', e.message.replace(/.*CARYAATI_OPEN:\s*/, ''), 'Save anyway')) return save(finalize, true); return; }
-      throw e;
+      if (!/CARYAATI_OPEN/.test(e.message)) throw e;
+      if (!(await inPanel({ ico: 'alert', tone: 'amber', title: 'Caryaati contract still open', body: `<p>${esc(e.message.replace(/.*CARYAATI_OPEN:\s*/, ''))}</p>`, ok: 'Save anyway' }))) return null;
+      FL.cary = true; return persist();
     }
+    const isNew = !id; id = saved.id; r = Object.assign({}, was || {}, saved); S.res = null;   // from here on it is this reservation: a second try never makes another one
+    if (isNew) heading();
+    if (was && was.stage && was.status !== data.status) { try { await API.call('ra_reservation_stage', { p_id: id, p_stage: data.status, p_note: '' }); } catch (e) { /* the status itself is saved */ } }
     // monthly allowance / fuel charge kept on the reservation (authorised users)
     if (F.pol && rateOk && (Number(saved.km_limit_month) !== Number(F.pol.km_limit_month) || Number(saved.fuel_rate) !== Number(F.pol.fuel_rate))) {
       saved = Object.assign(saved, await API.call('ra_policy_save', { p_kind: 'reservation', p_id: saved.id, p_data: { km_limit_month: F.pol.km_limit_month, fuel_rate: F.pol.fuel_rate } }));
@@ -2330,23 +2457,77 @@ async function resForm(id, preset = {}) {
       const dep = Number(F.deposit || 0), body = {};
       body.caryaati = { on: DS.cy.on && dep > 0 && !hasWaiver(), amount: DS.cy.amount != null ? DS.cy.amount : dep, ref: DS.cy.ref || '' };
       body.transfer = { on: DS.tr.on && dep > 0 && !hasWaiver(), from_agreement_id: DS.tr.from || (DS.opts.previous[0] || {}).agreement_id || null, amount: DS.tr.amount != null ? DS.tr.amount : 0 };
-      try { await API.call('ra_reservation_deposit', { p_res: saved.id, p_data: body }); }
+      try { await API.call('ra_reservation_deposit', { p_res: saved.id, p_data: body }); DS.had = true; }
       catch (e) { Toast.err(`${saved.res_no} is saved, but the deposit source could not be set`, e.message); }
     }
     // v108: old balance of earlier rentals on this reservation's invoice (and the rental made from it)
     if (OB.pr && OB.cid === (F.customer && F.customer.id)) {
-      const pk = obPick(OB.pr, OB.skip), on = OB.on && pk.amount > 0.005, same = !!(r && r.customer_id === F.customer.id), skip = on ? [...OB.skip] : [];
-      const was = !!(same && r.old_balance_on), wasSkip = same && was ? r.old_balance_skip || [] : [];
-      if (on !== was || (on && JSON.stringify([...skip].sort()) !== JSON.stringify([...wasSkip].sort()))) try {
+      const pk = obPick(OB.pr, OB.skip), on = OB.on && pk.amount > 0.005, same = !!(was && was.customer_id === F.customer.id), skip = on ? [...OB.skip] : [];
+      const had = !!(same && was.old_balance_on), wasSkip = same && had ? was.old_balance_skip || [] : [];
+      if (on !== had || (on && JSON.stringify([...skip].sort()) !== JSON.stringify([...wasSkip].sort()))) try {
         try { await API.call('ra_old_balance_pick', { p_kind: 'reservation', p_id: saved.id, p_on: on, p_skip: skip }); }
         catch (e) { if (!/function|schema/i.test(e.message)) throw e; await API.call('ra_old_balance_set', { p_kind: 'reservation', p_id: saved.id, p_on: on }); }
-        saved.old_balance_on = on; saved.old_balance_skip = skip; prevDrop(); }
+        saved.old_balance_on = r.old_balance_on = on; saved.old_balance_skip = r.old_balance_skip = skip; prevDrop(); }
       catch (e) { Toast.err(`${saved.res_no} is saved, but the old balance could not be set`, e.message); }
     }
-    S.res = null;
-    Toast.ok(`${saved.res_no} saved`, id && r && r.vehicle && r.vehicle.id !== saved.vehicle_id ? `Vehicle changed to ${saved.vehicle.plate} · ${r.vehicle.plate} is available again` : '');
-    if (finalize) return finalizeRes(saved);
-    openRes(saved.id);
+    saved.changedFrom = was && was.vehicle && was.vehicle.id !== saved.vehicle_id ? was.vehicle.plate : '';
+    return saved;
+  }
+  async function saveOnly(btn) {
+    if (!(await ready(false))) return; const t = btn.innerHTML; btn.disabled = true; btn.textContent = 'Saving…';
+    try { const x = await persist(); if (!x) return; Toast.ok(`${x.res_no} saved`, x.changedFrom ? `Vehicle changed to ${x.vehicle.plate} · ${x.changedFrom} is available again` : ''); listAgain(); openRes(x.id); }
+    finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = t; } }
+  }
+  // the list behind the panel shows the change at once
+  function listAgain() { if (!location.hash.startsWith('#/reservations')) return; loadRes().then(() => renderRes($('#view-reservations'))).catch(() => {}); }
+
+  /* finalise: one question inside the panel with everything on it (and the money, when it is received now), then the reservation is
+     saved and becomes a rental in one go. If a step fails, the message stays in the question and it can be tried again. */
+  async function finalise() {
+    if (!(await ready(true))) return;
+    const z = sums(), noMo = hadId && !MO, payOk = can('ra.payments', 'add') && !noMo, v = F.vehicle,   // noMo: the money already received could not be read, so nothing is posted here
+      noKm = F.km_out == null || F.km_out === '', done = r ? hoDone(r.handover) : 0;
+    const P = { on: false, method: 'card', card_network: CARD_NETS[0], card_last4: '', reference: '', received_by: officerName(), paid_at: today(), rentAmt: z.rentDue.toFixed(2), depAmt: z.depDue.toFixed(2) };
+    const payHtml = () => { const m = P.method, f = (k, l, attr = '') => `<label class="field"><span>${l}</span><input class="input" data-fzp="${k}" value="${esc(P[k] ?? '')}" autocomplete="off" ${attr}></label>`; return `<div class="fz-pgrid">${f('rentAmt', 'Rent &amp; extras (AED)', 'type="number" step="0.01" min="0"')}${f('depAmt', 'Security deposit (AED)', 'type="number" step="0.01" min="0"')}${f('paid_at', 'Date', 'type="date"')}
+        <label class="field"><span>Method</span><select class="select" data-fzp="method">${PAY_METHODS.map(([k, l]) => `<option value="${k}" ${m === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        ${m === 'card' || m === 'link' ? `<label class="field"><span>Card</span><select class="select" data-fzp="card_network">${CARD_NETS.map(n => `<option ${P.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${f('card_last4', 'Last 4 digits', 'maxlength="4" inputmode="numeric"')}` : ''}${m === 'cash' ? f('received_by', 'Received by') : ''}
+        ${f('reference', m === 'card' || m === 'link' ? 'Auth code' : m === 'bank' ? 'Transfer reference' : m === 'cash' ? 'Voucher / ref. (optional)' : 'Details')}</div><small class="muted">One receipt for both. Part card and part cash? Finalise first, then use Receive payment on the rental.</small>`; };
+    const line = (l, x) => `<dt>${l}</dt><dd>${x}</dd>`;
+    await inPanel({ wide: true, ico: 'check', title: 'Finalise this reservation?', no: 'Go back', ok: `${icon('check')}Yes, finalise`,
+      body: `<div class="rf-fin">${carImg(v)}<div><b>${esc(carTitle(v))}</b>${plateD(v)}<span>${esc(niceName(F.customer.name))}</span></div></div>
+        <dl class="rf-kv">${line('Pickup', dmyhm(F.open_at))}${line('Return', `${dmyhm(endAt())} <small>${z.c.days} day${z.c.days === 1 ? '' : 's'}${F.free ? ` + ${F.free} free` : ''}</small>`)}${line('Mileage, fuel', `${noKm ? '<span class="ra-warn-t">no mileage entered</span>' : Number(F.km_out).toLocaleString() + ' km'}, ${F.fuel_out ?? 100}%`)}
+          ${line('Total incl. VAT', `<b>AED ${money(z.total)}</b>`)}${line('Security deposit', `AED ${money(z.dep)}${z.held > 0.005 ? ` <small>${money(z.held)} already held</small>` : ''}`)}${paidRent > 0.005 ? line('Already received', `AED ${money(paidRent)}`) : ''}${noMo ? line('Already received', '<span class="ra-warn-t">could not be read, see the rental</span>') : line('To collect now', `<b class="rf-duec">AED ${money(z.rentDue + z.depDue)}</b>`)}</dl>
+        <p class="muted">The reservation is saved and becomes a rental${noKm ? '. You can enter the mileage before: go back' : ''}.${r && done < HO_CHECKS.length ? ` Handover checklist: ${done} of ${HO_CHECKS.length} done.` : ''}</p>
+        ${payOk ? '<label class="rf-pay"><span class="grow"><b>Payment received now</b><small>The receipt is posted together with the rental.</small></span><span class="switch"><input type="checkbox" data-fzpay><i></i></span></label><div data-fzpbox hidden></div>' : ''}<div data-fzerr></div>`,
+      onOpen: w => { const pb = $('[data-fzpbox]', w); if (!pb) return;
+        w.addEventListener('input', e => { const k = e.target.dataset.fzp; if (!k) return; if (k === 'card_last4') e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); P[k] = e.target.value; });
+        w.addEventListener('change', e => { if (e.target.dataset.fzp === 'method') { P.method = e.target.value; pb.innerHTML = payHtml(); } if (e.target.dataset.fzpay != null) { P.on = e.target.checked; pb.hidden = !P.on; if (P.on) { pb.innerHTML = payHtml(); pb.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } } }); },
+      run: async (w, end) => {
+        const yes = $('[data-yes]', w), no = $('[data-no]', w), bad = $('[data-fzerr]', w), step = t => { yes.innerHTML = `<span class="rf-spin"></span>${t}`; }; bad.innerHTML = '';
+        let pay = null;
+        if (P.on) {
+          const ra = r2(P.rentAmt || 0), da = r2(P.depAmt || 0);
+          if (ra < 0 || da < 0) return Toast.warn('Amounts cannot be negative.');
+          if (ra > z.rentDue + 0.005) return Toast.warn(`Rent & extras: at most AED ${money(z.rentDue)} is due.`);
+          if (ra + da <= 0) return Toast.warn('Enter the amount received, or switch the payment off.');
+          // v115: the payment details are required (card / link: last 4 digits + auth code; bank / other: reference; cash: received by)
+          const need = P.method === 'card' || P.method === 'link' ? [['card_last4', 'the last 4 digits of the card', x => /^\d{4}$/.test(x)], ['reference', 'the auth code']] : P.method === 'cash' ? [['received_by', 'who received it']] : [['reference', P.method === 'bank' ? 'the transfer reference' : 'the details']];
+          const isBad = ([k, , ok]) => { const x = String(P[k] || '').trim(); return ok ? !ok(x) : !x; }, miss = need.find(isBad);
+          $$('[data-fzp]', w).forEach(i => i.closest('.field').classList.toggle('ra-bad', !!miss && need.some(n => n[0] === i.dataset.fzp && isBad(n))));
+          if (miss) { const i = $(`[data-fzp="${miss[0]}"]`, w); if (i) i.focus(); return Toast.warn('Payment details missing', `Enter ${miss[1]} before finalising.`); }
+          pay = { ra, da };
+        }
+        w.dataset.busy = '1'; yes.disabled = no.disabled = true;
+        try {
+          step('Saving…'); const saved = await persist();
+          if (!saved) { delete w.dataset.busy; yes.disabled = no.disabled = false; yes.innerHTML = `${icon('check')}Yes, finalise`; return; }
+          step('Handover time…'); await API.call('ra_handover_save', { p_kind: 'reservation', p_id: saved.id, p_data: { handover_at: F.open_at } });   // handed over at the pickup time
+          step('Making the rental…'); const a = await API.call('ra_reservation_finalize', { p_id: saved.id, p_data: { km_out: noKm ? null : Number(F.km_out), fuel_out: Number(F.fuel_out ?? 100) } });
+          S.res = null; S.agr = null; const rc = pay ? await postHandoverPay(a, pay, P, step) : null;
+          Toast.ok(`Agreement ${a.agreement_no} created`, [rc && `receipt ${(rc.payment || rc).receipt_no || ''} posted`, 'Salik / fines already in the portal for this car and period are on the customer account.', 'Print it for the customer to sign.'].filter(Boolean).join(' · '));
+          end(true); listAgain(); openAgr(a.id);
+        } catch (err) { delete w.dataset.busy; yes.disabled = no.disabled = false; yes.innerHTML = `${icon('check')}Yes, finalise`; bad.innerHTML = `<div class="ra-err">${esc(err.message)}${id ? ' <b>The reservation is saved.</b> It is not a rental yet: correct it and try again.' : ''}</div>`; bad.scrollIntoView({ block: 'nearest' }); }
+      } });
   }
   // preselected from the Vehicles Center / Customers Base
   if (!id && preset.vehicle_id) {
@@ -2360,6 +2541,7 @@ async function resForm(id, preset = {}) {
   if (!id && preset.customer_id) { try { await pickCustomer(preset.customer_id); } catch (e) { Toast.err(e.message); } }
   if (id && F.customer && F.customer.id) { try { await pickCustomer(F.customer.id); } catch (e) { /* keep the saved snapshot */ } }
   if (F.drivers.length) { F.drivers = await Promise.all(F.drivers.map(d => API.call('cu_get', { p_id: d.id }).then(x => x.customer).catch(() => d))); }
+  if (F.extras.some(x => !x.discount)) box('extras', true); if (F.extras.some(x => x.discount)) box('disc', true); if (F.free) box('free', true); if (F.company) box('comp', true); if (F.drivers.length) box('drv', true); if (F.notes) box('notes', true);
   paintSel(); syncRate(); summary();
   if (F.vehicle) recheckVehicle();
   setTimeout(() => { const f = !F.vehicle ? q('#raVehQ') : !F.customer ? q('#raCustQ') : null; if (f) f.focus(); }, 150);
@@ -2445,15 +2627,37 @@ const custCard = c => personCard(c);
 const country = code => code && global.PCRCountries ? global.PCRCountries.name(code) || code : code || '';
 
 /* =============================== reservation panel =============================== */
-async function openRes(id, tab = 'overview') {
-  const dr0 = $('#raDrawer'); if (S.openId !== 'r' + id || !dr0 || !dr0.classList.contains('open')) Panel.loading('calendar');
-  S.openId = 'r' + id;
-  let r, mo; try { [r, mo] = await Promise.all([API.call('ra_get', { p_kind: 'reservation', p_id: id }), API.call('ra_res_money', { p_id: id }).catch(() => null)]); } catch (e) { if (S.openId === 'r' + id) Panel.close(); return Toast.err(e.message); }
-  if (S.openId !== 'r' + id) return;
-  const c = r.calc, active = ['pending', 'confirmed'].includes(r.status);
+/** v136: a reservation with its money, as every action needs it */
+async function resLoad(id) {
+  let [r, mo] = await Promise.all([API.call('ra_get', { p_kind: 'reservation', p_id: id }), API.call('ra_res_money', { p_id: id }).catch(() => null)]);
   mo = mo || { invoices: [], payments: [], paid: 0, deposit_held: 0 };
   r.invoices = mo.invoices; r.payments = mo.payments; r.deposit_held = Number(mo.deposit_held || 0);
   if (r.contract_no) r.agreement_no = r.contract_no;   // same contract number as the rental it becomes
+  return { r, mo };
+}
+const resOpen = r => ['pending', 'confirmed'].includes(r.status);
+const resTotal = r => { const ex = (r.extras || []).filter(x => Number(x.amount)); return Number(r.calc.rent) + vat(r.calc.rent) + ex.reduce((s, x) => s + Number(x.amount) + (x.vat === false ? 0 : vat(x.amount)), 0); };
+const resDue = (r, mo) => { const inv = mo.invoices.find(i => i.status === 'issued'); return (inv ? Number(inv.total) : resTotal(r)) - Number(mo.paid); };
+/** the actions of a reservation, from its panel and from the opened row of the list. again() shows it once more, gone() after it ended */
+async function resDo(a, r, mo, { again, gone }) {
+  if (a === 'invoice') { const inv = await API.call('ra_res_invoice', { p_id: r.id }); const m2 = await API.call('ra_res_money', { p_id: r.id }); showInvoice(inv, r, Number(m2.paid)); return again(); }
+  // receiving money on a reservation: its invoice is made first, so every payment is posted against it
+  if (a === 'pay') { if (resOpen(r) && !r.invoices.some(i => i.status === 'issued')) { await API.call('ra_res_invoice', { p_id: r.id }); const m2 = await API.call('ra_res_money', { p_id: r.id }); r.invoices = m2.invoices; r.payments = m2.payments; } return receiveDialog(r, 'reservation', () => again('money')); }
+  if (a === 'message') return composeMessage(r, 'reservation');
+  if (a === 'paylink') return resLinkDialog(r, Math.max(r2(resDue(r, mo)), 0) + Math.max(r2(Number(r.deposit || 0) - Number(r.deposit_held || 0)), 0), () => again());
+  if (a === 'finalize') return finalizeRes(r);
+  if (a === 'agr') return openAgr(r.agreement_id);
+  if (a === 'print') return printAgreement(r);
+  if (a === 'confirm') { await API.call('ra_reservation_stage', { p_id: r.id, p_stage: 'confirmed', p_note: '' }); S.res = null; Toast.ok(`${r.contract_no || r.res_no} confirmed`); return again(); }
+  if (a === 'noshow') { const v = await ask(`${r.res_no}: customer did not show up?`, '<label class="field"><span>Note</span><input class="input" name="reason" placeholder="e.g. no answer on the phone at delivery time"></label><p class="muted">The vehicle becomes free again for this period. No refund or charge is made automatically.</p>', 'Mark no-show'); if (!v) return; await API.call('ra_reservation_noshow', { p_id: r.id, p_reason: v.reason }); S.res = null; Toast.ok('Marked as no-show'); return gone(); }
+  if (a === 'cancel') { const v = await ask(`Cancel ${r.res_no}?`, '<label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Cancel reservation'); if (!v) return; await API.call('ra_reservation_cancel', { p_id: r.id, p_reason: v.reason }); S.res = null; Toast.ok('Reservation cancelled'); return gone(); }
+}
+async function openRes(id, tab = 'overview') {
+  const dr0 = $('#raDrawer'); if (S.openId !== 'r' + id || !dr0 || !dr0.classList.contains('open')) Panel.loading('calendar');
+  S.openId = 'r' + id;
+  let r, mo; try { ({ r, mo } = await resLoad(id)); } catch (e) { if (S.openId === 'r' + id) Panel.close(); return Toast.err(e.message); }
+  if (S.openId !== 'r' + id) return;
+  const c = r.calc, active = resOpen(r);
   const extras = (r.extras || []).filter(x => Number(x.amount));
   const sub = Number(c.rent) + extras.reduce((s, x) => s + Number(x.amount), 0), v = vat(c.rent) + extras.reduce((s, x) => s + (x.vat === false ? 0 : vat(x.amount)), 0);
   const resTabs = [['overview', 'Overview'], ...(r.source === 'website' ? [['website', 'Website']] : []), ['money', 'Ledger', mo.payments.filter(p => p.status === 'posted').length], ['handover', 'Handover', hoDone(r.handover) ? `${hoDone(r.handover)}/${HO_CHECKS.length}` : 0],
@@ -2490,9 +2694,7 @@ async function openRes(id, tab = 'overview') {
     if (k === 'payments') paymentsTab(box, r, 'reservation'); if (k === 'files') filesTab(box, 'reservation', r.id); if (k === 'website' && global.PCR.RaWeb) global.PCR.RaWeb.tab(box, r, { changed: () => { S.resAll = null; }, refresh: () => openRes(r.id, 'website') }); if (k === 'notes') notesTab(box, 'reservation', r.id, r.notes_list); if (k === 'customer') customerTab(box, r);
     if (k === 'previous') prevTab(box, r, 'reservation'); if (k === 'money') oldBalanceBanner($('[data-oldbal]', rb), r, 'reservation', () => openRes(r.id, 'money')); };
   paint(tab);
-  // receiving money on a reservation: its invoice is made first, so every payment is posted against it
-  const receive = async () => { if (active && !r.invoices.some(i => i.status === 'issued')) { await API.call('ra_res_invoice', { p_id: r.id }); const m2 = await API.call('ra_res_money', { p_id: r.id }); r.invoices = m2.invoices; r.payments = m2.payments; }
-    return receiveDialog(r, 'reservation', () => openRes(r.id, 'money')); };
+  const act = { again: t => openRes(r.id, t || cur), gone: () => { Panel.close(); route(true); } }, receive = () => resDo('pay', r, mo, act);
   dr.onclick = async e => {
     const tb = e.target.closest('.dr-tabs [data-tab]'); if (tb) return paint(tb.dataset.tab);
     const pg = e.target.closest('[data-paygrp]'); if (pg) { const bx = pg.closest('[data-paybox]'); return paymentDetail(bx._groups[+pg.dataset.paygrp], r, 'reservation'); }
@@ -2505,23 +2707,15 @@ async function openRes(id, tab = 'overview') {
     const d = { stage: e.target.closest('[data-stage]')?.dataset.stage, rcpt: e.target.closest('[data-rcpt]')?.dataset.rcpt, rev: e.target.closest('[data-resrev]')?.dataset.resrev,
       inv: e.target.closest('[data-resinv]')?.dataset.resinv, ho: e.target.closest('[data-hosave]') };
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a && !d.stage && !d.rcpt && !d.rev && !d.inv && !d.ho) return;
-    const due = () => { const inv = mo.invoices.find(i => i.status === 'issued'); return (inv ? Number(inv.total) : sub + v) - Number(mo.paid); };
+    const due = () => resDue(r, mo);
     try {
       if (d.ho) { await saveHandover(dr, 'reservation', r.id); return openRes(r.id, cur); }
       if (d.rcpt) { const p = mo.payments.find(x => String(x.id) === d.rcpt); return showReceipt(p, r, due()); }
       if (d.inv) { const inv = mo.invoices.find(x => String(x.id) === d.inv); return showInvoice(inv, r, inv.status === 'issued' ? Number(mo.paid) : null); }
       if (d.rev) { const x = await ask('Reverse payment', '<p class="muted">The payment stays in the history as reversed.</p><label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Reverse'); if (!x) return; await API.call('ra_pay_reverse', { p_payment: Number(d.rev), p_reason: x.reason }); Toast.ok('Payment reversed'); return openRes(r.id, cur); }
-      if (a === 'invoice') { const inv = await API.call('ra_res_invoice', { p_id: r.id }); const m2 = await API.call('ra_res_money', { p_id: r.id }); showInvoice(inv, r, Number(m2.paid)); return openRes(r.id, cur); }
-      if (a === 'pay') return receive();
-      if (a === 'message') return composeMessage(r, 'reservation');
-      if (a === 'paylink') return resLinkDialog(r, Math.max(r2(due()), 0) + Math.max(r2(Number(r.deposit || 0) - Number(r.deposit_held || 0)), 0), () => openRes(r.id, cur));
-      if (a === 'edit') return resForm(r.id);
-      if (a === 'finalize') return finalizeRes(r);
-      if (a === 'agr') return openAgr(r.agreement_id);
-      if (a === 'print') return printAgreement(r);
-      if (a === 'noshow') { const v = await ask(`${r.res_no}: customer did not show up?`, '<label class="field"><span>Note</span><input class="input" name="reason" placeholder="e.g. no answer on the phone at delivery time"></label><p class="muted">The vehicle becomes free again for this period. No refund or charge is made automatically.</p>', 'Mark no-show'); if (!v) return; await API.call('ra_reservation_noshow', { p_id: r.id, p_reason: v.reason }); S.res = null; Toast.ok('Marked as no-show'); Panel.close(); route(true); return; }
+      if (a === 'edit') return resForm(r.id, { back: true });
       if (d.stage) { await API.call('ra_reservation_stage', { p_id: r.id, p_stage: d.stage, p_note: '' }); S.res = null; Toast.ok(RES_STAGE[d.stage][1]); openRes(r.id, cur); if (location.hash.startsWith('#/reservations')) { await loadRes(); renderRes($('#view-reservations')); } return; }
-      if (a === 'cancel') { const v = await ask(`Cancel ${r.res_no}?`, '<label class="field"><span>Reason</span><input class="input" name="reason"></label>', 'Cancel reservation'); if (!v) return; await API.call('ra_reservation_cancel', { p_id: r.id, p_reason: v.reason }); S.res = null; Toast.ok('Reservation cancelled'); Panel.close(); route(true); }
+      return await resDo(a, r, mo, act);
     } catch (err) { Toast.err(err.message); }
   };
 }
@@ -2570,157 +2764,26 @@ async function setGender(c, g) {
   c.gender = g; Toast.ok(`${GENDER[g]} — saved to ${c.name}'s profile`);
 }
 
-/* ---------- finalise (v80): everything on the same side panel — handover, rental terms, extras, payment ---------- */
-const FZ_PRESETS = ['Delivery', 'Pick-up', 'CDW (Full Insurance)', 'Deposit waiver', 'Additional driver', 'Child seat', 'Other'];
-const isWaiver = l => /w(?:ai|ie|ia)ver/i.test(l || '');
+/* ---------- finalise (v136): the reservation panel itself, opened with "Finalise" ---------- */
 async function finalizeRes(r) {
   if (r.salik_missing) return Toast.err('Salik Tag Missing', 'This vehicle cannot be assigned to a rental until its Salik tag number is added.');   // the database refuses it too
-  const rateOk = can('ra.rates', 'edit'), payOk = can('ra.payments', 'add');
-  const posted = (r.payments || []).filter(p => p.status === 'posted');
-  const paidRent = r2(posted.filter(p => p.kind === 'rent').reduce((t, p) => t + Number(p.amount), 0));
-  const paidDep = r2(Number(r.deposit_held || 0) || posted.filter(p => p.kind === 'deposit').reduce((t, p) => t + Number(p.amount), 0) - posted.filter(p => p.kind === 'deposit_refund').reduce((t, p) => t + Number(p.amount), 0));
-  const cust = Object.assign({}, r.customer, { id: r.customer.id || r.customer_id });
-  if (!cust.gender) cust.gender = await liveGender(cust.id);
-  // v104: "To" is the end of the paid days; the free days of the reservation follow it
-  const FREE = Number(r.free_days) || 0;
-  const F = { open_at: String(r.open_at).slice(0, 16), close_at: FREE ? addDays(String(r.close_at).slice(0, 16), -FREE).slice(0, 16) : String(r.close_at).slice(0, 16), rate_basis: r.rate_basis, rate: Number(r.rate), deposit: Number(r.deposit || 0),
-    extras: (r.extras || []).map(x => ({ label: x.label, amount: Number(x.amount), vat: x.vat !== false })),
-    pay: false, method: 'card', card_network: CARD_NETS[0], card_last4: '', reference: '', received_by: (S.me && (S.me.full_name || S.me.username)) || '', paid_at: today(), rentAmt: null, depAmt: null };
-  const orig = JSON.stringify([F.open_at, F.close_at, F.rate_basis, F.rate, F.deposit, F.extras]);
-  const fz = () => {
-    const c = calc(F.open_at, F.close_at, F.rate_basis, F.rate), ex = F.extras.filter(x => Number(x.amount));
-    const exNet = r2(ex.reduce((t, x) => t + Number(x.amount), 0)), v = r2(vat(c.rent) + ex.reduce((t, x) => t + (x.vat ? vat(x.amount) : 0), 0));
-    const total = r2(c.rent + exNet + v), waiver = ex.some(x => isWaiver(x.label) && Number(x.amount) > 0), dep = waiver ? 0 : r2(F.deposit);
-    return { c, exNet, v, total, dep, waiver, rentDue: Math.max(r2(total - paidRent), 0), depDue: Math.max(r2(dep - paidDep), 0) };
-  };
-  const extrasHtml = () => F.extras.map((x, i) => `<div class="fz-x"><input class="input input-sm" data-fzl="${i}" value="${esc(x.label)}" placeholder="What for"><input class="input input-sm mono" type="number" step="0.01" data-fza="${i}" value="${x.amount === '' ? '' : x.amount}" placeholder="0.00">
-      <label class="ra-chk"><input type="checkbox" data-fzv="${i}" ${x.vat ? 'checked' : ''}>VAT</label><button type="button" class="icon-btn sm ghost" data-fzr="${i}" title="Remove">${icon('x')}</button></div>`).join('') || '<small class="muted">No extras.</small>';
-  const payHtml = () => { const m = F.method; return `
-      <div class="fz-pgrid"><label class="field"><span>Rent &amp; extras (AED)</span><input class="input mono" type="number" step="0.01" min="0" data-fzp="rentAmt" value="${F.rentAmt ?? ''}"></label>
-        <label class="field"><span>Security deposit (AED)</span><input class="input mono" type="number" step="0.01" min="0" data-fzp="depAmt" value="${F.depAmt ?? ''}"></label>
-        <label class="field"><span>Date</span><input class="input" type="date" data-fzp="paid_at" value="${F.paid_at}"></label>
-        <label class="field"><span>Method</span><select class="select" data-fzp="method">${PAY_METHODS.map(([k, l]) => `<option value="${k}" ${m === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        ${m === 'card' || m === 'link' ? `<label class="field"><span>Card</span><select class="select" data-fzp="card_network">${CARD_NETS.map(n => `<option ${F.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-          <label class="field"><span>Last 4 digits</span><input class="input mono" data-fzp="card_last4" maxlength="4" inputmode="numeric" autocomplete="off" value="${esc(F.card_last4)}"></label>` : ''}
-        ${m === 'cash' ? `<label class="field"><span>Received by</span><input class="input" data-fzp="received_by" value="${esc(F.received_by)}"></label>` : ''}
-        <label class="field"><span>${m === 'card' || m === 'link' ? 'Auth code' : m === 'bank' ? 'Transfer reference' : m === 'cash' ? 'Voucher / ref. (optional)' : 'Details'}</span><input class="input" data-fzp="reference" autocomplete="off" value="${esc(F.reference)}"></label></div>
-      <small class="muted">One receipt for both. Part card and part cash? Finalise first, then use Receive payment on the rental.</small>`; };
-  const dr = Panel.open(Panel.head(`Finalise ${esc(r.contract_no || r.res_no)}`, `${esc(r.customer.name)} · <span class="ra-plate">${esc(r.vehicle.plate)}</span>${esc([r.vehicle.make, r.vehicle.model].filter(Boolean).join(' '))}`,
-    '<span class="chip t-indigo plain">reservation → rental</span>', 'check') + `<div class="dr-body ra-form fz">
-    <section class="panel"><h4>${icon('key')}Handover</h4>
-      <div class="ra-grid2"><label class="field"><span>Mileage out (km)</span><input class="input mono" type="number" name="km_out" value="${r.km_out ?? ''}"></label>
-        <label class="field"><span>Fuel out</span><select class="select" name="fuel_out">${fuelOpts(r.fuel_out ?? 100)}</select></label></div>
-      <div data-fzg>${genderAsk(cust)}</div>
-      ${hoDone(r.handover) < HO_CHECKS.length ? `<small class="muted">Handover checklist: ${hoDone(r.handover)} of ${HO_CHECKS.length} done.</small>` : ''}</section>
-    <section class="panel"><h4>${icon('clock')}Rental</h4>
-      <div class="ra-grid2"><label class="field"><span>From</span><input class="input" type="datetime-local" data-fzf="open_at" value="${F.open_at}"></label>
-        <label class="field"><span>To (date)</span><input class="input" type="date" data-fzto value="${F.close_at.slice(0, 10)}"><small data-fztime>Ends at ${hm12(F.open_at)}, the same time as From</small></label></div>
-      <div class="ra-grid3"><label class="field"><span>Rate per</span><select class="select" data-fzf="rate_basis" ${rateOk ? '' : 'disabled'}>${['day', 'week', 'month'].map(b => `<option ${F.rate_basis === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
-        <label class="field"><span>Agreed rate (AED, excl. VAT)</span><input class="input mono" type="number" step="0.01" data-fzf="rate" value="${F.rate}" ${rateOk ? '' : 'readonly'}>${rateOk ? '' : '<small>Only authorised users change the rate.</small>'}</label>
-        <label class="field"><span>Security deposit (AED)</span><input class="input mono" type="number" step="0.01" min="0" data-fzf="deposit" value="${F.deposit}"><small data-fzdep></small></label></div></section>
-    <section class="panel"><h4>${icon('plus')}Extras</h4><div data-fzx>${extrasHtml()}</div>
-      <div class="ra-presets fz-pre">${FZ_PRESETS.map(p => `<button type="button" class="ra-preset" data-fzadd="${p}">+ ${p}</button>`).join('')}</div></section>
-    <section class="panel fz-sum" data-fzsum></section>
-    ${payOk ? `<section class="panel"><h4>${icon('cash')}Payment<span class="spacer"></span><label class="ra-chk"><input type="checkbox" data-fzpay>Received now</label></h4><div data-fzpbox hidden></div></section>` : ''}
-  </div>`, `<button class="btn" data-fzback>Back</button><span class="spacer"></span><small class="muted" data-fznote></small><button class="btn btn-primary" data-fzok>${icon('check')}Save &amp; finalise</button>`, true);
-  const nm = n => dr.querySelector(`[name="${n}"]`);
-  const paintSum = () => {
-    const z = fz();
-    $('[data-fzdep]', dr).textContent = z.waiver ? 'Deposit waiver taken — no deposit (0).' : paidDep > 0.005 ? `AED ${money(paidDep)} already received.` : '';
-    $('[data-fzsum]', dr).innerHTML = `<div class="fz-lines">
-        <div><span>Rent · ${z.c.days} day(s) × AED ${money(F.rate)} / ${F.rate_basis}</span><b>${money(z.c.rent)}</b></div>
-        ${F.extras.filter(x => Number(x.amount)).map(x => `<div><span>${esc(x.label || 'Other')}${x.vat ? '' : ' <small class="muted">(no VAT)</small>'}</span><b>${money(x.amount)}</b></div>`).join('')}
-        <div><span>VAT 5%</span><b>${money(z.v)}</b></div><div class="tot"><span>Total (incl. VAT)</span><b>AED ${money(z.total)}</b></div>
-        <div><span>Security deposit</span><b>${money(z.dep)}</b></div>
-        ${paidRent > 0.005 || paidDep > 0.005 ? `<div class="ok"><span>Already received</span><b>− ${money(paidRent + Math.min(paidDep, z.dep))}</b></div>` : ''}
-        <div class="due"><span>To collect now</span><b>AED ${money(z.rentDue + z.depDue)}</b></div></div>
-      <small class="muted">${z.c.days >= 30 ? 'Monthly rental' : 'Short-term rental'} · ${dmyhm(F.open_at)} → ${dmyhm(F.close_at)}${FREE ? ` · <b>+ ${FREE} free day${FREE === 1 ? '' : 's'}</b> until ${dmyhm(addDays(F.close_at, FREE))} (free-days invoice AED 0)` : ''}${JSON.stringify([F.open_at, F.close_at, F.rate_basis, F.rate, F.deposit, F.extras]) !== orig ? ' · <b>changed</b> — the reservation is updated first' : ''}</small>`;
-    if (F.pay && !F.payTouched) { F.rentAmt = z.rentDue.toFixed(2); F.depAmt = z.depDue.toFixed(2); $$('[data-fzp="rentAmt"],[data-fzp="depAmt"]', dr).forEach(i => { i.value = F[i.dataset.fzp]; }); }
-  };
-  const paintEx = () => { $('[data-fzx]', dr).innerHTML = extrasHtml(); paintSum(); };
-  dr.oninput = e => { const t = e.target, d = t.dataset;
-    if (d.fzf) { F[d.fzf] = ['rate', 'deposit'].includes(d.fzf) ? Number(t.value || 0) : t.value;
-      if (d.fzf === 'open_at' && /T\d\d:\d\d/.test(F.open_at)) { F.close_at = F.close_at.slice(0, 10) + 'T' + F.open_at.slice(11, 16); const h = $('[data-fztime]', dr); if (h) h.textContent = `Ends at ${hm12(F.open_at)}, the same time as From`; }
-      paintSum(); }
-    if (t.matches('[data-fzto]')) { if (/^\d{4}-\d\d-\d\d$/.test(t.value)) { F.close_at = t.value + 'T' + F.open_at.slice(11, 16); paintSum(); } }
-    if (d.fzl != null) { F.extras[+d.fzl].label = t.value; paintSum(); }
-    if (d.fza != null) { F.extras[+d.fza].amount = t.value === '' ? '' : Number(t.value); paintSum(); }
-    if (d.fzp) { if (d.fzp === 'card_last4') t.value = t.value.replace(/\D/g, '').slice(0, 4); F[d.fzp] = t.value; if (d.fzp === 'rentAmt' || d.fzp === 'depAmt') F.payTouched = true; } };
-  dr.onchange = e => { const t = e.target, d = t.dataset;
-    if (d.fzv != null) { F.extras[+d.fzv].vat = t.checked; paintSum(); }
-    if (d.fzp === 'method') { F.method = t.value; $('[data-fzpbox]', dr).innerHTML = payHtml(); }
-    if (t.matches('[data-fzpay]')) { F.pay = t.checked; const b = $('[data-fzpbox]', dr); b.hidden = !t.checked; if (t.checked) { F.payTouched = false; b.innerHTML = payHtml(); paintSum(); } } };
-  dr.onclick = async e => { const t = e.target.closest('button'); if (!t) return; const d = t.dataset;
-    if (d.fzback != null) return openRes(r.id);
-    if (d.fzadd) { F.extras.push({ label: d.fzadd === 'Other' ? '' : d.fzadd, amount: '', vat: true }); paintEx(); const i = dr.querySelector(`[data-fza="${F.extras.length - 1}"]`); if (i) i.focus(); return; }
-    if (d.fzr != null) { F.extras.splice(+d.fzr, 1); return paintEx(); }
-    if (d.setg) { try { await setGender(cust, d.setg); $('[data-fzg]', dr).innerHTML = ''; } catch (err) { Toast.err(err.message); } return; }
-    if (d.fzok != null) return go(t);
-  };
-  paintSum();
-  async function go(btn, force) {
-    const z = fz();
-    if (!cust.gender) { const g = $('.ra-gneed', dr); if (g) { g.classList.add('flash'); g.scrollIntoView({ block: 'center', behavior: 'smooth' }); } return Toast.warn('Choose the customer’s gender first', 'It is printed on the rental agreement.'); }
-    if (!F.open_at || !F.close_at || F.close_at <= F.open_at) return Toast.warn('The “To” date must be after “From”.');
-    if (!(Number(F.rate) > 0)) return Toast.warn('Enter the agreed rate.');
-    if (F.extras.some(x => Number(x.amount) && !String(x.label || '').trim())) return Toast.warn('Give each extra a name (what it is for).');
-    const ho = F.open_at, km = nm('km_out').value, fuel = Number(nm('fuel_out').value);   // handed over at the rental start (From)
-    let pay = null;
-    if (F.pay) {
-      const ra = r2(F.rentAmt || 0), da = r2(F.depAmt || 0);
-      if (ra < 0 || da < 0) return Toast.warn('Amounts cannot be negative.');
-      if (ra > z.rentDue + 0.005) return Toast.warn(`Rent & extras: at most AED ${money(z.rentDue)} is due.`);
-      if (ra + da <= 0) return Toast.warn('Enter the amount received, or untick “Received now”.');
-      // v115: the payment details are required (card / link: last 4 digits + auth code; bank / other: reference; cash: received by)
-      const need = F.method === 'card' || F.method === 'link' ? [['card_last4', 'the last 4 digits of the card', v => /^\d{4}$/.test(v)], ['reference', 'the auth code']]
-        : F.method === 'cash' ? [['received_by', 'who received it']] : [['reference', F.method === 'bank' ? 'the transfer reference' : 'the details']];
-      const miss = need.find(([k, , ok]) => { const v = String(F[k] || '').trim(); return ok ? !ok(v) : !v; });
-      $$('[data-fzp]', dr).forEach(i => i.closest('.field') && i.closest('.field').classList.toggle('ra-bad', !!miss && need.some(([k, , ok]) => k === i.dataset.fzp && (ok ? !ok(String(F[k] || '').trim()) : !String(F[k] || '').trim()))));
-      if (miss) { const i = $(`[data-fzp="${miss[0]}"]`, dr); if (i) i.focus(); return Toast.warn('Payment details missing', `Enter ${miss[1]} before finalising.`); }
-      pay = { ra, da };
+  return resForm(r.id, { finalize: true });
+}
+// the money received at the handover: one receipt on the new rental; a slow / timed-out call is tried again with the same key (never posted twice)
+async function postHandoverPay(a, pay, P, step) {
+  step('Posting the payment…');
+  try {
+    const ag = await API.call('ra_get', { p_kind: 'agreement', p_id: a.id }), inv = (ag.invoices || []).filter(i => i.kind === 'rental' && i.status === 'issued').sort((x, y) => y.id - x.id)[0], items = [];
+    if (pay.ra > 0) items.push(inv ? { kind: 'rent', invoice_id: inv.id, amount: pay.ra } : { kind: 'rent', amount: pay.ra });
+    if (pay.da > 0) items.push({ kind: 'deposit', amount: pay.da });
+    const data = { idem_key: uid(), paid_at: P.paid_at, method: P.method, note: `At handover · ${a.agreement_no}`, items, reference: String(P.reference || '').trim() };
+    if (P.method === 'card' || P.method === 'link') Object.assign(data, { card_network: P.card_network, card_last4: P.card_last4 });
+    if (P.method === 'cash') data.received_by = String(P.received_by || '').trim();
+    for (let k = 0; ; k += 1) {
+      try { return await API.call('ra_receipt_post', { p_kind: 'agreement', p_id: a.id, p_data: data }); }
+      catch (e) { if (k < 2 && /timeout|canceling statement|reach the database|Failed to fetch|NetworkError/i.test(e.message)) { step('Posting the payment (again)…'); await new Promise(res => setTimeout(res, 900 * (k + 1))); continue; } throw e; }
     }
-    btn.disabled = true; const note = $('[data-fznote]', dr), step = t => { note.textContent = t; };
-    try {
-      const changed = JSON.stringify([F.open_at, F.close_at, F.rate_basis, F.rate, F.deposit, F.extras]) !== orig || String(km) !== String(r.km_out ?? '') || fuel !== Number(r.fuel_out ?? 100);
-      if (changed) {
-        step('Saving the changes…');
-        try {
-          await API.call('ra_reservation_save', { p_id: r.id, p_data: { vehicle_id: r.vehicle.id, customer_id: cust.id, company_id: r.company_id || (r.company && r.company.id) || null,
-            drivers: (r.drivers || []).map(x => x.id), open_at: F.open_at, close_at: FREE ? addDays(F.close_at, FREE).slice(0, 16) : F.close_at, rate_basis: F.rate_basis, rate: Number(F.rate), deposit: z.dep,
-            extras: F.extras.filter(x => Number(x.amount)).map(x => ({ label: String(x.label).trim(), amount: Number(x.amount), vat: x.vat })), km_out: km === '' ? null : Number(km), fuel_out: fuel,
-            notes: r.notes || '', status: r.status, force: !!force } });
-        } catch (err) {
-          if (/CARYAATI_OPEN/.test(err.message)) { btn.disabled = false; step(''); if (await Modal.confirm('Caryaati contract still open', esc(err.message.replace(/.*CARYAATI_OPEN:\s*/, '')), 'Finalise anyway')) return go(btn, true); return; }
-          throw err;
-        }
-      }
-      if (ho) { step('Handover time…'); await API.call('ra_handover_save', { p_kind: 'reservation', p_id: r.id, p_data: { handover_at: ho } }); }
-      step('Making the rental…');
-      const a = await API.call('ra_reservation_finalize', { p_id: r.id, p_data: { km_out: km === '' ? null : Number(km), fuel_out: fuel } });
-      S.res = null; S.agr = null;
-      let rc = null;
-      if (pay) {
-        step('Posting the payment…');
-        try {
-          const ag = await API.call('ra_get', { p_kind: 'agreement', p_id: a.id });
-          const inv = (ag.invoices || []).filter(i => i.kind === 'rental' && i.status === 'issued').sort((x, y) => y.id - x.id)[0];
-          const items = [];
-          if (pay.ra > 0) items.push(inv ? { kind: 'rent', invoice_id: inv.id, amount: pay.ra } : { kind: 'rent', amount: pay.ra });
-          if (pay.da > 0) items.push({ kind: 'deposit', amount: pay.da });
-          const data = { idem_key: uid(), paid_at: F.paid_at, method: F.method, note: `At handover · ${a.agreement_no}`, items, reference: String(F.reference || '').trim() };
-          if (F.method === 'card' || F.method === 'link') Object.assign(data, { card_network: F.card_network, card_last4: F.card_last4 });
-          if (F.method === 'cash') data.received_by = String(F.received_by || '').trim();
-          // v94: a slow / timed-out call is tried again with the same key (never posted twice)
-          for (let k = 0; ; k += 1) {
-            try { rc = await API.call('ra_receipt_post', { p_kind: 'agreement', p_id: a.id, p_data: data }); break; }
-            catch (e) { if (k < 2 && /timeout|canceling statement|reach the database|Failed to fetch|NetworkError/i.test(e.message)) { step('Posting the payment… (again)'); await new Promise(res => setTimeout(res, 900 * (k + 1))); continue; } throw e; }
-          }
-        } catch (err) { Toast.err('The rental is made, but the payment was not posted: ' + err.message, 'Post it with Receive payment on the rental.'); }
-      }
-      Toast.ok(`Agreement ${a.agreement_no} created`, [rc && `receipt ${(rc.payment || rc).receipt_no || ''} posted`, 'Salik / fines already in the portal for this car and period are on the customer account.', 'Print it for the customer to sign.'].filter(Boolean).join(' · '));
-      openAgr(a.id);
-    } catch (err) { btn.disabled = false; step(''); Toast.err(err.message); }
-  }
+  } catch (err) { Toast.err('The rental is made, but the payment was not posted: ' + err.message, 'Post it with Receive payment on the rental.'); return null; }
 }
 
 /* =============================== agreements =============================== */
