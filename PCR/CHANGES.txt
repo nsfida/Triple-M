@@ -1,5 +1,4 @@
-Website v142: files changed since v139, no photos. Upload to PCR/ in the same folders; PCR/waiver/ is not touched by this.
-Real changes: assets/render.js, assets/reviews.js, assets/site.css (review cards, buttons beside the rating). In all pages only the version number of these files.
+Website v143: files changed since v142, no photos. First run SQL_105.sql. Then upload to PCR/ in the same folders; PCR/waiver/ is not touched by this.
 
 New files
   none
@@ -111,8 +110,6 @@ Changed files
   ar/suv-rental-dubai/index.html
   ar/weekly-car-rental-dubai/index.html
   assets/render.js
-  assets/reviews.js
-  assets/site.css
   blog/daily-weekly-or-monthly-car-rental/index.html
   blog/driving-license-rent-car-dubai/index.html
   blog/economy-car-or-suv-dubai/index.html
@@ -199,6 +196,7 @@ Changed files
   contact/index.html
   daily-car-rental-dubai/index.html
   data/build.json
+  data/site.json
   economy-car-rental-dubai/index.html
   faq/index.html
   how-it-works/index.html
