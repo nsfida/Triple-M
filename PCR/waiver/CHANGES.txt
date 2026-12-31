@@ -1,12 +1,8 @@
-PRS v141: files changed since v140. No SQL to run. Upload to PCR/waiver/ in the same folders.
-
-What changed
-  rentals/app.js: Save reservation and Save & finalise work again and again without refreshing the page.
-  assets/js/core.js: the same protection for the shared pop-up window, new version number.
-  All other files: only the version number, so that browsers load the new files.
+PRS v142: files changed since v141. No new SQL: SQL_104 is only added for the record, you have run it already. Upload to PCR/waiver/ in the same folders.
 
 New files
-  none
+  migrations/SQL_104.sql
+  website/site/img/google-g.svg
 
 Changed files
   assets/js/core.js
@@ -21,7 +17,6 @@ Changed files
   payroll/app.js
   payroll/index.html
   refund/index.html
-  rentals/app.js
   rentals/index.html
   tools/index.html
   tools/nrm/sheet.html
@@ -30,6 +25,9 @@ Changed files
   users/index.html
   vehicles/index.html
   website/index.html
+  website/site/render.js
+  website/site/reviews.js
+  website/site/site.css
 
 Delete on the server (not used any more)
   none
