@@ -2023,7 +2023,7 @@ async function resForm(id, preset = {}) {
     ${sec('t-coins', 'Rate &amp; charges', `<div class="ra-grid3"><label class="field"><span>Rate per</span><select class="select" name="rate_basis"><option value="day">Day</option><option value="week">Week</option><option value="month">Month (30 days)</option></select></label>
         <label class="field"><span>Agreed rate (excl. VAT)</span>${aed('rate', ro)}<small id="raRateHint"></small></label><label class="field"><span>Security deposit</span>${aed('deposit')}<small id="raDepHint"></small></label></div>
       <div class="rf-mores">${more('extras', 't-plus', 'Extra charges')}${rateOk ? more('disc', 't-plus', 'Discount') : ''}${more('free', 't-plus', 'Add free day(s)')}</div>
-      <div class="rf-box" data-box="extras" hidden><div id="raExtras"></div><div class="ra-presets">${['Delivery', 'Pick-up', 'CDW (Full Insurance)', 'Deposit waiver', 'Child seat', 'Additional driver', 'Other'].map(x => `<button type="button" class="ra-preset" data-extra="${x}">+ ${x}</button>`).join('')}</div></div>
+      <div class="rf-box" data-box="extras" hidden><div id="raExtras"></div><div class="ra-presets">${['Delivery', 'Pick-up', 'CDW (Full Insurance)', 'Deposit waiver', 'Child seat', 'Child seat × 2', 'Additional driver', 'Other'].map(x => `<button type="button" class="ra-preset" data-extra="${x}">+ ${x}</button>`).join('')}</div></div>
       <div class="rf-box" data-box="disc" hidden><div id="raDiscs"></div><div class="ra-presets"><button type="button" class="ra-preset disc" data-extra="Discount">+ Another discount</button></div></div>
       <div class="rf-box rf-free" data-box="free" hidden><div class="rf-cnt"><button type="button" data-free="-1" aria-label="One free day less">−</button><input type="number" min="0" max="90" step="1" name="free_days" value="${F.free}" aria-label="Free days"><button type="button" data-free="1" aria-label="One free day more">+</button></div>
         <div class="rf-picks">${[0, 1, 2, 3, 5, 7].map(n => `<button type="button" data-freeset="${n}">${n || 'None'}</button>`).join('')}</div><small class="muted" data-freehint>Added after the return date at no charge. A free-days invoice (AED 0) shows them.</small></div>
@@ -2098,6 +2098,10 @@ async function resForm(id, preset = {}) {
   const hasWaiver = () => F.extras.some(x => /w(?:ai|ie|ia)ver/i.test(x.label || '') && !x.discount);
   // v137: remarks written by the form itself: deposit waiver, CDW, replacement car. One line each; what is typed by hand stays.
   // A line that the user deletes is not written again until the choice is made again.
+  // v138: Full Insurance has one price for every 30 days of the whole rental (Website → Prices → CDW); it is filled in and follows the dates until somebody types another amount
+  let CDW = null, SEAT = null; const isSeat = x => !x.discount && /(child|baby)\s*seat|booster/i.test(x.label || ''), seatN = x => Number((/[x×]\s*(\d)/i.exec(x.label || '') || [])[1] || 1), isCdw = x => !x.discount && /\bcdw\b|full insurance/i.test(x.label || ''), cdwBlocks = R => { R = R || CDW; const ok = R && F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at); return ok ? Math.max(1, Math.ceil(calc(F.open_at, F.close_at, F.rate_basis, F.rate).days / R.days)) : 1; }, autoFee = x => (isCdw(x) && CDW ? CDW.fee * cdwBlocks() : isSeat(x) && SEAT ? SEAT.fee * cdwBlocks(SEAT) * seatN(x) : null);
+  const cdwAuto = () => { F.extras.forEach((x, i) => { const v = x.auto ? autoFee(x) : null; if (v == null || Number(x.amount) === v) return; x.amount = v; const el = q(`[data-xa="${i}"]`); if (el && document.activeElement !== el) el.value = v; }); };
+  API.call('ra_cdw_rule', {}).then(r => { CDW = r && r.fee ? r : null; SEAT = r && r.seat && r.seat.fee ? r.seat : null; if (q('#raDur')) { F.extras.forEach(x => { if (x.amount === '' && autoFee(x) != null) x.auto = true; }); summary(); } }).catch(() => { /* SQL_101 not run yet: the amount is typed as before */ });
   const RM = { waiver: /^No Deposit(?: \(.*deposit waiver.*\))?$/i, cdw: /^CDW \(Full Insurance\)(?: - AED .*)?$/i, repl: /^This is replacement vehicle for .*$/i }, rmOff = {}, rmWas = {};
   const aedN = n => { const v = r2(n); return Number.isInteger(v) ? v.toLocaleString('en-US') : money(v); };
   const rmText = k => {
@@ -2105,6 +2109,7 @@ async function resForm(id, preset = {}) {
     const x = F.extras.find(e => !e.discount && (k === 'waiver' ? /w(?:ai|ie|ia)ver/i : /\bcdw\b|full insurance/i).test(e.label || '')); if (!x) return '';
     const n = Number(x.amount), vatT = x.vat === false ? '' : '+VAT'; if (k === 'waiver') return n > 0 ? `No Deposit (AED ${aedN(n)}${vatT} is deposit waiver fee)` : 'No Deposit (deposit waiver)';
     if (!(n > 0)) return 'CDW (Full Insurance)';
+    if (CDW && CDW.fee && n % CDW.fee === 0 && n / CDW.fee === cdwBlocks()) return `CDW (Full Insurance) - AED ${aedN(CDW.fee)}${vatT} per ${CDW.days} days`;
     // the amount is for the whole rental: per day / week / month only when it comes out exactly, else for the number of days
     const days = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at) ? calc(F.open_at, F.close_at, F.rate_basis, F.rate).days : 0, len = { day: 1, week: 7, month: 30 }[F.rate_basis], u = days / len, per = n / u, fair = u >= 1 && Math.abs(per * 100 - Math.round(per * 100)) < 1e-6;
     return `CDW (Full Insurance) - AED ${fair ? `${aedN(per)}${vatT} per ${F.rate_basis}` : `${aedN(n)}${vatT} for ${days} days`}`;
@@ -2281,7 +2286,7 @@ async function resForm(id, preset = {}) {
   function summary() {
     if (!q('#raDur')) return;                 // the form was closed
     const ok = F.open_at && F.close_at && parseTs(F.close_at) > parseTs(F.open_at);
-    if (F.live) remark('cdw');
+    cdwAuto(); if (F.live) remark('cdw');
     const c = ok ? calc(F.open_at, F.close_at, F.rate_basis, F.rate) : null;
     q('#rfCat').innerHTML = ok ? catChip(c.cat) : '';
     const hrs = ok ? Math.round(c.h * 10) / 10 : 0, len = ok ? (hrs === 24 ? '24 hours' : `${c.days} day${c.days === 1 ? '' : 's'}`) : '';
@@ -2406,7 +2411,7 @@ async function resForm(id, preset = {}) {
       else if (t.dataset.linkco) { await API.call('cu_assign', { p_company: F.company.id, p_customers: [F.customer.id] }); Toast.ok(`${F.customer.name} linked to ${F.company.name}`, 'Customers Base'); await pickCustomer(F.customer.id); }
       else if (t.id === 'raNewComp') { const co = await cuForm().company(null, { preset: { name: q('#raCompQ').value.trim() || q('#raCustQ').value.trim() } }); if (co) { F.company = co; if (F.customer) { const ok = await inPanel({ ico: 'building', title: 'Link the customer to this company?', body: `<p>${esc(F.customer.name)} becomes a member of ${esc(co.name)} in the Customers Base.</p>`, ok: 'Link', no: 'No' }); if (ok) { await API.call('cu_assign', { p_company: co.id, p_customers: [F.customer.id] }); await pickCustomer(F.customer.id); } } paintSel(); } }
       else if (t.id === 'raNewDrv') { if (!F.customer) return Toast.warn('Choose the customer first', 'An additional driver belongs to the main customer.'); const d = await cuForm().driver({ id: F.customer.id, name: F.customer.name }); if (d) { F.drivers.push((await API.call('cu_get', { p_id: d.id })).customer); box('drv', true); await pickCustomer(F.customer.id); } }
-      else if (t.dataset.extra) { F.extras.push(t.dataset.extra === 'Discount' ? { label: 'Discount: ', amount: '', vat: true, discount: true } : { label: t.dataset.extra === 'Other' ? '' : t.dataset.extra, amount: '', vat: true }); box(t.dataset.extra === 'Discount' ? 'disc' : 'extras', true); depositRule(); if (/waiver/i.test(t.dataset.extra)) { delete rmOff.waiver; remark('waiver', true); } if (/cdw/i.test(t.dataset.extra)) { delete rmOff.cdw; remark('cdw', true); } paintSel(); const i = dr.querySelector(`[data-xa="${F.extras.length - 1}"]`); if (i) i.focus(); }
+      else if (t.dataset.extra) { F.extras.push(t.dataset.extra === 'Discount' ? { label: 'Discount: ', amount: '', vat: true, discount: true } : { label: t.dataset.extra === 'Other' ? '' : t.dataset.extra, amount: autoFee({ label: t.dataset.extra }) ?? '', auto: autoFee({ label: t.dataset.extra }) != null, vat: true }); box(t.dataset.extra === 'Discount' ? 'disc' : 'extras', true); depositRule(); if (/waiver/i.test(t.dataset.extra)) { delete rmOff.waiver; remark('waiver', true); } if (/cdw/i.test(t.dataset.extra)) { delete rmOff.cdw; remark('cdw', true); } paintSel(); const i = dr.querySelector(`[data-xa="${F.extras.length - 1}"]`); if (i) { i.focus(); if (i.value) i.select(); } }
       else if (t.dataset.xr) { F.extras.splice(Number(t.dataset.xr), 1); depositRule(); remark('waiver'); remark('cdw'); paintSel(); }
       else if (t.dataset.rpx != null) { RP.want = null; paintRepl(); const i = q('#raReplQ'); if (i) i.focus(); }
       else if (t.dataset.rpm != null || t.dataset.rpc != null) { const x = t.dataset.rpm != null ? RP.list.models[+t.dataset.rpm] : RP.list.cars[+t.dataset.rpc];
@@ -2438,8 +2443,8 @@ async function resForm(id, preset = {}) {
     }
     if (t.name === 'km_out') { F.km_out = t.value === '' ? null : Number(t.value); F.kmTouched = true; q('#raKmSrc').textContent = 'entered by hand'; }
     if (['km_limit_daily', 'km_limit_month', 'extra_km_rate', 'fuel_rate'].includes(t.name)) { F.pol = Object.assign({}, F.pol, { [t.name]: t.value === '' ? null : Number(t.value) }); allowText(); }
-    if (t.dataset.xl != null) { const had = hasWaiver(); F.extras[+t.dataset.xl].label = t.value; if (had !== hasWaiver()) { depositRule(); summary(); } remark('waiver', !had && hasWaiver()); remark('cdw', /\bcdw\b|full insurance/i.test(t.value) && !rmWas.cdw); }
-    if (t.dataset.xa != null) { const x = F.extras[+t.dataset.xa]; x.amount = x.discount && t.value !== '' ? -Math.abs(Number(t.value)) : t.value; if (!x.discount) { remark('waiver', !rmWas.waiver); remark('cdw', !rmWas.cdw); } summary(); }
+    if (t.dataset.xl != null) { const had = hasWaiver(); F.extras[+t.dataset.xl].label = t.value; if (F.extras[+t.dataset.xl].auto) summary(); if (had !== hasWaiver()) { depositRule(); summary(); } remark('waiver', !had && hasWaiver()); remark('cdw', /\bcdw\b|full insurance/i.test(t.value) && !rmWas.cdw); }
+    if (t.dataset.xa != null) { const x = F.extras[+t.dataset.xa]; x.auto = false; x.amount = x.discount && t.value !== '' ? -Math.abs(Number(t.value)) : t.value; if (!x.discount) { remark('waiver', !rmWas.waiver); remark('cdw', !rmWas.cdw); } summary(); }
     if (t.id === 'raReplQ') replFind(t.value);
   });
   dr.addEventListener('change', e => {
@@ -3797,7 +3802,7 @@ async function renewForm(a) {
       <label class="field"><span>Agreed rate (AED, excl. VAT)</span><input class="input" type="number" step="0.01" name="rate" value="${a.rate}" ${rateOk ? '' : 'readonly'}><small>${rateOk ? 'A new rate applies from the renewal date.' : 'Only authorised users can change the rate.'}</small></label></div>
       <div class="ra-quick">${[[1, '+1 day'], [7, '+1 week'], [30, '+1 month (30 days)']].map(([n, l]) => `<button type="button" class="btn btn-xs" data-plus="${n}">${l}</button>`).join('')}</div></div>
     <div class="panel"><h4>${icon('plus')}Charged again with the renewal</h4><div id="rnEx"><small class="muted">Checking the period before…</small></div>
-      <small class="muted">CDW (full insurance), deposit waiver and additional driver charged in the period before. Untick what the customer no longer takes.</small></div>
+      <small class="muted">CDW (full insurance), child seat, deposit waiver and additional driver charged in the period before. Untick what the customer no longer takes.</small></div>
     <div class="panel" id="rnSum"></div>
     <p class="muted ra-renhow"><b>Create &amp; confirm</b>: the new period starts now and the invoice stays outstanding until it is paid. <b>Wait for payment</b>: the period starts when its payment is posted (or when you confirm it later).</p></div>`,
     `<span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn" id="rnWait">Wait for payment</button><button class="btn btn-primary" id="rnOk">${icon('check')}Create &amp; confirm</button>`);
@@ -3806,18 +3811,20 @@ async function renewForm(a) {
   // v82: only the date is chosen; the time stays the rental's closing time (a car exchange never changes it)
   const toAt = () => /^\d{4}-\d\d-\d\d$/.test(nm('to_date').value || '') ? nm('to_date').value + 'T' + String(a.close_at).slice(11, 16) : '';
   const exOn = () => EX.filter(x => x.on && Number(x.amount));
-  API.call('ra_renewal_extras', { p_id: a.id }).then(list => { EX = (list || []).map(x => Object.assign({}, x, { on: true, amount: Number(x.amount) }));
+  API.call('ra_renewal_extras', { p_id: a.id }).then(list => { EX = (list || []).map(x => Object.assign({}, x, { on: true, amount: Number(x.amount) })); cover();
     const box = $('#rnEx', dr); if (!box) return;
-    box.innerHTML = EX.length ? EX.map((x, i) => `<div class="fz-x rn-x"><label class="ra-chk"><input type="checkbox" data-rnx="${i}" checked>${esc(x.label)}</label><input class="input input-sm mono" type="number" step="0.01" data-rna="${i}" value="${x.amount}"><small class="muted">${x.vat === false ? 'no VAT' : '+ VAT'}</small></div>`).join('') : '<small class="muted">Nothing — rent only.</small>';
+    box.innerHTML = EX.length ? EX.map((x, i) => `<div class="fz-x rn-x"><label class="ra-chk"><input type="checkbox" data-rnx="${i}" checked>${esc(x.label)}</label><input class="input input-sm mono" type="number" step="0.01" data-rna="${i}" value="${x.amount}"><small class="muted">${x.vat === false ? 'no VAT' : '+ VAT'}</small>${x.cover ? `<small class="muted rn-cv" data-rnc="${i}"></small>` : ''}</div>`).join('') : '<small class="muted">Nothing — rent only.</small>';
     sum(); }).catch(() => { const box = $('#rnEx', dr); if (box) box.innerHTML = '<small class="muted">Not available (run SQL_052) — rent only.</small>'; });
+  // v138: Full Insurance is paid for 30 days at a time; inside the paid time an extension costs nothing more, beyond it the next price is added
+  const cover = () => { const to = toAt(); EX.forEach((x, i) => { if (!x.cover || x.own) return; const n = to ? Math.max(0, Math.ceil((hoursBetween(x.cover.until, to) - 2) / (24 * x.cover.days))) : 0; x.amount = n * Number(x.cover.unit); const el = $(`[data-rna="${i}"]`, dr), t = $(`[data-rnc="${i}"]`, dr); if (el && document.activeElement !== el) el.value = x.amount; x.detail = n ? `Next ${n * x.cover.days} days, until ${dmyhm(addDays(x.cover.until, n * x.cover.days))}` : `Covered until ${dmyhm(x.cover.until)}`; if (t) t.textContent = n ? `Paid until ${dmyhm(x.cover.until)}. Added for the next ${n * x.cover.days} days.` : `Already paid until ${dmyhm(x.cover.until)}. Nothing more to pay.`; }); };
   const sum = () => {
-    const to = toAt(), ok = to && parseTs(to) > parseTs(a.close_at);
+    cover(); const to = toAt(), ok = to && parseTs(to) > parseTs(a.close_at);
     const c = ok ? calc(a.close_at, to, nm('rate_basis').value, Number(nm('rate').value)) : null;
     const exN = exOn().reduce((t, x) => t + Number(x.amount), 0), exV = exOn().reduce((t, x) => t + (x.vat === false ? 0 : vat(x.amount)), 0);
     $('#rnSum', dr).innerHTML = ok ? `<div class="money-grid ra-money"><div class="money"><small>New period</small><b>${c.days} day(s)</b></div><div class="money"><small>Rent${exN ? ' + extras' : ''}</small><b>${money(c.rent + exN)}</b></div><div class="money"><small>VAT 5%</small><b>${money(vat(c.rent) + exV)}</b></div><div class="money ok"><small>Total</small><b>AED ${money(c.rent + exN + vat(c.rent) + exV)}</b></div></div>
       <small class="muted">${hoursBetween(a.close_at, to) >= 720 ? 'Renewal (30 days or more)' : 'Extension (under 30 days)'} · whole agreement after renewal: ${D().daysOf(a.open_at, to)} days, ${hoursBetween(a.open_at, to) >= 720 ? 'monthly' : 'short-term'}</small>` : '<div class="ra-err">The new closing must be after the current closing.</div>';
   };
-  dr.oninput = e => { const t = e.target; if (t.dataset.rna != null) EX[+t.dataset.rna].amount = Number(t.value || 0); sum(); };
+  dr.oninput = e => { const t = e.target; if (t.dataset.rna != null) { EX[+t.dataset.rna].amount = Number(t.value || 0); EX[+t.dataset.rna].own = true; } sum(); };
   dr.onchange = e => { const t = e.target; if (t.dataset.rnx != null) EX[+t.dataset.rnx].on = t.checked; sum(); };
   dr.onclick = async e => {
     const p = e.target.closest('[data-plus]'); if (p) { nm('to_date').value = String(addDays(a.close_at, Number(p.dataset.plus))).slice(0, 10); if (Number(p.dataset.plus) === 30 && a.rate_basis !== 'month' && !rateOk) { /* keep the basis */ } sum(); return; }

@@ -1,16 +1,155 @@
-PRS v137: files that are new or changed since v136. First run migrations/SQL_100.sql in Supabase (after SQL_099). Then upload to PCR/waiver/ in the same folders.
+PRS v138: files that are new or changed since v137. First run migrations/SQL_101.sql in Supabase (after SQL_100). Then upload to PCR/waiver/ in the same folders. Guides: PRS (Full Source)/website/docs/README.md
 
 New files
-  migrations/SQL_100.sql
-  tools/replacement.js
+  migrations/SQL_101.sql
+  supabase/functions/pcr-reviews/index.ts
+  website/build/audit.mjs
+  website/build/pictures.py
+  website/google.js
+  website/site/cars/share/hyundai-accent-2023.jpg
+  website/site/cars/share/hyundai-accent-2024.jpg
+  website/site/cars/share/hyundai-creta-2023.jpg
+  website/site/cars/share/hyundai-creta-2024.jpg
+  website/site/cars/share/hyundai-stargazer-2025.jpg
+  website/site/cars/share/hyundai-tucson-2024.jpg
+  website/site/cars/share/jaecoo-j5-2027.jpg
+  website/site/cars/share/kaiyi-e5-luxury-2024.jpg
+  website/site/cars/share/kaiyi-x3-pro-2024.jpg
+  website/site/cars/share/kaiyi-x3-pro-2026.jpg
+  website/site/cars/share/kaiyi-x7-2024.jpg
+  website/site/cars/share/kia-k5-2023.jpg
+  website/site/cars/share/kia-pegas-2022.jpg
+  website/site/cars/share/kia-pegas-2024.jpg
+  website/site/cars/share/kia-pegas-2025.jpg
+  website/site/cars/share/kia-picanto-2022.jpg
+  website/site/cars/share/kia-picanto-2023.jpg
+  website/site/cars/share/kia-sportage-2022.jpg
+  website/site/cars/share/kia-sportage-2023.jpg
+  website/site/cars/share/mazda-3-2026.jpg
+  website/site/cars/share/mazda-6-2023.jpg
+  website/site/cars/share/mazda-cx5-2024.jpg
+  website/site/cars/share/mazda-cx5-2026.jpg
+  website/site/cars/share/mg-gt-2024.jpg
+  website/site/cars/share/mg-mg3-2025.jpg
+  website/site/cars/share/mg-mg3-2026.jpg
+  website/site/cars/share/mg-zs-2025.jpg
+  website/site/cars/share/nissan-kicks-2024.jpg
+  website/site/cars/share/nissan-sunny-2022.jpg
+  website/site/cars/share/nissan-sunny-2023.jpg
+  website/site/cars/share/nissan-sunny-2024.jpg
+  website/site/cars/share/nissan-sunny-2025.jpg
+  website/site/cars/share/omoda-c5-2027.jpg
+  website/site/cars/share/renault-duster-2025.jpg
+  website/site/cars/share/renault-koleos-suv-2024.jpg
+  website/site/cars/share/toyota-camry-2026.jpg
+  website/site/cars/share/toyota-corolla-cross-2023.jpg
+  website/site/cars/share/toyota-corolla-cross-2025.jpg
+  website/site/cars/share/toyota-fortuner-2024.jpg
+  website/site/cars/share/toyota-fortuner-2025.jpg
+  website/site/cars/share/toyota-raize-2022.jpg
+  website/site/cars/share/toyota-raize-2023.jpg
+  website/site/cars/share/toyota-yaris-2023.jpg
+  website/site/cars/share/toyota-yaris-2026.jpg
+  website/site/cars/w/hero-m.webp
+  website/site/cars/w/hero.webp
+  website/site/cars/w/hyundai-accent-2023-480.webp
+  website/site/cars/w/hyundai-accent-2023-800.webp
+  website/site/cars/w/hyundai-accent-2024-480.webp
+  website/site/cars/w/hyundai-accent-2024-800.webp
+  website/site/cars/w/hyundai-creta-2023-480.webp
+  website/site/cars/w/hyundai-creta-2023-800.webp
+  website/site/cars/w/hyundai-creta-2024-480.webp
+  website/site/cars/w/hyundai-creta-2024-800.webp
+  website/site/cars/w/hyundai-stargazer-2025-480.webp
+  website/site/cars/w/hyundai-stargazer-2025-800.webp
+  website/site/cars/w/hyundai-tucson-2024-480.webp
+  website/site/cars/w/hyundai-tucson-2024-800.webp
+  website/site/cars/w/jaecoo-j5-2027-480.webp
+  website/site/cars/w/jaecoo-j5-2027-800.webp
+  website/site/cars/w/kaiyi-e5-luxury-2024-480.webp
+  website/site/cars/w/kaiyi-e5-luxury-2024-800.webp
+  website/site/cars/w/kaiyi-x3-pro-2024-480.webp
+  website/site/cars/w/kaiyi-x3-pro-2024-800.webp
+  website/site/cars/w/kaiyi-x3-pro-2026-480.webp
+  website/site/cars/w/kaiyi-x3-pro-2026-800.webp
+  website/site/cars/w/kaiyi-x7-2024-480.webp
+  website/site/cars/w/kaiyi-x7-2024-800.webp
+  website/site/cars/w/kia-k5-2023-480.webp
+  website/site/cars/w/kia-k5-2023-800.webp
+  website/site/cars/w/kia-pegas-2022-480.webp
+  website/site/cars/w/kia-pegas-2022-800.webp
+  website/site/cars/w/kia-pegas-2024-480.webp
+  website/site/cars/w/kia-pegas-2024-800.webp
+  website/site/cars/w/kia-pegas-2025-480.webp
+  website/site/cars/w/kia-pegas-2025-800.webp
+  website/site/cars/w/kia-picanto-2022-480.webp
+  website/site/cars/w/kia-picanto-2022-800.webp
+  website/site/cars/w/kia-picanto-2023-480.webp
+  website/site/cars/w/kia-picanto-2023-800.webp
+  website/site/cars/w/kia-sportage-2022-480.webp
+  website/site/cars/w/kia-sportage-2022-800.webp
+  website/site/cars/w/kia-sportage-2023-480.webp
+  website/site/cars/w/kia-sportage-2023-800.webp
+  website/site/cars/w/mazda-3-2026-480.webp
+  website/site/cars/w/mazda-3-2026-800.webp
+  website/site/cars/w/mazda-6-2023-480.webp
+  website/site/cars/w/mazda-6-2023-800.webp
+  website/site/cars/w/mazda-cx5-2024-480.webp
+  website/site/cars/w/mazda-cx5-2024-800.webp
+  website/site/cars/w/mazda-cx5-2026-480.webp
+  website/site/cars/w/mazda-cx5-2026-800.webp
+  website/site/cars/w/mg-gt-2024-480.webp
+  website/site/cars/w/mg-gt-2024-800.webp
+  website/site/cars/w/mg-mg3-2025-480.webp
+  website/site/cars/w/mg-mg3-2025-800.webp
+  website/site/cars/w/mg-mg3-2026-480.webp
+  website/site/cars/w/mg-mg3-2026-800.webp
+  website/site/cars/w/mg-zs-2025-480.webp
+  website/site/cars/w/mg-zs-2025-800.webp
+  website/site/cars/w/nissan-kicks-2024-480.webp
+  website/site/cars/w/nissan-kicks-2024-800.webp
+  website/site/cars/w/nissan-sunny-2022-480.webp
+  website/site/cars/w/nissan-sunny-2022-800.webp
+  website/site/cars/w/nissan-sunny-2023-480.webp
+  website/site/cars/w/nissan-sunny-2023-800.webp
+  website/site/cars/w/nissan-sunny-2024-480.webp
+  website/site/cars/w/nissan-sunny-2024-800.webp
+  website/site/cars/w/nissan-sunny-2025-480.webp
+  website/site/cars/w/nissan-sunny-2025-800.webp
+  website/site/cars/w/omoda-c5-2027-480.webp
+  website/site/cars/w/omoda-c5-2027-800.webp
+  website/site/cars/w/renault-duster-2025-480.webp
+  website/site/cars/w/renault-duster-2025-800.webp
+  website/site/cars/w/renault-koleos-suv-2024-480.webp
+  website/site/cars/w/renault-koleos-suv-2024-800.webp
+  website/site/cars/w/toyota-camry-2026-480.webp
+  website/site/cars/w/toyota-camry-2026-800.webp
+  website/site/cars/w/toyota-corolla-cross-2023-480.webp
+  website/site/cars/w/toyota-corolla-cross-2023-800.webp
+  website/site/cars/w/toyota-corolla-cross-2025-480.webp
+  website/site/cars/w/toyota-corolla-cross-2025-800.webp
+  website/site/cars/w/toyota-fortuner-2024-480.webp
+  website/site/cars/w/toyota-fortuner-2024-800.webp
+  website/site/cars/w/toyota-fortuner-2025-480.webp
+  website/site/cars/w/toyota-fortuner-2025-800.webp
+  website/site/cars/w/toyota-raize-2022-480.webp
+  website/site/cars/w/toyota-raize-2022-800.webp
+  website/site/cars/w/toyota-raize-2023-480.webp
+  website/site/cars/w/toyota-raize-2023-800.webp
+  website/site/cars/w/toyota-yaris-2023-480.webp
+  website/site/cars/w/toyota-yaris-2023-800.webp
+  website/site/cars/w/toyota-yaris-2026-480.webp
+  website/site/cars/w/toyota-yaris-2026-800.webp
+  website/site/img/google-g.svg
+  website/site/img/logo.webp
+  website/site/reviews.js
 
 Changed files
   assets/js/core.js
-  assets/js/hub.js
-  assets/js/tools.js
   attendance/index.html
   collection-center/index.html
   collection-center/js/app.js
+  collection.html
   customers/index.html
   deposit-waiver/index.html
   index.html
@@ -23,21 +162,22 @@ Changed files
   rentals/rentals.css
   tools/index.html
   tools/nrm/sheet.html
-  tools/tools.css
   traffic/index.html
   upload/index.html
   users/index.html
   vehicles/index.html
   website/app.js
+  website/build/build.mjs
   website/index.html
   website/site/app.js
   website/site/book.js
+  website/site/cars/photos.json
   website/site/glass.js
   website/site/motion.js
-  website/site/place.js
   website/site/render.js
   website/site/site.css
   website/site/ui.js
+  website/website.css
 
-Delete on the server (old pictures, not used any more)
+Delete on the server (not used any more)
   none

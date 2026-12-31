@@ -142,7 +142,7 @@ const Time12 = {
   }
 };
 
-const ASSET_V = '137';   // set by the build (cache-busting)
+const ASSET_V = '138';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -1291,6 +1291,7 @@ const PERM_MODULES = [
     ['web.availability', 'Availability', 'Hours, closed periods, online reservations on / off', ['view', 'edit']],
     ['web.content', 'Pages & homepage', 'Texts, menus, homepage sections', ['view', 'edit']],
     ['web.seo', 'Search engines', 'Titles, descriptions, addresses for Google', ['view', 'edit']],
+    ['web.reviews', 'Google Reviews', 'Rating, chosen reviews and the connection with Google', ['view', 'edit']],
     ['web.publish', 'Publish', 'Put cars, pages and the homepage on the website', ['edit']],
     ['web.promos', 'Offers', 'Discounts and codes', ['view', 'edit']],
     ['web.accounts', 'Website customers', 'Accounts, requests and messages', ['view', 'edit']],
