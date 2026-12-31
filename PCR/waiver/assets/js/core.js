@@ -142,7 +142,7 @@ const Time12 = {
   }
 };
 
-const ASSET_V = '140';   // set by the build (cache-busting)
+const ASSET_V = '141';   // set by the build (cache-busting)
 
 /* =====================================================================
    1. CONFIG & UTILITIES
@@ -588,7 +588,7 @@ const Modal = {
   open({ title, sub = '', body = '', foot = '', size = '', onOpen }) {
     // v104: a fresh dialog element each time — listeners added to the previous dialog (m.addEventListener in onOpen)
     // must never fire in the next one (an old Receive payment dialog could otherwise post its own lines again)
-    const old = $('#modal'), m = old.cloneNode(false); old.replaceWith(m);
+    const old = $('#modal'), m = old.cloneNode(false); Object.keys(m.dataset).forEach(k => { delete m.dataset[k]; }); old.replaceWith(m);   // v141: without the marks of the dialog before
     m.className = 'modal ' + size;
     m.innerHTML = `<div class="m-head"><div><h3>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div><button class="icon-btn ghost" data-close>${icon('x')}</button></div>
       <div class="m-body">${body}</div>${foot ? `<div class="m-foot">${foot}</div>` : ''}`;

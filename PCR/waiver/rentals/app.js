@@ -286,6 +286,8 @@ function dueChip(at, status) {
 }
 
 /* =============================== side panel =============================== */
+// v141: an empty copy of a panel without the marks (data-...) of the one before: a copied "busy" mark kept Save and Finalise locked until the page was refreshed
+const freshPanel = old => { const n = old.cloneNode(false); Object.keys(n.dataset).forEach(k => { delete n.dataset[k]; }); old.replaceWith(n); return n; };
 const Panel = {
   open(html, foot, wide) {
     let scrim = $('#raScrim'), dr = $('#raDrawer');
@@ -297,7 +299,7 @@ const Panel = {
       // Escape closes only what is on top: looked at before the window above closes itself (v136: the panel under a customer form closed too)
       let top = false; document.addEventListener('keydown', e => { if (e.key === 'Escape') top = $('#raDrawer').classList.contains('open') && $('#modalWrap').hidden && !document.body.classList.contains('cu-side-open') && !document.querySelector('.cu-pick'); }, true);
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && top) Panel.close(); });
-    } else { const fresh = dr.cloneNode(false); dr.replaceWith(fresh); dr = fresh; }   // v80: a clean drawer each time (no listeners left from the panel before)
+    } else dr = freshPanel(dr);   // v80: a clean drawer each time (no listeners left from the panel before)
     dr.classList.toggle('wide', !!wide); dr.classList.remove('rf');
     dr.innerHTML = html + (foot ? `<div class="ra-foot">${foot}</div>` : '');
     scrim.hidden = false; requestAnimationFrame(() => dr.classList.add('open'));
@@ -322,7 +324,7 @@ const Side = {
       dr = document.createElement('aside'); dr.className = 'drawer ra-side'; dr.id = 'raSide'; document.body.append(sc, dr);
       sc.addEventListener('mousedown', () => Side.close());
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && Side.isOpen() && $('#modalWrap').hidden) { e.preventDefault(); e.stopImmediatePropagation(); Side.close(); } }, true);
-    } else { const fresh = dr.cloneNode(false); dr.replaceWith(fresh); dr = fresh; }
+    } else dr = freshPanel(dr);
     Side._onClose = onClose || null; dr.setAttribute('role', 'dialog'); dr.setAttribute('aria-label', String(title).replace(/<[^>]+>/g, ''));
     dr.innerHTML = `${Panel.head(title, sub, '', ico)}${tabs ? `<div class="dr-tabs">${tabs.map(([k, l, n]) => `<button type="button" data-side="${k}">${l}${n ? `<i>${n}</i>` : ''}</button>`).join('')}</div>` : ''}<div class="dr-body ra-form">${body}</div>${foot ? `<div class="ra-foot">${foot}</div>` : ''}`;
     sc.hidden = false; requestAnimationFrame(() => dr.classList.add('open'));
@@ -2045,6 +2047,7 @@ async function resForm(id, preset = {}) {
   // the sections that open on the same page
   const boxOpen = k => { const b = $(`[data-box="${k}"]`, dr); return !!b && !b.hidden; };
   const box = (k, on) => { const b = $(`[data-box="${k}"]`, dr), m = $(`[data-more="${k}"]`, dr); if (!b || !m) return; b.hidden = !on; m.classList.toggle('on', on); m.setAttribute('aria-expanded', on); };
+  let busy = false;   // v141: saving or finalising THIS form (never a mark on the panel: the next panel is a copy of it)
   const FL = { part: false, cary: false };   // questions already answered with yes
   // a question inside the panel (never over the whole page) → true / false
   const inPanel = (o) => new Promise(resolve => {
@@ -2418,7 +2421,7 @@ async function resForm(id, preset = {}) {
         if (t.dataset.rpc != null && F.vehicle && x.id === F.vehicle.id) return Toast.warn('That is the car the customer gets now', 'Choose the car that it replaces.');
         RP.want = t.dataset.rpm != null ? { make: x.make, model: x.model, year: x.year, label: x.label, free: x.free } : { vehicle_id: x.id, label: x.label, plate: x.plate, free: x.status === 'available' ? 1 : 0 }; delete rmOff.repl; remark('repl', true); paintRepl(); summary(); }
       else if (t.id === 'raNewCust') { const typed = q('#raCustQ').value.trim(); const c = await cuForm().customer(null, { preset: /\d{5,}|@/.test(typed) ? {} : { name: typed.toUpperCase() } }); if (c) await pickCustomer(c.id); }
-      else if (t.id === 'raSave' || t.id === 'raSaveFin') { if (dr.dataset.busy) return; dr.dataset.busy = '1'; try { if (t.id === 'raSave') await saveOnly(t); else await finalise(); } finally { delete dr.dataset.busy; } }
+      else if (t.id === 'raSave' || t.id === 'raSaveFin') { if (busy) return; busy = true; try { if (t.id === 'raSave') await saveOnly(t); else await finalise(); } finally { busy = false; } }
     } catch (err) { Toast.err(err.message); }
   });
   dr.addEventListener('input', e => {
@@ -2537,7 +2540,7 @@ async function resForm(id, preset = {}) {
   }
   async function saveOnly(btn) {
     if (!(await ready(false))) return; const t = btn.innerHTML; btn.disabled = true; btn.textContent = 'Saving…';
-    try { const x = await persist(); if (!x) return; Toast.ok(`${x.res_no} saved`, x.changedFrom ? `Vehicle changed to ${x.vehicle.plate} · ${x.changedFrom} is available again` : ''); listAgain(); openRes(x.id); }
+    try { const x = await persist(); if (!x) return; Toast.ok(`${x.res_no} saved`, x.changedFrom ? `Vehicle changed to ${x.vehicle.plate} · ${x.changedFrom} is available again` : ''); listAgain(); if (dr.isConnected) openRes(x.id); }
     finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = t; } }
   }
   // the list behind the panel shows the change at once
@@ -2587,7 +2590,7 @@ async function resForm(id, preset = {}) {
           step('Making the rental…'); const a = await API.call('ra_reservation_finalize', { p_id: saved.id, p_data: { km_out: noKm ? null : Number(F.km_out), fuel_out: Number(F.fuel_out ?? 100) } });
           S.res = null; S.agr = null; const rc = pay ? await postHandoverPay(a, pay, P, step) : null;
           Toast.ok(`Agreement ${a.agreement_no} created`, [rc && `receipt ${(rc.payment || rc).receipt_no || ''} posted`, 'Salik / fines already in the portal for this car and period are on the customer account.', 'Print it for the customer to sign.'].filter(Boolean).join(' · '));
-          end(true); listAgain(); openAgr(a.id);
+          end(true); listAgain(); if (dr.isConnected) openAgr(a.id);   // not over another panel opened in the meantime
         } catch (err) { delete w.dataset.busy; yes.disabled = no.disabled = false; yes.innerHTML = `${icon('check')}Yes, finalise`; bad.innerHTML = `<div class="ra-err">${esc(err.message)}${id ? ' <b>The reservation is saved.</b> It is not a rental yet: correct it and try again.' : ''}</div>`; bad.scrollIntoView({ block: 'nearest' }); }
       } });
   }

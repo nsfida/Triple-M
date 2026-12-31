@@ -1,45 +1,27 @@
-PRS v140: files that are new or changed since v139. First run migrations/SQL_103.sql in Supabase (after SQL_102). Then upload to PCR/waiver/ in the same folders. Guides: PRS (Full Source)/website/docs/README.md
+PRS v141: files changed since v140. No SQL to run. Upload to PCR/waiver/ in the same folders.
+
+What changed
+  rentals/app.js: Save reservation and Save & finalise work again and again without refreshing the page.
+  assets/js/core.js: the same protection for the shared pop-up window, new version number.
+  All other files: only the version number, so that browsers load the new files.
 
 New files
-  assets/mail/base-fireworks.jpg
-  assets/mail/base-moon.jpg
-  assets/mail/base-night.jpg
-  assets/mail/button-redeem.jpg
-  assets/mail/button.jpg
-  assets/mail/curve-bottom.jpg
-  assets/mail/curve-left.jpg
-  assets/mail/curve-right.jpg
-  assets/mail/fonts/montserrat-latin-800-normal.woff2
-  assets/mail/fonts/nunito-sans-latin-700-normal.woff2
-  assets/mail/fonts/philosopher-latin-700-italic.woff2
-  assets/mail/fonts/russo-one-latin-400-normal.woff2
-  assets/mail/head-newyear-2027.jpg
-  assets/mail/line-road-ahead.png
-  assets/mail/mail.png
-  assets/mail/phone.png
-  assets/mail/star.png
-  customers/mail-design.js
-  customers/rental-list.js
-  gift/gift.css
-  gift/gift.js
-  gift/index.html
-  migrations/SQL_103.sql
+  none
 
 Changed files
   assets/js/core.js
-  assets/js/hub.js
   attendance/index.html
   collection-center/index.html
   collection-center/js/app.js
-  customers/customers.css
   customers/index.html
-  customers/outreach.js
   deposit-waiver/index.html
+  gift/index.html
   index.html
   pay/index.html
   payroll/app.js
   payroll/index.html
   refund/index.html
+  rentals/app.js
   rentals/index.html
   tools/index.html
   tools/nrm/sheet.html
