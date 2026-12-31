@@ -1,0 +1,29 @@
+/* PRS · free rental day (public page, mobile first), the same look as the New Year e-mail */
+@font-face { font-family: 'PM Line'; font-weight: 700; font-display: swap; src: url(../assets/mail/fonts/nunito-sans-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'PM Script'; font-weight: 700; font-style: italic; font-display: swap; src: url(../assets/mail/fonts/philosopher-latin-700-italic.woff2) format('woff2'); }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #020B19; color: #EEF2F8; font: 16px/1.5 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; -webkit-text-size-adjust: 100%; }
+.gf { max-width: 720px; min-height: 100vh; margin: 0 auto; padding-bottom: min(32vw, 122px); position: relative; }
+.gf::after { content: ''; position: absolute; z-index: 0; inset: auto 0 0; aspect-ratio: 640 / 223; pointer-events: none; background: url(../assets/mail/curve-bottom.jpg) 0 100% / 100% auto, url(../assets/mail/curve-left.jpg) 0 0 / 17.82% auto, url(../assets/mail/curve-right.jpg) 100% 0 / 17.82% auto; background-repeat: no-repeat; }
+.gf > * { position: relative; z-index: 1; }
+.gf-head { display: block; width: 100%; height: auto; }
+.gf-body { padding: 4px 22px 10px; max-width: 520px; margin: 0 auto; }
+.gf h1 { font: 700 clamp(29px, 8vw, 42px)/1.12 'PM Line', 'Segoe UI', sans-serif; text-align: center; margin: 4px 0 12px; color: #fff; text-wrap: balance; }
+.gf h1 em { font: italic 700 1.06em/1 'PM Script', Georgia, serif; background: linear-gradient(180deg, #F4F7FB, #C9D3E0 45%, #8E9CB0 72%, #C2CCDA); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
+.gf-lead { text-align: center; margin: 0 0 22px; color: #D5DDE9; }
+.gf-form { display: grid; gap: 14px; padding: 20px; border: 1px solid #22314D; border-radius: 18px; background: #0A1730; }
+.gf-form label { display: grid; gap: 5px; font-size: 14px; color: #C3CDDC; }
+.gf-form small { color: #93A2B9; font-size: 12.5px; }
+.gf-form input, .gf-form textarea { width: 100%; min-height: 48px; padding: 12px 14px; font: inherit; font-size: 16px; color: #fff; background: #050F22; border: 1px solid #2C3E5F; border-radius: 12px; }
+.gf-form textarea { min-height: 76px; resize: vertical; }
+.gf-form ::placeholder { color: #6F7F99; }
+.gf :focus-visible { outline: 2px solid #FF4B55; outline-offset: 2px; }
+.gf-btn { appearance: none; min-height: 56px; border: 0; border-radius: 99px; font: 700 18px 'PM Line', 'Segoe UI', sans-serif; color: #fff; cursor: pointer; background: linear-gradient(180deg, #E31B28, #8F0D16 52%, #C3131E); box-shadow: inset 0 1.5px 0 rgba(255, 170, 175, .8), inset 0 -1.5px 0 rgba(255, 120, 128, .55), 0 14px 34px -10px rgba(240, 24, 38, .65); transition: filter .2s, transform .1s; }
+.gf-btn:hover { filter: brightness(1.1); } .gf-btn:active { transform: scale(.985); } .gf-btn[disabled] { opacity: .6; cursor: progress; }
+.gf-err { margin: 0; color: #FF8F96; font-size: 14px; } .gf-err:empty { display: none; }
+.gf-terms { margin: 18px 0 0; padding: 0 4px; font-size: 13px; color: #A9B7CC; text-align: center; }
+.gf-ok { width: 72px; height: 72px; margin: 10px auto 18px; border-radius: 50%; display: grid; place-items: center; background: #0A1730; border: 1px solid #22314D; box-shadow: 0 0 40px -6px rgba(240, 24, 38, .6); color: #FF4B55; }
+.gf-foot { text-align: center; padding: 26px 20px 30px; font-size: 14px; color: #A9B7CC; } .gf-foot b { color: #fff; } .gf-foot a { color: #fff; text-decoration: none; white-space: nowrap; display: inline-block; padding: 6px 0; } .gf-foot i { display: inline-block; width: 1px; height: 14px; background: #44536E; margin: 0 10px; vertical-align: -2px; }
+.gf-load { display: flex; gap: 10px; justify-content: center; align-items: center; min-height: 160px; color: #C3CDDC; }
+.gf-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #33466A; border-top-color: #FF4B55; animation: gf 1s linear infinite; } @keyframes gf { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .gf-spin { animation-duration: 4s; } .gf-btn { transition: none; } }

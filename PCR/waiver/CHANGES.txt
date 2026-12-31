@@ -1,14 +1,39 @@
-PRS v139: files that are new or changed since v138. First run migrations/SQL_102.sql in Supabase (after SQL_101). Then upload to PCR/waiver/ in the same folders. Guides: PRS (Full Source)/website/docs/README.md
+PRS v140: files that are new or changed since v139. First run migrations/SQL_103.sql in Supabase (after SQL_102). Then upload to PCR/waiver/ in the same folders. Guides: PRS (Full Source)/website/docs/README.md
 
 New files
-  migrations/SQL_102.sql
+  assets/mail/base-fireworks.jpg
+  assets/mail/base-moon.jpg
+  assets/mail/base-night.jpg
+  assets/mail/button-redeem.jpg
+  assets/mail/button.jpg
+  assets/mail/curve-bottom.jpg
+  assets/mail/curve-left.jpg
+  assets/mail/curve-right.jpg
+  assets/mail/fonts/montserrat-latin-800-normal.woff2
+  assets/mail/fonts/nunito-sans-latin-700-normal.woff2
+  assets/mail/fonts/philosopher-latin-700-italic.woff2
+  assets/mail/fonts/russo-one-latin-400-normal.woff2
+  assets/mail/head-newyear-2027.jpg
+  assets/mail/line-road-ahead.png
+  assets/mail/mail.png
+  assets/mail/phone.png
+  assets/mail/star.png
+  customers/mail-design.js
+  customers/rental-list.js
+  gift/gift.css
+  gift/gift.js
+  gift/index.html
+  migrations/SQL_103.sql
 
 Changed files
   assets/js/core.js
+  assets/js/hub.js
   attendance/index.html
   collection-center/index.html
   collection-center/js/app.js
+  customers/customers.css
   customers/index.html
+  customers/outreach.js
   deposit-waiver/index.html
   index.html
   pay/index.html
@@ -22,14 +47,7 @@ Changed files
   upload/index.html
   users/index.html
   vehicles/index.html
-  website/app.js
-  website/google.js
   website/index.html
-  website/site/app.js
-  website/site/glass.js
-  website/site/render.js
-  website/site/reviews.js
-  website/site/site.css
 
 Delete on the server (not used any more)
   none
