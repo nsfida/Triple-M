@@ -1,4 +1,5 @@
-Website v139: files that are new or changed since v138, no photos. First run SQL_102.sql, then upload the PRS files, then upload these files to PCR/ in the same folders. The folder PCR/waiver/ is not touched by this. Afterwards make the page files again in PRS (Website > Search engines & publishing), so that they hold your prices.
+Website v142: files changed since v139, no photos. Upload to PCR/ in the same folders; PCR/waiver/ is not touched by this.
+Real changes: assets/render.js, assets/reviews.js, assets/site.css (review cards, buttons beside the rating). In all pages only the version number of these files.
 
 New files
   none
@@ -109,8 +110,6 @@ Changed files
   ar/rental-terms/index.html
   ar/suv-rental-dubai/index.html
   ar/weekly-car-rental-dubai/index.html
-  assets/app.js
-  assets/glass.js
   assets/render.js
   assets/reviews.js
   assets/site.css
@@ -200,12 +199,10 @@ Changed files
   contact/index.html
   daily-car-rental-dubai/index.html
   data/build.json
-  data/site.json
   economy-car-rental-dubai/index.html
   faq/index.html
   how-it-works/index.html
   index.html
-  llms.txt
   monthly-car-rental-dubai/index.html
   offers/index.html
   p/index.html
