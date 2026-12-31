@@ -580,3 +580,17 @@ html[lang=en]{--dis:Cal,Geist,Fallback,"Segoe UI",Tahoma,sans-serif}html[lang=en
 .rv-l{align-items:flex-start}.rvk{height:auto;min-height:196px;gap:9px}.rv-t{flex:none;overflow:visible}.rv-t p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:3.04em}.rv-t.cut{-webkit-mask:none;mask:none}.rvk.open .rv-t p{-webkit-line-clamp:none;display:block;max-height:340px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}.rvk.open .rv-t{overflow:visible}
 @media(max-width:760px){.rvk{height:auto;min-height:184px}}
 .rv-l:not(:has(.rvk.open)){align-items:stretch}
+
+/* v142: review cards: icon, name, stars at the end of the line, two lines of words, "..." for the rest. Four beside each other on a computer. */
+.rv-v{container-type:inline-size;width:min(var(--w),100% - 2*var(--gt,20px));margin-inline:auto;padding:10px 0 34px;-webkit-mask:none;mask:none}.run .rv-v{width:min(calc(var(--w) + 28px),100% - 12px);padding-inline:14px;-webkit-mask:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);mask:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}
+.rv-l{gap:14px;--rw:calc((100cqw - 42px)/4)}.few .rv-l{justify-content:flex-start}
+.rvk{min-height:0;gap:12px;padding:16px 16px 15px;border-radius:22px}
+.rv-h{gap:11px}.rv-h .rv-w{flex:1;min-width:0;font-size:.94rem;font-weight:600;line-height:1.25;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:break-word}.rv-w a{color:inherit;text-decoration:none}.rv-w a:hover{text-decoration:underline;text-underline-offset:3px}.rv-h .gst{font-size:.94rem;gap:1px}
+.rv-t{font-size:.92rem;line-height:1.5}.rv-t p{white-space:pre-line;min-height:3em;overflow-wrap:anywhere}.rv-t p.fit{display:block;overflow:visible}.rvk.open .rv-t p{max-height:none;overflow:visible}
+.rv-m{position:relative;padding:0 3px;color:var(--red);font:inherit;font-weight:700;white-space:nowrap;cursor:pointer}.rv-m::after{content:"";position:absolute;inset:-13px -14px}.rvk:not(.open) .rv-m{letter-spacing:.06em}.rv-m:hover{text-decoration:underline;text-underline-offset:3px}
+.rv-o{display:none}.rvk.open .rv-o{display:grid;gap:8px;color:var(--mu);font-size:.8rem}.rv-o>small{display:flex;align-items:center;gap:6px;font-size:inherit}.rv-o .gm{width:14px;height:14px}.rv-x{white-space:pre-line}.rv-x small{display:block;font-weight:600}
+@media(max-width:1120px){.rv-l{--rw:calc((100cqw - 28px)/3)}}@media(max-width:900px){.rv-l{--rw:calc((100cqw - 14px)/2)}}
+@media(max-width:760px),(hover:none){.rv-v,.run .rv-v{width:auto;-webkit-mask:none;mask:none;padding-inline:max(16px,calc((100vw - var(--w))/2))}}
+@media(max-width:760px){.rv-l{--rw:min(80vw,320px);gap:11px}.rvk{min-height:0;padding:15px}.rv-v{padding-block:6px 22px}}
+/* the two buttons beside the rating keep their full words at every width */
+.rvp-b .btn{white-space:nowrap;flex:none;width:100%}.rvp-b{min-width:max-content}@media(max-width:1180px){.rvs-h{flex-direction:column;align-items:stretch}.rvp{justify-content:space-between}}@media(max-width:760px){.rvp-b{min-width:0}}
