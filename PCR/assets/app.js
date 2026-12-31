@@ -125,7 +125,7 @@ document.addEventListener('keydown', x => { if (!P.el || $('.cam,.lb')) return; 
 
 /* ---------- dates and times (opening hours of PRS, Dubai time) ---------- */
 const trip = Object.assign({ from: null, to: null, place: 'delivery' }, ses('trip').get() || {}); if (trip.from && trip.from.slice(0, 10) < today()) { trip.from = trip.to = null; }
-function hours(d) { const h = C.s.hours || {}, x = (h.exceptions || []).find(k => k.date === d); if (x) return x.closed ? null : [x.from, x.to]; const w = new Date(d + 'T00:00:00Z').getUTCDay() || 7; return (h.week || {})[w] || null; }
+function hours(d) { const h = C.s.hours || {}, x = (h.exceptions || []).find(k => k.date === d); if (x) return x.closed ? null : [x.from, x.to]; const w = new Date(d + 'T00:00:00Z').getUTCDay() || 7; const k = h.closed_days || {}; return (h.week || {})[w] || (k.on && k.from ? [k.from, k.to] : null); /* the office is closed, cars are still delivered and returned */ }
 function slots(d, first) { const w = hours(d); if (!w || !w[0]) return []; const h = C.s.hours || {}, out = [], m = t => +t.slice(0, 2) * 60 + +t.slice(3, 5), n = new Date(+now() + (first ? (h.notice == null ? 1 : h.notice) * 3600e3 : 0)).toISOString().slice(0, 16), sp = h.step || 30; for (let i = Math.ceil(m(w[0]) / sp) * sp; i <= m(w[1]); i += sp) { const t = `${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}`; if (`${d}T${t}` > n) out.push(t); } return out; }
 /* n days from the first day that is open (or from a chosen day); the return moves to the next open day */
 /* rental days like the database: a return up to `grace` hours later than the delivery time is no extra day */

@@ -1,185 +1,32 @@
-Website v138: files that are new or changed since v137. First run SQL_101.sql, then upload the PRS files, then upload these files to PCR/ in the same folders. The folder PCR/waiver/ is not touched by this. Afterwards make the page files again in PRS (Website > Search engines & publishing), so that they hold your prices.
+Website v139: files that are new or changed since v138, no photos. First run SQL_102.sql, then upload the PRS files, then upload these files to PCR/ in the same folders. The folder PCR/waiver/ is not touched by this. Afterwards make the page files again in PRS (Website > Search engines & publishing), so that they hold your prices.
 
 New files
+  none
+
+Changed files
+  404.html
   7-seater-car-rental-dubai/index.html
+  about-us/index.html
+  account/index.html
   ar/7-seater-car-rental-dubai/index.html
+  ar/about-us/index.html
+  ar/account/index.html
+  ar/blog/daily-weekly-or-monthly-car-rental/index.html
   ar/blog/driving-license-rent-car-dubai/index.html
   ar/blog/economy-car-or-suv-dubai/index.html
   ar/blog/family-car-rental-dubai/index.html
   ar/blog/how-to-rent-a-car-in-dubai/index.html
+  ar/blog/index.html
   ar/blog/refundable-deposit-car-rental-dubai/index.html
   ar/blog/rental-car-insurance-dubai/index.html
   ar/blog/renting-car-uae-resident-guide/index.html
+  ar/blog/salik-and-parking-rental-car-dubai/index.html
   ar/car-rental-delivery-dubai/index.html
   ar/car-rental-dubai-airport/index.html
   ar/car-rental-dubai-marina/index.html
-  ar/car-rental-no-deposit-dubai/index.html
-  ar/economy-car-rental-dubai/index.html
-  ar/rent-a-car-pay-on-delivery-dubai/index.html
-  ar/suv-rental-dubai/index.html
-  assets/cars/share/hyundai-accent-2023.jpg
-  assets/cars/share/hyundai-accent-2024.jpg
-  assets/cars/share/hyundai-creta-2023.jpg
-  assets/cars/share/hyundai-creta-2024.jpg
-  assets/cars/share/hyundai-stargazer-2025.jpg
-  assets/cars/share/hyundai-tucson-2024.jpg
-  assets/cars/share/jaecoo-j5-2027.jpg
-  assets/cars/share/kaiyi-e5-luxury-2024.jpg
-  assets/cars/share/kaiyi-x3-pro-2024.jpg
-  assets/cars/share/kaiyi-x3-pro-2026.jpg
-  assets/cars/share/kaiyi-x7-2024.jpg
-  assets/cars/share/kia-k5-2023.jpg
-  assets/cars/share/kia-pegas-2022.jpg
-  assets/cars/share/kia-pegas-2024.jpg
-  assets/cars/share/kia-pegas-2025.jpg
-  assets/cars/share/kia-picanto-2022.jpg
-  assets/cars/share/kia-picanto-2023.jpg
-  assets/cars/share/kia-sportage-2022.jpg
-  assets/cars/share/kia-sportage-2023.jpg
-  assets/cars/share/mazda-3-2026.jpg
-  assets/cars/share/mazda-6-2023.jpg
-  assets/cars/share/mazda-cx5-2024.jpg
-  assets/cars/share/mazda-cx5-2026.jpg
-  assets/cars/share/mg-gt-2024.jpg
-  assets/cars/share/mg-mg3-2025.jpg
-  assets/cars/share/mg-mg3-2026.jpg
-  assets/cars/share/mg-zs-2025.jpg
-  assets/cars/share/nissan-kicks-2024.jpg
-  assets/cars/share/nissan-sunny-2022.jpg
-  assets/cars/share/nissan-sunny-2023.jpg
-  assets/cars/share/nissan-sunny-2024.jpg
-  assets/cars/share/nissan-sunny-2025.jpg
-  assets/cars/share/omoda-c5-2027.jpg
-  assets/cars/share/renault-duster-2025.jpg
-  assets/cars/share/renault-koleos-suv-2024.jpg
-  assets/cars/share/toyota-camry-2026.jpg
-  assets/cars/share/toyota-corolla-cross-2023.jpg
-  assets/cars/share/toyota-corolla-cross-2025.jpg
-  assets/cars/share/toyota-fortuner-2024.jpg
-  assets/cars/share/toyota-fortuner-2025.jpg
-  assets/cars/share/toyota-raize-2022.jpg
-  assets/cars/share/toyota-raize-2023.jpg
-  assets/cars/share/toyota-yaris-2023.jpg
-  assets/cars/share/toyota-yaris-2026.jpg
-  assets/cars/w/hero-m.webp
-  assets/cars/w/hero.webp
-  assets/cars/w/hyundai-accent-2023-480.webp
-  assets/cars/w/hyundai-accent-2023-800.webp
-  assets/cars/w/hyundai-accent-2024-480.webp
-  assets/cars/w/hyundai-accent-2024-800.webp
-  assets/cars/w/hyundai-creta-2023-480.webp
-  assets/cars/w/hyundai-creta-2023-800.webp
-  assets/cars/w/hyundai-creta-2024-480.webp
-  assets/cars/w/hyundai-creta-2024-800.webp
-  assets/cars/w/hyundai-stargazer-2025-480.webp
-  assets/cars/w/hyundai-stargazer-2025-800.webp
-  assets/cars/w/hyundai-tucson-2024-480.webp
-  assets/cars/w/hyundai-tucson-2024-800.webp
-  assets/cars/w/jaecoo-j5-2027-480.webp
-  assets/cars/w/jaecoo-j5-2027-800.webp
-  assets/cars/w/kaiyi-e5-luxury-2024-480.webp
-  assets/cars/w/kaiyi-e5-luxury-2024-800.webp
-  assets/cars/w/kaiyi-x3-pro-2024-480.webp
-  assets/cars/w/kaiyi-x3-pro-2024-800.webp
-  assets/cars/w/kaiyi-x3-pro-2026-480.webp
-  assets/cars/w/kaiyi-x3-pro-2026-800.webp
-  assets/cars/w/kaiyi-x7-2024-480.webp
-  assets/cars/w/kaiyi-x7-2024-800.webp
-  assets/cars/w/kia-k5-2023-480.webp
-  assets/cars/w/kia-k5-2023-800.webp
-  assets/cars/w/kia-pegas-2022-480.webp
-  assets/cars/w/kia-pegas-2022-800.webp
-  assets/cars/w/kia-pegas-2024-480.webp
-  assets/cars/w/kia-pegas-2024-800.webp
-  assets/cars/w/kia-pegas-2025-480.webp
-  assets/cars/w/kia-pegas-2025-800.webp
-  assets/cars/w/kia-picanto-2022-480.webp
-  assets/cars/w/kia-picanto-2022-800.webp
-  assets/cars/w/kia-picanto-2023-480.webp
-  assets/cars/w/kia-picanto-2023-800.webp
-  assets/cars/w/kia-sportage-2022-480.webp
-  assets/cars/w/kia-sportage-2022-800.webp
-  assets/cars/w/kia-sportage-2023-480.webp
-  assets/cars/w/kia-sportage-2023-800.webp
-  assets/cars/w/mazda-3-2026-480.webp
-  assets/cars/w/mazda-3-2026-800.webp
-  assets/cars/w/mazda-6-2023-480.webp
-  assets/cars/w/mazda-6-2023-800.webp
-  assets/cars/w/mazda-cx5-2024-480.webp
-  assets/cars/w/mazda-cx5-2024-800.webp
-  assets/cars/w/mazda-cx5-2026-480.webp
-  assets/cars/w/mazda-cx5-2026-800.webp
-  assets/cars/w/mg-gt-2024-480.webp
-  assets/cars/w/mg-gt-2024-800.webp
-  assets/cars/w/mg-mg3-2025-480.webp
-  assets/cars/w/mg-mg3-2025-800.webp
-  assets/cars/w/mg-mg3-2026-480.webp
-  assets/cars/w/mg-mg3-2026-800.webp
-  assets/cars/w/mg-zs-2025-480.webp
-  assets/cars/w/mg-zs-2025-800.webp
-  assets/cars/w/nissan-kicks-2024-480.webp
-  assets/cars/w/nissan-kicks-2024-800.webp
-  assets/cars/w/nissan-sunny-2022-480.webp
-  assets/cars/w/nissan-sunny-2022-800.webp
-  assets/cars/w/nissan-sunny-2023-480.webp
-  assets/cars/w/nissan-sunny-2023-800.webp
-  assets/cars/w/nissan-sunny-2024-480.webp
-  assets/cars/w/nissan-sunny-2024-800.webp
-  assets/cars/w/nissan-sunny-2025-480.webp
-  assets/cars/w/nissan-sunny-2025-800.webp
-  assets/cars/w/omoda-c5-2027-480.webp
-  assets/cars/w/omoda-c5-2027-800.webp
-  assets/cars/w/renault-duster-2025-480.webp
-  assets/cars/w/renault-duster-2025-800.webp
-  assets/cars/w/renault-koleos-suv-2024-480.webp
-  assets/cars/w/renault-koleos-suv-2024-800.webp
-  assets/cars/w/toyota-camry-2026-480.webp
-  assets/cars/w/toyota-camry-2026-800.webp
-  assets/cars/w/toyota-corolla-cross-2023-480.webp
-  assets/cars/w/toyota-corolla-cross-2023-800.webp
-  assets/cars/w/toyota-corolla-cross-2025-480.webp
-  assets/cars/w/toyota-corolla-cross-2025-800.webp
-  assets/cars/w/toyota-fortuner-2024-480.webp
-  assets/cars/w/toyota-fortuner-2024-800.webp
-  assets/cars/w/toyota-fortuner-2025-480.webp
-  assets/cars/w/toyota-fortuner-2025-800.webp
-  assets/cars/w/toyota-raize-2022-480.webp
-  assets/cars/w/toyota-raize-2022-800.webp
-  assets/cars/w/toyota-raize-2023-480.webp
-  assets/cars/w/toyota-raize-2023-800.webp
-  assets/cars/w/toyota-yaris-2023-480.webp
-  assets/cars/w/toyota-yaris-2023-800.webp
-  assets/cars/w/toyota-yaris-2026-480.webp
-  assets/cars/w/toyota-yaris-2026-800.webp
-  assets/img/google-g.svg
-  assets/img/logo.webp
-  assets/reviews.js
-  blog/driving-license-rent-car-dubai/index.html
-  blog/economy-car-or-suv-dubai/index.html
-  blog/family-car-rental-dubai/index.html
-  blog/how-to-rent-a-car-in-dubai/index.html
-  blog/refundable-deposit-car-rental-dubai/index.html
-  blog/rental-car-insurance-dubai/index.html
-  blog/renting-car-uae-resident-guide/index.html
-  car-rental-delivery-dubai/index.html
-  car-rental-dubai-airport/index.html
-  car-rental-dubai-marina/index.html
-  car-rental-no-deposit-dubai/index.html
-  economy-car-rental-dubai/index.html
-  rent-a-car-pay-on-delivery-dubai/index.html
-  suv-rental-dubai/index.html
-
-Changed files
-  404.html
-  about-us/index.html
-  account/index.html
-  ar/about-us/index.html
-  ar/account/index.html
-  ar/blog/daily-weekly-or-monthly-car-rental/index.html
-  ar/blog/index.html
-  ar/blog/salik-and-parking-rental-car-dubai/index.html
   ar/car-rental-dubai-tourists/index.html
   ar/car-rental-jlt/index.html
+  ar/car-rental-no-deposit-dubai/index.html
   ar/car-rental-uae-residents/index.html
   ar/cars/hyundai-accent-2023/index.html
   ar/cars/hyundai-accent-2024/index.html
@@ -249,6 +96,7 @@ Changed files
   ar/cars/toyota-yaris/index.html
   ar/contact/index.html
   ar/daily-car-rental-dubai/index.html
+  ar/economy-car-rental-dubai/index.html
   ar/faq/index.html
   ar/how-it-works/index.html
   ar/index.html
@@ -256,22 +104,32 @@ Changed files
   ar/offers/index.html
   ar/p/index.html
   ar/privacy-policy/index.html
+  ar/rent-a-car-pay-on-delivery-dubai/index.html
   ar/rental-requirements/index.html
   ar/rental-terms/index.html
+  ar/suv-rental-dubai/index.html
   ar/weekly-car-rental-dubai/index.html
   assets/app.js
-  assets/book.js
-  assets/cars/photos.json
   assets/glass.js
-  assets/motion.js
   assets/render.js
+  assets/reviews.js
   assets/site.css
-  assets/ui.js
   blog/daily-weekly-or-monthly-car-rental/index.html
+  blog/driving-license-rent-car-dubai/index.html
+  blog/economy-car-or-suv-dubai/index.html
+  blog/family-car-rental-dubai/index.html
+  blog/how-to-rent-a-car-in-dubai/index.html
   blog/index.html
+  blog/refundable-deposit-car-rental-dubai/index.html
+  blog/rental-car-insurance-dubai/index.html
+  blog/renting-car-uae-resident-guide/index.html
   blog/salik-and-parking-rental-car-dubai/index.html
+  car-rental-delivery-dubai/index.html
+  car-rental-dubai-airport/index.html
+  car-rental-dubai-marina/index.html
   car-rental-dubai-tourists/index.html
   car-rental-jlt/index.html
+  car-rental-no-deposit-dubai/index.html
   car-rental-uae-residents/index.html
   cars/hyundai-accent-2023/index.html
   cars/hyundai-accent-2024/index.html
@@ -342,8 +200,8 @@ Changed files
   contact/index.html
   daily-car-rental-dubai/index.html
   data/build.json
-  data/files.json
   data/site.json
+  economy-car-rental-dubai/index.html
   faq/index.html
   how-it-works/index.html
   index.html
@@ -352,9 +210,10 @@ Changed files
   offers/index.html
   p/index.html
   privacy-policy/index.html
+  rent-a-car-pay-on-delivery-dubai/index.html
   rental-requirements/index.html
   rental-terms/index.html
-  sitemap.xml
+  suv-rental-dubai/index.html
   weekly-car-rental-dubai/index.html
 
 Delete on the server (not used any more)
