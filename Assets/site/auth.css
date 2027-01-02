@@ -1,0 +1,262 @@
+/* Triplem VIP sign-in, sign-up, recovery, Smart PIN, two-factor and access screens (2027-01-02).
+ * Looks only: fields, rules and requests stay exactly as they are in Assets/app/auth. Active only while
+ * html.tv-auth:not(#a):not(#b):not(#c):not(#d) is set (Assets/site/site.js), so neither the public page nor the workspace is touched. */
+.tva-bg,.signin-overlay.tva.hide{display:none}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-bg{display:block;position:fixed;inset:0;z-index:0;background:#fff;overflow:hidden}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-bg i{position:absolute;inset:0;background:#fff url(img/wall.webp) 50% 30%/cover no-repeat;background-image:image-set(url(img/wall.avif) type("image/avif"),url(img/wall.webp) type("image/webp"))}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-bg::after{content:"";position:absolute;inset:0;background:radial-gradient(60% 70% at 50% 50%,rgba(255,255,255,.3),rgba(255,255,255,.66) 70%,rgba(255,255,255,.82))}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #lockScreen,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .floating-circles,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #pageCurrencyBg,html.tv-auth:not(#a):not(#b):not(#c):not(#d) body>#app{display:none!important}
+html.tv-auth,html.tv-auth:not(#a):not(#b):not(#c):not(#d) body{background:#fff!important;overflow:hidden!important;height:100%}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) body>:is(.site-footer,.message-float-dismiss-target),html.tv-auth:not(#a):not(#b):not(#c):not(#d) body::before,html.tv-auth:not(#a):not(#b):not(#c):not(#d) body::after{display:none!important}
+html.tv-auth{--a-ink:#101114;--a-ink2:#5A5E67;--a-line:#E3E6EC;--a-blue:#007AFF;--a-blue-d:#0066D6;--a-red:#B00012;--a-green:#0A6B4F;
+  --a-font:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Display","Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;--a-spring:cubic-bezier(.22,1.28,.36,1);color-scheme:light}
+html[lang=ar].tv-auth{--a-font:"Noto Naskh Arabic","Segoe UI",Tahoma,Arial,sans-serif}
+html[lang=ur].tv-auth{--a-font:"Noto Nastaliq Urdu","Noto Naskh Arabic","Segoe UI",Tahoma,serif}
+
+/* One sheet of frosted glass for every sign-in step. */
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .signin-overlay.tva:not(.hide){position:fixed;inset:0;z-index:1200;display:grid!important;place-items:center;padding:20px;overflow:auto;background:none!important;opacity:1;visibility:visible;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+.tva-back{position:fixed;inset:0}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-card,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal:not(.hide)>.modal-dialog,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-card{
+  background:linear-gradient(180deg,rgba(255,255,255,.93),rgba(255,255,255,.85))!important;border:0!important;border-radius:36px!important;color:var(--a-ink)!important;font-family:var(--a-font)!important;
+  -webkit-backdrop-filter:blur(24px) saturate(1.7)!important;backdrop-filter:blur(24px) saturate(1.7)!important;
+  box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(16,17,20,.1),inset 0 0 0 .5px rgba(16,17,20,.08),0 40px 90px -30px rgba(16,24,40,.38),0 8px 24px -8px rgba(16,24,40,.14)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-card{position:relative;width:min(432px,100%);isolation:isolate;animation:tva-in .6s var(--a-spring)}
+@keyframes tva-in{from{opacity:0;transform:translateY(28px) scale(.95)}}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) [data-glass-host][data-glass-ready]{background:transparent!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login{all:unset;display:block;box-sizing:border-box;width:100%;padding:38px 36px 28px;font-family:var(--a-font);font-size:16px;line-height:1.5;color:var(--a-ink)}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login *,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog *{box-sizing:border-box}
+.tva-x,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-head>[data-trial-close],html.tv-auth:not(#a):not(#b):not(#c):not(#d) .settings-sheet-head>button{position:absolute!important;top:20px!important;inset-inline-end:20px!important;z-index:3;width:38px!important;height:38px!important;min-width:0!important;min-height:0!important;padding:0!important;border:0!important;border-radius:50%!important;cursor:pointer;font-size:0!important;
+  background:linear-gradient(45deg,transparent 46%,#101114 46% 54%,transparent 54%) 50%/13px 13px no-repeat,linear-gradient(-45deg,transparent 46%,#101114 46% 54%,transparent 54%) 50%/13px 13px no-repeat,rgba(16,17,20,.06)!important;box-shadow:none!important;transition:transform .4s var(--a-spring)}
+.tva-x:active{transform:scale(.9)}
+.tva-top{text-align:center;margin-bottom:24px}
+.tva-top img{display:block;margin:0 auto 12px}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login h3,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog h3,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-card h2,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-card h3{margin:0!important;font-family:var(--a-font)!important;font-size:30px!important;font-weight:700!important;letter-spacing:-.03em!important;line-height:1.15!important;color:var(--a-ink)!important;text-transform:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .login-panel-copy,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .settings-sheet-head p,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-copy{margin:6px 0 0!important;font-size:16px!important;line-height:1.45!important;color:var(--a-ink2)!important;letter-spacing:0!important;text-transform:none!important;font-weight:400!important}
+.tva-f{margin-bottom:16px}
+.tva-f label,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .form-label,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .settings-field,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-field>span,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog label.settings-field,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .form-label,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-field{display:block;font-size:14px!important;font-weight:600!important;color:var(--a-ink)!important;letter-spacing:0!important;text-transform:none!important;line-height:1.4}
+.tva-f label{margin:0 0 7px 4px}
+/* Minimal glass: a shallow well in the sheet; the edge lights up when it is in use. */
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-i,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .input,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .input,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-card input{
+  width:100%!important;height:52px!important;min-height:0!important;margin:0!important;border:0!important;border-radius:17px!important;padding:0 18px!important;font:500 16.5px/1.2 var(--a-font)!important;color:var(--a-ink)!important;letter-spacing:0;
+  background:rgba(255,255,255,.66)!important;box-shadow:inset 0 2px 4px rgba(16,24,40,.09),inset 0 0 0 1px rgba(16,17,20,.11),0 1px 0 rgba(255,255,255,.95)!important;transition:box-shadow .3s,background .3s!important;outline:0!important;-webkit-appearance:none;appearance:none}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-i::placeholder,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .input::placeholder,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .input::placeholder{color:#6B707A;opacity:1;font-weight:400}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-i:focus,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .input:focus,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .input:focus,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-card input:focus{background:rgba(255,255,255,.92)!important;box-shadow:inset 0 1px 2px rgba(16,24,40,.05),inset 0 0 0 1.6px var(--a-blue),0 0 0 5px rgba(0,122,255,.13)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-i:-webkit-autofill{-webkit-text-fill-color:#101114;box-shadow:inset 0 0 0 1px rgba(0,122,255,.35),inset 0 0 0 60px #F2F7FF!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog select.input{background:rgba(255,255,255,.66) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23656971' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") right 14px center/14px no-repeat!important;padding-inline-end:38px!important}
+html[dir=rtl].tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog select.input{background-position:left 14px center!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog input[type=file].input{padding:13px 16px!important;font-size:14px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog textarea.input{height:auto!important;padding:14px 18px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-w,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-password-shell{position:relative!important;display:block!important;width:100%;border:0!important;background:none!important;box-shadow:none!important;padding:0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-eye,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-password-eye{position:absolute!important;inset-inline-end:7px!important;inset-block:0!important;margin:auto 0!important;width:40px!important;height:40px!important;transform:none!important;display:grid!important;place-items:center;border:0!important;border-radius:50%!important;background:none!important;box-shadow:none!important;color:#5A5E67!important;cursor:pointer;font-size:16px!important;padding:0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-eye.triplem-password-eye-legacy,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-password-eye-legacy{display:none!important}
+.tva-eye svg{width:22px;height:22px}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-eye:hover,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-password-eye:hover{background:rgba(16,17,20,.06)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login input[type=password],html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .triplem-password-shell input{padding-inline-end:54px!important}
+.tva-row{display:flex;justify-content:space-between;align-items:center;gap:14px;margin:4px 0 20px;flex-wrap:wrap}
+.tva-rem{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:550;cursor:pointer}
+/* Switches: every on/off box of these screens. */
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-rem input,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-check input[type=checkbox]{appearance:none!important;-webkit-appearance:none!important;position:relative;flex:none;width:46px!important;height:28px!important;min-height:0!important;margin:0!important;border:0!important;border-radius:99px!important;background:#CFD3DA!important;box-shadow:inset 0 1px 3px rgba(16,17,20,.18)!important;cursor:pointer;transition:background .3s}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-rem input::after,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-check input[type=checkbox]::after{content:""!important;position:absolute;top:3px;inset-inline-start:3px;width:22px;height:22px;border-radius:99px;background:linear-gradient(180deg,#fff,#F3F5F9);box-shadow:0 2px 7px rgba(16,24,40,.28),inset 0 1px 0 #fff;transition:inset-inline-start .45s var(--a-spring),width .25s;transform:none;opacity:1}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-rem input:active::after,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-check input[type=checkbox]:active::after{width:27px}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-rem input:checked,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-check input[type=checkbox]:checked{background:#1F8A5B!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-rem input:checked::after,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-check input[type=checkbox]:checked::after{inset-inline-start:21px}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-a,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-link,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .secret-pin-text-btn{border:0!important;background:none!important;padding:4px 2px!important;min-height:0!important;color:var(--a-blue-d)!important;font:550 15px/1.4 var(--a-font)!important;cursor:pointer;text-decoration:none!important;box-shadow:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-link{font-size:inherit!important;display:inline!important;padding:0!important}
+/* Buttons: tinted glass for the one main action, clear for the others. */
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-go,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .btn,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .btn:not(.tiny),html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-card .btn{position:relative;display:inline-flex!important;align-items:center;justify-content:center;gap:9px;min-width:0;height:52px!important;min-height:0!important;padding:0 26px!important;border:0!important;border-radius:999px!important;font:600 17px/1 var(--a-font)!important;letter-spacing:-.01em!important;cursor:pointer;transition:transform .5s var(--a-spring),opacity .2s!important;text-transform:none!important;
+  color:var(--a-ink)!important;background:linear-gradient(180deg,#fff,#EFF2F6)!important;box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(16,17,20,.1),inset 0 0 0 .5px rgba(16,17,20,.1),0 6px 16px -8px rgba(16,24,40,.3)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-go,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .btn.primary,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .btn.primary:not(.tiny),html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-card .btn.primary{color:#fff!important;background:#0066D6!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -2px 4px rgba(0,30,90,.3),0 12px 24px -10px rgba(0,102,214,.6)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .btn.hide,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .hide{display:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-go{width:100%;height:54px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) :is(.tva-go,.btn):active{transform:scale(.97)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) :is(.tva-go,.btn):disabled{opacity:.5;cursor:default}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-go[aria-busy=true],html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-alt[aria-busy=true],html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-a[aria-busy=true]{pointer-events:none}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-go[aria-busy=true]{color:transparent!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-go[aria-busy=true]::after{content:"";position:absolute;width:20px;height:20px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:tva-spin .8s linear infinite}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-alt[aria-busy=true],html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-a[aria-busy=true]{opacity:.5}
+@keyframes tva-spin{to{transform:rotate(1turn)}}
+.tva-alt{display:block;width:100%;margin-top:14px;padding:8px;border:0;background:none;font:400 15.5px/1.4 inherit;color:var(--a-ink2);cursor:pointer;font-family:inherit}
+.tva-alt b{color:var(--a-blue-d);font-weight:600}
+.tva-end{margin-top:16px;padding-top:16px;border-top:1px solid rgba(16,17,20,.09);display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;font-size:14px;align-items:center}
+.tva-dl{display:contents}
+.tva-end button,.tva-end a{border:0;background:none;padding:6px 2px;font:inherit;color:var(--a-ink2);cursor:pointer;text-decoration:none}
+.tva-end button:hover,.tva-end a:hover{color:var(--a-ink)}
+.tva-end .login-lang-row{margin:0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .lock-error,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .secret-pin-error,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-error{display:none;margin:0 0 14px!important;padding:12px 16px!important;border:0!important;border-radius:16px!important;background:rgba(215,0,21,.08)!important;color:var(--a-red)!important;font-size:15px!important;line-height:1.45!important;font-weight:550!important;text-align:start!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .lock-error:not(:empty),html.tv-auth:not(#a):not(#b):not(#c):not(#d) .secret-pin-error:not(:empty),html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-error:not(:empty){display:block;animation:tva-shake .42s}
+@keyframes tva-shake{20%{transform:translateX(-6px)}45%{transform:translateX(5px)}70%{transform:translateX(-3px)}}
+
+/* Recovery and Smart PIN steps are drawn inside the same sheet. */
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login.triplem-auth-stage-active>*:not(.triplem-auth-inline-stage){display:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-auth-inline-stage:not([hidden]),html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-auth-stage-shell{position:relative!important;inset:auto!important;display:block!important;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;padding:0!important;margin:0!important;background:none!important;border:0!important;box-shadow:none!important;overflow:visible!important;animation:tva-step .45s cubic-bezier(.22,.9,.3,1)}
+@keyframes tva-step{from{opacity:0;transform:translateX(22px)}}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-auth-stage-brand{display:block!important;text-align:center!important;padding:0!important;margin:0 0 20px!important;border:0!important;background:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-auth-stage-brand img{width:48px!important;height:48px!important;margin:0 auto 10px!important;display:block!important;padding:0!important;background:none!important;box-shadow:none!important;border:0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .login-kicker{display:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-auth-stage-shell>.login-panel-copy{text-align:center;margin:-12px 0 20px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-auth-stage-scroll{max-height:none!important;overflow:visible!important;padding:0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-auth-stage-back{position:absolute!important;top:-18px!important;inset-inline-start:-16px!important;width:38px!important;height:38px!important;border:0!important;border-radius:50%!important;background:rgba(16,17,20,.06)!important;color:var(--a-ink)!important;display:grid!important;place-items:center;cursor:pointer;box-shadow:none!important;z-index:3}
+html[dir=rtl].tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-auth-stage-back i{transform:scaleX(-1)}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .settings-field{margin:0 0 14px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .settings-field .input,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .settings-field .input{margin-top:7px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .settings-sheet-footer{display:flex!important;gap:10px!important;justify-content:stretch!important;padding:6px 0 0!important;margin:0!important;border:0!important;background:none!important;position:static!important;box-shadow:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .settings-sheet-footer .btn{flex:1 1 0;padding:0 14px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) :is(.account-recovery-security-note,.account-security-contact-card,.account-security-empty,.trusted-recovery-code-card,.recovery-passkey-wait,.account-recovery-success,.two-factor-recovery-note,.two-factor-success){display:flex;align-items:center;gap:14px;padding:14px 16px!important;margin:0 0 16px!important;border:0!important;border-radius:18px!important;background:rgba(0,122,255,.07)!important;box-shadow:none!important;color:var(--a-ink)!important;font-size:14.5px!important;line-height:1.45!important;text-align:start}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .account-recovery-security-note i{color:var(--a-blue-d)!important;font-size:18px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) :is(.account-recovery-security-note,.account-security-contact-card) :is(span,small){display:block;color:var(--a-ink2)!important;font-size:14px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) :is(.trusted-recovery-code-card,.recovery-passkey-wait,.account-recovery-success){flex-direction:column;text-align:center;padding:24px 18px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .trusted-recovery-code-card strong{font-size:30px!important;letter-spacing:.08em;color:var(--a-ink)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .account-recovery-success i{font-size:44px!important;color:#1F8A5B!important;animation:tva-ok .6s var(--a-spring)}
+@keyframes tva-ok{from{transform:scale(.2);opacity:0}}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .account-security-method-grid,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .recovery-method-grid{display:grid!important;grid-template-columns:1fr!important;gap:8px!important;margin-bottom:16px}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .account-security-method-card,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .recovery-method-card{display:flex!important;align-items:center;gap:14px;width:100%;min-height:0!important;padding:14px 16px!important;border:0!important;border-radius:20px!important;background:rgba(255,255,255,.7)!important;box-shadow:inset 0 1px 0 #fff,inset 0 0 0 1px rgba(16,17,20,.08),0 6px 16px -10px rgba(16,24,40,.25)!important;text-align:start;cursor:pointer;color:var(--a-ink)!important;font-family:inherit;transition:transform .45s var(--a-spring)}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .account-security-method-card:active{transform:scale(.98)}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .account-security-method-card small{display:block;color:var(--a-ink2)!important;font-size:14px!important;line-height:1.4}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .account-security-method-card>span{width:40px!important;height:40px!important;border-radius:13px!important;display:grid;place-items:center;background:rgba(0,122,255,.1)!important;color:var(--a-blue-d)!important;flex:none}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .account-security-method-card>.fa-chevron-right{margin-inline-start:auto;color:#9AA0AA!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .secret-pin-dialog{all:unset;display:block}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .modal-grid{display:block!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .field{width:auto!important;margin:0!important;padding:0!important;grid-column:auto!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #secretPinGateInput{text-align:center!important;font-size:26px!important;letter-spacing:.5em!important;height:64px!important;padding:0 18px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #secretPinGateInput::placeholder{font-size:16px;letter-spacing:0}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .secret-pin-gate-actions{display:block!important;margin-top:16px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .secret-pin-gate-actions .btn{width:100%}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .secret-pin-text-actions{display:flex!important;justify-content:space-between;margin-top:14px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .secret-pin-lock-panel{text-align:center;padding-bottom:16px!important}
+
+/* Dialogs: sign-up, two-factor, forced password change, approvals, downloads. */
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal:not(.hide){position:fixed!important;inset:0!important;display:grid!important;place-items:center!important;justify-content:center!important;align-items:center!important;padding:20px!important;background:none!important;overflow:auto!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal>.modal-backdrop{background:transparent!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal:not(.hide)>.modal-dialog{position:relative!important;inset:auto!important;margin:0!important;transform:none!important;width:min(520px,calc(100vw - 32px))!important;max-width:none!important;height:auto!important;max-height:calc(100dvh - 40px)!important;min-height:0!important;padding:0!important;display:flex!important;flex-direction:column;overflow:visible!important;isolation:isolate;animation:tva-in .6s var(--a-spring)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #trialSignupModal:not(.hide)>.modal-dialog{width:min(640px,calc(100vw - 32px))!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .settings-sheet-head{display:block!important;position:relative!important;padding:34px 76px 0 36px!important;border:0!important;background:none!important;box-shadow:none!important;min-height:0!important}
+html[dir=rtl].tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .settings-sheet-head{padding:34px 36px 0 76px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .settings-sheet-head::before,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .settings-sheet-head::after,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-head i,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-kicker,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tm-sheet-icon{display:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .signup-lang-row{display:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-steps{display:flex!important;gap:6px!important;padding:22px 36px 0!important;border:0!important;background:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-steps span{flex:1;height:5px!important;border-radius:9px!important;background:rgba(16,17,20,.1)!important;overflow:hidden;position:relative}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-steps span::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--a-blue);transform:scaleX(0);transform-origin:left}
+html[dir=rtl].tv-auth:not(#a):not(#b):not(#c):not(#d) .su-steps span::after{transform-origin:right}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-steps span.on::after{transform:none}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-steps span.on:not(:has(+.on))::after{animation:tva-fill .6s cubic-bezier(.2,.9,.3,1)}
+@keyframes tva-fill{from{transform:scaleX(0)}}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .settings-sheet-body{padding:24px 36px 12px!important;overflow:auto!important;flex:1 1 auto;min-height:0;background:none!important;scrollbar-width:thin;border:0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-step:not(.hide){animation:tva-step .45s cubic-bezier(.22,.9,.3,1)}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-label{margin:20px 0 10px!important;font-size:14px!important;font-weight:600!important;color:var(--a-ink)!important;letter-spacing:0!important;text-transform:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-step>.su-label:first-child{margin-top:0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-seg{display:flex!important;gap:4px!important;padding:5px!important;border:0!important;border-radius:99px!important;background:rgba(16,17,20,.06)!important;box-shadow:inset 0 1px 2px rgba(16,17,20,.06)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-seg-btn{flex:1;height:44px!important;border:0!important;border-radius:99px!important;background:none!important;box-shadow:none!important;font:600 15.5px var(--a-font)!important;color:#50545C!important;display:inline-flex!important;align-items:center;justify-content:center;gap:8px;cursor:pointer;transition:color .2s}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-seg-btn.selected{color:var(--a-ink)!important;background:linear-gradient(180deg,#fff,#F8F9FC)!important;box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(16,17,20,.07),0 4px 12px -3px rgba(16,24,40,.2)!important;animation:tva-seg .45s var(--a-spring)}
+@keyframes tva-seg{from{transform:scale(.9,.92)}}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-plans{display:grid!important;gap:10px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-plan{display:flex!important;align-items:center;gap:14px;width:100%;padding:16px 18px!important;border:0!important;border-radius:22px!important;background:rgba(255,255,255,.66)!important;box-shadow:inset 0 1px 0 #fff,inset 0 0 0 1px rgba(16,17,20,.09)!important;color:var(--a-ink)!important;text-align:start;cursor:pointer;font-family:inherit!important;transition:transform .45s var(--a-spring),box-shadow .25s!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-plan:active{transform:scale(.985)}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-plan.selected{background:rgba(255,255,255,.92)!important;box-shadow:inset 0 0 0 2px var(--a-blue),0 14px 28px -18px rgba(0,122,255,.6)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-plan strong{font-size:17px!important;font-weight:600!important;color:var(--a-ink)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-plan small{color:var(--a-ink2)!important;font-size:14px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-plan .su-plan-main small{display:block;color:var(--a-green)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-plan[data-signup-plan=free] .su-plan-main small{color:var(--a-ink2)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-plan-price{margin-inline-start:auto;font-size:18px!important;font-weight:650!important;color:var(--a-ink)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-radio{width:22px!important;height:22px!important;border-radius:50%!important;border:0!important;background:#fff!important;box-shadow:inset 0 0 0 1.5px #B4BAC5!important;flex:none}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-plan.selected .su-radio{box-shadow:inset 0 0 0 7px var(--a-blue)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-radio::after{display:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-grid{display:grid!important;grid-template-columns:1fr 1fr!important;gap:14px 16px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-field{display:block!important;min-width:0;margin:0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-field>span{margin:0 0 7px 4px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-span-2{grid-column:1/-1}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-opt{font-style:normal;font-weight:400!important;color:var(--a-ink2)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .admin-password-row{display:block!important}
+.tva-rules{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;margin:2px 4px 0;padding:0;list-style:none;font-size:14px;color:var(--a-ink2)}
+.tva-rules li{display:flex;gap:8px;align-items:center;transition:color .25s}
+.tva-rules li::before{content:"";width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #B4BAC5;flex:none;transition:background .25s,box-shadow .25s}
+.tva-rules li.ok{color:var(--a-green)}
+.tva-rules li.ok::before{box-shadow:none;background:#1F8A5B url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4.4 8.3 2.4 2.4 4.8-5.3' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 50%/16px}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-check{display:flex!important;align-items:center;gap:12px!important;margin:16px 0 0!important;padding:0!important;border:0!important;background:none!important;font-size:15px!important;line-height:1.45!important;color:var(--a-ink)!important;font-weight:400!important;cursor:pointer}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-chips,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #trialSignupModal .admin-check-grid{display:flex!important;flex-wrap:wrap!important;gap:8px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-chip,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #trialSignupModal .admin-check-item{display:inline-flex!important;align-items:center;gap:8px;width:auto!important;min-height:0!important;padding:10px 16px!important;border:0!important;border-radius:99px!important;background:rgba(255,255,255,.66)!important;box-shadow:inset 0 0 0 1px rgba(16,17,20,.1)!important;font:550 15px/1.2 var(--a-font)!important;color:#50545C!important;cursor:pointer;transition:transform .4s var(--a-spring),box-shadow .2s!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-chip:active{transform:scale(.95)}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-chip input,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #trialSignupModal .admin-check-item input{position:absolute!important;opacity:0!important;width:1px!important;height:1px!important;min-height:0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-chip:has(input:checked),html.tv-auth:not(#a):not(#b):not(#c):not(#d) #trialSignupModal .admin-check-item:has(input:checked){color:var(--a-blue-d)!important;background:rgba(0,122,255,.09)!important;box-shadow:inset 0 0 0 1.5px var(--a-blue)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-chip:has(:focus-visible),html.tv-auth:not(#a):not(#b):not(#c):not(#d) #trialSignupModal .admin-check-item:has(:focus-visible){outline:2px solid var(--a-blue);outline-offset:2px}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-muted{color:var(--a-ink2)!important;font-size:14px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-summary{border:0!important;border-radius:20px!important;background:rgba(16,17,20,.04)!important;padding:6px 18px!important;margin:14px 0!important;box-shadow:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-row{display:flex;justify-content:space-between;gap:16px;padding:11px 0!important;font-size:15.5px!important;border-color:rgba(16,17,20,.08)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-bank-opt{border:0!important;border-radius:20px!important;background:rgba(255,255,255,.66)!important;box-shadow:inset 0 0 0 1px rgba(16,17,20,.09)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-bank-opt.selected{box-shadow:inset 0 0 0 2px var(--a-blue)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-terms-body{max-height:none!important;border:0!important;background:none!important;padding:16px 2px!important;font-size:15px;line-height:1.6}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-foot{padding:12px 36px 30px!important;align-items:center}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-foot .btn{flex:0 1 auto;padding:0 30px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-foot-spacer{flex:1!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #trialSignupError{margin-top:14px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-overlay{position:fixed!important;inset:0!important;z-index:1400!important;display:grid;place-items:center;padding:20px!important;background:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-overlay.hide{display:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-backdrop{background:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .signin-overlay.tva:has(~.two-factor-login-overlay:not(.hide)) .tva-card,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .signin-overlay.tva:has(~.modal:not(.hide)) .tva-card{visibility:hidden}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-card{position:relative!important;width:min(432px,100%)!important;max-width:none!important;padding:36px!important;animation:tva-in .6s var(--a-spring)!important;transform:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-field input{text-align:center!important;font-size:26px!important;letter-spacing:.32em!important;height:64px!important;margin-top:8px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-tabs{display:flex!important;gap:4px;padding:5px!important;border:0!important;border-radius:99px!important;background:rgba(16,17,20,.06)!important;margin:18px 0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-tabs button{flex:1;height:42px!important;border:0!important;border-radius:99px!important;background:none!important;box-shadow:none!important;font:600 15px var(--a-font)!important;color:#50545C!important;cursor:pointer}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-tabs button:is(.active,.is-active,[aria-selected=true],[aria-pressed=true]){background:linear-gradient(180deg,#fff,#F8F9FC)!important;color:var(--a-ink)!important;box-shadow:inset 0 1px 0 #fff,0 4px 12px -3px rgba(16,24,40,.2)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-actions{display:flex!important;flex-direction:column;gap:10px!important;margin-top:16px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-actions .btn{width:100%}
+/* Information sheets (about, features, services, policies) and downloads keep their content on white. */
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #landingContentOverlay,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .app-download-overlay,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-apps-overlay{z-index:1300}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #landingContentOverlay .landing-content-backdrop,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-apps-backdrop{background:rgba(255,255,255,.4)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .app-download-overlay{background:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #landingContentOverlay .landing-content-sheet,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .app-download-modal,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .triplem-apps-modal{border-radius:36px!important;border:0!important;background:rgba(255,255,255,.95)!important;box-shadow:inset 0 1px 0 #fff,0 0 0 .5px rgba(16,17,20,.1),0 40px 90px -30px rgba(16,24,40,.4)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) :focus-visible{outline:2px solid var(--a-blue);outline-offset:3px}
+
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login.triplem-auth-stage-active{min-height:0!important;height:auto!important;max-height:none!important;overflow:visible!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #secretPinGateEntry label{display:block!important;margin:0 0 7px 4px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #secretPinGateActions{margin-top:16px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .su-head h3#trialSignupTitle{font-weight:700!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login #secretPinGateActions{margin-top:16px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login .triplem-auth-stage-shell>.login-panel-copy{text-align:center;margin:-12px 0 20px!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #trialSignupModal .admin-check-grid{border:0!important;padding:0!important;background:none!important;box-shadow:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) #trialSignupModal :is(.su-plan-price,.su-row strong) :not(small){font-size:inherit!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) :is(.tva-f label,.tva-go,.tva-alt b,#login .btn,.modal-dialog .btn,#login .settings-field,#login .form-label,.su-field>span,.su-label,.su-seg-btn,.su-plan strong,.su-plan-price,.su-row strong,.modal-dialog .settings-field){font-weight:600!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) :is(.tva-rem,.tva-rem span,.tva-a,.su-chip,.su-chip span,.admin-check-item,.admin-check-item span){font-weight:550!important}
+/* Nothing that the forms hide may be shown by the rules above. */
+html.tv-auth:not(#a):not(#b):not(#c):not(#d) .hide.hide.hide.hide.hide,html.tv-auth:not(#a):not(#b):not(#c):not(#d) [hidden][hidden][hidden][hidden][hidden]{display:none!important}
+
+@media (max-width:620px){
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) .signin-overlay.tva:not(.hide),html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal:not(.hide),html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-overlay{padding:12px!important}
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login{padding:30px 22px 20px}
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) .tva-card,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal:not(.hide)>.modal-dialog,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-card{border-radius:30px!important}
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) .two-factor-login-card{padding:28px 22px!important}
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal:not(.hide)>.modal-dialog,html.tv-auth:not(#a):not(#b):not(#c):not(#d) #trialSignupModal:not(.hide)>.modal-dialog{width:calc(100vw - 24px)!important;max-height:calc(100dvh - 24px)!important}
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .settings-sheet-head{padding:28px 66px 0 22px!important}
+  html[dir=rtl].tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .settings-sheet-head{padding:28px 22px 0 66px!important}
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-steps{padding:18px 22px 0!important}
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog .settings-sheet-body{padding:20px 22px 10px!important}
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-foot{padding:10px 22px 22px!important}
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) .su-grid,.tva-rules{grid-template-columns:1fr!important}
+  html.tv-auth:not(#a):not(#b):not(#c):not(#d) #login h3,html.tv-auth:not(#a):not(#b):not(#c):not(#d) .modal-dialog h3{font-size:26px!important}
+}
+@media (prefers-reduced-motion:reduce){html.tv-auth:not(#a):not(#b):not(#c):not(#d) *{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Two-factor step and required password change */
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-trust-browser{display:flex!important;align-items:flex-start!important;gap:14px!important;padding:14px 16px!important;border:0!important;border-radius:18px!important;background:rgba(16,17,20,.04)!important;box-shadow:none!important;cursor:pointer}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-trust-browser>i{display:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-trust-browser input[type=checkbox]{appearance:none!important;-webkit-appearance:none!important;position:relative;flex:none!important;width:46px!important;min-width:46px!important;height:28px!important;min-height:0!important;margin:2px 0 0!important;padding:0!important;border:0!important;border-radius:99px!important;background:rgba(60,64,72,.24)!important;box-shadow:inset 0 1px 3px rgba(16,24,40,.14)!important;cursor:pointer;transition:background .25s}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-trust-browser input[type=checkbox]::before{content:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-trust-browser input[type=checkbox]::after{content:""!important;position:absolute;top:3px;inset-inline-start:3px;width:22px;height:22px;border-radius:99px;background:linear-gradient(180deg,#fff,#F3F5F9);box-shadow:0 2px 5px rgba(16,24,40,.24);transition:inset-inline-start .32s cubic-bezier(.3,1.4,.5,1)}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-trust-browser input[type=checkbox]:checked{background:#1F8A5B!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-trust-browser input[type=checkbox]:checked::after{inset-inline-start:21px}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-trust-browser input[type=checkbox]:focus-visible{outline:3px solid rgba(0,102,214,.55);outline-offset:2px}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-trust-browser strong{display:block;font-size:14.5px!important;font-weight:600!important;color:var(--a-ink)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-trust-browser small{display:block;margin-top:3px;font-size:13px!important;line-height:1.4!important;color:var(--a-ink2)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) :is(.two-factor-login-card h2,.two-factor-login-card h3,.force-password-dialog h3){font-weight:700!important;letter-spacing:-.022em!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .force-password-dialog{padding:34px 36px 28px!important;overflow:auto!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .force-password-dialog :is(.force-password-head,.modal-body,.modal-footer){padding:0!important;border:0!important;background:none!important;box-shadow:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .force-password-dialog :is(.force-password-icon,.force-password-kicker){display:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .force-password-dialog #forcePasswordDescription{margin:8px 0 0!important;font-size:16px!important;line-height:1.45!important;color:var(--a-ink2)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .force-password-dialog .form-group{margin:18px 0 0!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .force-password-dialog .form-label{display:block;margin:0 0 7px!important;font-size:15px!important;font-weight:600!important;color:var(--a-ink)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .force-password-dialog .force-password-security-note{margin:18px 0 0!important;padding:13px 16px!important;border:0!important;border-radius:16px!important;background:rgba(16,17,20,.04)!important;font-size:13px!important;line-height:1.45!important;color:var(--a-ink2)!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .force-password-dialog .force-password-footer{display:grid!important;grid-template-columns:1fr 1.4fr;gap:12px!important;margin:20px 0 0!important}
+@media (max-width:640px){html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .force-password-dialog{padding:28px 22px 22px!important}}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-login-brand :is(span,p){display:none!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-login-field>span{font-size:15px!important;font-weight:600!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-login-hint{font-size:13px!important;line-height:1.4!important}
+html.tv-auth:not(#a):not(#b):not(#c):not(#d):not(#e) .two-factor-login-card .btn{font-weight:600!important}
