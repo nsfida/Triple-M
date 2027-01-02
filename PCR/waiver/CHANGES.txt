@@ -1,8 +1,11 @@
-PRS v142: files changed since v141. No new SQL: SQL_104 is only added for the record, you have run it already. Upload to PCR/waiver/ in the same folders.
+PRS v144: all files changed since v142 (v143 of PRS was not uploaded, so it is included here).
+
+1. Supabase, SQL Editor: run migrations/SQL_105.sql if it was not run yet, then migrations/SQL_106.sql.
+2. Upload these files to PCR/waiver/ in the same folders, then Ctrl+F5.
 
 New files
-  migrations/SQL_104.sql
-  website/site/img/google-g.svg
+  migrations/SQL_105.sql
+  migrations/SQL_106.sql
 
 Changed files
   assets/js/core.js
@@ -17,7 +20,9 @@ Changed files
   payroll/app.js
   payroll/index.html
   refund/index.html
+  rentals/app.js
   rentals/index.html
+  rentals/rentals.css
   tools/index.html
   tools/nrm/sheet.html
   traffic/index.html
@@ -25,9 +30,13 @@ Changed files
   users/index.html
   vehicles/index.html
   website/index.html
+  website/publish.js
+  website/site/book.js
+  website/site/cars/photos.json
+  website/site/img/logo.webp
+  website/site/motion.js
   website/site/render.js
-  website/site/reviews.js
-  website/site/site.css
+  website/site/ui.js
 
-Delete on the server (not used any more)
-  none
+Delete on the server
+  nothing

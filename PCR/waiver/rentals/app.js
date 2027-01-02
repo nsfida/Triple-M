@@ -1274,7 +1274,7 @@ async function receiveDialog(x, kind, after, opts = {}) {
       body: `<div class="ra-form ra-payf">
         <div class="ra-pay-top"><label class="field"><span>Date</span><input class="input" type="date" name="paid_at" value="${today()}"></label>
           <div class="field ra-pm-field"><span>Payment method</span><button type="button" class="btn ra-pm-btn" data-topm></button></div>
-          <label class="field grow"><span>Notes</span><input class="input" name="note" placeholder="optional"></label></div>
+          <label class="field grow"><span>Notes</span><input class="input" name="note" placeholder="optional" value="${opts.handover ? esc(`At handover · ${x.agreement_no}`) : ''}"></label></div>
         <div class="ra-avail">${held > 0.005 ? `<span>${icon('shield')}Deposit held <b>AED ${money(held)}</b></span>` : ''}${credit > 0.005 ? `<span>${icon('cash')}Customer credit <b>AED ${money(credit)}</b></span>` : ''}</div>
         <div class="ra-rt-wrap"><table class="ra-rt ra-rt-m"><thead><tr><th class="cb"></th><th>Payment head</th><th>Description</th><th>Invoice / ref.</th><th class="r">Balance</th><th class="r">Amount</th><th>Method</th><th class="r">Final balance</th></tr></thead>
           ${depOnly ? '' : GROUPS.map(([g, label]) => { const gr = rows.map((r, i) => [r, i]).filter(([r]) => r.g === g); if (!gr.length) return ''; const tick = gr.filter(([r]) => r.bal);
@@ -1299,7 +1299,7 @@ async function receiveDialog(x, kind, after, opts = {}) {
         const amtOf = i => Number(($(`[data-ra="${i}"]`, m) || {}).value || 0);
         const total = () => rows.reduce((t, r, i) => t + amtOf(i), 0);
         const paintMethods = () => {
-          $('[data-topm]', m).innerHTML = `${icon(top.method === 'cash' ? 'cash' : top.method === 'deposit' ? 'shield' : 'card')}<span>${esc(longTxt(top))}</span>${icon('chevron')}`;
+          $('[data-topm]', m).innerHTML = `${icon(top.method === 'cash' ? 'cash' : top.method === 'deposit' ? 'shield' : 'idcard')}<span>${esc(longTxt(top))}</span>${icon('chevron')}`;
           rows.forEach((r, i) => { const c = $(`[data-lm="${i}"]`, m); if (!c) return; const p = mOf(i); c.textContent = short(p); c.classList.toggle('own', !!own[keyOf(i)]); c.classList.toggle('adj', p.method === 'deposit' || p.method === 'credit'); });
           ITEM_GROUPS.forEach(g => { const c = $(`[data-gm="${g}"]`, m); if (!c) return; const p = own['g:' + g] || top; c.textContent = short(p); c.classList.toggle('own', !!own['g:' + g]); c.classList.toggle('adj', p.method === 'deposit' || p.method === 'credit'); });
           // what goes on each method
@@ -1412,6 +1412,9 @@ async function receiveDialog(x, kind, after, opts = {}) {
         // deposit mode: the deposit due
         if (x.old_balance_on && !opts.invoiceId) { const sk = new Set(x.old_balance_skip || []); rows.forEach((r, i) => { if (r.g === 'old' && !sk.has(r.obk)) setRow(i, true); }); sum(); }
         if (depOnly) { rows.forEach((r, i) => { if (r.kind === 'deposit') setRow(i, true); }); sum(); }
+        // v144: right after finalising: the invoices of this rental and the deposit still due are filled in
+        if (opts.handover) { rows.forEach((r, i) => { if (r.g === 'inv' || (r.kind === 'deposit' && r.bal)) setRow(i, true); });
+          if (rows.some(r => r.kind === 'deposit' && r.bal)) { $('[data-depsw]', m).checked = true; $$('tr[data-dep]', m).forEach(tr => { tr.hidden = false; }); } sum(); }
         if (opts.invoiceId) { rows.forEach((r, i) => { if (r.invoice_id === opts.invoiceId) { setRow(i, true); const tr = $(`tr[data-row="${i}"]`, m); if (tr) { tr.classList.add('ra-focus'); setTimeout(() => tr.scrollIntoView({ block: 'nearest' }), 60); } } }); sum(); }
         m.addEventListener('input', e => { if (e.target.dataset.ra != null) sum(); });
         m.addEventListener('change', e => { const t = e.target;
@@ -2546,52 +2549,34 @@ async function resForm(id, preset = {}) {
   // the list behind the panel shows the change at once
   function listAgain() { if (!location.hash.startsWith('#/reservations')) return; loadRes().then(() => renderRes($('#view-reservations'))).catch(() => {}); }
 
-  /* finalise: one question inside the panel with everything on it (and the money, when it is received now), then the reservation is
-     saved and becomes a rental in one go. If a step fails, the message stays in the question and it can be tried again. */
+  /* finalise: one question inside the panel with everything on it, then the reservation is saved and becomes a rental in one go
+     (v144: the money is then taken in the same Receive payment window as everywhere else). If a step fails, the message stays in the question and it can be tried again. */
   async function finalise() {
     if (!(await ready(true))) return;
     const z = sums(), noMo = hadId && !MO, payOk = can('ra.payments', 'add') && !noMo, v = F.vehicle,   // noMo: the money already received could not be read, so nothing is posted here
       noKm = F.km_out == null || F.km_out === '', done = r ? hoDone(r.handover) : 0;
-    const P = { on: false, method: 'card', card_network: CARD_NETS[0], card_last4: '', reference: '', received_by: officerName(), paid_at: today(), rentAmt: z.rentDue.toFixed(2), depAmt: z.depDue.toFixed(2) };
-    const payHtml = () => { const m = P.method, f = (k, l, attr = '') => `<label class="field"><span>${l}</span><input class="input" data-fzp="${k}" value="${esc(P[k] ?? '')}" autocomplete="off" ${attr}></label>`; return `<div class="fz-pgrid">${f('rentAmt', 'Rent &amp; extras (AED)', 'type="number" step="0.01" min="0"')}${f('depAmt', 'Security deposit (AED)', 'type="number" step="0.01" min="0"')}${f('paid_at', 'Date', 'type="date"')}
-        <label class="field"><span>Method</span><select class="select" data-fzp="method">${PAY_METHODS.map(([k, l]) => `<option value="${k}" ${m === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        ${m === 'card' || m === 'link' ? `<label class="field"><span>Card</span><select class="select" data-fzp="card_network">${CARD_NETS.map(n => `<option ${P.card_network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${f('card_last4', 'Last 4 digits', 'maxlength="4" inputmode="numeric"')}` : ''}${m === 'cash' ? f('received_by', 'Received by') : ''}
-        ${f('reference', m === 'card' || m === 'link' ? 'Auth code' : m === 'bank' ? 'Transfer reference' : m === 'cash' ? 'Voucher / ref. (optional)' : 'Details')}</div><small class="muted">One receipt for both. Part card and part cash? Finalise first, then use Receive payment on the rental.</small>`; };
+    const due = r2(z.rentDue + z.depDue), okTxt = () => `${icon('check')}${P.on ? 'Finalise and receive payment' : 'Yes, finalise'}`, P = { on: false };
     const line = (l, x) => `<dt>${l}</dt><dd>${x}</dd>`;
-    await inPanel({ wide: true, ico: 'check', title: 'Finalise this reservation?', no: 'Go back', ok: `${icon('check')}Yes, finalise`,
+    await inPanel({ wide: true, ico: 'check', title: 'Finalise this reservation?', no: 'Go back', ok: okTxt(),
       body: `<div class="rf-fin">${carImg(v)}<div><b>${esc(carTitle(v))}</b>${plateD(v)}<span>${esc(niceName(F.customer.name))}</span></div></div>
         <dl class="rf-kv">${line('Pickup', dmyhm(F.open_at))}${line('Return', `${dmyhm(endAt())} <small>${z.c.days} day${z.c.days === 1 ? '' : 's'}${F.free ? ` + ${F.free} free` : ''}</small>`)}${line('Mileage, fuel', `${noKm ? '<span class="ra-warn-t">no mileage entered</span>' : Number(F.km_out).toLocaleString() + ' km'}, ${F.fuel_out ?? 100}%`)}
           ${line('Total incl. VAT', `<b>AED ${money(z.total)}</b>`)}${line('Security deposit', `AED ${money(z.dep)}${z.held > 0.005 ? ` <small>${money(z.held)} already held</small>` : ''}`)}${paidRent > 0.005 ? line('Already received', `AED ${money(paidRent)}`) : ''}${noMo ? line('Already received', '<span class="ra-warn-t">could not be read, see the rental</span>') : line('To collect now', `<b class="rf-duec">AED ${money(z.rentDue + z.depDue)}</b>`)}</dl>
         <p class="muted">The reservation is saved and becomes a rental${noKm ? '. You can enter the mileage before: go back' : ''}.${r && done < HO_CHECKS.length ? ` Handover checklist: ${done} of ${HO_CHECKS.length} done.` : ''}</p>
-        ${payOk ? '<label class="rf-pay"><span class="grow"><b>Payment received now</b><small>The receipt is posted together with the rental.</small></span><span class="switch"><input type="checkbox" data-fzpay><i></i></span></label><div data-fzpbox hidden></div>' : ''}<div data-fzerr></div>`,
-      onOpen: w => { const pb = $('[data-fzpbox]', w); if (!pb) return;
-        w.addEventListener('input', e => { const k = e.target.dataset.fzp; if (!k) return; if (k === 'card_last4') e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); P[k] = e.target.value; });
-        w.addEventListener('change', e => { if (e.target.dataset.fzp === 'method') { P.method = e.target.value; pb.innerHTML = payHtml(); } if (e.target.dataset.fzpay != null) { P.on = e.target.checked; pb.hidden = !P.on; if (P.on) { pb.innerHTML = payHtml(); pb.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } } }); },
+        ${payOk && due > 0.005 ? '<label class="rf-pay"><span class="grow"><b>Payment received now</b><small>The Receive payment window opens as soon as the rental is made, with the rent and the deposit filled in.</small></span><span class="switch"><input type="checkbox" data-fzpay><i></i></span></label>' : ''}<div data-fzerr></div>`,
+      onOpen: w => w.addEventListener('change', e => { if (e.target.dataset.fzpay != null) { P.on = e.target.checked; $('[data-yes]', w).innerHTML = okTxt(); } }),
       run: async (w, end) => {
         const yes = $('[data-yes]', w), no = $('[data-no]', w), bad = $('[data-fzerr]', w), step = t => { yes.innerHTML = `<span class="rf-spin"></span>${t}`; }; bad.innerHTML = '';
-        let pay = null;
-        if (P.on) {
-          const ra = r2(P.rentAmt || 0), da = r2(P.depAmt || 0);
-          if (ra < 0 || da < 0) return Toast.warn('Amounts cannot be negative.');
-          if (ra > z.rentDue + 0.005) return Toast.warn(`Rent & extras: at most AED ${money(z.rentDue)} is due.`);
-          if (ra + da <= 0) return Toast.warn('Enter the amount received, or switch the payment off.');
-          // v115: the payment details are required (card / link: last 4 digits + auth code; bank / other: reference; cash: received by)
-          const need = P.method === 'card' || P.method === 'link' ? [['card_last4', 'the last 4 digits of the card', x => /^\d{4}$/.test(x)], ['reference', 'the auth code']] : P.method === 'cash' ? [['received_by', 'who received it']] : [['reference', P.method === 'bank' ? 'the transfer reference' : 'the details']];
-          const isBad = ([k, , ok]) => { const x = String(P[k] || '').trim(); return ok ? !ok(x) : !x; }, miss = need.find(isBad);
-          $$('[data-fzp]', w).forEach(i => i.closest('.field').classList.toggle('ra-bad', !!miss && need.some(n => n[0] === i.dataset.fzp && isBad(n))));
-          if (miss) { const i = $(`[data-fzp="${miss[0]}"]`, w); if (i) i.focus(); return Toast.warn('Payment details missing', `Enter ${miss[1]} before finalising.`); }
-          pay = { ra, da };
-        }
         w.dataset.busy = '1'; yes.disabled = no.disabled = true;
         try {
           step('Saving…'); const saved = await persist();
-          if (!saved) { delete w.dataset.busy; yes.disabled = no.disabled = false; yes.innerHTML = `${icon('check')}Yes, finalise`; return; }
+          if (!saved) { delete w.dataset.busy; yes.disabled = no.disabled = false; yes.innerHTML = okTxt(); return; }
           step('Handover time…'); await API.call('ra_handover_save', { p_kind: 'reservation', p_id: saved.id, p_data: { handover_at: F.open_at } });   // handed over at the pickup time
           step('Making the rental…'); const a = await API.call('ra_reservation_finalize', { p_id: saved.id, p_data: { km_out: noKm ? null : Number(F.km_out), fuel_out: Number(F.fuel_out ?? 100) } });
-          S.res = null; S.agr = null; const rc = pay ? await postHandoverPay(a, pay, P, step) : null;
-          Toast.ok(`Agreement ${a.agreement_no} created`, [rc && `receipt ${(rc.payment || rc).receipt_no || ''} posted`, 'Salik / fines already in the portal for this car and period are on the customer account.', 'Print it for the customer to sign.'].filter(Boolean).join(' · '));
-          end(true); listAgain(); if (dr.isConnected) openAgr(a.id);   // not over another panel opened in the meantime
-        } catch (err) { delete w.dataset.busy; yes.disabled = no.disabled = false; yes.innerHTML = `${icon('check')}Yes, finalise`; bad.innerHTML = `<div class="ra-err">${esc(err.message)}${id ? ' <b>The reservation is saved.</b> It is not a rental yet: correct it and try again.' : ''}</div>`; bad.scrollIntoView({ block: 'nearest' }); }
+          S.res = null; S.agr = null;
+          Toast.ok(`Agreement ${a.agreement_no} created`, ['Salik / fines already in the portal for this car and period are on the customer account.', 'Print it for the customer to sign.'].join(' · '));
+          end(true); listAgain(); const here = dr.isConnected; if (here) openAgr(a.id);   // not over another panel opened in the meantime
+          if (P.on) handoverPay(a, here).catch(e => Toast.err('The rental is made, but no payment was posted: ' + e.message, 'Take it with “Receive payment” on the rental.'));
+        } catch (err) { delete w.dataset.busy; yes.disabled = no.disabled = false; yes.innerHTML = okTxt(); bad.innerHTML = `<div class="ra-err">${esc(err.message)}${id ? ' <b>The reservation is saved.</b> It is not a rental yet: correct it and try again.' : ''}</div>`; bad.scrollIntoView({ block: 'nearest' }); }
       } });
   }
   // preselected from the Vehicles Center / Customers Base
@@ -2817,7 +2802,7 @@ function partyPanel(x, live) {
   const contact = live ? [wa ? `<button type="button" class="ra-contact" data-a="wa-cust" title="WhatsApp message">${icon('whatsapp')}+${esc(wa)}</button>` : '', mail ? `<button type="button" class="ra-contact" data-a="mail-cust" title="E-mail (company layout)">${icon('mail')}${esc(mail)}</button>` : ''].filter(Boolean).join(' ')
     : esc([c.mobile ? '+' + c.mobile : '', c.email].filter(Boolean).join(' · '));
   return `<div class="panel"><h4>${icon('people')}Customer${x.company ? ' &amp; company' : ''}${live ? '<span class="spacer"></span><button type="button" class="btn btn-xs ghost" data-a="cust-history">Rental history</button>' : ''}</h4><dl class="kv"><dt>Customer</dt><dd><a href="../customers/#/customer/${x.customer_id}" target="_blank" rel="noopener">${esc(c.name)} ↗</a></dd>
-    <dt>Contact</dt><dd>${contact || '—'}</dd>${custDocsKv(c)}
+    <dt>Contact</dt><dd>${contact || '—'}</dd>${custDocsKv(c)}${x.agreement_no && x.status === 'closed' ? '<dt></dt><dd><small class="muted">Closed rental: the details as signed. “Correct” can take over the details of today.</small></dd>' : ''}
     ${x.company ? `<dt>Company</dt><dd>${esc(x.company.name)}${x.company.trn ? ' · TRN ' + esc(x.company.trn) : ''}</dd>` : ''}
     <dt>Additional drivers</dt><dd>${(x.drivers || []).map(d => esc(d.name) + (d.dl_no ? ` <small class="muted">(${esc(d.dl_no)})</small>` : '')).join('<br>') || 'None'}</dd></dl>${live ? '<div data-custhist hidden></div>' : ''}</div>`;
 }
@@ -2841,21 +2826,14 @@ async function finalizeRes(r) {
   if (r.salik_missing) return Toast.err('Salik Tag Missing', 'This vehicle cannot be assigned to a rental until its Salik tag number is added.');   // the database refuses it too
   return resForm(r.id, { finalize: true });
 }
-// the money received at the handover: one receipt on the new rental; a slow / timed-out call is tried again with the same key (never posted twice)
-async function postHandoverPay(a, pay, P, step) {
-  step('Posting the payment…');
-  try {
-    const ag = await API.call('ra_get', { p_kind: 'agreement', p_id: a.id }), inv = (ag.invoices || []).filter(i => i.kind === 'rental' && i.status === 'issued').sort((x, y) => y.id - x.id)[0], items = [];
-    if (pay.ra > 0) items.push(inv ? { kind: 'rent', invoice_id: inv.id, amount: pay.ra } : { kind: 'rent', amount: pay.ra });
-    if (pay.da > 0) items.push({ kind: 'deposit', amount: pay.da });
-    const data = { idem_key: uid(), paid_at: P.paid_at, method: P.method, note: `At handover · ${a.agreement_no}`, items, reference: String(P.reference || '').trim() };
-    if (P.method === 'card' || P.method === 'link') Object.assign(data, { card_network: P.card_network, card_last4: P.card_last4 });
-    if (P.method === 'cash') data.received_by = String(P.received_by || '').trim();
-    for (let k = 0; ; k += 1) {
-      try { return await API.call('ra_receipt_post', { p_kind: 'agreement', p_id: a.id, p_data: data }); }
-      catch (e) { if (k < 2 && /timeout|canceling statement|reach the database|Failed to fetch|NetworkError/i.test(e.message)) { step('Posting the payment (again)…'); await new Promise(res => setTimeout(res, 900 * (k + 1))); continue; } throw e; }
-    }
-  } catch (err) { Toast.err('The rental is made, but the payment was not posted: ' + err.message, 'Post it with Receive payment on the rental.'); return null; }
+// v144: the money received at the handover: the Receive payment window itself, on the new rental, with its rent and deposit filled in
+async function handoverPay(a, here) {
+  const later = 'The rental is made. Take the payment with “Receive payment” on the rental.';
+  let ag = null;
+  for (let k = 0; k < 3 && !ag; k += 1) { try { ag = await API.call('ra_get', { p_kind: 'agreement', p_id: a.id }); } catch (e) { if (k === 2) return Toast.warn('The payment window could not be opened', later); await new Promise(res => setTimeout(res, 900 * (k + 1))); } }
+  let posted = false;
+  await receiveDialog(ag, 'agreement', async () => { posted = true; if (here && S.openId === a.id) await reopen(a.id, 'money'); }, { handover: true });
+  if (!posted) Toast.warn('No payment was posted', later);
 }
 
 /* =============================== agreements =============================== */
@@ -4081,7 +4059,7 @@ async function correctForm(a) {
       </div>
       <div class="ra-follow">${icon('receipt')}<span><b>The invoice follows.</b> ${hasRen ? 'A new opening time updates the rental invoice; a new closing date updates the last renewal invoice.' : 'New dates or rate update the rental invoice.'} The old version is kept. If more was paid than the new total, the difference goes to the customer credit.</span></div></div>
     <div class="panel"><h4>${icon('people')}Customer, company &amp; drivers</h4>
-      <div class="ra-quick"><button type="button" class="btn btn-xs" data-x="refresh">Refresh customer details from the Customers Base</button></div>
+      <div class="ra-quick"><button type="button" class="btn btn-xs" data-x="refresh">Refresh customer details from the Customers Base</button>${a.status === 'open' ? '<small class="muted">An open rental follows the Customers Base by itself.</small>' : ''}</div>
       <div class="ra-sub2"><b>Company</b></div><div id="cfComp"></div><div class="ra-search">${icon('search')}<input id="cfCompQ" type="search" placeholder="Assign / change the company…"></div><div class="ra-pick" id="cfCompList"></div>
       <div class="ra-sub2"><b>Additional drivers</b></div><div id="cfDrv"></div><div class="ra-search">${icon('search')}<input id="cfDrvQ" type="search" placeholder="Add an additional driver…"></div><div class="ra-pick" id="cfDrvList"></div></div>
     <div class="panel"><h4>${icon('car')}Vehicle</h4><div id="cfVeh"><span class="ra-plate">${esc(a.vehicle.plate)}</span> ${esc([a.vehicle.make, a.vehicle.model].join(' '))}</div><div class="ra-search">${icon('search')}<input id="cfVehQ" type="search" placeholder="Correct the vehicle (search plate / model)…"></div><div class="ra-pick" id="cfVehList"></div></div>

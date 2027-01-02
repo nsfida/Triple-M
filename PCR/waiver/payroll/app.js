@@ -630,7 +630,7 @@ const Sum = {
     if (['xlsx', 'pdf', 'oldxlsx', 'oldpdf'].includes(k)) {   // v119: payroll/sheets.js — one sheet model for Excel and PDF
       busy(btn, true, 'Preparing…');
       try {
-        if (!window.PCRSheets) await Libs.script(new URL('sheets.js?v=142', document.baseURI).href);
+        if (!window.PCRSheets) await Libs.script(new URL('sheets.js?v=144', document.baseURI).href);
         const old = k.startsWith('old'), X = window.PCRSheets, m = old ? X.oldModel(Sum.S, Sum.month) : X.newModel(Sum.S, Sum.month), file = old ? `Calculation_${Sum.month}` : name;
         if (k.endsWith('xlsx')) download(X.xlsx(m), file + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         else {
