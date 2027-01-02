@@ -1,7 +1,11 @@
-Website v143: files changed since v142, no photos. First run SQL_105.sql. Then upload to PCR/ in the same folders; PCR/waiver/ is not touched by this.
+Website, 2 January 2027: official UAE Dirham symbol.
+
+1. No SQL in this update.
+2. Upload these files to PCR/ in the same folders, then Ctrl+F5.
 
 New files
-  none
+  assets/aed.js
+  assets/img/aed.svg
 
 Changed files
   404.html
@@ -109,7 +113,14 @@ Changed files
   ar/rental-terms/index.html
   ar/suv-rental-dubai/index.html
   ar/weekly-car-rental-dubai/index.html
+  assets/app.js
+  assets/book.js
+  assets/chat.js
+  assets/panels.js
+  assets/place.js
   assets/render.js
+  assets/site.css
+  assets/ui.js
   blog/daily-weekly-or-monthly-car-rental/index.html
   blog/driving-license-rent-car-dubai/index.html
   blog/economy-car-or-suv-dubai/index.html
@@ -196,7 +207,6 @@ Changed files
   contact/index.html
   daily-car-rental-dubai/index.html
   data/build.json
-  data/site.json
   economy-car-rental-dubai/index.html
   faq/index.html
   how-it-works/index.html
@@ -211,5 +221,5 @@ Changed files
   suv-rental-dubai/index.html
   weekly-car-rental-dubai/index.html
 
-Delete on the server (not used any more)
-  none
+Delete on GitHub
+  nothing
