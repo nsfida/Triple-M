@@ -767,6 +767,8 @@
       await syncVisitorSubscription().catch(() => false);
       return false;
     }
+    // 2027-01-02: the public page offers alerts only through its own switch (support button); it never asks by itself.
+    if (document.getElementById("tvHelp")) return false;
     stateLocal.visitorPromptShown = true;
     setVisitorPromptSeen();
     openPushConsentModal("visitor");
