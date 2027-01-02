@@ -1,14 +1,16 @@
-PRS v144: all files changed since v142 (v143 of PRS was not uploaded, so it is included here).
+PRS v145: files changed since v144.
 
-1. Supabase, SQL Editor: run migrations/SQL_105.sql if it was not run yet, then migrations/SQL_106.sql.
+1. Supabase, SQL Editor: run SQL_107.sql (after SQL_106.sql). It is in "PRS (Full Source Code)/migrations/" and is never uploaded to GitHub.
 2. Upload these files to PCR/waiver/ in the same folders, then Ctrl+F5.
 
 New files
-  migrations/SQL_105.sql
-  migrations/SQL_106.sql
+  tools/parkpatch.js
+  tools/salik-xls.js
 
 Changed files
   assets/js/core.js
+  assets/js/hub.js
+  assets/js/tools.js
   attendance/index.html
   collection-center/index.html
   collection-center/js/app.js
@@ -20,23 +22,17 @@ Changed files
   payroll/app.js
   payroll/index.html
   refund/index.html
-  rentals/app.js
   rentals/index.html
-  rentals/rentals.css
+  tools/app.js
   tools/index.html
   tools/nrm/sheet.html
+  tools/tools.css
   traffic/index.html
   upload/index.html
+  users/app.js
   users/index.html
   vehicles/index.html
   website/index.html
-  website/publish.js
-  website/site/book.js
-  website/site/cars/photos.json
-  website/site/img/logo.webp
-  website/site/motion.js
-  website/site/render.js
-  website/site/ui.js
 
-Delete on the server
+Delete on GitHub
   nothing

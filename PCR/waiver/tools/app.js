@@ -6,6 +6,7 @@
      #/link        Create Link (payment-link batch file)
      #/pdf         PDF Tools (JPG → PDF, PDF → JPG)
      #/parking     Parking Messages (a page — tools/parking.js)
+     #/parkpatch   Parking Patch: parking as a Salik Trips Report for Caryaati (tools/parkpatch.js, tools/salik-xls.js)
      #/quote       Quotation (tools/quote.js)
      #/nrm         NRM Contracts (tools/nrm.js, tools/nrm/), #/nrm/records, #/nrm/contract/<id>
      #/returning   Returning Customers Report (tools/returning.js)

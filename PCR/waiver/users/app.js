@@ -61,7 +61,7 @@ function presetOf(perms, modId) {
   return Object.keys(Preset).find(kind => m.areas.every(a => sameJSON(ACTS.filter(x => (perms[a[0]] || []).includes(x)), ACTS.filter(x => Preset[kind](AREA[a[0]]).includes(x))))) || '';
 }
 // v132: the Tools Box is open for everyone unless an administrator takes a section away (the returning customers belong to the rentals)
-const TOOLS_START = () => ({ 'tb.nrm': ['view', 'add', 'edit'], 'tb.quote': ['view'], 'tb.parking': ['view'], 'tb.link': ['view'], 'tb.pdf': ['view'] });
+const TOOLS_START = () => ({ 'tb.nrm': ['view', 'add', 'edit'], 'tb.quote': ['view'], 'tb.parking': ['view'], 'tb.parkpatch': ['view'], 'tb.link': ['view'], 'tb.pdf': ['view'] });
 const TEMPLATES = [
   { id: 'viewer', label: 'Viewer · every module, view only', build: () => { const p = {}; MODS.forEach(m => applyPreset(p, m.id, 'view')); return p; } },
   { id: 'cashier', label: 'Accounts / cashier · Collection Center', build: () => { const p = applyPreset(TOOLS_START(), 'cc', 'standard'); delete p['cc.backup']; return p; } },
