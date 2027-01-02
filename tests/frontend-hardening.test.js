@@ -30,7 +30,11 @@ test("main page reduces active stylesheets while keeping original source referen
   const html = read("index.html");
   const active = activeHtml(html);
   const styles = [...active.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g)].map(m => m[1]);
-  assert.equal(styles.length, 3);
+  // 2027-01-02: the workspace's three stylesheets wait in <template id="tvAppStyles">; the public page has its own two.
+  const box = active.match(/<template id="tvAppStyles">([\s\S]*?)<\/template>/)[1];
+  const inBox = [...box.matchAll(/<link\b[^>]*rel="stylesheet"/g)].length;
+  assert.equal(inBox, 3);
+  assert.equal(styles.length - inBox, 2);
   assert.ok(styles.some(ref => ref.includes("app.bundle.css")));
   assert.ok(styles.some(ref => ref.includes("app.feature.bundle.css")));
   assert.match(html, /Assets\/style\/52-workspace-section-home\.css/);

@@ -683,8 +683,9 @@ describe("migrations + schema build smoke", () => {
     assert.match(admin, /adminReceiptViewerModal/);
     assert.doesNotMatch(admin, /window\.open\(blobUrl/);
     assert.match(index, /landingLiveChatLauncher/);
-    assert.match(index, /Pro Month \+ 30 Days Free/);
-    assert.match(index, /Pro Year \+ 60 Days Free/);
+    // (2027-01-02: one plan section with a monthly / yearly switch; the first-approval bonuses are unchanged.)
+    assert.match(index, /first approved month comes with 30 extra days/);
+    assert.match(index, /first approved year comes with 60 extra days/);
   });
 
   it("100 live chat routing is install-safe and supports agent handoff + idle follow-up", () => {
@@ -3501,7 +3502,7 @@ it('167 publishes current international SEO and answer-engine discovery assets w
   assert.match(robots, /Allow: \/seo\/\*\.md\$/);
   assert.match(robots, /Disallow: \/migrations\//);
   assert.match(robots, /Disallow: \/Assets\/sql\//);
-  assert.match(sitemap, /<loc>https:\/\/triplem\.vip\/seo\/accounting-software\.html<\/loc>\s*<lastmod>2026-09-22<\/lastmod>/);
+  assert.match(sitemap, /<loc>https:\/\/triplem\.vip\/seo\/accounting-software\.html<\/loc>\s*<lastmod>2027-01-02<\/lastmod>/);
   assert.match(rootLlms, /International currency availability/);
   assert.match(seoLlms, /India can use INR/);
   assert.match(seoLlms, /Belgium and other euro-using countries/);

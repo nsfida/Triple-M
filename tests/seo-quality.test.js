@@ -81,7 +81,7 @@ test('sitemap, demo indexability, homepage search copy and maintained workflow r
 
   assert.match(homepage, /<title>Triplem VIP \| Accounting Software, Finance ERP &amp; Windows App<\/title>/);
   assert.match(homepage, /name="description" content="Accounting software for expenses, inventory, loans/);
-  assert.match(homepage, /"dateModified": "2026-11-16"/);
+  assert.match(homepage, /"dateModified": "2027-01-02"/);
   assert.match(homepage, /<meta property="og:image:width" content="1200" \/>/);
   assert.match(homepage, /og-card\.jpg/);
   assert.doesNotMatch(homepage, /"aggregateRating"/, "self-curated testimonials are not marked up as ratings");
@@ -121,7 +121,7 @@ test('sitemap freshness comes only from explicit content dates, never deployment
   assert.ok(entries.every(entry => !entry.loc.endsWith('/Demo/')));
   assert.ok(entries.some(entry => entry.loc === 'https://triplem.vip/seo/faq.html'));
   assert.ok(entries.every(entry => !entry.lastmod || sitemapBuilder.validIsoDate(entry.lastmod)));
-  assert.equal(entries.find(entry => entry.loc === 'https://triplem.vip/').lastmod, '2026-11-16');
+  assert.equal(entries.find(entry => entry.loc === 'https://triplem.vip/').lastmod, '2027-01-02');
   assert.ok(entries.every(entry => ['always','hourly','daily','weekly','monthly','yearly','never'].includes(entry.changefreq)));
   assert.ok(entries.every(entry => Number(entry.priority) >= 0 && Number(entry.priority) <= 1));
 });

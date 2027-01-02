@@ -1,18 +1,21 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="tv-page">
 <head>
+  <meta charset="UTF-8" />
   <!-- i18n:redirect-start (English page only: reopen the language the visitor chose last time) -->
   <script>(function(){try{var l=localStorage.getItem("triplem.lang"),p=location.pathname;if((l==="ar"||l==="ur")&&(p==="/"||p==="/index.html")&&!/[?&]lang=en\b/.test(location.search)){location.replace("/"+l+"/"+location.search+location.hash);}}catch(e){}})();</script>
   <!-- i18n:redirect-end -->
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-TBKZB3FEVZ"></script>
+  <!-- Google tag (gtag.js): starts with the first movement on the page or after six seconds, never before the page itself. -->
   <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
     gtag('config', 'G-TBKZB3FEVZ');
+    window.tvAnalytics = function () {
+      if (window.tvAnalytics.on) return; window.tvAnalytics.on = true;
+      var s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=G-TBKZB3FEVZ'; document.head.appendChild(s);
+    };
   </script>
-  <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Triplem VIP | Accounting Software, Finance ERP &amp; Windows App</title>
   <meta name="description" content="Accounting software for expenses, inventory, loans and multi-currency finance, with double-entry books and AI. Web app, plus a Windows app on Microsoft Store." />
@@ -26,7 +29,7 @@
   <meta name="apple-mobile-web-app-title" content="Triplem VIP" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#2457d6" />
+  <meta name="theme-color" content="#ffffff" />
   <meta name="color-scheme" content="light" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
@@ -68,8 +71,7 @@
       } catch (_) {}
     })();
   </script>
-  <script src="Assets/app/core/00-store-edition.js?v=20261111-store1"></script>
-  <style>
+  <style data-tv="keep">
     html.triplem-windows-app .landing-visitor-alert-control,
     html.triplem-windows-app #lockScreen .landing-visitor-alert-control,
     html.triplem-windows-app .landing-mobile-notification-row,
@@ -88,7 +90,6 @@
   <link rel="apple-touch-icon" href="https://triplem.vip/Assets/logo/logo.png" />
   <link rel="mask-icon" href="https://triplem.vip/Assets/logo/logo.png" color="#2457d6" />
   <link rel="sitemap" type="application/xml" title="Sitemap" href="https://triplem.vip/sitemap.xml" />
-  <script src="Assets/config/themes.js?v=20260906-theme-registry-001&build010=001"></script>
   <script>
     /* Public landing always paints in Triplem VIP Default. The workspace-only
        "triplem-theme-v1" preference is restored after authentication completes. */
@@ -134,7 +135,7 @@
       } catch (_) {}
     })();
   </script>
-  <style>
+  <style data-tv="keep">
     html.auth-resuming #lockScreen,
     html.auth-resuming #welcomeScreen {
       display: none !important;
@@ -333,11 +334,11 @@
   <meta name="twitter:data1" content="Accounting &amp; Finance Software" />
   <meta name="twitter:label2" content="Trial" />
   <meta name="twitter:data2" content="14-day free trial" />
-  <link rel="icon" type="image/png" href="Assets/logo/logo.png" />
-  <link rel="preload" as="image" href="Assets/logo/logo-wide-seo.webp" />
-  <link rel="preconnect" href="https://cdnjs.cloudflare.com" />
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
-  <link rel="dns-prefetch" href="https://triplem.vip" />
+  <link rel="icon" type="image/png" sizes="96x96" href="Assets/site/img/icon-96.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="Assets/logo/logo-pwa-192.png" />
+  <link rel="stylesheet" href="Assets/site/site.css?v=20270102-1" data-tv="site" />
+  <link rel="stylesheet" href="Assets/site/auth.css?v=20270102-1" data-tv="site" media="print" onload="this.onload=null;this.media='all'" />
+  <link rel="preload" as="image" type="image/avif" imagesrcset="Assets/site/img/d-overview-s.avif 800w, Assets/site/img/d-overview.avif 1440w" imagesizes="(max-width: 760px) 84vw, 1000px" fetchpriority="high" />
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -573,18 +574,16 @@
         "https://triplem.vip/seo/finance-workflow-playbook.html",
         "https://triplem.vip/seo/editorial-policy.html",
         "https://triplem.vip/seo/privacy-policy.html",
-        "https://triplem.vip/Security/"
+        "https://triplem.vip/Security/",
+        "https://triplem.vip/seo/inventory-management.html",
+        "https://triplem.vip/seo/loan-management.html",
+        "https://triplem.vip/seo/faq.html"
       ],
       "inLanguage": "en",
-      "dateModified": "2026-11-16",
-      "mainEntity": [
-        {
-          "@id": "https://triplem.vip/#software"
-        },
-        {
-          "@id": "https://triplem.vip/#accounting-questions"
-        }
-      ]
+      "dateModified": "2027-01-02",
+      "mainEntity": {
+        "@id": "https://triplem.vip/#software"
+      }
     },
     {
       "@type": "BreadcrumbList",
@@ -676,21 +675,60 @@
       "brand": {
         "@id": "https://triplem.vip/#brand"
       },
-      "offers": {
-        "@type": "Offer",
-        "price": "13.99",
-        "priceCurrency": "USD",
-        "availability": "https://schema.org/InStock",
-        "url": "https://triplem.vip/"
-      },
+      "offers": [
+        {
+          "@type": "Offer",
+          "name": "14-day free trial",
+          "price": "0",
+          "priceCurrency": "USD",
+          "availability": "https://schema.org/InStock",
+          "url": "https://triplem.vip/",
+          "description": "Full workspace access for 14 days. No payment card required."
+        },
+        {
+          "@type": "Offer",
+          "name": "Pro Monthly",
+          "price": "13.99",
+          "priceCurrency": "USD",
+          "availability": "https://schema.org/InStock",
+          "url": "https://triplem.vip/",
+          "priceSpecification": {
+            "@type": "UnitPriceSpecification",
+            "price": "13.99",
+            "priceCurrency": "USD",
+            "billingDuration": 1,
+            "unitCode": "MON"
+          }
+        },
+        {
+          "@type": "Offer",
+          "name": "Pro Yearly",
+          "price": "149",
+          "priceCurrency": "USD",
+          "availability": "https://schema.org/InStock",
+          "url": "https://triplem.vip/",
+          "priceSpecification": {
+            "@type": "UnitPriceSpecification",
+            "price": "149",
+            "priceCurrency": "USD",
+            "billingDuration": 1,
+            "unitCode": "ANN"
+          }
+        }
+      ],
       "isAccessibleForFree": false,
       "inLanguage": "en",
       "audience": {
         "@type": "Audience",
         "audienceType": "Small businesses, merchants, service businesses, finance operators and individuals who need organized private financial records"
       },
-      "dateModified": "2026-11-16",
-      "downloadUrl": "https://apps.microsoft.com/detail/9mv028gh5npx"
+      "dateModified": "2027-01-02",
+      "downloadUrl": "https://apps.microsoft.com/detail/9mv028gh5npx",
+      "screenshot": [
+        "https://triplem.vip/Assets/site/img/d-overview.webp",
+        "https://triplem.vip/Assets/site/img/d-wallets.webp",
+        "https://triplem.vip/Assets/site/img/d-books.webp"
+      ]
     },
     {
       "@type": "SoftwareApplication",
@@ -753,191 +791,63 @@
     {
       "@type": "ItemList",
       "@id": "https://triplem.vip/#feature-list",
-      "name": "Triplem VIP accounting and finance capabilities",
+      "name": "Sections of the Triplem VIP workspace",
       "itemListOrder": "https://schema.org/ItemListOrderAscending",
-      "numberOfItems": 8,
+      "numberOfItems": 9,
       "itemListElement": [
         {
           "@type": "ListItem",
           "position": 1,
-          "name": "Accounting software & ledgers"
+          "name": "Expenses & Wallets",
+          "url": "https://triplem.vip/seo/expense-tracking.html"
         },
         {
           "@type": "ListItem",
           "position": 2,
-          "name": "Personal expense tracking"
+          "name": "Inventory 2.0",
+          "url": "https://triplem.vip/seo/inventory-management.html"
         },
         {
           "@type": "ListItem",
           "position": 3,
-          "name": "Invoices, receipts & PDF reports"
+          "name": "Accounting ERP",
+          "url": "https://triplem.vip/seo/accounting-erp.html"
         },
         {
           "@type": "ListItem",
           "position": 4,
-          "name": "Loans & settlements"
+          "name": "Triplem AI",
+          "url": "https://triplem.vip/seo/triplem-ai.html"
         },
         {
           "@type": "ListItem",
           "position": 5,
-          "name": "Inventory management"
+          "name": "Loans",
+          "url": "https://triplem.vip/seo/loan-management.html"
         },
         {
           "@type": "ListItem",
           "position": 6,
-          "name": "Asset management & P/L"
+          "name": "Installments",
+          "url": "https://triplem.vip/seo/installment-plans.html"
         },
         {
           "@type": "ListItem",
           "position": 7,
-          "name": "Multi-currency wallets"
+          "name": "Assets & Depreciation",
+          "url": "https://triplem.vip/seo/asset-management.html"
         },
         {
           "@type": "ListItem",
           "position": 8,
-          "name": "Client-side Bitcoin tools"
-        }
-      ]
-    },
-    {
-      "@type": "HowTo",
-      "@id": "https://triplem.vip/#accounting-setup",
-      "name": "How to set up Accounting ERP in Triplem VIP",
-      "description": "Set up formal double-entry books in Triplem VIP by enabling Accounting access, configuring base books, reviewing the Chart of Accounts, establishing opening balances, posting live transactions, reconciling bank activity and reviewing financial reports.",
-      "tool": [
-        {
-          "@type": "HowToTool",
-          "name": "Triplem VIP web app"
-        },
-        {
-          "@type": "HowToTool",
-          "name": "Modern browser"
-        }
-      ],
-      "step": [
-        {
-          "@type": "HowToStep",
-          "position": 1,
-          "name": "Enable Accounting access",
-          "text": "The main administrator enables the Accounting workspace for the required user."
-        },
-        {
-          "@type": "HowToStep",
-          "position": 2,
-          "name": "Configure base books",
-          "text": "Set base currency, fiscal settings, invoice terms and tax registration information."
-        },
-        {
-          "@type": "HowToStep",
-          "position": 3,
-          "name": "Review the Chart of Accounts",
-          "text": "Use the protected default accounts and add custom accounts only where additional reporting detail is useful."
-        },
-        {
-          "@type": "HowToStep",
-          "position": 4,
-          "name": "Establish opening balances",
-          "text": "For an existing business, choose a transition date and post a verified balanced opening journal rather than rewriting legacy operational records."
-        },
-        {
-          "@type": "HowToStep",
-          "position": 5,
-          "name": "Post and reconcile live activity",
-          "text": "Use Accounting sales, purchase, journal and payment workflows for transactions that need to appear in formal reports, then reconcile bank statement evidence."
-        },
-        {
-          "@type": "HowToStep",
-          "position": 6,
-          "name": "Review and close the period",
-          "text": "Run Trial Balance, Profit and Loss, Balance Sheet, General Ledger and aging reports, then use Books Lock Date after a period is finalized."
-        }
-      ]
-    },
-    {
-      "@type": "ItemList",
-      "@id": "https://triplem.vip/#accounting-questions",
-      "name": "Common questions about accounting software and expense tracking",
-      "numberOfItems": 16,
-      "itemListElement": [
-        {
-          "@type": "ListItem",
-          "position": 1,
-          "name": "Why does a small business need accounting software?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 2,
-          "name": "Is accounting software better than spreadsheets for growing records?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 3,
-          "name": "What are the benefits of expense tracking software?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 4,
-          "name": "Can one finance system manage inventory, invoices, loans and assets?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 5,
-          "name": "Why is multi-currency accounting useful for international businesses?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 6,
-          "name": "What should I look for when choosing accounting software?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 7,
-          "name": "Can accounting software help individuals manage personal finances?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 8,
-          "name": "How quickly can I start using Triplem VIP?"
+          "name": "Notes & Reminders",
+          "url": "https://triplem.vip/seo/notes-management.html"
         },
         {
           "@type": "ListItem",
           "position": 9,
-          "name": "What records should small-business accounting software keep together?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 10,
-          "name": "How do I know when spreadsheets are becoming too difficult to manage?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 11,
-          "name": "Should finance software work well on both desktop and mobile?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 12,
-          "name": "What should I test during an accounting software free trial?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 13,
-          "name": "How does Triplem VIP protect Authenticator App 2FA and recovery codes?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 14,
-          "name": "How does Triplem VIP protect Smart PIN and account recovery?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 15,
-          "name": "How does visitor Live Support differ from authenticated in-app support?"
-        },
-        {
-          "@type": "ListItem",
-          "position": 16,
-          "name": "How can I change browser notification preferences later?"
+          "name": "Reports",
+          "url": "https://triplem.vip/seo/financial-reports.html"
         }
       ]
     }
@@ -945,54 +855,19 @@
 }
 </script>
   <noscript>
-    <div style="max-width:720px;margin:24px auto;padding:16px;font-family:Segoe UI,system-ui,sans-serif;line-height:1.5;color:#0f172a">
+    <style>#tvSite img[data-tv-img],#tvSite [data-live-chat-open],#landingLiveChatLauncher{display:none}</style>
+    <div style="max-width:720px;margin:96px auto 0;padding:16px;font-family:Segoe UI,system-ui,sans-serif;line-height:1.5;color:#0f172a">
       <h2>Triplem VIP — Personal &amp; Business Finance Management</h2>
       <p>Triplem VIP, formerly known as Triplem, is private finance software for income and expense tracking, invoices, reports, loans, inventory, asset management, and multi-currency wallets.</p>
       <p>Explore guides: <a href="https://triplem.vip/seo/">finance guides</a>, <a href="https://triplem.vip/seo/accounting-software.html">accounting software</a>, <a href="https://triplem.vip/seo/security-and-support.html">security and support</a>, and the <a href="https://triplem.vip/Security/">technical security architecture</a>.</p>
+      <p>Signing in and creating an account need JavaScript. Please turn it on in your browser.</p>
     </div>
   </noscript>
-  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com" />
-  <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
-  <link rel="stylesheet" href="Assets/style/app.bundle.css?v=20260828-theme-immediate&amp;rev=20260830-admin-overlays-security2&amp;fix=20260830-form-admin-installment&amp;header=20260830-transparent&amp;tabs=20260830-founder-lens&amp;messages=20260830-messenger-heads8&adminui=20260830-admin-theme-photo2&expenses=20260831-smooth-grid-filters&amp;landing=20260831-fullscreen-seo&amp;confirm=20260831-themed-delete&amp;lens=20260831-founder-parity&amp;ui=20260831-arch-request-delete4&amp;overlayfix=20260831-theme-parity&amp;update=20260901-currency-font-audit1&amp;offline=20260901-offline-confirm-sync1&amp;mobilebtc=20260901-layout-theme-expense1&amp;searchtheme=20260901-global-expense-theme2&amp;signup=20260902-plan-lifecycle1&amp;subui=20260902-receipt-dashboard1&amp;livechat=20260903-ui126&amp;security=20260904-ui131&amp;notifyux=20260904-once-toggle131&amp;signupux=20260904-security-parity131&amp;recovery=20260904-v137&amp;accountsecurity=20260904-v138&amp;reliability=20260904-v139&amp;authsurface=20260904-v140&amp;mobilepolish=20260905-v142&amp;signuprecoverydesktop=20260905-v144&currencyfont=20260906-v004&notifytheme=20260906-v145&themes=20260906-centralized001&expensesrefine=20260908-003&signupseo=20260911-001&uifix=20260915-001&amp;motion=20260915-overlay-001&inventory=20260915-standards-001&customerux=20260915-002&carttheme=20260915-002&notesui=20260915-001&notesband=20260915-004&amp;teamfix=20260917-169&contact=20260922-001&expensepdf=20261020-001&amp;dedupe=20261105-001&amp;oneeye=20261110-212" />
-  <link rel="stylesheet" href="Assets/style/app.feature.bundle.css?v=20261003-commission-tabs001&amp;home=20261112-ev2&amp;teamfix=20260917-169&amp;insurance=20261008-refundstab196&amp;apps=20260921-windows001&amp;contact=20260922-001&amp;offline=20261104-001&amp;inbox=20261105-001&amp;backup=20261105-001&amp;cardorder=20261106-001&amp;sysbackup=20261117-229&amp;motion=20261110-001&amp;openingedit=213&amp;inv2=20261110-p6&amp;tst=20261116-011&amp;exh=20261118-010&amp;drive=20261123-001&amp;mk=20261201-005&amp;aw=20261201-001&amp;ta=20261201-001&amp;seo=20261201-001&amp;om=20261202-002&amp;al=20261224&amp;lg=20261228" />
-  <!-- Maintained source-style manifest. These inert references document the exact source order used by npm run build:styles.
-  <link rel="stylesheet" href="Assets/style/52-workspace-section-home.css?v=20260916-004&shellclean=20260916-005&svgfill=20260916-006&svgmodern=20260916-007&iconref=20260916-010&iconv2=20260916-008&iconfix=20260916-009&pngicons=20260916-010&iconglass=20260916-011&mobilecenter=20260916-012" />
-  <link rel="stylesheet" href="Assets/style/35-build011-refinements.css?v=20260906-build011-001" />
-  <link rel="stylesheet" href="Assets/style/31-aziz-live-support.css?v=20260905-v143" />
-  <link rel="stylesheet" href="Assets/style/32-aziz-chat-agent-polish.css?v=20260905-v153&knowledge=157" />
-  <link rel="stylesheet" href="Assets/style/33-live-chat-records-polish.css?v=20260905-v152" />
-  <link rel="stylesheet" href="Assets/style/34-build010-upgrades.css?v=20260906-build010-final" />
-  <link rel="stylesheet" href="Assets/style/22-landing-hero-polish.css?v=20260906-region157" />
-  <link rel="stylesheet" href="Assets/style/36-build012-notes-redesign.css?v=20260907-notes-sticky-receipt002&notesui=20260915-003&notesband=20260915-004" />
-  <link rel="stylesheet" href="Assets/style/37-build013-filter-cleanup.css?v=20260906-build013-filter001" />
-  <link rel="stylesheet" href="Assets/style/38-build014-inventory-overview-polish.css?v=20260906-build014-001" />
-  <link rel="stylesheet" href="Assets/style/39-assets-depreciation-fixes.css?v=20260907-assets-dep-002" />
-  <link rel="stylesheet" href="Assets/style/40-account-security-session-refinement.css?v=20260907-mobile-close151" />
-  <link rel="stylesheet" href="Assets/style/41-accounting-suite.css?v=20261106-accounting380" />
-  <link rel="stylesheet" href="Assets/style/42-public-accounting-seo.css?v=20260910-seo-refresh004" />
-  <link rel="stylesheet" href="Assets/style/43-expenses-overlay-refinement.css?v=20260912-wallet-transactions-ui002" />
-  <link rel="stylesheet" href="Assets/style/44-financial-audit-report.css?v=20260909-audit-executive-sections-158" />
-  <link rel="stylesheet" href="Assets/style/45-triplem-ai.css?v=20260910-triplem-ai-precision001" />
-  <link rel="stylesheet" href="Assets/style/47-section-keyboard-shortcuts.css?v=20261106-sections380" />
-  <link rel="stylesheet" href="Assets/style/48-installment-bought-sold.css?v=20260915-installment-amount-mode-001" />
-  <link rel="stylesheet" href="Assets/style/50-dashboard-financial-timeline.css?v=20260912-timeline-openfix-167" />
-  <link rel="stylesheet" href="Assets/style/51-messages-compose-receipts.css?v=20260912-messages-compact-167" />
-  <link rel="stylesheet" href="Assets/style/53-company-team-management.css?v=20260917-company-team001&amp;teamfix=20260917-169&contact=20260922-001" />
-  <link rel="stylesheet" href="Assets/style/54-insurance.css?v=20261124-ins244b" />
-  <link rel="stylesheet" href="Assets/style/55-app-downloads.css?v=20260921-windows-app002" />
-  <link rel="stylesheet" href="Assets/style/56-offline-reliability.css?v=20261104-offline001" />
-  <link rel="stylesheet" href="Assets/style/57-notifications-messaging.css?v=20261105-inbox001" />
-  <link rel="stylesheet" href="Assets/style/58-backup-restore.css?v=20261105-backup001" />
-  <link rel="stylesheet" href="Assets/style/59-card-order.css?v=20261106-cardorder001" />
-  <link rel="stylesheet" href="Assets/style/60-ai-report.css?v=20261106-aireport001" />
-  <link rel="stylesheet" href="Assets/style/61-attachments.css?v=20261118-view1" />
-  <link rel="stylesheet" href="Assets/style/62-system-backup.css?v=20261117-sysbackup3" />
-  <link rel="stylesheet" href="Assets/style/63-motion-viewport.css?v=20261110-motion001" />
-  <link rel="stylesheet" href="Assets/style/64-inventory-v2.css?v=20261111-inv2p8" />
-  -->
+  <!-- The private workspace. Visitors of the public page do not download any of it: these lists are inert
+       until Assets/site/site.js or a remembered sign-in starts them (loader below). Keep the order. -->
+  <template id="tvAppScripts">
+  <script src="Assets/app/core/00-store-edition.js?v=20261111-store1"></script>
+  <script src="Assets/config/themes.js?v=20260906-theme-registry-001&build010=001"></script>
   <!-- Deferred runtime is declared in <head> so downloads begin during HTML parsing; execution order and post-parse semantics remain unchanged. -->
   <!-- i18n:scripts (English / العربية / اردو; the Arabic and Urdu pages add their dictionary before these) -->
   <script defer src="Assets/app/i18n/00-i18n-core.js?v=20261116-i18n002"></script>
@@ -1105,7 +980,7 @@
   <script defer src="Assets/app/billing/02-card-billing-admin.js?v=20261118-switch1"></script>
   <script defer src="Assets/app/billing/03-plan-panel.js?v=20261118-plan1"></script>
   <script defer src="Assets/app/bitcoin/02-bitcoin-v2.js?v=20261116-btc2-001"></script>
-  <script defer src="Assets/app/notifications/01-web-push.js?v=20260904-reliability139&amp;admininbox=20260917-169&amp;notifyopt=20261031-002&amp;offline=20261104-001&amp;winapp=20261105-001&amp;wns=20261105-360-ln1&amp;al=20261224"></script>
+  <script defer src="Assets/app/notifications/01-web-push.js?v=20260904-reliability139&amp;admininbox=20260917-169&amp;notifyopt=20261031-002&amp;offline=20261104-001&amp;winapp=20261105-001&amp;wns=20261105-360-ln1&amp;al=20261224&amp;site=20270102"></script>
   <script defer src="Assets/app/notifications/02-notification-panels.js?v=20261118-nf1"></script>
   <script defer src="Assets/app/notifications/03-push-open.js?v=20261225-al2"></script>
   <script defer src="Assets/app/notifications/04-admin-alerts.js?v=20261224-al1"></script>
@@ -1144,7 +1019,148 @@
   <script defer src="Assets/app/inventory-v2/21-data.js?v=20261225-inv3b"></script>
   <script defer src="Assets/app/inventory-v2/22-settings.js?v=20261225-inv3b"></script>
   <script defer src="Assets/app/backup/03-system-backup.js?v=20261117-sysbackup3&amp;sec=20261127-001"></script>
-  <script defer src="Assets/app/boot.js?v=20260906-currency001"></script>
+  <script defer src="Assets/app/boot.js?v=20260906-currency001&amp;site=20270102"></script>
+  </template>
+  <template id="tvAppStyles">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="Assets/style/app.bundle.css?v=20260828-theme-immediate&amp;rev=20260830-admin-overlays-security2&amp;fix=20260830-form-admin-installment&amp;header=20260830-transparent&amp;tabs=20260830-founder-lens&amp;messages=20260830-messenger-heads8&adminui=20260830-admin-theme-photo2&expenses=20260831-smooth-grid-filters&amp;landing=20260831-fullscreen-seo&amp;confirm=20260831-themed-delete&amp;lens=20260831-founder-parity&amp;ui=20260831-arch-request-delete4&amp;overlayfix=20260831-theme-parity&amp;update=20260901-currency-font-audit1&amp;offline=20260901-offline-confirm-sync1&amp;mobilebtc=20260901-layout-theme-expense1&amp;searchtheme=20260901-global-expense-theme2&amp;signup=20260902-plan-lifecycle1&amp;subui=20260902-receipt-dashboard1&amp;livechat=20260903-ui126&amp;security=20260904-ui131&amp;notifyux=20260904-once-toggle131&amp;signupux=20260904-security-parity131&amp;recovery=20260904-v137&amp;accountsecurity=20260904-v138&amp;reliability=20260904-v139&amp;authsurface=20260904-v140&amp;mobilepolish=20260905-v142&amp;signuprecoverydesktop=20260905-v144&currencyfont=20260906-v004&notifytheme=20260906-v145&themes=20260906-centralized001&expensesrefine=20260908-003&signupseo=20260911-001&uifix=20260915-001&amp;motion=20260915-overlay-001&inventory=20260915-standards-001&customerux=20260915-002&carttheme=20260915-002&notesui=20260915-001&notesband=20260915-004&amp;teamfix=20260917-169&contact=20260922-001&expensepdf=20261020-001&amp;dedupe=20261105-001&amp;oneeye=20261110-212" />
+  <link rel="stylesheet" href="Assets/style/app.feature.bundle.css?v=20261003-commission-tabs001&amp;home=20261112-ev2&amp;teamfix=20260917-169&amp;insurance=20261008-refundstab196&amp;apps=20260921-windows001&amp;contact=20260922-001&amp;offline=20261104-001&amp;inbox=20261105-001&amp;backup=20261105-001&amp;cardorder=20261106-001&amp;sysbackup=20261117-229&amp;motion=20261110-001&amp;openingedit=213&amp;inv2=20261110-p6&amp;tst=20261116-011&amp;exh=20261118-010&amp;drive=20261123-001&amp;mk=20261201-005&amp;aw=20261201-001&amp;ta=20261201-001&amp;seo=20261201-001&amp;om=20261202-002&amp;al=20261224&amp;lg=20261228" />
+  <!-- Maintained source-style manifest. These inert references document the exact source order used by npm run build:styles.
+  <link rel="stylesheet" href="Assets/style/52-workspace-section-home.css?v=20260916-004&shellclean=20260916-005&svgfill=20260916-006&svgmodern=20260916-007&iconref=20260916-010&iconv2=20260916-008&iconfix=20260916-009&pngicons=20260916-010&iconglass=20260916-011&mobilecenter=20260916-012" />
+  <link rel="stylesheet" href="Assets/style/35-build011-refinements.css?v=20260906-build011-001" />
+  <link rel="stylesheet" href="Assets/style/31-aziz-live-support.css?v=20260905-v143" />
+  <link rel="stylesheet" href="Assets/style/32-aziz-chat-agent-polish.css?v=20260905-v153&knowledge=157" />
+  <link rel="stylesheet" href="Assets/style/33-live-chat-records-polish.css?v=20260905-v152" />
+  <link rel="stylesheet" href="Assets/style/34-build010-upgrades.css?v=20260906-build010-final" />
+  <link rel="stylesheet" href="Assets/style/22-landing-hero-polish.css?v=20260906-region157" />
+  <link rel="stylesheet" href="Assets/style/36-build012-notes-redesign.css?v=20260907-notes-sticky-receipt002&notesui=20260915-003&notesband=20260915-004" />
+  <link rel="stylesheet" href="Assets/style/37-build013-filter-cleanup.css?v=20260906-build013-filter001" />
+  <link rel="stylesheet" href="Assets/style/38-build014-inventory-overview-polish.css?v=20260906-build014-001" />
+  <link rel="stylesheet" href="Assets/style/39-assets-depreciation-fixes.css?v=20260907-assets-dep-002" />
+  <link rel="stylesheet" href="Assets/style/40-account-security-session-refinement.css?v=20260907-mobile-close151" />
+  <link rel="stylesheet" href="Assets/style/41-accounting-suite.css?v=20261106-accounting380" />
+  <link rel="stylesheet" href="Assets/style/42-public-accounting-seo.css?v=20260910-seo-refresh004" />
+  <link rel="stylesheet" href="Assets/style/43-expenses-overlay-refinement.css?v=20260912-wallet-transactions-ui002" />
+  <link rel="stylesheet" href="Assets/style/44-financial-audit-report.css?v=20260909-audit-executive-sections-158" />
+  <link rel="stylesheet" href="Assets/style/45-triplem-ai.css?v=20260910-triplem-ai-precision001" />
+  <link rel="stylesheet" href="Assets/style/47-section-keyboard-shortcuts.css?v=20261106-sections380" />
+  <link rel="stylesheet" href="Assets/style/48-installment-bought-sold.css?v=20260915-installment-amount-mode-001" />
+  <link rel="stylesheet" href="Assets/style/50-dashboard-financial-timeline.css?v=20260912-timeline-openfix-167" />
+  <link rel="stylesheet" href="Assets/style/51-messages-compose-receipts.css?v=20260912-messages-compact-167" />
+  <link rel="stylesheet" href="Assets/style/53-company-team-management.css?v=20260917-company-team001&amp;teamfix=20260917-169&contact=20260922-001" />
+  <link rel="stylesheet" href="Assets/style/54-insurance.css?v=20261124-ins244b" />
+  <link rel="stylesheet" href="Assets/style/55-app-downloads.css?v=20260921-windows-app002" />
+  <link rel="stylesheet" href="Assets/style/56-offline-reliability.css?v=20261104-offline001" />
+  <link rel="stylesheet" href="Assets/style/57-notifications-messaging.css?v=20261105-inbox001" />
+  <link rel="stylesheet" href="Assets/style/58-backup-restore.css?v=20261105-backup001" />
+  <link rel="stylesheet" href="Assets/style/59-card-order.css?v=20261106-cardorder001" />
+  <link rel="stylesheet" href="Assets/style/60-ai-report.css?v=20261106-aireport001" />
+  <link rel="stylesheet" href="Assets/style/61-attachments.css?v=20261118-view1" />
+  <link rel="stylesheet" href="Assets/style/62-system-backup.css?v=20261117-sysbackup3" />
+  <link rel="stylesheet" href="Assets/style/63-motion-viewport.css?v=20261110-motion001" />
+  <link rel="stylesheet" href="Assets/style/64-inventory-v2.css?v=20261111-inv2p8" />
+  -->
+  </template>
+  <script>
+    /* Triplem VIP public page: the private workspace (styles, scripts and screens) stays in inert
+       <template> elements and is started only when someone needs it: a remembered sign-in, the
+       Windows apps, an installed web app, a link into the workspace, or a click on Sign In / Start Free. */
+    (function (w, d) {
+      "use strict";
+      var root = d.documentElement, started = null, view = "", links = [], off = [], done = {};
+      root.classList.add("tv-js");
+      try { if (!w.matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in w && w.CSS && CSS.supports("height", "1svh")) root.classList.add("tv-live"); } catch (_) {}
+      function has(re) { try { for (var i = 0; i < sessionStorage.length; i++) if (re.test(sessionStorage.key(i))) return true; } catch (_) {} return false; }
+      function needed() {
+        var hash = location.hash.replace(/^#/, "").toLowerCase(), deep = false;
+        try { new URLSearchParams(location.search).forEach(function (_, k) { if (!/^(utm_\w+|gclid|gbraid|wbraid|fbclid|msclkid|ttclid|igshid|lang|ref|source|glass)$/i.test(k)) deep = true; }); } catch (_) {}
+        return deep || root.classList.contains("auth-resuming") || w.TRIPLEM_WINDOWS_APP === true || w.TRIPLEM_STORE_APP === true || has(/handoff/i)
+          || !/^(|top|product|security|pricing|faq|microsoft-store|tvsecurity|tvpricing|tvfaq|tvscene[1-5])$/.test(hash) || (w.matchMedia && w.matchMedia("(display-mode: standalone)").matches);
+      }
+      function tpl(id) { var t = d.getElementById(id); return t ? t.content : d.createDocumentFragment(); }
+      function copy(node) {
+        var s = d.createElement("script");
+        for (var i = 0; i < node.attributes.length; i++) if (node.attributes[i].name !== "defer") s.setAttribute(node.attributes[i].name, node.attributes[i].value);
+        s.async = false;
+        return s;
+      }
+      // Styles of the workspace: fetched with it, applied only while it (or one of its dialogs) is on screen.
+      function styles() {
+        if (links.length) return;
+        tpl("tvAppStyles").querySelectorAll('link[rel="stylesheet"]').forEach(function (l) {
+          var c = l.cloneNode(); c.media = view === "site" ? "not all" : "all"; c.setAttribute("data-tv", "app"); links.push(c); d.head.appendChild(c);
+        });
+      }
+      function keep(n) { return n.hasAttribute && (n.hasAttribute("data-tv") || /fonts\.googleapis/.test(n.href || "") || /store-only/.test(n.tagName === "STYLE" ? n.textContent : "")); }
+      function show(next) {
+        if (next === view) return;
+        view = next;
+        root.classList.toggle("tv-page", next === "site"); root.classList.toggle("tv-auth", next === "auth");
+        if (next !== "site") styles();
+        links.forEach(function (l) { l.media = next === "site" ? "not all" : "all"; });
+        off.forEach(function (n) { n.disabled = false; }); off = [];
+        if (next === "site") d.querySelectorAll('style,link[rel="stylesheet"]').forEach(function (n) { if (keep(n) || n.disabled) return;
+          // (A stylesheet that is still on its way is left to arrive; switched off now it would never report back.)
+          if (!n.sheet) n.addEventListener("load", function () { if (view === "site" && !n.disabled) { n.disabled = true; off.push(n); } }, { once: true });
+          else { n.disabled = true; off.push(n); }
+        });
+        d.querySelectorAll('link[data-tv="site"]').forEach(function (l) { l.media = next === "app" ? "not all" : "all"; });
+        w.dispatchEvent(new CustomEvent("tv:view", { detail: next }));
+      }
+      // One script ahead of the rest (visitor statistics, Store buttons); it is not run twice, unless it also serves the workspace.
+      function one(part, again) {
+        var n = Array.prototype.find.call(tpl("tvAppScripts").querySelectorAll("script"), function (s) { return s.src.indexOf(part) > -1; });
+        if (!n || done[n.src]) return;
+        if (!again) done[n.src] = 1; d.head.appendChild(copy(n));
+      }
+      function run() {
+        styles();
+        var holder = d.getElementById("tvAppMarkup");
+        if (holder) { var box = holder.content; holder.remove(); d.body.appendChild(box); }
+        var late = { ready: [], load: [] }, add = d.addEventListener, addW = w.addEventListener, full = d.readyState === "complete";
+        // Scripts written for "when the page is parsed / loaded" get those moments after the last of them has run.
+        d.addEventListener = function (t, f, o) { if (t === "DOMContentLoaded") late.ready.push(f); else add.call(d, t, f, o); };
+        w.addEventListener = function (t, f, o) { if (full && t === "load") late.load.push(f); else addW.call(w, t, f, o); };
+        function fire(list, name) { list.forEach(function (f) { try { (f.handleEvent || f).call(f.handleEvent ? f : d, new Event(name)); } catch (e) { console.error(e); } }); }
+        var all = Array.prototype.filter.call(tpl("tvAppScripts").querySelectorAll("script[src]"), function (n) { return !done[n.src] && !(w.TriplemStore && /00-store-edition/.test(n.src)); });
+        return new Promise(function (ok, fail) {
+          var left = all.length, lost = 0;
+          addW.call(w, "triplem:app-ready", function () { ok(); }, { once: true });
+          all.forEach(function (n) {
+            var s = copy(n); done[n.src] = 1;
+            s.onload = s.onerror = function (e) {
+              if (e.type === "error" && /\/Assets\/app\//.test(s.src)) lost++;
+              if (--left) return;
+              delete d.addEventListener; delete w.addEventListener;
+              fire(late.ready, "DOMContentLoaded"); fire(late.load, "load");
+              if (lost) { fail(new Error("offline")); }
+            };
+            d.head.appendChild(s);
+          });
+        });
+      }
+      function parsed() { return d.readyState === "loading" ? new Promise(function (r) { d.addEventListener("DOMContentLoaded", r, { once: true }); }) : Promise.resolve(); }
+      // Fetch without running: on a hint that the workspace is about to be opened.
+      function warm() {
+        if (started || warm.on) return; warm.on = 1;
+        tpl("tvAppScripts").querySelectorAll("script[src]").forEach(function (n) { if (!done[n.src]) { var l = d.createElement("link"); l.rel = "preload"; l.as = "script"; l.href = n.src; d.head.appendChild(l); } });
+        tpl("tvAppStyles").querySelectorAll('link[rel="stylesheet"]').forEach(function (n) { var l = d.createElement("link"); l.rel = "preload"; l.as = "style"; l.href = n.href; d.head.appendChild(l); });
+      }
+      w.TVApp = {
+        ready: false,
+        load: function () {
+          if (!started) started = parsed().then(run).then(function () { w.TVApp.ready = true; w.dispatchEvent(new Event("tv:app")); }, function (e) { started = null; throw e; });
+          return started;
+        },
+        warm: warm, one: one, show: show, view: function () { return view; }, eager: needed()
+      };
+      show(root.classList.contains("auth-resuming") ? "app" : "site");
+      if (w.TVApp.eager) { warm(); w.TVApp.load().catch(function () {}); }
+    })(window, document);
+  </script>
+  <!-- The Microsoft Store edition cleans the page while it is being read. -->
+  <script>if (window.TRIPLEM_STORE_APP === true) document.write(document.getElementById("tvAppScripts").content.querySelector("script").outerHTML);</script>
+  <script defer src="Assets/site/site.js?v=20270102-1" data-glass="Assets/site/glass.js?v=20270102-1"></script>
 </head>
 <body>
   <div class="floating-circles" aria-hidden="true">
@@ -1167,7 +1183,7 @@
         <span class="auth-resume-dot auth-resume-dot-one"></span>
         <span class="auth-resume-dot auth-resume-dot-two"></span>
         <div class="auth-resume-logo-wrap">
-          <img src="Assets/logo/logo.png" alt="" />
+          <img src="Assets/site/img/mark.webp" alt="" />
         </div>
       </div>
       <div class="auth-resume-brand" aria-hidden="true">TRIPLE<span class="brand-m-triple">M</span> VIP</div>
@@ -1179,804 +1195,527 @@
     </div>
   </div>
   <div id="lockScreen" class="lock">
-    <div class="landing-shell">
-      <header class="landing-nav" aria-label="Public navigation">
-        <a class="landing-brand" href="#top" data-landing-home aria-label="Triplem VIP home">
-          <img src="Assets/logo/logo-wide-seo.webp" alt="Triplem VIP accounting and finance management logo" width="148" height="57" decoding="async" fetchpriority="high" onerror="this.onerror=null;this.src='Assets/logo/logo.png';" />
-          <span class="landing-brand-mark" aria-label="Triplem VIP">TRIPLE<span class="brand-m-triple">M</span> VIP</span>
-          <span id="lockScreenSubtitle" class="landing-brand-subtitle" hidden></span>
-        </a>
+    <div class="tv" id="tvSite">
+      <a class="tv-skip" href="#product">Skip to content</a>
+      <svg class="tv-sprite" width="0" height="0" aria-hidden="true" focusable="false">
+        <symbol id="tv-i-down" viewBox="0 0 16 16"><path d="m4 6.2 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="tv-i-go" viewBox="0 0 16 16"><path d="m6 3.5 4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="tv-i-globe" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="7.25"/><path d="M2.9 10h14.2M10 2.75c2.2 2.1 3.2 4.5 3.2 7.25s-1 5.15-3.2 7.25C7.8 15.15 6.8 12.75 6.8 10S7.8 4.85 10 2.75Z"/></g></symbol>
+        <symbol id="tv-i-chat" viewBox="0 0 24 24"><path d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.3 3.2c-.5.37-1.2.020-1.2-.6V17A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 9.6h8M8 12.7h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+        <symbol id="tv-i-win" viewBox="0 0 20 20"><path d="M2.5 2.5h7v7h-7zM10.5 2.5h7v7h-7zM2.5 10.5h7v7h-7zM10.5 10.5h7v7h-7z" fill="currentColor"/></symbol>
+        <symbol id="tv-i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.7 3.7 7.3-8.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="tv-i-doc" viewBox="0 0 20 20"><path d="M5.5 2.75h6l3.5 3.5v11H5.5z M11.5 2.75v3.5H15 M8 10h4.5M8 13h4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+        <symbol id="tv-i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+      </svg>
 
-        <nav class="landing-links" id="landingDesktopNav" aria-label="Landing sections">
-          <button type="button" class="landing-nav-btn" data-landing-section="about">About</button>
-          <button type="button" class="landing-nav-btn" data-landing-section="features">Features</button>
-          <button type="button" class="landing-nav-btn" data-landing-section="services">Services</button>
-          <button type="button" class="landing-nav-btn" data-landing-section="security">Security</button>
-          <button type="button" class="landing-nav-btn" data-landing-section="pricing">Pricing</button>
-          <button type="button" class="landing-nav-btn" data-landing-section="faq">FAQs</button>
-          <button type="button" class="landing-nav-btn" data-landing-section="policies">Policy</button>
-          <div class="menu-wrap landing-projects-wrap">
-            <button
-              type="button"
-              class="landing-nav-btn menu-trigger"
-              id="landingOtherProjectsBtn"
-              data-entry-menu="landing-projects"
-              aria-haspopup="menu"
-              aria-expanded="false"
-            >
-              Other Projects ▾
-            </button>
-            <div class="menu-dropdown landing-projects-dropdown" data-entry-menu-panel="landing-projects" role="menu" aria-label="Other projects">
-              <a class="menu-item" role="menuitem" href="https://triplem.vip/KhawraiUnity" target="_blank" rel="noopener noreferrer" data-landing-project-link>Khawrai Blood Group Directory</a>
-              <a class="menu-item" role="menuitem" href="https://triplem.vip/tt" target="_blank" rel="noopener noreferrer" data-landing-project-link>TikTok Video Downloader (No Watermark)</a>
-              <a class="menu-item" role="menuitem" href="https://triplem.vip/KhawraiFalahiCommitteeUAE" target="_blank" rel="noopener noreferrer" data-landing-project-link>Khawrai Falahi Committee UAE</a>
-            </div>
+      <header class="tv-top" aria-label="Public navigation">
+        <div class="tv-nav" id="tvNav" data-glass="nav">
+          <a class="tv-logo" href="#top" data-landing-home aria-label="Triplem VIP home">
+            <img src="Assets/site/img/logo-nav.webp" alt="Triplem VIP" width="111" height="40" decoding="async" />
+          </a>
+          <nav class="tv-links" aria-label="Main menu">
+            <button type="button" class="tv-link" data-tv-drop="product" aria-expanded="false" aria-controls="tvDrop">Product <svg aria-hidden="true"><use href="#tv-i-down"/></svg></button>
+            <button type="button" class="tv-link" data-tv-drop="solutions" aria-expanded="false" aria-controls="tvDrop">Solutions <svg aria-hidden="true"><use href="#tv-i-down"/></svg></button>
+            <a class="tv-link" href="#tvSecurity">Security</a>
+            <a class="tv-link" href="#tvPricing">Pricing</a>
+            <a class="tv-link" href="#microsoft-store" data-ms-store-promo data-store-remove>Windows App</a>
+          </nav>
+          <div class="tv-nav-end">
+            <button type="button" class="tv-link tv-link--icon" data-tv-drop="region" aria-expanded="false" aria-controls="tvDrop" aria-label="Language and region"><svg aria-hidden="true"><use href="#tv-i-globe"/></svg></button>
+            <button type="button" class="tv-link" data-landing-signin id="navSecureSignInBtn">Sign In</button>
+            <button type="button" class="tv-btn tv-btn--sm tv-btn--tint" data-glass="tint" data-landing-trial id="navFreeSignupBtn">Start Free</button>
+            <button type="button" class="tv-burger" data-tv-drop="menu" aria-expanded="false" aria-controls="tvDrop" aria-label="Open menu"><span></span><span></span></button>
           </div>
-        </nav>
-
-        <div class="landing-nav-actions">
-          <div class="landing-lang-picker" data-lang-picker="compact"></div>
-          <div class="landing-visitor-alert-control" aria-label="Visitor notification preference">
-            <i class="fa-solid fa-bell" aria-hidden="true"></i>
-            <span id="visitorPushStatusLabel" class="landing-visitor-alert-label">Alerts Off</span>
-            <button id="visitorPushQuickToggleBtn" class="visitor-push-switch" type="button" role="switch" aria-checked="false" aria-label="Turn visitor notifications on"></button>
-          </div>
-          <button type="button" class="landing-nav-cta landing-nav-cta--signup" data-landing-trial id="navFreeSignupBtn">
-            <i class="fa-solid fa-user-plus" aria-hidden="true"></i>
-            <span>Free 14-Day Sign-up</span>
-          </button>
-          <button type="button" class="landing-nav-login-compact" data-landing-signin id="navSecureSignInBtn">
-            <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
-            <span>Login</span>
-          </button>
-          <button id="sendInquiryBtn" class="landing-nav-cta landing-nav-cta--ghost" type="button">
-            <i class="fa-solid fa-envelope" aria-hidden="true"></i>
-            <span>Request Access</span>
-          </button>
-          <button
-            type="button"
-            class="landing-menu-toggle"
-            id="landingMenuToggle"
-            aria-label="Open menu"
-            aria-controls="landingMobileMenu"
-            aria-expanded="false"
-          >
-            <i class="fa-solid fa-bars" aria-hidden="true"></i>
-            <span>Menu</span>
-          </button>
         </div>
 
-        <div class="landing-mobile-menu hide" id="landingMobileMenu" role="menu" aria-label="Landing sections menu" hidden>
-          <div class="landing-mobile-lang" data-lang-picker></div>
-          <button type="button" class="landing-mobile-item" role="menuitem" data-landing-section="about">About</button>
-          <button type="button" class="landing-mobile-item" role="menuitem" data-landing-section="features">Features</button>
-          <button type="button" class="landing-mobile-item" role="menuitem" data-landing-section="services">Services</button>
-          <button type="button" class="landing-mobile-item" role="menuitem" data-landing-section="security">Security</button>
-          <button type="button" class="landing-mobile-item" role="menuitem" data-landing-section="pricing">Pricing</button>
-          <button type="button" class="landing-mobile-item" role="menuitem" data-landing-section="faq">FAQs</button>
-          <button type="button" class="landing-mobile-item" role="menuitem" data-landing-section="policies">Policy</button>
-          <button type="button" class="landing-mobile-item landing-mobile-item-cta landing-mobile-signup" role="menuitem" data-landing-trial>
-            <i class="fa-solid fa-user-plus" aria-hidden="true"></i> Free 14-Day Sign-up
-          </button>
-          <button type="button" class="landing-mobile-item landing-mobile-login" role="menuitem" data-landing-signin>
-            <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Login
-          </button>
-          <button type="button" class="landing-mobile-item landing-mobile-item-cta" role="menuitem" data-landing-inquiry>
-            <i class="fa-solid fa-envelope" aria-hidden="true"></i> Request Access
-          </button>
-          <button type="button" class="landing-mobile-item landing-mobile-item-cta landing-mobile-live-chat" role="menuitem" data-live-chat-open>
-            <svg class="live-chat-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.75h14a2.25 2.25 0 0 1 2.25 2.25v7.5A2.25 2.25 0 0 1 19 17.75H11l-4.8 3.1c-.5.32-1.2-.04-1.2-.64v-2.46A2.25 2.25 0 0 1 2.75 15.5V8A2.25 2.25 0 0 1 5 5.75Z"/><path d="M7.4 10.2h9.2M7.4 13.35h6.1"/></svg> AI &amp; Live Chat
-          </button>
-          <div class="landing-mobile-notification-row" role="group" aria-label="Visitor notifications">
-            <span><i class="fa-solid fa-bell" aria-hidden="true"></i> Visitor alerts</span>
-            <button id="visitorPushMobileToggleBtn" class="visitor-push-switch" type="button" role="switch" aria-checked="false" aria-label="Turn visitor notifications on"></button>
+        <!-- One sheet of glass: it grows out of the control that opens it. -->
+        <div class="tv-drop" id="tvDrop" data-glass="panel" hidden>
+          <div class="tv-drop-in">
+            <section class="tv-panel" data-tv-panel="product" aria-label="Product" hidden>
+              <div class="tv-panel-cols">
+                <div>
+                  <p class="tv-panel-t">Money</p>
+                  <a href="seo/expense-tracking.html"><b>Expenses &amp; Wallets</b><span>Income, spending and transfers</span></a>
+                  <a href="seo/loan-management.html"><b>Loans</b><span>Given, taken and repaid</span></a>
+                  <a href="seo/installment-plans.html"><b>Installments</b><span>Plans you bought or sold</span></a>
+                  <a href="seo/multi-currency-accounting.html"><b>Multi-currency</b><span>Every wallet in its own currency</span></a>
+                </div>
+                <div>
+                  <p class="tv-panel-t">Business</p>
+                  <a href="seo/inventory-management.html"><b>Inventory 2.0</b><span>Point of sale, stock and invoices</span></a>
+                  <a href="seo/accounting-erp.html"><b>Accounting ERP</b><span>Double-entry books and VAT</span></a>
+                  <a href="seo/asset-management.html"><b>Assets &amp; Depreciation</b><span>Value from purchase to sale</span></a>
+                  <a href="seo/financial-reports.html"><b>Reports</b><span>Statements, PDF and Excel</span></a>
+                </div>
+                <div>
+                  <p class="tv-panel-t">Workspace</p>
+                  <a href="seo/triplem-ai.html"><b>Triplem AI</b><span>Answers from your own records</span></a>
+                  <a href="seo/notes-management.html"><b>Notes &amp; Reminders</b><span>Nothing slips by</span></a>
+                  <a class="store-hide-crypto" href="seo/bitcoin-wallet.html"><b>Bitcoin Wallet</b><span>Keys stay in your browser</span></a>
+                  <button type="button" data-landing-section="features"><b>All features</b><span>The complete list</span></button>
+                </div>
+              </div>
+            </section>
+            <section class="tv-panel" data-tv-panel="solutions" aria-label="Solutions" hidden>
+              <div class="tv-panel-cols">
+                <div>
+                  <p class="tv-panel-t">For your work</p>
+                  <a href="seo/accounting-software.html"><b>Small business</b><span>Books without the clutter</span></a>
+                  <a href="seo/inventory-management.html"><b>Shops and retail</b><span>Scan, sell and restock</span></a>
+                  <a href="seo/finance-software.html"><b>Business finance</b><span>One view of money in and out</span></a>
+                  <a href="seo/insurance-management.html"><b>Insurance agents</b><span>Policies, sales and referrals</span></a>
+                </div>
+                <div>
+                  <p class="tv-panel-t">Get it done</p>
+                  <a href="seo/excel-to-triplem-vip.html"><b>Move from Excel</b><span>Step-by-step guide</span></a>
+                  <a href="seo/month-end-close.html"><b>Close the month</b><span>A short checklist</span></a>
+                  <a href="seo/vat-accounting.html"><b>Prepare VAT</b><span>Input, output and net</span></a>
+                  <a href="seo/"><b>All guides</b><span>Accounting and finance</span></a>
+                </div>
+                <div>
+                  <p class="tv-panel-t">Where you are</p>
+                  <a href="regions/uae.html"><b>United Arab Emirates</b></a>
+                  <a href="regions/saudi-arabia.html"><b>Saudi Arabia</b></a>
+                  <a href="regions/pakistan.html"><b>Pakistan</b></a>
+                  <a href="regions/india.html"><b>India</b></a>
+                  <a href="regions/"><b>All regions</b></a>
+                </div>
+              </div>
+            </section>
+            <section class="tv-panel tv-panel--slim" data-tv-panel="region" aria-label="Language and region" hidden>
+              <p class="tv-panel-t">Language</p>
+              <div class="tv-langs" data-tv-langs>
+                <a href="/" hreflang="en" lang="en" data-tv-lang="en">English</a>
+                <a href="/ar/" hreflang="ar" lang="ar" data-tv-lang="ar">العربية</a>
+                <a href="/ur/" hreflang="ur" lang="ur" data-tv-lang="ur">اردو</a>
+              </div>
+              <label class="tv-panel-t" for="landingRegionSelect">Region and prices</label>
+              <span class="tv-select"><select id="landingRegionSelect" aria-label="Website region"><option value="AE">UAE</option></select><svg aria-hidden="true"><use href="#tv-i-down"/></svg></span>
+            </section>
+            <section class="tv-panel tv-panel--menu" data-tv-panel="menu" aria-label="Menu" hidden>
+              <a class="tv-m" href="#product">Product</a>
+              <a class="tv-m" href="#tvSecurity">Security</a>
+              <a class="tv-m" href="#tvPricing">Pricing</a>
+              <a class="tv-m" href="#microsoft-store" data-ms-store-promo data-store-remove>Windows App</a>
+              <a class="tv-m" href="#tvFaq">Questions</a>
+              <a class="tv-m" href="seo/">Guides</a>
+              <a class="tv-m" href="Demo/" data-store-remove>Explore Demo</a>
+              <div class="tv-m-row">
+                <button type="button" class="tv-btn tv-btn--ghost" data-landing-signin>Sign In</button>
+                <button type="button" class="tv-btn tv-btn--tint" data-landing-trial>Start Free</button>
+              </div>
+              <button type="button" class="tv-m-sub" data-tv-drop-to="region">Language and region</button>
+            </section>
           </div>
-          <div class="landing-mobile-divider" role="separator" aria-hidden="true"></div>
-          <details class="landing-mobile-projects" id="landingMobileProjects">
-            <summary class="landing-mobile-item landing-mobile-projects-summary">Other Projects</summary>
-            <div class="landing-mobile-projects-list">
-              <a class="landing-mobile-item" role="menuitem" href="https://triplem.vip/KhawraiUnity" target="_blank" rel="noopener noreferrer" data-landing-project-link>Khawrai Blood Group Directory</a>
-              <a class="landing-mobile-item" role="menuitem" href="https://triplem.vip/tt" target="_blank" rel="noopener noreferrer" data-landing-project-link>TikTok Video Downloader (No Watermark)</a>
-              <a class="landing-mobile-item" role="menuitem" href="https://livenews.live/KFC" target="_blank" rel="noopener noreferrer" data-landing-project-link>Khawrai Falahi Committee UAE</a>
-            </div>
-          </details>
         </div>
       </header>
 
-      <main id="top" class="landing-main landing-main--marketing">
-        <div class="landing-offer-ticker" role="status" aria-live="polite">
-          <span class="landing-offer-sprinkles" aria-hidden="true">
-            <i class="landing-offer-sprinkle"></i>
-            <i class="landing-offer-sprinkle"></i>
-            <i class="landing-offer-sprinkle"></i>
-            <i class="landing-offer-sprinkle"></i>
-            <i class="landing-offer-sprinkle"></i>
-            <i class="landing-offer-sprinkle"></i>
-            <i class="landing-offer-sprinkle"></i>
-            <i class="landing-offer-sprinkle"></i>
-          </span>
-          <span class="landing-offer-ticker-pulse" aria-hidden="true">●</span>
-          <p class="landing-offer-ticker-text">
-            <strong><i class="fa-solid fa-fire" aria-hidden="true"></i> LIMITED PRO OFFERS</strong>
-            <span class="landing-offer-ticker-sep" aria-hidden="true">·</span>
-            <span class="landing-offer-ticker-detail">Pro Month + 30 Days Free · Pro Year + 60 Days Free</span>
-          </p>
-          <button type="button" class="landing-offer-ticker-cta" data-landing-trial>Free Sign-up →</button>
-        </div>
+      <main id="top" class="tv-main">
+        <section class="tv-story" id="product" aria-label="Triplem VIP">
+          <div class="tv-stage">
+            <div class="tv-hero">
+              <h1 id="landingHeroTitle"><span class="tv-hero-brand">Triplem VIP</span> <span class="tv-hero-t">Your finances. <br />Beautifully organized.</span></h1>
+              <p class="tv-hero-p">Manage your money, inventory, invoices and accounting in one intelligent workspace.</p>
+              <div class="tv-cta">
+                <button type="button" class="tv-btn tv-btn--tint" data-glass="tint" id="landingHeroTrialBtn" data-landing-trial>Start Free</button>
+                <a class="tv-btn tv-btn--glass" data-glass="button" href="Demo/" data-store-remove>Explore Demo</a>
+              </div>
+              <p class="tv-hero-s">14-day free trial <span aria-hidden="true">·</span> No credit card required</p>
+              <p class="tv-hero-w" data-ms-store-promo data-store-remove><a href="#microsoft-store"><svg aria-hidden="true"><use href="#tv-i-win"/></svg> Also on the Microsoft Store <svg class="tv-go" aria-hidden="true"><use href="#tv-i-go"/></svg></a></p>
+              <!-- Microsoft Store edition only (shown by 00-store-edition.js): what this edition is, its requirements, the trial and its limits. -->
+              <section class="store-only store-edition-card" hidden aria-labelledby="storeEditionTitle">
+                <h2 id="storeEditionTitle">Triplem VIP for Windows · Microsoft Store edition</h2>
+                <ul>
+                  <li><b>Requires a Triplem VIP account</b> and an internet connection. Create one here with a <b>free 14-day trial</b>: no card, no automatic charge.</li>
+                  <li><b>Trial and its limits:</b> full access to the modules you choose for 14 days, then a 3-day grace period with full access. After that the account has limited access: it stays active and you can view and download every record, but new entries are paused until a plan is approved. Nothing is deleted. Triplem AI and Insurance are enabled on request.</li>
+                  <li><b>Plans</b> are bought from Triplem VIP by bank transfer, not from Microsoft, and do not renew automatically.</li>
+                  <li><b>Updates</b> come only from the Microsoft Store.</li>
+                  <li data-store-keep>The Microsoft Store edition does not include cryptocurrency features.</li>
+                  <li><b>AI:</b> the assistants use generative AI (Google Gemini); every answer can be reported.</li>
+                </ul>
+                <p class="store-edition-links">
+                  <button type="button" class="signup-terms-link" data-open-terms="trial">Free Trial Terms</button> ·
+                  <button type="button" class="signup-terms-link" data-open-terms="terms">Terms and Conditions</button> ·
+                  <a href="/windows-store/privacy.html">Privacy Policy</a> ·
+                  <a href="/windows-store/ai.html">AI features</a> ·
+                  <a href="/windows-store/">About this edition</a>
+                </p>
+              </section>
+            </div>
 
-        <section class="landing-hero landing-hero-marketing" aria-labelledby="landingHeroTitle" data-landing-reveal data-landing-reveal-eager data-landing-parallax>
-          <div class="landing-hero-marketing-inner">
-            <a class="msstore-hero-chip" href="#microsoft-store" data-ms-store-promo data-store-remove data-msstore-scroll>
-              <span class="msstore-hero-chip-new">New</span>
-              <i class="fa-brands fa-microsoft" aria-hidden="true"></i>
-              <span>Now available on the <strong>Microsoft Store</strong> for Windows 10 &amp; 11</span>
-              <i class="fa-solid fa-arrow-right msstore-hero-chip-arrow" aria-hidden="true"></i>
-            </a>
-            <div class="landing-eyebrow-row">
-              <p class="landing-eyebrow"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Private Accounting ERP &amp; finance workspace</p>
-              <label class="landing-region-picker" for="landingRegionSelect">
-                <span class="sr-only">Website region</span>
-                <select id="landingRegionSelect" aria-label="Website region"></select>
-                <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
-              </label>
+            <div class="tv-rig" id="tvRig">
+              <div class="tv-laptop" data-tv="laptop">
+                <div class="tv-lid"><div class="tv-screen" data-tv-screen="d">
+                  <picture><source type="image/avif" srcset="Assets/site/img/d-overview-s.avif 800w, Assets/site/img/d-overview.avif 1440w" sizes="(max-width: 760px) 84vw, 1000px" /><img src="Assets/site/img/d-overview.webp" srcset="Assets/site/img/d-overview-s.webp 800w, Assets/site/img/d-overview.webp 1440w" sizes="(max-width: 760px) 84vw, 1000px" width="1440" height="900" alt="Triplem VIP on a laptop: sales, profit, payments and best sellers of a demo shop" fetchpriority="high" decoding="async" /></picture>
+                </div><i class="tv-sheen"></i></div>
+                <div class="tv-base"><i></i></div>
+              </div>
+              <div class="tv-slot" data-tv="slot"><div class="tv-phone" data-tv="phone">
+                <div class="tv-screen" data-tv-screen="m">
+                  <picture><source type="image/avif" srcset="Assets/site/img/m-wallets.avif" /><img src="Assets/site/img/m-wallets.webp" width="600" height="1298" alt="Triplem VIP on a phone: wallet balances in AED and USD" decoding="async" /></picture>
+                </div><i class="tv-sheen"></i>
+              </div></div>
             </div>
-            <h1 id="landingHeroTitle" class="landing-hero-title">
-              <span class="landing-brand-name" aria-label="Triplem VIP">TRIPLE<span class="brand-m-triple">M</span> VIP</span>
-              <span class="landing-tagline">Accounting software for business finance and double-entry books.</span>
-            </h1>
-            <p class="landing-lead" data-store-text="Move from operational records to formal books without abandoning the tools you already use. Triplem VIP combines expenses and wallets, inventory, loans, installments, asset and depreciation tracking and notes with reminders with a separate Accounting ERP for Chart of Accounts, balanced journals, customer and supplier ledgers, reconciliation, VAT analysis and owner-ready reports. Accounting access remains controllable per user by the main administrator.">Move from operational records to formal books without abandoning the tools you already use. Triplem VIP combines expenses and wallets, inventory, loans, asset and depreciation tracking, notes with reminders and client-side Bitcoin tools with a separate Accounting ERP for Chart of Accounts, balanced journals, customer and supplier ledgers, reconciliation, VAT analysis and owner-ready reports. Accounting access remains controllable per user by the main administrator.</p>
-            <div class="landing-hero-actions">
-              <button type="button" class="btn soft landing-cta landing-cta--hero-signup" id="landingHeroTrialBtn" data-landing-trial>
-                <i class="fa-solid fa-user-plus" aria-hidden="true"></i>
-                <span><strong>Free Sign-up</strong><small>14 days · full access · no card</small></span>
-              </button>
-              <a class="btn ghost landing-cta landing-cta--public" href="Demo/" data-store-remove>
-                <i class="fa-solid fa-circle-play" aria-hidden="true"></i> Explore Demo
-              </a>
-              <a class="btn ghost landing-cta landing-cta--public" href="/Security/" data-store-remove>
-                <i class="fa-solid fa-shield" aria-hidden="true"></i> Security Architecture
-              </a>
-              <a class="btn ghost landing-cta landing-cta--public landing-cta--founder" href="Founder/" data-store-remove>
-                <i class="fa-solid fa-user-tie" aria-hidden="true"></i> Founder
-              </a>
-              <button type="button" class="btn soft landing-cta landing-live-chat-mobile-cta" data-live-chat-open>
-                <svg class="live-chat-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.75h14a2.25 2.25 0 0 1 2.25 2.25v7.5A2.25 2.25 0 0 1 19 17.75H11l-4.8 3.1c-.5.32-1.2-.04-1.2-.64v-2.46A2.25 2.25 0 0 1 2.75 15.5V8A2.25 2.25 0 0 1 5 5.75Z"/><path d="M7.4 10.2h9.2M7.4 13.35h6.1"/></svg>
-                AI &amp; Live Chat
-              </button>
-            </div>
-            <button type="button" class="landing-member-login" data-landing-signin>
-              <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Already registered? <strong>Login</strong>
-            </button>
-            <!-- Microsoft Store edition only (shown by 00-store-edition.js): what this edition is, its requirements, the trial and its limits. -->
-            <section class="store-only store-edition-card" hidden aria-labelledby="storeEditionTitle">
-              <h2 id="storeEditionTitle"><i class="fa-brands fa-microsoft" aria-hidden="true"></i> Triplem VIP for Windows · Microsoft Store edition</h2>
-              <ul>
-                <li><b>Requires a Triplem VIP account</b> and an internet connection. Create one here with a <b>free 14-day trial</b>: no card, no automatic charge.</li>
-                <li><b>Trial and its limits:</b> full access to the modules you choose for 14 days, then a 3-day grace period with full access. After that the account has limited access: it stays active and you can view and download every record, but new entries are paused until a plan is approved. Nothing is deleted. Triplem AI and Insurance are enabled on request.</li>
-                <li><b>Plans</b> are bought from Triplem VIP by bank transfer, not from Microsoft, and do not renew automatically.</li>
-                <li><b>Updates</b> come only from the Microsoft Store.</li>
-                <li data-store-keep>The Microsoft Store edition does not include cryptocurrency features.</li>
-                <li><b>AI:</b> the assistants use generative AI (Google Gemini); every answer can be reported.</li>
+
+            <article class="tv-scene" id="tvScene1" data-tv-scene="1">
+              <div class="tv-copy">
+                <h2>Every transaction. Perfectly clear.</h2>
+                <p>Wallets, income and spending in one live view. Each account keeps its own currency, balance and history.</p>
+                <a class="tv-more" href="seo/expense-tracking.html">Expenses and wallets <svg aria-hidden="true"><use href="#tv-i-go"/></svg></a>
+              </div>
+              <figure class="tv-fig"><picture><source type="image/avif" srcset="Assets/site/img/d-wallets.avif" /><img src="Assets/site/img/d-wallets.webp" width="1440" height="900" alt="Five wallets with their balances in AED and USD" loading="lazy" decoding="async" /></picture></figure>
+            </article>
+
+            <article class="tv-scene" id="tvScene2" data-tv-scene="2">
+              <div class="tv-copy">
+                <h2>From stock to sale. Seamlessly.</h2>
+                <p>Scan a product, take the payment, print the receipt. Inventory 2.0 updates your stock as you sell.</p>
+                <a class="tv-more" href="seo/inventory-management.html">Inventory 2.0 <svg aria-hidden="true"><use href="#tv-i-go"/></svg></a>
+              </div>
+              <figure class="tv-fig"><picture><source type="image/avif" srcset="Assets/site/img/d-pos3.avif" /><img src="Assets/site/img/d-pos3.webp" width="1440" height="900" alt="Point of sale with three scanned products, total AED 536.00" loading="lazy" decoding="async" /></picture></figure>
+              <div class="tv-x tv-scan" data-tv="scan" aria-hidden="true">
+                <svg viewBox="0 0 190 64" preserveAspectRatio="none"><path d="M2 0h4v64H2zm7 0h2v64H9zm5 0h6v64h-6zm9 0h2v64h-2zm6 0h3v64h-3zm8 0h2v64h-2zm4 0h7v64h-7zm10 0h3v64h-3zm7 0h2v64h-2zm6 0h5v64h-5zm8 0h2v64h-2zm6 0h3v64h-3zm7 0h6v64h-6zm9 0h2v64h-2zm5 0h4v64h-4zm8 0h2v64h-2zm6 0h6v64h-6zm9 0h3v64h-3zm6 0h2v64h-2zm7 0h5v64h-5zm8 0h2v64h-2zm5 0h4v64h-4zm7 0h2v64h-2zm6 0h5v64h-5zm8 0h2v64h-2z" fill="#101114"/></svg>
+                <i></i><b>Aero Buds</b><span>AED 199.00</span>
+              </div>
+              <img class="tv-x tv-receipt" data-tv="receipt" data-tv-img="Assets/site/img/receipt" alt="" width="560" height="797" />
+              <div class="tv-x tv-chip" data-tv="stock" aria-hidden="true"><span>In stock</span><b><i>41</i><i>40</i></b></div>
+            </article>
+
+            <article class="tv-scene" id="tvScene3" data-tv-scene="3">
+              <div class="tv-copy">
+                <h2>From daily transactions to complete books.</h2>
+                <p>Customers, invoices, payments and bank reconciliation on a real double-entry ledger, ready for your reports.</p>
+                <a class="tv-more" href="seo/accounting-erp.html">Accounting ERP <svg aria-hidden="true"><use href="#tv-i-go"/></svg></a>
+              </div>
+              <figure class="tv-fig"><picture><source type="image/avif" srcset="Assets/site/img/d-pl.avif" /><img src="Assets/site/img/d-pl.webp" width="1440" height="900" alt="Profit and loss statement with a net profit of AED 132,000.00" loading="lazy" decoding="async" /></picture></figure>
+              <div class="tv-x tv-journal" data-tv="journal">
+                <p>Journal JV-2026-00002 <em>Posted</em></p>
+                <dl><div><dt>1010 · Bank Account</dt><dd>40,530.00</dd><dd></dd></div><div><dt>1100 · Accounts Receivable</dt><dd></dd><dd>40,530.00</dd></div><div><dt>Balanced</dt><dd>40,530.00</dd><dd>40,530.00</dd></div></dl>
+              </div>
+            </article>
+
+            <article class="tv-scene" id="tvScene4" data-tv-scene="4">
+              <div class="tv-copy">
+                <h2>Intelligence within your workspace.</h2>
+                <p>Ask in your own words. Triplem AI answers from records you may see, shows the source and prepares drafts you approve.</p>
+                <a class="tv-more" href="seo/triplem-ai.html">Triplem AI <svg aria-hidden="true"><use href="#tv-i-go"/></svg></a>
+              </div>
+              <div class="tv-x tv-ai" data-tv="ai" data-glass="card">
+                <p class="tv-ai-q" data-tv="ai1">What does Marina Hotels still owe us?</p>
+                <p class="tv-ai-a" data-tv="ai2"><b>AED 13,482.00</b> is open on one invoice of AED 22,470.00. They paid AED 8,988.00 on 20 December.</p>
+                <ul class="tv-ai-r" data-tv="ai3">
+                  <li><svg aria-hidden="true"><use href="#tv-i-doc"/></svg><span><b>INV-2026-00002</b>Sales invoice</span><em>Verified</em></li>
+                  <li><svg aria-hidden="true"><use href="#tv-i-doc"/></svg><span><b>JV-2026-00004</b>Customer receipt</span><em>Verified</em></li>
+                </ul>
+                <div class="tv-ai-d" data-tv="ai4"><span><b>Draft: reminder note</b>Follow up with Marina Hotels on INV-2026-00002</span><em>Review</em></div>
+                <p class="tv-ai-n">Example with demo records. Drafts change nothing until you finalize them.</p>
+              </div>
+            </article>
+
+            <article class="tv-scene tv-scene--all" id="tvScene5" data-tv-scene="5">
+              <div class="tv-copy">
+                <h2>One workspace. Everything connected.</h2>
+                <p>Turn on the sections you need and leave the rest for later.</p>
+              </div>
+              <ul class="tv-tiles">
+                <li data-tv="tile"><a href="seo/expense-tracking.html"><img data-tv-img="Assets/site/img/t-wallets" alt="" width="520" height="325" /><span>Expenses &amp; Wallets</span></a></li>
+                <li data-tv="tile"><a href="seo/inventory-management.html"><img data-tv-img="Assets/site/img/t-overview" alt="" width="520" height="325" /><span>Inventory 2.0</span></a></li>
+                <li data-tv="tile"><a href="seo/accounting-erp.html"><img data-tv-img="Assets/site/img/t-books" alt="" width="520" height="325" /><span>Accounting</span></a></li>
+                <li data-tv="tile"><a href="seo/loan-management.html"><img data-tv-img="Assets/site/img/t-loans" alt="" width="520" height="325" /><span>Loans</span></a></li>
+                <li data-tv="tile"><a href="seo/installment-plans.html"><img data-tv-img="Assets/site/img/t-installments" alt="" width="520" height="325" /><span>Installments</span></a></li>
+                <li data-tv="tile"><a href="seo/asset-management.html"><img data-tv-img="Assets/site/img/t-assets" alt="" width="520" height="325" /><span>Assets &amp; Depreciation</span></a></li>
+                <li data-tv="tile"><a href="seo/notes-management.html"><img data-tv-img="Assets/site/img/t-notes" alt="" width="520" height="325" /><span>Notes &amp; Reminders</span></a></li>
+                <li data-tv="tile"><a href="seo/financial-reports.html"><img data-tv-img="Assets/site/img/t-reports" alt="" width="520" height="325" /><span>Reports</span></a></li>
               </ul>
-              <p class="store-edition-links">
-                <button type="button" class="signup-terms-link" data-open-terms="trial">Free Trial Terms</button> ·
-                <button type="button" class="signup-terms-link" data-open-terms="terms">Terms and Conditions</button> ·
-                <a href="/windows-store/privacy.html">Privacy Policy</a> ·
-                <a href="/windows-store/ai.html">AI features</a> ·
-                <a href="/windows-store/">About this edition</a>
-              </p>
-            </section>
-            <p class="landing-hero-trust">
-              <span><i class="fa-solid fa-lock" aria-hidden="true"></i> Isolated accounts</span>
-              <span class="landing-hero-trust-sep" aria-hidden="true">·</span>
-              <span><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i> Authenticator 2FA</span>
-              <span class="landing-hero-trust-sep" aria-hidden="true">·</span>
-              <span><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Double-entry books</span>
-              <span class="landing-hero-trust-sep" aria-hidden="true">·</span>
-              <span><i class="fa-solid fa-bolt" aria-hidden="true"></i> Browser-ready</span>
-              <span class="landing-hero-trust-sep" aria-hidden="true" data-ms-store-promo data-store-remove>·</span>
-              <span data-ms-store-promo data-store-remove><i class="fa-brands fa-windows" aria-hidden="true"></i> Windows app on Microsoft Store</span>
-            </p>
-            <div class="landing-hero-info-actions" aria-label="Trial and security information">
-              <button type="button" class="landing-info-action landing-info-action--trial" data-trial-promo-open>
-                <span class="landing-info-action-icon"><i class="fa-solid fa-gift" aria-hidden="true"></i></span>
-                <span><strong>14-day trial details</strong><small>See what is included</small></span>
-                <i class="fa-solid fa-arrow-up-right-from-square landing-info-action-arrow" aria-hidden="true"></i>
-              </button>
-              <button type="button" class="landing-info-action landing-info-action--fraud" data-fraud-alert-open>
-                <span class="landing-info-action-icon"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span>
-                <span><strong>Fraud alert</strong><small>Verify official channels</small></span>
-                <i class="fa-solid fa-arrow-up-right-from-square landing-info-action-arrow" aria-hidden="true"></i>
-              </button>
+            </article>
+
+            <div class="tv-chapters" id="tvChapters" role="tablist" aria-label="Chapters" hidden>
+              <button type="button" role="tab" data-tv-chapter="1" aria-selected="true">Expenses</button>
+              <button type="button" role="tab" data-tv-chapter="2" aria-selected="false">Inventory</button>
+              <button type="button" role="tab" data-tv-chapter="3" aria-selected="false">Accounting</button>
+              <button type="button" role="tab" data-tv-chapter="4" aria-selected="false">AI</button>
+              <button type="button" role="tab" data-tv-chapter="5" aria-selected="false">All</button>
             </div>
           </div>
-
-          <aside class="landing-hero-showcase" aria-label="Triplem VIP introductory plans and limited Pro offers">
-            <div class="landing-showcase-window landing-plan-showcase">
-              <header class="landing-showcase-head">
-                <div class="landing-showcase-brand"><img src="Assets/logo/logo.png" alt="" width="30" height="30" /><span>Choose how you start</span></div>
-                <span class="landing-showcase-live"><i></i> Limited offers</span>
-              </header>
-              <div class="landing-plan-list">
-                <article class="landing-plan-option is-free">
-                  <span class="landing-plan-icon"><i class="fa-solid fa-gift" aria-hidden="true"></i></span>
-                  <span class="landing-plan-copy"><small>Free Trial</small><strong>14 Days Free</strong><em>Full access · No payment card</em></span>
-                  <span class="landing-plan-badge">Start free</span>
-                </article>
-                <article class="landing-plan-option is-monthly">
-                  <span class="landing-plan-icon"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i></span>
-                  <span class="landing-plan-copy"><small>Pro Monthly</small><strong>AED 49 <b>+ 30 Days Free</b></strong><em>Limited first-approval bonus</em></span>
-                  <span class="landing-plan-badge">+1 month</span>
-                </article>
-                <article class="landing-plan-option is-yearly">
-                  <span class="landing-plan-icon"><i class="fa-solid fa-crown" aria-hidden="true"></i></span>
-                  <span class="landing-plan-copy"><small>Pro Yearly</small><strong>AED 449 <b>+ 60 Days Free</b></strong><em>Best-value limited offer</em></span>
-                  <span class="landing-plan-badge">+60 days</span>
-                </article>
-              </div>
-              <button type="button" class="landing-plan-signup" data-landing-trial>
-                <i class="fa-solid fa-user-plus" aria-hidden="true"></i>
-                <span><strong>Free Sign-up</strong><small>Start your 14-day trial now</small></span>
-                <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
-              </button>
-              <div class="landing-showcase-footer landing-plan-trust">
-                <span><i class="fa-solid fa-shield-halved"></i> 2FA ready</span>
-                <span><i class="fa-solid fa-comments"></i> Live Support</span>
-                <span><i class="fa-solid fa-lock"></i> Private</span>
-              </div>
-            </div>
-            <p class="landing-showcase-note">Introductory bonuses apply to eligible first approvals. Full pricing is shown below.</p>
-          </aside>
         </section>
 
         <!-- Microsoft Store availability (website only: hidden inside the Windows apps, which are already installed) -->
-        <section class="msstore-section" id="microsoft-store" aria-labelledby="msStoreTitle" data-ms-store-promo data-store-remove data-landing-reveal>
-          <div class="msstore-inner">
-            <div class="msstore-copy">
-              <p class="msstore-kicker"><i class="fa-brands fa-microsoft" aria-hidden="true"></i> Official Windows app · Microsoft Store</p>
-              <h2 id="msStoreTitle">Triplem VIP is now on the Microsoft Store.</h2>
-              <p class="msstore-lead">Install the official Triplem VIP app for Windows 10 and Windows 11 directly from Microsoft. The Microsoft Store installs it, verifies it and keeps it up to date, and you sign in to the same Triplem VIP account, data and permissions you use at triplem.vip.</p>
-              <ul class="msstore-points">
-                <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Published after passing Microsoft Store certification</li>
-                <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Installed and updated automatically by the Microsoft Store</li>
-                <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Accounting ERP, expenses, inventory, loans, assets and reports on your desktop</li>
-                <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Free download · 14-day free trial · no card needed</li>
-              </ul>
-              <div class="msstore-actions">
-                <a class="msstore-badge" href="https://apps.microsoft.com/detail/9MV028GH5NPX?hl=en-us&amp;gl=AE" target="_blank" rel="noopener" data-msstore-get aria-label="Get Triplem VIP from the Microsoft Store">
-                  <img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" height="52" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-msstore-badge-img />
-                  <span class="msstore-badge-fallback" hidden><i class="fa-brands fa-microsoft" aria-hidden="true"></i><span><small>Get it from</small><strong>Microsoft</strong></span></span>
-                </a>
-                <a class="msstore-link" href="ms-windows-store://pdp/?ProductId=9MV028GH5NPX" data-msstore-app hidden><i class="fa-solid fa-store" aria-hidden="true"></i> Open in the Microsoft Store app</a>
-                <a class="msstore-link" href="https://apps.microsoft.com/detail/9MV028GH5NPX?hl=en-us&amp;gl=AE" target="_blank" rel="noopener" data-msstore-listing><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> View the Store listing</a>
-              </div>
-              <p class="msstore-note" data-msstore-note>On a phone or Mac? Open this page on a Windows 10 or 11 PC to install the app, or keep using Triplem VIP in your browser. <button type="button" class="msstore-copy-btn" data-msstore-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy Store link</button></p>
-              <p class="msstore-legal">Microsoft, Windows and Microsoft Store are trademarks of the Microsoft group of companies.</p>
+        <section class="tv-sec tv-windows" id="microsoft-store" aria-labelledby="msStoreTitle" data-ms-store-promo data-store-remove>
+          <div class="tv-head">
+            <p class="tv-eye">Triplem VIP for Windows</p>
+            <h2 id="msStoreTitle">Your workspace. <br />Now on Windows.</h2>
+            <p>Access Triplem VIP directly from your Windows desktop.</p>
+            <div class="tv-store">
+              <a class="msstore-badge" href="https://apps.microsoft.com/detail/9MV028GH5NPX?hl=en-us&amp;gl=AE" target="_blank" rel="noopener" data-msstore-get aria-label="Get Triplem VIP from the Microsoft Store">
+                <img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" width="156" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-msstore-badge-img />
+                <span class="msstore-badge-fallback" hidden><svg aria-hidden="true"><use href="#tv-i-win"/></svg><span><small>Get it from</small><strong>Microsoft</strong></span></span>
+              </a>
             </div>
-            <aside class="msstore-card" aria-label="Triplem VIP on the Microsoft Store">
-              <div class="msstore-card-top">
-                <img src="Assets/logo/logo.png" alt="" width="64" height="64" loading="lazy" decoding="async" />
-                <div>
-                  <strong>Triplem VIP</strong>
-                  <span>Accounting &amp; business finance</span>
-                  <em><i class="fa-brands fa-microsoft" aria-hidden="true"></i> Microsoft Store</em>
-                </div>
+            <p class="tv-fine">Windows 10 &amp; Windows 11 <span aria-hidden="true">·</span> Free download <span aria-hidden="true">·</span> 14-day free trial</p>
+          </div>
+          <div class="tv-pc" aria-hidden="true">
+            <div class="tv-pc-lid"><div class="tv-pc-screen">
+              <div class="tv-win">
+                <div class="tv-win-bar"><img src="Assets/site/img/mark.webp" alt="" width="18" height="18" loading="lazy" /><span>Triplem VIP</span><i></i><i></i><i></i></div>
+                <picture><source type="image/avif" srcset="Assets/site/img/d-sales.avif" /><img src="Assets/site/img/d-sales.webp" alt="" width="1440" height="900" loading="lazy" decoding="async" /></picture>
               </div>
-              <dl class="msstore-facts">
-                <div><dt>Platform</dt><dd>Windows 10 &amp; Windows 11</dd></div>
-                <div><dt>Price</dt><dd>Free download · 14-day free trial</dd></div>
-                <div><dt>Updates</dt><dd>Automatic, through the Microsoft Store</dd></div>
-                <div><dt>Account</dt><dd>Same Triplem VIP account as the website</dd></div>
-                <div><dt>Store ID</dt><dd>9MV028GH5NPX</dd></div>
-              </dl>
-              <a class="msstore-card-more" href="/windows-store/"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> About the Microsoft Store edition</a>
-            </aside>
+              <div class="tv-task"><svg><use href="#tv-i-win"/></svg><i></i><i></i><img src="Assets/site/img/mark.webp" alt="" width="20" height="20" loading="lazy" /><i></i></div>
+            </div></div>
+            <div class="tv-pc-base"></div>
+          </div>
+          <div class="tv-acc tv-acc--one">
+            <details class="tv-q">
+              <summary>About the Microsoft Store edition</summary>
+              <div>
+                <p>The official Triplem VIP app is published after passing Microsoft Store certification. The Microsoft Store installs it, verifies it and keeps it up to date, and you sign in to the same Triplem VIP account, data and permissions you use at triplem.vip.</p>
+                <p>The app is free to download. Paid plans are bought from Triplem VIP, not from Microsoft. The Microsoft Store edition does not include cryptocurrency features.</p>
+                <p data-msstore-note>On a phone or Mac? Open this page on a Windows 10 or 11 PC to install the app, or keep using Triplem VIP in your browser.</p>
+                <p class="tv-inline">
+                  <a href="ms-windows-store://pdp/?ProductId=9MV028GH5NPX" data-msstore-app hidden>Open in the Microsoft Store app</a>
+                  <a href="https://apps.microsoft.com/detail/9MV028GH5NPX?hl=en-us&amp;gl=AE" target="_blank" rel="noopener" data-msstore-listing>View the Store listing</a>
+                  <button type="button" data-msstore-copy>Copy Store link</button>
+                  <a href="/windows-store/">About this edition</a>
+                  <a href="/windows-store/trial-terms.html">Free Trial Terms</a>
+                  <a href="/windows-store/privacy.html">Privacy Policy</a>
+                  <a href="/windows-store/ai.html">AI features</a>
+                  <a href="seo/windows-desktop-app.html">Windows app guide</a>
+                </p>
+                <p class="tv-fine">Microsoft, Windows and Microsoft Store are trademarks of the Microsoft group of companies.</p>
+              </div>
+            </details>
           </div>
         </section>
 
-        <section class="landing-trial-banner" id="landingTrialBanner" aria-labelledby="landingTrialBannerTitle" data-landing-reveal data-landing-reveal-eager>
-          <div class="landing-trial-banner-inner">
-            <div class="landing-trial-banner-copy">
-              <p class="landing-trial-badge landing-trial-badge--blink"><i class="fa-solid fa-gift" aria-hidden="true"></i> Limited intro offer — blink &amp; grab it</p>
-              <h2 id="landingTrialBannerTitle">14 days free. Full access. No card.</h2>
-              <p data-store-text="Explore Accounting ERP, wallets, inventory, loans, installments, assets and depreciation, notes and reminders, invoices and finance tools today. Accounting access can be enabled per user by the main administrator.">Explore Accounting ERP, wallets, inventory, loans, assets and depreciation, notes and reminders, Bitcoin wallet tools, invoices and finance tools today. Accounting access can be enabled per user by the main administrator.</p>
-              <ul class="landing-trial-points">
-                <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Double-entry Accounting ERP &amp; financial reports</li>
-                <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Sales, purchases, receivables &amp; payables</li>
-                <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Reconciliation, VAT analysis &amp; audit trail</li>
-                <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Loans, assets &amp; depreciation, notes &amp; reminders</li>
-                <li class="store-hide-crypto"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Client-side Bitcoin send &amp; receive</li>
-              </ul>
-              <div class="landing-trial-banner-actions">
-                <button type="button" class="btn primary landing-cta-pulse" data-landing-trial><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Free Sign-up</button>
-                <button type="button" class="btn ghost" data-landing-section="pricing">See pricing</button>
-              </div>
-              <div class="landing-pro-offer-mini-grid" aria-label="Limited Pro subscription offers">
-                <button type="button" class="landing-pro-offer-mini is-monthly" data-landing-trial data-signup-plan-prefill="monthly">
-                  <span class="landing-pro-offer-mini-icon"><i class="fa-solid fa-calendar-check"></i></span>
-                  <span><small>Limited Pro offer</small><strong>Pro Month + 30 Days Free</strong><em>One-time bonus after first approval</em></span>
-                  <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
-                </button>
-                <button type="button" class="landing-pro-offer-mini is-yearly" data-landing-trial data-signup-plan-prefill="yearly">
-                  <span class="landing-pro-offer-mini-icon"><i class="fa-solid fa-crown"></i></span>
-                  <span><small>Best-value Pro offer</small><strong>Pro Year + 60 Days Free</strong><em>One-time bonus after first approval</em></span>
-                  <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
-                </button>
-              </div>
+        <section class="tv-sec tv-security" id="tvSecurity" aria-labelledby="tvSecurityTitle">
+          <div class="tv-split">
+            <div class="tv-head tv-head--start">
+              <h2 id="tvSecurityTitle">Private by design.</h2>
+              <p>Every account opens its own workspace. Your records are never mixed with anyone else’s.</p>
+              <p class="tv-inline"><a class="tv-more" href="/Security/">Security architecture <svg aria-hidden="true"><use href="#tv-i-go"/></svg></a></p>
             </div>
-            <aside class="landing-trial-banner-card landing-surface-card" aria-label="Why start today" data-landing-stagger>
-              <strong>Why owners start today</strong>
-              <p><i class="fa-regular fa-clock" aria-hidden="true"></i> Setup in minutes</p>
-              <p><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Private per-account data</p>
-              <p><i class="fa-solid fa-chart-column" aria-hidden="true"></i> Charts &amp; PDFs included</p>
-              <p><i class="fa-solid fa-headset" aria-hidden="true"></i> Live + in-app support care</p>
-              <p class="landing-trial-urgency"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> Offer active for new accounts</p>
-            </aside>
+            <dl class="tv-facts">
+              <div><dt>Two-factor sign-in</dt><dd>Use any authenticator app, with single-use recovery codes.</dd></div>
+              <div><dt>Smart PIN</dt><dd>A second lock for your data and for sensitive actions, with progressive lockouts.</dd></div>
+              <div><dt>Passwords we cannot read</dt><dd>Only a bcrypt hash is stored, and a reset signs out every old session.</dd></div>
+              <div><dt>Recovery that is yours</dt><dd>A recovery key, a passkey, your authenticator or a browser you trusted before.</dd></div>
+              <div><dt>Team permissions</dt><dd>You decide which sections each member may open and change.</dd></div>
+            </dl>
           </div>
         </section>
 
-        <section class="landing-convince" aria-labelledby="landingConvinceTitle" data-landing-reveal>
-          <header class="landing-convince-head">
-            <p class="section-kicker">Built for real operators</p>
-            <h2 id="landingConvinceTitle">From daily transactions to balanced books.</h2>
-            <p>For owners who need operational control today and formal accounting records when the business demands them.</p>
-          </header>
-          <div class="landing-convince-grid" data-landing-stagger>
-            <article class="landing-convince-card landing-surface-card">
-              <span class="landing-convince-icon" aria-hidden="true"><i class="fa-solid fa-briefcase"></i></span>
-              <h3>Operational + formal books</h3>
-              <p>Keep wallets, expenses, inventory and assets beside a dedicated double-entry Accounting workspace with journals and financial statements.</p>
-            </article>
-            <article class="landing-convince-card landing-surface-card">
-              <span class="landing-convince-icon" aria-hidden="true"><i class="fa-solid fa-chart-line"></i></span>
-              <h3>Reports with ledger depth</h3>
-              <p>Move beyond snapshots with Trial Balance, Profit &amp; Loss, Balance Sheet, General Ledger, aging and reconciliation reports.</p>
-            </article>
-            <article class="landing-convince-card landing-surface-card">
-              <span class="landing-convince-icon" aria-hidden="true"><i class="fa-solid fa-user-lock"></i></span>
-              <h3>Serious about privacy</h3>
-              <p data-store-text="Isolated private accounts, encrypted connections and layered sign-in protection. Your records stay in your own workspace.">Isolated accounts + Bitcoin keys that stay in your browser. Keys don’t leave your device.</p>
-            </article>
-            <article class="landing-convince-card landing-surface-card">
-              <span class="landing-convince-icon" aria-hidden="true"><i class="fa-solid fa-print"></i></span>
-              <h3>Export when you need it</h3>
-              <p>Accounting reports export to PDF or CSV, alongside the existing branded invoices, receipts and operational statements.</p>
-            </article>
+        <section class="tv-sec tv-pricing" id="tvPricing" aria-labelledby="pricingHeading">
+          <div class="tv-head">
+            <h2 id="pricingHeading">One simple plan.</h2>
+            <p>Use the whole workspace free for 14 days. Continue with Pro when you are ready.</p>
+          </div>
+          <div class="tv-seg" id="tvPlanSeg" role="radiogroup" aria-label="Billing period">
+            <button type="button" role="radio" aria-checked="false" data-tv-plan="monthly"><span>Monthly</span></button>
+            <button type="button" role="radio" aria-checked="true" data-tv-plan="yearly"><span data-glass-highlight></span><span>Yearly</span></button>
+          </div>
+          <div class="tv-price">
+            <p class="tv-price-n"><span data-tv-price>AED 449</span> <small data-tv-per><span data-tv-p="monthly" hidden>per month</span><span data-tv-p="yearly">per year</span></small></p>
+            <p class="tv-price-b"><span data-tv-p="monthly" hidden>Your first approved month comes with 30 extra days.</span><span data-tv-p="yearly">Your first approved year comes with 60 extra days.</span></p>
+            <div class="tv-cta">
+              <button type="button" class="tv-btn tv-btn--tint" data-glass="tint" data-landing-trial>Start Free</button>
+              <button type="button" class="tv-btn tv-btn--glass" data-glass="button" data-landing-trial data-signup-plan-prefill="yearly" id="tvBuyPro">Choose Pro</button>
+            </div>
+            <ul class="tv-ticks">
+              <li><svg aria-hidden="true"><use href="#tv-i-check"/></svg>Every section of the workspace</li>
+              <li><svg aria-hidden="true"><use href="#tv-i-check"/></svg>Web, phone and Windows</li>
+              <li><svg aria-hidden="true"><use href="#tv-i-check"/></svg>PDF and Excel exports</li>
+              <li><svg aria-hidden="true"><use href="#tv-i-check"/></svg>Full refund within 14 days of any payment</li>
+            </ul>
+            <p class="tv-fine">After the trial you have 3 more days of full access. Then your account stays open to view and download, and new entries wait until a plan is approved. Extra days apply to the first approved subscription. Triplem AI and Insurance are enabled on request. Company teams are priced per member at sign-up.</p>
+            <p class="tv-inline"><button type="button" data-trial-promo-open>What the trial includes</button> <a href="/seo/terms-and-conditions.html">Terms</a> <a href="/seo/refund-policy.html">Refund policy</a> <button type="button" data-landing-inquiry>Ask for a custom setup</button></p>
           </div>
         </section>
 
-        <section class="landing-seo-pillar" id="seoWhatIs" aria-labelledby="seoWhatIsTitle" data-landing-reveal>
-          <header class="landing-seo-pillar-head">
-            <p class="section-kicker">What is Triplem VIP?</p>
-            <h2 id="seoWhatIsTitle">Triplem AI intelligence, Accounting ERP and operational finance in one private workspace.</h2>
-            <p id="seoWhatIsBody" data-store-text="Triplem VIP, formerly known as Triplem and also searched as Triple M or Triple-M, is accounting and business finance software. Triplem AI adds permission-scoped intelligence over the signed-in workspace, with verified record references, clickable source entries and reviewable AI Drafts for supported actions. The platform also combines double-entry Accounting ERP, detailed Expenses and Wallets, Inventory, Loans, Installments, Assets and Depreciation, Notes, VAT analysis, Financial Audit controls and multi-currency reporting.">
-              <strong>Triplem VIP</strong>, formerly known as Triplem and also searched as Triple M or Triple-M, is browser-based accounting and business finance software. Triplem AI adds permission-scoped intelligence over the signed-in workspace, with verified record references, clickable source entries and reviewable AI Drafts for supported actions. The platform also combines double-entry Accounting ERP, detailed Expenses and Wallets, Inventory, Loans, Assets and Depreciation, Notes, Bitcoin tools, VAT analysis, Financial Audit controls and multi-currency reporting.
-            </p>
-          </header>
-          <div class="landing-seo-pillar-grid" data-landing-stagger>
-            <a class="landing-seo-card landing-surface-card" href="seo/triplem-ai.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-brain"></i></span>
-              <h3>Triplem AI</h3>
-              <p>Ask about authorized workspace data, trace answers to exact records and prepare supported finance actions as isolated AI Drafts for review.</p>
-              <span class="landing-seo-card-cta">Explore key feature <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/accounting-erp.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-scale-balanced"></i></span>
-              <h3>Accounting ERP</h3>
-              <p>Understand the complete double-entry workspace, from journals and document posting to reconciliation, tax and reports.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/financial-reports.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-chart-column"></i></span>
-              <h3>Financial reports</h3>
-              <p>Trial Balance, Profit &amp; Loss, Balance Sheet, General Ledger, aging, registers, VAT and reconciliation status.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/bank-reconciliation.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-building-columns"></i></span>
-              <h3>Bank reconciliation</h3>
-              <p>Import statement rows, detect duplicate imports and match bank evidence against posted accounting journals.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/accounting-software.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-book"></i></span>
-              <h3>Accounting software</h3>
-              <p>Ledgers, wallets, invoices, and PDF statements in one private Triplem VIP workspace.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/accounting-setup.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>
-              <h3>Accounting setup</h3>
-              <p>Go from empty books to live expense tracking with a guided Triplem VIP setup.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/expense-tracking.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-wallet"></i></span>
-              <h3>Expense tracking</h3>
-              <p>Personal and business spend across cash, bank, card, and custom multi-currency wallets.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/loan-management.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-hand-holding-dollar"></i></span>
-              <h3>Loan management</h3>
-              <p>Loans given and taken, wallet context, linked repayments and complete settlement history.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/asset-management.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-building"></i></span>
-              <h3>Assets &amp; depreciation</h3>
-              <p>Asset purchases, revenue, expenses, wallet choices, disposal, depreciation schedules, book value and PDF reports.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/notes-management.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-note-sticky"></i></span>
-              <h3>Notes &amp; reminders</h3>
-              <p>Searchable sticky-style notes with scheduled reminders and reschedulable follow-ups.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="store-hide-crypto landing-seo-card landing-surface-card" href="seo/bitcoin-wallet.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-brands fa-bitcoin"></i></span>
-              <h3>Bitcoin wallet tools</h3>
-              <p>Watch-only and client-side wallet workflows, multiple address types, send, receive, history and PDF records.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/finance-software.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-chart-pie"></i></span>
-              <h3>Finance software</h3>
-              <p data-store-text="Inventory, assets, loans, installments and reports—finance software that stays private.">Inventory, assets, loans, Bitcoin tools, and reports—finance software that stays private.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/security-and-support.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-user-shield"></i></span>
-              <h3>Security &amp; support</h3>
-              <p>Understand 2FA, protected recovery, Web Push consent, visitor Live Support and authenticated in-app care.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="Security/">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-diagram-project"></i></span>
-              <h3>Security architecture</h3>
-              <p>See the technical trust boundaries behind password hashing, sessions, 2FA, Smart PIN and support authorization.</p>
-              <span class="landing-seo-card-cta">Technical view <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/financial-audit.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-file-shield"></i></span>
-              <h3>Financial Audit &amp; VAT</h3>
-              <p>Cross-module audit controls, VAT evidence, lifecycle history and detailed PDF/Excel exports.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/account-details.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-building-columns"></i></span>
-              <h3>Account details</h3>
-              <p>Optional IBAN, holder, account number, branch, SWIFT/BIC and safe last-four card references.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
-            <a class="landing-seo-card landing-surface-card" href="seo/keyboard-shortcuts.html">
-              <span class="landing-seo-card-icon" aria-hidden="true"><i class="fa-solid fa-keyboard"></i></span>
-              <h3>Keyboard shortcuts</h3>
-              <p>Desktop-only section-scoped commands for faster Expenses, Loans, Assets, Installments and Notes workflows.</p>
-              <span class="landing-seo-card-cta">Explore <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-            </a>
+        <section class="tv-sec tv-faq" id="tvFaq" aria-labelledby="tvFaqTitle">
+          <div class="tv-head"><h2 id="tvFaqTitle">Questions</h2></div>
+          <div class="tv-acc">
+            <details class="tv-q"><summary>What is Triplem VIP?</summary><div><p>Triplem VIP is private accounting and money-management software. It brings expenses, wallets, inventory, invoices, loans, installments, assets, notes and a double-entry Accounting ERP into one workspace that runs in your browser and as a Windows app.</p></div></details>
+            <details class="tv-q"><summary>Who is it for?</summary><div><p>Shop owners, merchants, service businesses, private lenders and anyone who wants clear records without a complicated system. Companies can add team members and choose what each of them may see.</p></div></details>
+            <details class="tv-q"><summary>Do I need to install anything?</summary><div><p>No. It works in the browser on a computer, tablet or phone. On Windows 10 and 11 you can also install the official app from the Microsoft Store.</p></div></details>
+            <details class="tv-q"><summary>Which currencies can I use?</summary><div><p>AED, SAR, PKR, USD, EUR and INR. Each wallet keeps its own currency, balance and history. If yours is missing, ask us and we will review adding it.</p></div></details>
+            <details class="tv-q"><summary>What happens when the free trial ends?</summary><div><p>You keep full access for 3 more days. After that you can still sign in, view and download every record, but new entries are paused until a plan is approved. Nothing is deleted and nothing is charged automatically.</p></div></details>
+            <details class="tv-q"><summary>Is my data private?</summary><div><p>Yes. Each account has its own isolated workspace. You can protect it with two-factor sign-in and a Smart PIN, and export your data whenever you want a copy.</p></div></details>
+            <details class="tv-q"><summary>How do I get help?</summary><div><p>Open the support button on this page to talk to our AI assistant at any time or ask for a person. You can also write to info@triplem.vip or use WhatsApp. We never ask for your password, Smart PIN or codes.</p></div></details>
           </div>
-          <p class="landing-seo-pillar-more"><a href="seo/">Browse all Triplem VIP guides</a> · <a href="seo/triplem.html">About Triplem VIP</a> · <a href="regions/">Worldwide availability</a></p>
+          <p class="tv-inline tv-inline--c"><a class="tv-more" href="/seo/faq.html">All questions <svg aria-hidden="true"><use href="#tv-i-go"/></svg></a></p>
         </section>
 
-        <section class="landing-accounting-suite" id="triplemAiPublicSpotlight" aria-labelledby="landingTriplemAITitle" data-landing-reveal>
-          <header class="landing-accounting-suite-head">
-            <p class="section-kicker">Triplem AI · key feature</p>
-            <h2 id="landingTriplemAITitle">Ask the workspace, verify the source record, then act through reviewable AI Drafts.</h2>
-            <p>Triplem AI is an administrator-gated private assistant for the signed-in user's authorized Triplem VIP workspace. It searches permitted finance modules, returns concise results with verified references, can open the exact underlying records, and prepares supported actions as isolated Drafts that do not affect balances, VAT, stock, reports or Accounting until the user explicitly finalizes them.</p>
-          </header>
-          <div class="landing-accounting-suite-grid" data-landing-stagger>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-magnifying-glass-chart"></i><h3>Cross-module intelligence</h3><p>Locate named people, wallets, transactions, loans, inventory, assets, notes and Accounting records through permission-scoped workspace search.</p><a href="seo/triplem-ai.html">Triplem AI guide <i class="fa-solid fa-arrow-right"></i></a></article>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-link"></i><h3>Verified references</h3><p>Specific answers can carry line-wise references and clickable record banners so users can inspect the exact source entry instead of trusting an unsupported summary.</p></article>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-file-pen"></i><h3>AI Draft actions</h3><p>Prepare supported Expenses, Add Money, Transfers, Loans, Installments, Inventory, Assets and Notes as editable Drafts, then finalize deliberately.</p></article>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-user-shield"></i><h3>Private by design</h3><p>Workspace ownership is derived from the authenticated session, hidden modules remain hidden, and another Triplem VIP tenant cannot be selected as an AI data source.</p></article>
+        <section class="tv-sec tv-last" aria-labelledby="tvLastTitle">
+          <h2 id="tvLastTitle">See your whole business clearly.</h2>
+          <div class="tv-cta">
+            <button type="button" class="tv-btn tv-btn--tint" data-glass="tint" data-landing-trial>Start Free</button>
+            <button type="button" class="tv-btn tv-btn--glass" data-glass="button" id="sendInquiryBtn">Request Access</button>
           </div>
-          <div class="landing-accounting-suite-actions">
-            <a href="seo/triplem-ai.html"><i class="fa-solid fa-brain"></i> Explore Triplem AI</a>
-            <a href="seo/financial-audit.html"><i class="fa-solid fa-file-shield"></i> Financial Audit</a>
-            <a href="seo/account-details.html"><i class="fa-solid fa-building-columns"></i> Account details</a>
-            <a href="seo/keyboard-shortcuts.html"><i class="fa-solid fa-keyboard"></i> Shortcuts</a>
-          </div>
-          <p class="landing-accounting-suite-note"><strong>User-controlled finalization:</strong> deleting an AI Draft before finalization removes the Draft completely. A finalized AI-created record retains an AI-origin marker and then follows the same controlled edit/delete lifecycle as other live records.</p>
-        </section>
-
-        <section class="landing-accounting-suite" id="operationalFinanceSuite" aria-labelledby="landingOperationalSuiteTitle" data-landing-reveal>
-          <header class="landing-accounting-suite-head">
-            <p class="section-kicker">Operational finance &amp; records</p>
-            <h2 id="landingOperationalSuiteTitle" data-store-text="Accounting is one pillar. Loans, assets, installments and notes remain first-class Triplem VIP tools.">Accounting is one pillar. Loans, assets, notes and Bitcoin remain first-class Triplem VIP tools.</h2>
-            <p>The wider workspace is designed for practical records that may not belong in a formal journal. These modules remain independently usable even when Accounting is disabled for a user, preserving the workflows Triplem VIP users already rely on.</p>
-          </header>
-          <div class="landing-accounting-suite-grid" data-landing-stagger>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-hand-holding-dollar"></i><h3>Loans &amp; settlements</h3><p>Record loans given or taken, preserve person and currency context, use supported wallet linking, add repayments or returns and review the complete settlement history.</p><a href="seo/loan-management.html">Loan management guide <i class="fa-solid fa-arrow-right"></i></a></article>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-building"></i><h3>Assets &amp; depreciation</h3><p>Track purchase cost, optional wallet deduction, revenue, expenses, sale or disposal and profitability, then use Depreciation Assets for schedules, accumulated depreciation, book value, remaining life and specialist PDFs.</p><a href="seo/asset-management.html">Asset management guide <i class="fa-solid fa-arrow-right"></i></a></article>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-note-sticky"></i><h3>Notes &amp; reminders</h3><p>Create searchable sticky-style notes, retain free-form operational context and schedule reminder alerts that can be rescheduled when follow-up moves.</p><a href="seo/notes-management.html">Notes guide <i class="fa-solid fa-arrow-right"></i></a></article>
-            <article class="store-hide-crypto landing-accounting-suite-card"><i class="fa-brands fa-bitcoin"></i><h3>Bitcoin wallet tools</h3><p>Monitor watch-only addresses or load client-side wallet access, choose supported address types, send or receive Bitcoin, inspect history and generate transaction or wallet PDF records.</p><a href="seo/bitcoin-wallet.html">Bitcoin guide <i class="fa-solid fa-arrow-right"></i></a></article>
-          </div>
-          <div class="landing-accounting-flow" aria-label="Operational finance modules">
-            <span><i class="fa-solid fa-wallet"></i> Expenses &amp; Wallets</span>
-            <span><i class="fa-solid fa-boxes-stacked"></i> Inventory</span>
-            <span><i class="fa-solid fa-hand-holding-dollar"></i> Loans</span>
-            <span><i class="fa-solid fa-building"></i> Assets</span>
-            <span><i class="fa-solid fa-note-sticky"></i> Notes</span>
-            <span class="store-hide-crypto"><i class="fa-brands fa-bitcoin"></i> Bitcoin</span>
-          </div>
-          <p class="landing-accounting-suite-note"><strong>Data-safe separation:</strong> these operational modules remain available independently from Accounting ERP. Their existing records are not silently converted into journals, so current users keep their established data and workflow.</p>
-        </section>
-
-        <section class="landing-accounting-suite" id="accountingERP" aria-labelledby="landingAccountingERPTitle" data-landing-reveal>
-          <header class="landing-accounting-suite-head">
-            <p class="section-kicker">Accounting ERP</p>
-            <h2 id="landingAccountingERPTitle">A formal accounting layer for businesses that have outgrown basic money tracking.</h2>
-            <p>The Accounting workspace is deliberately separate from legacy operational records, protecting existing user workflows while giving enabled users a structured double-entry system for books, customers, suppliers, bank control, tax analysis and reporting.</p>
-          </header>
-          <div class="landing-accounting-suite-grid" data-landing-stagger>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-list-ol"></i><h3>Chart of Accounts &amp; Journals</h3><p>Organize assets, liabilities, equity, income and expenses. Save journal drafts, post balanced entries and reverse posted journals instead of silently rewriting history.</p></article>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-file-invoice-dollar"></i><h3>Sales &amp; Receivables</h3><p>Run quotations, sales orders, delivery notes, invoices, credit notes and returns, then record customer receipts against open balances.</p></article>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-cart-flatbed"></i><h3>Purchases &amp; Payables</h3><p>Manage purchase orders, receipts, supplier bills, debit notes, returns and expense invoices with supplier payments posted to the ledger.</p></article>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-building-columns"></i><h3>Bank Reconciliation</h3><p>Import CSV/XLSX bank statement rows or enter them manually, identify duplicate imports and match statement evidence to posted journals.</p></article>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-percent"></i><h3>VAT &amp; Tax Workbench</h3><p>Review Output Tax, Input Tax, Net VAT and tax-code analysis. Corporate Tax is presented as a configurable management estimate, not an electronic filing.</p></article>
-            <article class="landing-accounting-suite-card"><i class="fa-solid fa-chart-line"></i><h3>Financial Reports</h3><p>Generate Trial Balance, Profit &amp; Loss, Balance Sheet, General Ledger, Cash Flow Activity, aging, registers, VAT and dimension profitability reports.</p></article>
-          </div>
-          <div class="landing-accounting-flow" aria-label="Typical Accounting ERP workflow">
-            <span><i class="fa-solid fa-user-plus"></i> Customer / Supplier</span>
-            <span><i class="fa-solid fa-file-circle-plus"></i> Draft document</span>
-            <span><i class="fa-solid fa-book"></i> Issue &amp; post</span>
-            <span><i class="fa-solid fa-money-check-dollar"></i> Record payment</span>
-            <span><i class="fa-solid fa-chart-column"></i> Reconcile &amp; report</span>
-          </div>
-          <div class="landing-accounting-suite-actions">
-            <a href="seo/accounting-erp.html"><i class="fa-solid fa-book-open"></i> Explore Accounting ERP</a>
-            <a href="seo/accounting-setup.html"><i class="fa-solid fa-sliders"></i> Setup guide</a>
-            <a href="seo/double-entry-accounting.html"><i class="fa-solid fa-scale-balanced"></i> Double-entry guide</a>
-            <a href="seo/financial-reports.html"><i class="fa-solid fa-file-lines"></i> Reports guide</a>
-          </div>
-          <p class="landing-accounting-suite-note" data-store-text="Controlled rollout: the main administrator can turn Accounting access on or off per user. Existing Expenses, Wallets, Inventory, Loans, Installments, Assets and Depreciation Assets and Notes remain available independently, so introducing formal Accounting does not require rewriting legacy operational records."><strong>Controlled rollout:</strong> the main administrator can turn Accounting access on or off per user. Existing Expenses, Wallets, Inventory, Loans, Assets and Depreciation Assets, Notes and Bitcoin tools remain available independently, so introducing formal Accounting does not require rewriting legacy operational records.</p>
-        </section>
-
-        <section class="landing-owner-questions" id="accountingSoftwareQuestions" aria-labelledby="landingOwnerQuestionsTitle" data-landing-reveal>
-          <header class="landing-owner-questions-head">
-            <p class="section-kicker">Before choosing finance software</p>
-            <h2 id="landingOwnerQuestionsTitle">Questions business owners actually ask.</h2>
-            <p>Clear answers for people comparing accounting software, spreadsheets, expense trackers and all-in-one finance tools.</p>
-          </header>
-          <div class="landing-owner-questions-grid" data-landing-stagger>
-            <details class="landing-question-card landing-surface-card" open>
-              <summary>Why does a small business need accounting software?</summary>
-              <p>As records grow, a dedicated system keeps income, expenses, balances, documents and history in one place. Triplem VIP is designed to reduce the friction of jumping between separate sheets for wallets, invoices, inventory, loans and assets.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>Is accounting software better than spreadsheets?</summary>
-              <p>Spreadsheets remain useful for very simple records. Accounting software becomes more practical when transactions, wallets, invoices, stock, customer balances and reports need consistent structure, search and repeatable workflows.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>What are the benefits of expense tracking software?</summary>
-              <p>Organized expense tracking makes it easier to see where money went, compare periods, keep wallet balances understandable, find earlier transactions and prepare statements without rebuilding records at month end.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>Can one system manage inventory, invoices, loans and assets?</summary>
-              <p>Yes. Triplem VIP brings these records into one private workspace so day-to-day finance, inventory activity, customer documents, loan settlements and asset performance can be reviewed without switching between unrelated tools.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>Why is multi-currency finance useful?</summary>
-              <p>Businesses and individuals who receive, spend or hold money in different currencies need each wallet and transaction to remain understandable in its own currency. Triplem VIP supports multi-currency wallets and related transaction records.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>What should I look for in accounting software?</summary>
-              <p>Prioritize a clear workflow, reliable records, privacy, useful reports, responsive mobile access, the features you genuinely use, and a setup you can understand. A trial is valuable because it lets you test the workflow with your own routine before committing.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>Can Triplem VIP work for personal finance too?</summary>
-              <p>Yes. Individuals can use wallets, expense categories, transfers, transaction history, notes, loans, assets and PDF statements without needing the inventory or business-specific tools they do not use.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>How quickly can I start using Triplem VIP?</summary>
-              <p>You can explore the Demo immediately or start the 14-day trial. A practical setup begins with the wallets you use, then expenses and income, followed by any optional modules such as inventory, invoices, loans or assets.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>What records should small-business accounting software keep together?</summary>
-              <p>For many small operations, the useful core is income, expenses, wallet or bank balances, invoices and receipts, customer balances, inventory movements, loans, assets and searchable transaction history. Keeping those records in one workflow reduces duplicate entry and makes month-end review easier.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>How do I know when spreadsheets are becoming too difficult to manage?</summary>
-              <p>Common warning signs are duplicate sheets, balances that need manual reconciliation, difficulty finding old records, inconsistent categories, repeated invoice work and growing stock or customer lists. That is usually the point where structured finance software begins saving meaningful time.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>Should finance software work well on both desktop and mobile?</summary>
-              <p>Yes if records are entered while you work. A responsive system lets you check balances, record expenses, review inventory, inspect customer history and retrieve documents without waiting to return to one computer.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>What should I test during an accounting software free trial?</summary>
-              <p>Try the tasks you repeat most: create a wallet, record an expense and income entry, find an older transaction, produce a PDF, use the mobile layout, and test any inventory, loan or asset workflow you actually need. The best trial is a workflow test, not a feature-count exercise.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>What is double-entry accounting in Triplem VIP?</summary>
-              <p>Every posted accounting event is represented by balanced debit and credit lines. Sales, purchase and payment workflows can create the accounting effect automatically, while manual journals require debit and credit totals to balance before posting.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>What is the difference between Expenses and Accounting ERP?</summary>
-              <p data-store-text="The existing operational areas, including Expenses, Wallets, Inventory, Loans, Installments, Assets and Notes, manage practical day-to-day records. Accounting ERP is the formal double-entry book with Chart of Accounts, journals, receivables, payables, tax and financial statements. They remain separate so existing user data and routines are not silently rewritten.">The existing operational areas, including Expenses, Wallets, Inventory, Loans, Assets, Notes and Bitcoin tools, manage practical day-to-day records. Accounting ERP is the formal double-entry book with Chart of Accounts, journals, receivables, payables, tax and financial statements. They remain separate so existing user data and routines are not silently rewritten.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>Can the administrator control who sees Accounting?</summary>
-              <p>Yes. The main administrator can enable or disable Accounting access per user. When disabled, the Accounting tab does not appear for that user and Accounting permissions are restricted.</p>
-            </details>
-            <details class="landing-question-card landing-surface-card">
-              <summary>Which financial reports are available?</summary>
-              <p>The Accounting workspace includes Trial Balance, Profit &amp; Loss, Balance Sheet, General Ledger, Cash Flow Activity, receivables and payables aging, customer and supplier balances, dimension profitability, bank reconciliation status, sales and purchase registers, and VAT Summary.</p>
-            </details>
-          </div>
+          <p class="tv-hero-s">14-day free trial <span aria-hidden="true">·</span> No credit card required</p>
         </section>
       </main>
 
-      <section class="landing-demo-analytics" id="landingDemoAnalytics" aria-labelledby="landingDemoAnalyticsTitle" data-landing-reveal>
-        <header class="landing-demo-analytics-head">
-          <p class="section-kicker">Product preview</p>
-          <h2 id="landingDemoAnalyticsTitle">Clarity you can glance at.</h2>
-          <p class="landing-demo-analytics-lead">Illustrative demo charts showing how Triplem VIP surfaces expense trends, collections, wallet balances, and profit — sample data only, not live customer results.</p>
-        </header>
-
-        <div class="landing-demo-analytics-grid" data-landing-stagger>
-          <article class="landing-demo-chart-card landing-surface-card">
-            <header class="landing-demo-chart-head">
-              <h3>Expense tracking</h3>
-              <p>Monthly spend across wallets</p>
-            </header>
-            <div class="landing-demo-chart-wrap">
-              <canvas id="landingChartExpenses" role="img" aria-label="Demo chart: monthly expense tracking"></canvas>
+      <footer class="tv-foot" aria-label="Footer">
+        <div class="tv-foot-in">
+          <nav class="tv-foot-cols" aria-label="Footer links">
+            <div><p>Product</p>
+              <a href="seo/expense-tracking.html">Expenses &amp; Wallets</a><a href="seo/inventory-management.html">Inventory 2.0</a><a href="seo/accounting-erp.html">Accounting ERP</a><a href="seo/triplem-ai.html">Triplem AI</a><a href="seo/loan-management.html">Loans</a><a href="seo/installment-plans.html">Installments</a><a href="seo/asset-management.html">Assets &amp; Depreciation</a><a href="seo/notes-management.html">Notes &amp; Reminders</a><a class="store-hide-crypto" href="seo/bitcoin-wallet.html">Bitcoin Wallet</a>
             </div>
-          </article>
-
-          <article class="landing-demo-chart-card landing-surface-card">
-            <header class="landing-demo-chart-head">
-              <h3>Invoices &amp; collections</h3>
-              <p>Issued vs collected over time</p>
-            </header>
-            <div class="landing-demo-chart-wrap">
-              <canvas id="landingChartCollections" role="img" aria-label="Demo chart: invoice collections growth"></canvas>
+            <div><p>Accounting</p>
+              <a href="seo/accounting-software.html">Accounting software</a><a href="seo/accounting-setup.html">Accounting setup</a><a href="seo/double-entry-accounting.html">Double-entry accounting</a><a href="seo/chart-of-accounts.html">Chart of accounts</a><a href="seo/bank-reconciliation.html">Bank reconciliation</a><a href="seo/accounts-receivable-payable.html">Receivables and payables</a><a href="seo/vat-accounting.html">VAT accounting</a><a href="seo/financial-reports.html">Financial reports</a><a href="seo/financial-audit.html">Financial audit</a>
             </div>
-          </article>
-
-          <article class="landing-demo-chart-card landing-surface-card">
-            <header class="landing-demo-chart-head">
-              <h3>Wallet balance</h3>
-              <p>Combined balance trend</p>
-            </header>
-            <div class="landing-demo-chart-wrap">
-              <canvas id="landingChartWallet" role="img" aria-label="Demo chart: wallet balance trend"></canvas>
+            <div><p>Guides</p>
+              <a href="seo/">All guides</a><a href="seo/finance-software.html">Finance software</a><a href="seo/multi-currency-accounting.html">Multi-currency guide</a><a href="seo/excel-to-triplem-vip.html">Move from Excel</a><a href="seo/month-end-close.html">Month-end close</a><a href="seo/finance-workflow-playbook.html">Finance workflow</a><a href="seo/account-details.html">Account details</a><a href="seo/financial-timeline.html">Financial timeline</a><a href="seo/keyboard-shortcuts.html">Keyboard shortcuts</a>
             </div>
-          </article>
-
-          <article class="landing-demo-chart-card landing-surface-card">
-            <header class="landing-demo-chart-head">
-              <h3>Profit snapshot</h3>
-              <p>Revenue mix this quarter</p>
-            </header>
-            <div class="landing-demo-chart-wrap landing-demo-chart-wrap--donut">
-              <canvas id="landingChartProfit" role="img" aria-label="Demo chart: profit snapshot by category"></canvas>
+            <div><p>Company</p>
+              <button type="button" data-landing-section="about">About</button><a href="seo/triplem.html">What is Triplem VIP?</a><a href="Founder/" data-store-remove>Founder</a><button type="button" data-landing-section="features">Features</button><button type="button" data-landing-section="services">Services</button><a href="/Security/">Security</a><a href="regions/">Worldwide availability</a><a href="seo/editorial-policy.html">Editorial policy</a><a href="Demo/" data-store-remove>Explore Demo</a>
             </div>
-          </article>
-        </div>
-
-        <p class="landing-demo-analytics-note">Fictional sample data for product illustration — your workspace charts reflect your own books.</p>
-      </section>
-
-      <section class="landing-testimonials" aria-labelledby="landingTestimonialsTitle" data-landing-reveal>
-        <header class="landing-testimonials-head">
-          <p class="section-kicker">Customer reviews</p>
-          <h2 id="landingTestimonialsTitle">Trusted by people who keep their books clean.</h2>
-          <p class="landing-testimonials-lead">Short notes from operators using Triplem VIP for accounting, expense tracking, invoices, and day-to-day finance.</p>
-        </header>
-
-        <div class="landing-testimonials-list" data-landing-stagger>
-          <figure class="landing-testimonial landing-surface-card">
-            <figcaption class="landing-testimonial-person">
-              <img class="landing-testimonial-avatar" src="Assets/logo/customers/danish.jpg" alt="Danish Rabbani" width="56" height="56" loading="lazy" decoding="async" />
-              <span class="landing-testimonial-name">Danish Rabbani</span>
-            </figcaption>
-            <div class="landing-stars" role="img" aria-label="5 out of 5 stars">
-              <i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i>
+            <div><p>Support</p>
+              <button type="button" data-live-chat-open>AI &amp; Live Chat</button><button type="button" data-landing-inquiry>Request Access</button><a href="seo/security-and-support.html">Security and support</a><a href="/seo/faq.html">FAQs</a><button type="button" data-fraud-alert-open>Fraud alert</button><a href="mailto:info@triplem.vip">info@triplem.vip</a><a href="https://wa.me/923339004564" target="_blank" rel="noopener noreferrer">WhatsApp</a><a href="https://fb.com/triplem.vip" target="_blank" rel="noopener noreferrer">Facebook</a><a href="https://www.tiktok.com/@triplem.vip" target="_blank" rel="noopener noreferrer">TikTok</a>
             </div>
-            <blockquote>
-              <p>“Triplem VIP replaced our scattered sheets. Expense wallets, receipts, and month-end reports finally live in one private workspace.”</p>
-            </blockquote>
-          </figure>
-
-          <figure class="landing-testimonial landing-surface-card">
-            <figcaption class="landing-testimonial-person">
-              <img class="landing-testimonial-avatar" src="Assets/logo/customers/bilal.jpg" alt="Muhammad Bilal" width="56" height="56" loading="lazy" decoding="async" />
-              <span class="landing-testimonial-name">Muhammad Bilal</span>
-            </figcaption>
-            <div class="landing-stars" role="img" aria-label="5 out of 5 stars">
-              <i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i>
+            <div><p>Get the app</p>
+              <a href="https://apps.microsoft.com/detail/9MV028GH5NPX?hl=en-us&amp;gl=AE" target="_blank" rel="noopener" data-ms-store-promo data-store-remove>Windows app (Microsoft Store)</a><a href="seo/windows-desktop-app.html" data-ms-store-promo data-store-remove>Windows app guide</a><button type="button" data-tv-download="ios" data-store-remove>iPhone and iPad</button><button type="button" data-tv-download="android" data-store-remove>Android</button>
+              <p>Other projects</p>
+              <a href="https://triplem.vip/KhawraiUnity" target="_blank" rel="noopener noreferrer" data-landing-project-link>Khawrai Blood Group Directory</a><a href="https://triplem.vip/tt" target="_blank" rel="noopener noreferrer" data-landing-project-link>TikTok Video Downloader</a><a href="https://triplem.vip/KhawraiFalahiCommitteeUAE" target="_blank" rel="noopener noreferrer" data-landing-project-link>Khawrai Falahi Committee UAE</a>
             </div>
-            <blockquote>
-              <p>“Invoices and inventory stay aligned, and customer balances are easy to follow. It feels like serious accounting software without the clutter.”</p>
-            </blockquote>
-          </figure>
-
-          <figure class="landing-testimonial landing-surface-card">
-            <figcaption class="landing-testimonial-person">
-              <img class="landing-testimonial-avatar" src="Assets/logo/customers/sarah.png" alt="Sarah Elizabeth" width="56" height="56" loading="lazy" decoding="async" />
-              <span class="landing-testimonial-name">Sarah Elizabeth</span>
-            </figcaption>
-            <div class="landing-stars" role="img" aria-label="5 out of 5 stars">
-              <i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i>
-            </div>
-            <blockquote>
-              <p>“I use Triplem VIP for personal expense tracking and PDF statements. The layout is calm, and I can find any transaction history in seconds.”</p>
-            </blockquote>
-          </figure>
-
-          <figure class="landing-testimonial landing-surface-card">
-            <figcaption class="landing-testimonial-person">
-              <img class="landing-testimonial-avatar landing-testimonial-avatar--logo" src="Assets/logo/customers/infonet.png" alt="Infonet Tech" width="56" height="56" loading="lazy" decoding="async" />
-              <span class="landing-testimonial-name">Infonet Tech</span>
-            </figcaption>
-            <div class="landing-stars" role="img" aria-label="5 out of 5 stars">
-              <i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i><i class="fa-solid fa-star" aria-hidden="true"></i>
-            </div>
-            <blockquote>
-              <p>“Our team runs loans, invoices, and multi-currency finance in Triplem VIP. Isolated workspaces and clear reports made handover far simpler.”</p>
-            </blockquote>
-          </figure>
-        </div>
-      </section>
-
-      <footer class="landing-footer landing-footer--centered" aria-label="Landing footer">
-        <div class="landing-footer-inner">
-          <div class="landing-footer-brand">
-            <img src="Assets/logo/logo.png" alt="Triplem VIP" width="28" height="28" loading="lazy" decoding="async" />
-            <div>
-              <strong aria-label="Triplem VIP">TRIPLE<span class="brand-m-triple">M</span> VIP</strong>
-              <p>Private accounting &amp; finance solution</p>
-            </div>
-          </div>
-          <nav class="landing-footer-links" aria-label="Footer links">
-            <button type="button" class="landing-footer-link" data-landing-section="about">About</button>
-            <button type="button" class="landing-footer-link" data-landing-section="features">Features</button>
-            <button type="button" class="landing-footer-link" data-landing-section="services">Services</button>
-            <button type="button" class="landing-footer-link" data-landing-section="security">Security</button>
-            <button type="button" class="landing-footer-link" data-landing-section="pricing">Pricing</button>
-            <button type="button" class="landing-footer-link" data-landing-section="faq">FAQs</button>
-            <button type="button" class="landing-footer-link" data-landing-section="policies">Privacy Policy</button>
-            <button type="button" class="landing-footer-link" data-landing-inquiry>Contact</button>
-            <button type="button" class="landing-footer-link" data-landing-inquiry>Request Access</button>
-            <a class="landing-footer-link" href="#login" data-landing-signin>Secure Sign in</a>
-            <a class="landing-footer-link" href="https://apps.microsoft.com/detail/9MV028GH5NPX?hl=en-us&amp;gl=AE" target="_blank" rel="noopener" data-ms-store-promo data-store-remove>Windows app (Microsoft Store)</a>
-            <a class="landing-footer-link" href="seo/windows-desktop-app.html" data-ms-store-promo data-store-remove>Windows app guide</a>
-            <a class="landing-footer-link" href="seo/">Guides</a>
-            <a class="landing-footer-link" href="seo/accounting-software.html">Accounting software</a>
-            <a class="landing-footer-link" href="seo/accounting-erp.html">Accounting ERP</a>
-            <a class="landing-footer-link" href="seo/financial-reports.html">Financial reports</a>
-            <a class="landing-footer-link" href="seo/accounting-setup.html">Accounting setup</a>
-            <a class="landing-footer-link" href="seo/expense-tracking.html">Expense tracking</a>
-            <a class="landing-footer-link" href="seo/finance-software.html">Finance software</a>
-            <a class="landing-footer-link" href="seo/triplem.html">About Triplem VIP</a>
-            <a class="landing-footer-link" href="regions/">Worldwide availability</a>
-            <a class="landing-footer-link" href="seo/multi-currency-accounting.html">Multi-currency guide</a>
-            <a class="landing-footer-link" href="seo/month-end-close.html">Month-end close</a>
           </nav>
-          <div class="landing-footer-trust">
-            <p><strong>Triplem VIP</strong> · Private accounting &amp; finance software · Founder: Nadeem Shahzad Fida</p>
-            <p class="landing-footer-official-contact" aria-label="Triplem VIP official contact details">
-              <a class="landing-footer-link" href="mailto:info@triplem.vip"><i class="fa-solid fa-envelope" aria-hidden="true"></i> info@triplem.vip</a>
-              <a class="landing-footer-link" href="https://fb.com/triplem.vip" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-facebook-f" aria-hidden="true"></i> fb.com/triplem.vip</a>
-              <a class="landing-footer-link" href="https://www.tiktok.com/@triplem.vip" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-tiktok" aria-hidden="true"></i> tiktok.com/@triplem.vip</a>
-            </p>
-            <div class="landing-footer-contact-icons" aria-label="Official contact channels">
-              <a class="landing-footer-social-icon" href="mailto:info@triplem.vip" aria-label="Email Triplem VIP" title="Email"><i class="fa-solid fa-envelope" aria-hidden="true"></i></a>
-              <a class="landing-footer-social-icon landing-footer-social-icon--whatsapp" href="https://wa.me/923339004564" target="_blank" rel="noopener noreferrer" aria-label="Triplem VIP on WhatsApp" title="WhatsApp"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i></a>
-              <a class="landing-footer-social-icon" href="https://fb.com/triplem.vip" target="_blank" rel="noopener noreferrer" aria-label="Triplem VIP on Facebook" title="Facebook"><i class="fa-brands fa-facebook-f" aria-hidden="true"></i></a>
-              <a class="landing-footer-social-icon" href="https://www.tiktok.com/@triplem.vip" target="_blank" rel="noopener noreferrer" aria-label="Triplem VIP on TikTok" title="TikTok"><i class="fa-brands fa-tiktok" aria-hidden="true"></i></a>
-              <button type="button" class="landing-footer-link" data-landing-section="policies">Privacy Policy</button>
-              <button type="button" class="landing-footer-link" data-landing-section="policies">Terms of Use</button>
-            </div>
-            <p class="landing-footer-security"><i class="fa-solid fa-lock" aria-hidden="true"></i> TLS encrypted connection · Isolated private accounts<span class="store-hide-crypto"> · Client-side Bitcoin key control</span></p>
+          <div class="tv-foot-end">
+            <p>&copy; <span id="landingFooterYear">2027</span> Triplem VIP <span aria-hidden="true">·</span> Founder: Nadeem Shahzad Fida</p>
+            <p class="tv-foot-legal"><a href="/seo/privacy-policy.html">Privacy Policy</a><a href="/seo/terms-and-conditions.html">Terms of Use</a><a href="/seo/refund-policy.html">Refund policy</a><button type="button" data-landing-section="policies">Policies</button><button type="button" data-tv-drop-to="region">Language and region</button></p>
           </div>
-          <p class="landing-footer-copy">&copy; <span id="landingFooterYear"></span> Triplem VIP · Money Management Module</p>
         </div>
       </footer>
+
+      <!-- Support: one small piece of glass that opens into a menu. Notifications are offered here and nowhere else. -->
+      <div class="tv-help" id="tvHelp">
+        <div class="tv-help-panel" id="tvHelpPanel" data-glass="panel" hidden>
+          <p class="tv-panel-t">Support</p>
+          <button type="button" data-live-chat-open><b>AI &amp; Live Chat</b><span>AI at any time. Agents 10:00 AM – 5:00 PM GST</span></button>
+          <a href="https://wa.me/923339004564" target="_blank" rel="noopener noreferrer"><b>WhatsApp</b><span>+92 333 900 4564</span></a>
+          <a href="mailto:info@triplem.vip"><b>Email</b><span>info@triplem.vip</span></a>
+          <div class="tv-help-row landing-visitor-alert-control" data-tv-push>
+            <span><b>News alerts</b><span id="visitorPushStatusLabel">Alerts Off</span></span>
+            <button id="visitorPushQuickToggleBtn" class="visitor-push-switch tv-switch" type="button" role="switch" aria-checked="false" aria-label="Turn visitor notifications on"></button>
+          </div>
+        </div>
+        <button id="landingLiveChatLauncher" class="tv-help-btn" type="button" data-glass="round" aria-expanded="false" aria-controls="tvHelpPanel" aria-label="Open Triplem VIP Support"><svg aria-hidden="true"><use href="#tv-i-chat"/></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Behind the sign-in screens: real screens of the demo workspace, seen through the glass. -->
+  <div class="tva-bg" id="tvAuthBg" aria-hidden="true"><i></i></div>
+
+  <!-- Secure Sign-in (form IDs preserved for Remember Me / unlock) -->
+  <div id="signInOverlay" class="signin-overlay tva hide" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <div class="tva-back" data-signin-dismiss tabindex="-1" aria-hidden="true"></div>
+    <div class="tva-card" data-tva-glass>
+      <button type="button" class="tva-x" data-signin-dismiss aria-label="Close sign in"></button>
+      <aside id="login" class="tva-in" aria-labelledby="loginTitle">
+        <div class="tva-top">
+          <img src="Assets/site/img/mark.webp" alt="Triplem VIP" width="52" height="52" decoding="async" loading="lazy" />
+          <h3 id="loginTitle">Sign in</h3>
+          <p class="login-panel-copy">Open your private workspace.</p>
+        </div>
+        <form class="tva-form" onsubmit="return false;">
+          <div class="tva-f">
+            <label for="zipUsernameInput">Username</label>
+            <div class="input-wrapper tva-w">
+              <input id="zipUsernameInput" class="tva-i" type="text" placeholder="Your account username" autocomplete="username" autocapitalize="off" spellcheck="false" />
+            </div>
+          </div>
+          <div class="tva-f">
+            <label for="zipPasswordInput">Password</label>
+            <div class="input-wrapper tva-w has-pw-eye">
+              <input id="zipPasswordInput" class="tva-i" type="password" placeholder="Your account password" autocomplete="current-password" />
+              <button type="button" class="pw-eye-btn tva-eye" id="zipPasswordToggle" aria-label="Show password" title="Show password"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M1.8 11S5 4.8 11 4.8 20.2 11 20.2 11 17 17.2 11 17.2 1.8 11 1.8 11Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="11" cy="11" r="2.9" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+            </div>
+          </div>
+          <div class="tva-row">
+            <label class="tva-rem" for="rememberMeCheckbox">
+              <input id="rememberMeCheckbox" type="checkbox" role="switch" />
+              <span>Remember me</span>
+            </label>
+            <button id="forgotPasswordBtn" class="tva-a" type="button">Forgot password?</button>
+          </div>
+          <div id="lockError" class="lock-error tva-err" role="alert"></div>
+          <button id="unlockBtn" class="tva-go" type="button">Sign In</button>
+          <button id="trialSignupBtn" class="tva-alt" type="button">New here? <b>Create an account</b></button>
+        </form>
+        <div class="tva-end">
+          <div class="landing-downloads tva-dl" aria-label="App downloads" data-store-remove>
+            <button id="iosDownloadBtn" type="button" title="Download for iOS" aria-label="Download Triplem VIP for iOS">iPhone</button>
+            <button id="androidDownloadBtn" type="button" title="Download for Android" aria-label="Download Triplem VIP for Android">Android</button>
+            <button id="windowsDownloadBtn" type="button" title="Download for Windows" aria-label="Download Triplem VIP for Windows">Windows</button>
+          </div>
+          <a class="landing-whatsapp" href="https://wa.me/923339004564" target="_blank" rel="noopener" aria-label="WhatsApp support">WhatsApp support</a>
+          <div class="login-lang-row" data-lang-picker></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 14-day free trial details (opens only when the visitor asks for them) -->
+  <div id="trialPromoOverlay" class="trial-promo-overlay tvd hide" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="trialPromoTitle" data-wide>
+    <div class="tvd-back" data-trial-promo-dismiss data-tvd-close></div>
+    <div class="tvd-card trial-promo-card" data-glass="panel">
+      <button type="button" class="tvd-x" id="trialPromoCloseBtn" aria-label="Close" data-trial-promo-dismiss data-tvd-close></button>
+      <h3 id="trialPromoTitle">14 days, everything included.</h3>
+      <p>Open a private workspace and use it like a paying customer. No card, no automatic charge.</p>
+      <ul>
+        <li><strong>Expenses and wallets</strong> Any number of accounts, each in its own currency.</li>
+        <li><strong>Inventory 2.0</strong> Point of sale, stock, purchases, invoices and receipts with your company details.</li>
+        <li><strong>Accounting, loans, installments, assets and notes</strong> Turn on what you need.</li>
+        <li><strong>Reports</strong> PDF and Excel exports of every section.</li>
+      </ul>
+      <p>After 14 days you have 3 more days of full access. Then your login stays, every record can still be viewed and downloaded, and new entries wait for a plan.</p>
+      <button type="button" class="tv-btn tv-btn--tint" id="trialPromoStartBtn" data-landing-trial data-tv-focus>Start Free</button>
+      <button type="button" class="tvd-plain" id="trialPromoLaterBtn" data-trial-promo-dismiss data-tvd-close>Maybe later</button>
+    </div>
+  </div>
+
+  <!-- Fraud Alert (opens only when the visitor requests it) -->
+  <div id="fraudAlertOverlay" class="fraud-alert-overlay tvd hide" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="fraudAlertTitle">
+    <div class="tvd-back" data-fraud-alert-dismiss data-tvd-close></div>
+    <div class="tvd-card fraud-alert-card" data-glass="panel">
+      <button type="button" class="tvd-x" id="fraudAlertCloseBtn" aria-label="Close" data-fraud-alert-dismiss data-tvd-close></button>
+      <h3 id="fraudAlertTitle">Fraud alert</h3>
+      <p>For your security, please note that the only official Triplem VIP communication channels are:</p>
+      <ul>
+        <li><strong>In-app chat support</strong></li>
+        <li><strong>Email:</strong> <a href="mailto:info@triplem.vip">info@triplem.vip</a></li>
+        <li><strong>WhatsApp:</strong> <a href="https://wa.me/923339004564" target="_blank" rel="noopener noreferrer">+92 333 900 4564</a></li>
+        <li><strong>Facebook:</strong> <a href="https://fb.com/triplem.vip" target="_blank" rel="noopener noreferrer">fb.com/triplem.vip</a></li>
+        <li><strong>TikTok:</strong> <a href="https://www.tiktok.com/@triplem.vip" target="_blank" rel="noopener noreferrer">tiktok.com/@triplem.vip</a></li>
+      </ul>
+      <p>Any person, phone number, social media account, or platform claiming to represent Triplem VIP outside these official channels should be considered fraudulent.</p>
+      <p>Never share your password, verification codes, or sensitive business information with anyone.</p>
+      <button type="button" class="tv-btn tv-btn--tint" id="fraudAlertAckBtn" data-fraud-alert-dismiss data-tvd-close data-tv-focus>I understand</button>
+    </div>
+  </div>
+
+  <!-- Request access -->
+  <div id="inquiryOverlay" class="inquiry-overlay tvd hide" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="inquiryTitle">
+    <div class="tvd-back" data-tvd-close></div>
+    <div class="tvd-card inquiry-modal" data-glass="panel">
+      <button id="closeInquiryBtn" class="tvd-x inquiry-close-btn" type="button" aria-label="Close request access" title="Close" data-tvd-close></button>
+      <h3 id="inquiryTitle">Request Access</h3>
+      <p>Tell us what you need. The administrator answers by phone, WhatsApp or email.</p>
+      <form id="inquiryForm">
+        <label class="tvd-f" for="inquiryName"><span>Full Name *</span><input id="inquiryName" name="name" class="input" type="text" placeholder="Enter your full name" required autocomplete="name" data-tv-focus /></label>
+        <label class="tvd-f" for="inquiryMobile"><span>Mobile/WhatsApp Number *</span><input id="inquiryMobile" name="mobile" class="input" type="tel" placeholder="Enter your mobile or WhatsApp number" required autocomplete="tel" /></label>
+        <label class="tvd-f" for="inquiryEmail"><span>Email Address *</span><input id="inquiryEmail" name="email" class="input" type="email" placeholder="Enter your email address" required autocomplete="email" /></label>
+        <label class="tvd-f" for="inquiryMessage"><span>Message *</span><textarea id="inquiryMessage" name="message" class="input" placeholder="Tell us what you need access for…" rows="4" required></textarea></label>
+        <div class="form-actions"><button type="submit" class="tv-btn tv-btn--tint" id="inquirySubmitLandingBtn">Send to administrator</button></div>
+        <div id="inquirySuccess" class="inquiry-success hide"><p>Your request was sent to the administrator. They will review it in Messages.</p></div>
+        <div id="inquiryError" class="inquiry-error hide"><p id="inquiryErrorText">Failed to send inquiry. Please try again.</p></div>
+      </form>
+    </div>
+  </div>
+
+  <button type="button" id="tvChatOpen" data-live-chat-open hidden tabindex="-1" aria-hidden="true"></button>
+
+  <!-- Screens of the workspace, its dialogs and the live chat: inert until they are needed. -->
+  <template id="tvAppMarkup">
 
       <div
         id="landingContentOverlay"
@@ -2971,252 +2710,6 @@
           </div>
         </div>
       </div>
-    </div>
-  </div>
-
-  <!-- Secure Sign-in overlay (form IDs preserved for Remember Me / unlock) -->
-  <div id="signInOverlay" class="signin-overlay hide" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
-    <div class="signin-overlay-backdrop" data-signin-dismiss tabindex="-1" aria-hidden="true"></div>
-    <div class="signin-overlay-card">
-      <button type="button" class="signin-overlay-close" data-signin-dismiss aria-label="Close sign in">&times;</button>
-      <aside id="login" class="login-glass-panel login-glass-panel--overlay" aria-labelledby="loginTitle">
-        <div class="login-panel-top">
-          <img src="Assets/logo/logo.png" alt="Triplem VIP sign-in logo" />
-          <div>
-            <p class="login-kicker">Secure portal</p>
-            <h3 id="loginTitle">Sign in</h3>
-          </div>
-        </div>
-        <div class="login-lang-row" data-lang-picker></div>
-        <p class="login-panel-copy">Enter your username and password to open your private workspace.</p>
-        <form class="login-form landing-login-form" onsubmit="return false;">
-          <div class="form-group">
-            <label for="zipUsernameInput" class="form-label">Username</label>
-            <div class="input-wrapper">
-              <input id="zipUsernameInput" class="input lock-input-full" type="text" placeholder="Your account username" autocomplete="username" autocapitalize="off" spellcheck="false" />
-              <span class="input-icon" aria-hidden="true"><i class="fa-solid fa-user"></i></span>
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="zipPasswordInput" class="form-label">Password</label>
-            <div class="input-wrapper has-pw-eye">
-              <input id="zipPasswordInput" class="input" type="password" placeholder="Your account password" autocomplete="current-password" />
-              <span class="input-icon" aria-hidden="true"><i class="fa-solid fa-key"></i></span>
-              <button type="button" class="pw-eye-btn pw-eye-btn--input" id="zipPasswordToggle" aria-label="Show password" title="Show password"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
-            </div>
-          </div>
-          <div class="login-signin-options">
-            <label class="login-remember-me" for="rememberMeCheckbox">
-              <input id="rememberMeCheckbox" type="checkbox" />
-              <span>Remember me</span>
-            </label>
-            <button id="forgotPasswordBtn" class="login-forgot-password" type="button"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Forgot password?</button>
-          </div>
-          <button id="unlockBtn" class="btn primary landing-login-submit" type="button">Sign In</button>
-          <button id="trialSignupBtn" class="btn ghost landing-guest-submit" type="button"><i class="fa-solid fa-gift"></i> Free Sign-up</button>
-        </form>
-        <div class="landing-downloads" aria-label="App downloads">
-          <button id="iosDownloadBtn" class="landing-icon-btn" type="button" title="Download for iOS" aria-label="Download Triplem VIP for iOS"><i class="fa-brands fa-apple"></i></button>
-          <button id="androidDownloadBtn" class="landing-icon-btn" type="button" title="Download for Android" aria-label="Download Triplem VIP for Android"><i class="fa-brands fa-google-play"></i></button>
-          <button id="windowsDownloadBtn" class="landing-icon-btn" type="button" title="Download for Windows" aria-label="Download Triplem VIP for Windows"><i class="fa-brands fa-windows"></i></button>
-          <a class="landing-whatsapp" href="https://wa.me/923339004564" target="_blank" rel="noopener" aria-label="WhatsApp support"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i><span>WhatsApp support</span></a>
-        </div>
-        <div class="login-panel-note"><i class="fa-solid fa-lock"></i> Each account has an isolated workspace secured by database authentication.</div>
-        <div id="lockError" class="lock-error"></div>
-      </aside>
-    </div>
-  </div>
-
-  <!-- 14-day free trial promo (landing / sign-in) -->
-  <div id="trialPromoOverlay" class="trial-promo-overlay hide" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="trialPromoTitle">
-    <div class="trial-promo-backdrop" data-trial-promo-dismiss></div>
-    <div class="trial-promo-card">
-      <button type="button" class="trial-promo-close" id="trialPromoCloseBtn" aria-label="Dismiss trial offer" data-trial-promo-dismiss>&times;</button>
-      <div class="trial-promo-brand">
-        <img src="Assets/logo/logo.png" alt="Triplem VIP" width="40" height="40" />
-        <div>
-          <p class="trial-promo-kicker">New here?</p>
-          <h3 id="trialPromoTitle">14-day free trial</h3>
-        </div>
-      </div>
-      <p class="trial-promo-lead">
-        <span class="trial-promo-lead-short">Open a private workspace — wallets, inventory, invoices, and audit-ready reports included. No card required to start.</span>
-        <span class="trial-promo-lead-full">Open a private Triplem VIP workspace with full access for 14 days — wallets, inventory, branded invoices, and audit-ready reports. No card required to start.</span>
-      </p>
-      <ul class="trial-promo-benefits">
-        <li>
-          <i class="fa-solid fa-file-invoice-dollar" aria-hidden="true"></i>
-          <span><strong>Invoices &amp; TRN branding</strong> Company name, logo, and tax details on every PDF.</span>
-        </li>
-        <li>
-          <i class="fa-solid fa-wallet" aria-hidden="true"></i>
-          <span><strong>Multi-currency wallets</strong> Track AED, SAR, and more in one private ledger.</span>
-        </li>
-        <li>
-          <i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i>
-          <span><strong>Live inventory</strong> Stock levels, costs, and service items at a glance.</span>
-        </li>
-        <li>
-          <i class="fa-solid fa-building-columns" aria-hidden="true"></i>
-          <span><strong>Asset Management</strong> Track owned assets with live P/L and PDF summaries.</span>
-        </li>
-        <li>
-          <i class="fa-solid fa-chart-line" aria-hidden="true"></i>
-          <span><strong>Audit reports &amp; PDFs</strong> Export-ready spend charts, audits, and statements.</span>
-        </li>
-      </ul>
-      <div class="trial-promo-previews" aria-hidden="true">
-        <div class="trial-promo-mini trial-promo-mini--wallets">
-          <span class="trial-promo-mini-label">Wallets</span>
-          <div class="trial-promo-wallet-row">
-            <i></i><i></i><i></i>
-            <strong>AED 42.8k</strong>
-          </div>
-          <p class="trial-promo-mini-meta">3 active · AED / SAR / USD</p>
-        </div>
-        <div class="trial-promo-mini trial-promo-mini--chart">
-          <span class="trial-promo-mini-label">Spend</span>
-          <svg viewBox="0 0 88 36" preserveAspectRatio="none" aria-hidden="true">
-            <polyline fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="2,28 14,22 26,24 38,14 50,18 62,8 74,12 86,6"></polyline>
-            <polyline fill="rgba(36,87,214,.12)" stroke="none" points="2,36 2,28 14,22 26,24 38,14 50,18 62,8 74,12 86,6 86,36"></polyline>
-          </svg>
-          <p class="trial-promo-mini-meta">−12% vs last week</p>
-        </div>
-        <div class="trial-promo-mini trial-promo-mini--inventory">
-          <span class="trial-promo-mini-label">Inventory</span>
-          <div class="trial-promo-inv-bars"><span></span><span></span><span></span></div>
-          <p class="trial-promo-mini-meta">128 SKUs · 4 low stock</p>
-        </div>
-        <div class="trial-promo-mini trial-promo-mini--docs">
-          <span class="trial-promo-mini-label">PDFs / Audit</span>
-          <div class="trial-promo-docs">
-            <em>INV</em><em>XLS</em><em>PDF</em>
-          </div>
-          <p class="trial-promo-mini-meta">TRN · branded exports</p>
-        </div>
-      </div>
-      <p class="trial-promo-note">Full workspace access for 14 days. After that your login stays — unlock continues with an admin grant.</p>
-      <div class="trial-promo-actions">
-        <button type="button" class="btn primary trial-promo-cta" id="trialPromoStartBtn"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Free Sign-up</button>
-        <button type="button" class="btn ghost" id="trialPromoLaterBtn" data-trial-promo-dismiss>Maybe later</button>
-      </div>
-      <p class="trial-promo-cta-hint">Get now — no payment details needed</p>
-    </div>
-  </div>
-
-  <!-- Fraud Alert (opens only when the visitor requests it) -->
-  <div id="fraudAlertOverlay" class="fraud-alert-overlay hide" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="fraudAlertTitle">
-    <div class="fraud-alert-backdrop" data-fraud-alert-dismiss></div>
-    <div class="fraud-alert-card">
-      <button type="button" class="fraud-alert-close" id="fraudAlertCloseBtn" aria-label="Dismiss fraud alert" data-fraud-alert-dismiss>&times;</button>
-      <div class="fraud-alert-brand">
-        <div class="fraud-alert-icon" aria-hidden="true"><i class="fa-solid fa-triangle-exclamation"></i></div>
-        <div>
-          <p class="fraud-alert-kicker">Security notice</p>
-          <h3 id="fraudAlertTitle">Fraud Alert</h3>
-        </div>
-      </div>
-      <p class="fraud-alert-lead">For your security, please note that the only official Triplem VIP communication channels are:</p>
-      <ul class="fraud-alert-channels">
-        <li>
-          <i class="fa-solid fa-comments" aria-hidden="true"></i>
-          <span><strong>In-app chat support</strong></span>
-        </li>
-        <li>
-          <i class="fa-solid fa-envelope" aria-hidden="true"></i>
-          <span><strong>Email:</strong> <a href="mailto:info@triplem.vip">info@triplem.vip</a></span>
-        </li>
-        <li>
-          <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
-          <span><strong>WhatsApp:</strong> <a href="https://wa.me/923339004564" target="_blank" rel="noopener noreferrer">+92 333 900 4564</a></span>
-        </li>
-        <li>
-          <i class="fa-brands fa-facebook" aria-hidden="true"></i>
-          <span><strong>Facebook:</strong> <a href="https://fb.com/triplem.vip" target="_blank" rel="noopener noreferrer">fb.com/triplem.vip</a></span>
-        </li>
-        <li>
-          <i class="fa-brands fa-tiktok" aria-hidden="true"></i>
-          <span><strong>TikTok:</strong> <a href="https://www.tiktok.com/@triplem.vip" target="_blank" rel="noopener noreferrer">tiktok.com/@triplem.vip</a></span>
-        </li>
-      </ul>
-      <p class="fraud-alert-warn">Any person, phone number, social media account, or platform claiming to represent Triplem VIP outside these official channels should be considered fraudulent.</p>
-      <p class="fraud-alert-note">Never share your password, verification codes, or sensitive business information with anyone.</p>
-      <div class="fraud-alert-actions">
-        <button type="button" class="btn primary fraud-alert-cta" id="fraudAlertAckBtn" data-fraud-alert-dismiss>
-          <i class="fa-solid fa-shield-halved" aria-hidden="true"></i> I understand
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Inquiry Overlay Form -->
-  <div id="inquiryOverlay" class="inquiry-overlay hide">
-    <div class="inquiry-modal">
-          <div class="inquiry-header">
-        <h3><i class="fa-solid fa-comments"></i> Request Access</h3>
-        <button id="closeInquiryBtn" class="btn ghost inquiry-close-btn" type="button" aria-label="Close request access" title="Close">
-          <i class="fa-solid fa-times" aria-hidden="true"></i>
-        </button>
-      </div>
-      
-      <form id="inquiryForm">
-        <div class="form-group">
-          <label for="inquiryName" class="form-label">Full Name *</label>
-          <div class="input-wrapper">
-            <input id="inquiryName" name="name" class="input" type="text" placeholder="Enter your full name" required autocomplete="name" />
-            <span class="input-icon"><i class="fa-solid fa-user"></i></span>
-          </div>
-        </div>
-        
-        <div class="form-group">
-          <label for="inquiryMobile" class="form-label">Mobile/WhatsApp Number *</label>
-          <div class="input-wrapper">
-            <input id="inquiryMobile" name="mobile" class="input" type="tel" placeholder="Enter your mobile or WhatsApp number" required autocomplete="tel" />
-            <span class="input-icon"><i class="fa-brands fa-whatsapp"></i></span>
-          </div>
-        </div>
-        
-        <div class="form-group">
-          <label for="inquiryEmail" class="form-label">Email Address *</label>
-          <div class="input-wrapper">
-            <input id="inquiryEmail" name="email" class="input" type="email" placeholder="Enter your email address" required autocomplete="email" />
-            <span class="input-icon"><i class="fa-solid fa-envelope"></i></span>
-          </div>
-        </div>
-        
-        <div class="form-group">
-          <label for="inquiryMessage" class="form-label">Message *</label>
-          <div class="input-wrapper" style="align-items: flex-start;">
-            <textarea id="inquiryMessage" name="message" class="input" placeholder="Tell us what you need access for…" rows="4" required style="resize: vertical; min-height: 100px;"></textarea>
-            <span class="input-icon" style="margin-top: 8px;"><i class="fa-solid fa-comment"></i></span>
-          </div>
-        </div>
-        
-        <div class="form-actions">
-          <button type="submit" class="btn primary" id="inquirySubmitLandingBtn" style="width: 100%;">
-            <i class="fa-solid fa-paper-plane"></i> Send to administrator
-          </button>
-        </div>
-        
-        <div id="inquirySuccess" class="inquiry-success hide">
-          <i class="fa-solid fa-check-circle"></i>
-          <p>Your request was sent to the administrator. They will review it in Messages.</p>
-        </div>
-        
-        <div id="inquiryError" class="inquiry-error hide">
-          <i class="fa-solid fa-exclamation-circle"></i>
-          <p id="inquiryErrorText">Failed to send inquiry. Please try again.</p>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Landing Live Chat Support -->
-  <button id="landingLiveChatLauncher" class="landing-live-chat-launcher" type="button" data-live-chat-open aria-label="Open Triplem VIP Support" title="Help?">
-    <svg class="live-chat-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.75h14a2.25 2.25 0 0 1 2.25 2.25v7.5A2.25 2.25 0 0 1 19 17.75H11l-4.8 3.1c-.5.32-1.2-.04-1.2-.64v-2.46A2.25 2.25 0 0 1 2.75 15.5V8A2.25 2.25 0 0 1 5 5.75Z"/><path d="M7.4 10.2h9.2M7.4 13.35h6.1"/></svg>
-    <span class="landing-live-chat-launcher-status" aria-hidden="true"></span>
-    <span class="landing-live-chat-launcher-label">Help?</span>
-  </button>
 
   <div id="landingLiveChatPanel" class="landing-live-chat-panel hide" aria-hidden="true" role="dialog" aria-modal="false" aria-labelledby="landingLiveChatTitle">
     <div class="landing-live-chat-head">
@@ -7423,6 +6916,7 @@
       <div class="modal-body" id="expenseAccountDetailsBody"></div>
     </div>
   </div>
+  </template>
 
 </body>
 </html>

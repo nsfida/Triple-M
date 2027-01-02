@@ -39,8 +39,15 @@ for (const match of activeIndex.matchAll(/<a\b[^>]*\btarget="_blank"[^>]*>/g)) {
 }
 
 // 4. Production CSS consolidation is a hard performance invariant.
-const activeStyles = [...activeIndex.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"[^>]*>/g)].map(match => match[1]);
+// (The workspace's files wait in <template> elements; visitors of the public page get only what is outside them.)
+const publicHtml = activeIndex.replace(/<template\b[\s\S]*?<\/template>/g, "");
+const stylesOf = html => [...html.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"[^>]*>/g)].map(match => match[1]);
+const publicStyles = stylesOf(publicHtml), activeStyles = stylesOf(activeIndex).filter(ref => !publicStyles.includes(ref));
 if (activeStyles.length > 3) fail(`Too many active stylesheets on index.html: ${activeStyles.length} (budget: 3)`);
+if (publicStyles.length > 2) fail(`Too many public stylesheets on index.html: ${publicStyles.length} (budget: 2)`);
+for (const match of publicHtml.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)) {
+  if (/Assets\/(?:app|inventory-v2|jarvis)\/|Assets\/style\/|cdnjs|jsdelivr/.test(match[1])) fail(`A workspace file is loaded for every visitor: ${match[1]}`);
+}
 if (!activeStyles.some(ref => ref.includes("Assets/style/app.feature.bundle.css"))) fail("Feature CSS production bundle is not active.");
 
 // 5. Bottom runtime scripts must stay deferred; only early theme/bootstrap and analytics may execute parser-blocking/async.
