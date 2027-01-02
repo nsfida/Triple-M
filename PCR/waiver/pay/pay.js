@@ -57,7 +57,7 @@ const Cap = {
 };
 
 const receiptForm = (kind, d) => `<div class="up-fields">
-    <label>Amount paid (AED)<input type="number" step="0.01" min="0" inputmode="decimal" data-amt value="${d.due ? Number(d.due).toFixed(2) : ''}"></label>
+    <label><span>Amount paid (${PCRAed.SYM})</span><input type="number" step="0.01" min="0" inputmode="decimal" data-amt value="${d.due ? Number(d.due).toFixed(2) : ''}"></label>
     <label>${kind === 'bank_receipt' ? 'Transfer reference (optional)' : 'Payment reference (optional)'}<input type="text" maxlength="60" data-ref></label>
     <label>Receipt — photo from your gallery, a screenshot or a PDF<input type="file" accept="image/*,application/pdf" data-file></label>
     <label>Message for us (optional)<textarea rows="2" maxlength="500" data-note></textarea></label></div>
@@ -79,7 +79,7 @@ async function start() {
   const ren = d.renewal, onFile = d.card && d.card.last4 ? `${({ VISA: 'Visa', MASTERCARD: 'Mastercard' })[String(d.card.brand || '').toUpperCase()] || 'Card'} ending ${d.card.last4}` : '';
   box.innerHTML = `<h1>Hello ${esc(d.first_name || '')}</h1>
     <p>Rental contract <b>${esc(d.contract)}</b> · ${esc(d.vehicle || '')}</p>
-    <div class="pay-due"><small>Amount due</small><b>AED ${money(d.due)}</b>${ren ? `<small>Includes the renewal ${esc(fmt(ren.from_at))} → ${esc(fmt(ren.to_at))} (AED ${money(ren.total)})</small>` : `<small>Rental paid until ${esc(fmt(d.close_at))}</small>`}</div>
+    <div class="pay-due"><small>Amount due</small><b>${PCRAed.amt(money(d.due))}</b>${ren ? `<small>Includes the renewal ${esc(fmt(ren.from_at))} → ${esc(fmt(ren.to_at))} (${PCRAed.amt(money(ren.total))})</small>` : `<small>Rental paid until ${esc(fmt(d.close_at))}</small>`}</div>
     <p class="up-muted">Choose how you would like to pay. This secure page works until ${esc(fmtD(d.expires_at))}.</p>
     <div class="pay-opts">
       <button type="button" class="pay-opt" data-opt="card"><i>💳</i><span><b>Pay by card now</b><small>Visa or Mastercard — secure online payment</small></span></button>
@@ -90,8 +90,8 @@ async function start() {
   const pane = box.querySelector('[data-pane]');
   const show = opt => {
     box.querySelectorAll('[data-opt]').forEach(b => b.classList.toggle('on', b.dataset.opt === opt));
-    if (opt === 'card') pane.innerHTML = `<div class="pay-pane"><h2>Pay by card now</h2>${d.link ? `<p>You will go to our payment provider's secure page to pay <b>AED ${money(d.link.amount)}</b>.</p>
-        <a class="up-btn primary" href="${esc(d.link.url)}" target="_blank" rel="noopener noreferrer">Pay AED ${money(d.link.amount)} securely →</a>
+    if (opt === 'card') pane.innerHTML = `<div class="pay-pane"><h2>Pay by card now</h2>${d.link ? `<p>You will go to our payment provider's secure page to pay <b>${PCRAed.amt(money(d.link.amount))}</b>.</p>
+        <a class="up-btn primary" href="${esc(d.link.url)}" target="_blank" rel="noopener noreferrer"><span>Pay ${PCRAed.amt(money(d.link.amount))} securely →</span></a>
         <div class="pay-note green">After paying you can upload the payment confirmation below (optional) — it helps us match your payment faster.</div>${receiptForm('link_receipt', d)}`
       : '<div class="pay-note">The online card-payment link for this amount is being prepared. Please choose <b>Update my card details</b> or <b>Bank transfer</b>, or contact us and we will send it.</div>'}</div>`;
     if (opt === 'update') pane.innerHTML = `<div class="pay-pane"><h2>Update my card details</h2>
@@ -102,16 +102,16 @@ async function start() {
           <div class="pay-row2"><label>Expiry date (MM/YY)<input type="text" inputmode="numeric" autocomplete="cc-exp" maxlength="5" placeholder="MM/YY" class="mono" data-exp></label><span></span></div></div>
         <label class="pay-chk"><input type="checkbox" data-agree>I authorise Premium Car Rentals DMCC to charge this card for the charges of rental contract ${esc(d.contract)} (rent, renewals, Salik, fines and other charges under the rental agreement).</label>
         ${Cap.html}<button class="up-btn primary" data-sendcard>Save my card securely</button><div class="up-msg" data-err hidden></div></div>`;
-    if (opt === 'bank') pane.innerHTML = `<div class="pay-pane"><h2>Bank transfer</h2><p>Please transfer <b>AED ${money(d.due)}</b> to:</p>
+    if (opt === 'bank') pane.innerHTML = `<div class="pay-pane"><h2>Bank transfer</h2><p>Please transfer <b>${PCRAed.amt(money(d.due))}</b> to:</p>
         <table class="pay-bank">${BANK.map(([k, v]) => `<tr><td>${esc(k)}</td><td><span class="${/Account number|IBAN|SWIFT/.test(k) ? 'mono' : ''}">${esc(v)}</span>${/Account number|IBAN|SWIFT|Account name/.test(k) ? `<button type="button" class="pay-copy" data-copy="${esc(v.replace(/ /g, k === 'Account name' ? ' ' : ''))}">Copy</button>` : ''}</td></tr>`).join('')}
           <tr><td>Reference</td><td><b>${esc(d.contract)}</b><button type="button" class="pay-copy" data-copy="${esc(d.contract)}">Copy</button></td></tr></table>
         <div class="pay-note green">Please write your contract number <b>${esc(d.contract)}</b> as the transfer reference, then upload the transfer receipt here.</div>${receiptForm('bank_receipt', d)}</div>`;
     if (opt === 'file') pane.innerHTML = `<div class="pay-pane"><h2>Charge my card on file</h2>${d.charge ? `<div class="pay-note green">We already have your request of ${esc(fmt(d.charge))}. Our accounts team will charge your card and send you the receipt. You do not need to do anything else.</div>`
       : !(Number(d.due) > 0) ? '<div class="pay-note green">There is nothing to pay on this contract at the moment. Thank you.</div>'
-      : `<p>We charge <b>AED ${money(d.due)}</b> to ${onFile ? `your card <b>${esc(onFile)}</b>` : 'the card you registered with us for this rental'}. You do not need to enter any card details.</p>
+      : `<p>We charge <b>${PCRAed.amt(money(d.due))}</b> to ${onFile ? `your card <b>${esc(onFile)}</b>` : 'the card you registered with us for this rental'}. You do not need to enter any card details.</p>
         <div class="pay-note">Your card is not charged at once: our accounts team does it and sends you the receipt. Do you have a new card? Please choose <b>Update my card details</b> instead.</div>
         <div class="up-fields"><label>Message for us (optional)<textarea rows="2" maxlength="500" data-note></textarea></label></div>
-        <label class="pay-chk"><input type="checkbox" data-agree>I authorise Premium Car Rentals DMCC to charge AED ${money(d.due)} to my card on file for rental contract ${esc(d.contract)}.</label>
+        <label class="pay-chk"><input type="checkbox" data-agree><span>I authorise Premium Car Rentals DMCC to charge ${PCRAed.amt(money(d.due))} to my card on file for rental contract ${esc(d.contract)}.</span></label>
         ${Cap.html}<button class="up-btn primary" data-sendfile>Submit</button><div class="up-msg" data-err hidden></div>`}</div>`;
     bind();
   };

@@ -215,7 +215,7 @@ export function setupReceiptImport(app) {
     nameInput.value = '';
     oldDateCheck.checked = false;
     // Every payment type enabled for Expenses (Settings → Payment types); none preselected.
-    typeChoices.innerHTML = app.expenseTypes().map(type => `<label class="tc-type"><input type="radio" name="receiptPaymentType" value="${escapeHtml(type.name)}"><strong>${escapeHtml(type.name)}</strong><small>${app.isCashType(type.name) ? 'Reduces Available Cash' : 'Not cash · entries only'}</small></label>`).join('');
+    typeChoices.innerHTML = PCRAed.mark(app.expenseTypes().map(type => `<label class="tc-type"><input type="radio" name="receiptPaymentType" value="${escapeHtml(type.name)}"><strong>${escapeHtml(type.name)}</strong><small>${app.isCashType(type.name) ? 'Reduces Available Cash' : 'Not cash · entries only'}</small></label>`).join(''));
     const split = dialog.querySelector('input[name="receiptLayout"][value="split"]');
     if (split) split.checked = true;
     message.textContent = '';
@@ -267,13 +267,13 @@ export function setupReceiptImport(app) {
   }
 
   function renderFiles() {
-    fileList.innerHTML = files.map(file => {
+    fileList.innerHTML = PCRAed.mark(files.map(file => {
       const state = file.status === 'reading' ? 'Reading…'
         : file.status === 'error' ? escapeHtml(file.error)
           : escapeHtml(file.detail || '');
       const badge = file.kind ? `<span class="im-badge im-${file.kind === 'rta' ? 'rta' : file.kind === 'caryaati' ? 'car' : file.kind === 'link' ? 'link' : 'pos'}">${file.kind === 'caryaati' ? 'CAR' : file.kind === 'bank' ? 'POS' : file.kind.toUpperCase()}</span>` : '';
       return `<li class="ri-file ${file.status}" title="${escapeHtml(file.title || '')}">${badge}<span class="ri-file-name">${escapeHtml(file.name)}</span><span class="ri-file-state">${state}</span></li>`;
-    }).join('');
+    }).join(''));
     dropZone.classList.toggle('compact', files.length > 0);
   }
 
@@ -355,7 +355,7 @@ export function setupReceiptImport(app) {
     oldDateLabel.textContent = `${oldCount} receipt${oldCount === 1 ? ' is' : 's are'} dated ${app.formatDmy(app.editCutoffDate())} or earlier and will be entered on ${oldCount === 1 ? 'its' : 'their'} payment date. Tick to enter ${oldCount === 1 ? 'it' : 'them'} on the working date (${app.formatDmy(app.workDate())}) instead`;
 
     // Receipts
-    receiptTable.querySelector('tbody').innerHTML = receipts.map((receipt, index) => {
+    receiptTable.querySelector('tbody').innerHTML = PCRAed.mark(receipts.map((receipt, index) => {
       const fines = receipt.lines.filter(line => line.category === 'fine');
       const renewal = receipt.lines.filter(line => line.category === 'renewal').reduce((t, l) => t + l.cents, 0) + (receipt.renewalKnowledgeCents || 0);
       const finesCents = fines.reduce((t, l) => t + l.cents + (l.knowledgeCents || 0), 0);
@@ -365,28 +365,28 @@ export function setupReceiptImport(app) {
       return `<tr class="ri-status-${receipt._status}">
         <td class="ri-check"><input type="checkbox" data-index="${index}" ${receipt._include && receipt._canTick ? 'checked' : ''} ${receipt._canTick ? '' : 'disabled'} aria-label="Import receipt ${escapeHtml(receipt.receiptNo)}"></td>
         <td><span class="mono">${escapeHtml(receipt.receiptNo)}</span><div class="ri-sub">${escapeHtml(app.formatDmy(receipt.paymentDate))} · ${escapeHtml(receipt.fileName)} p.${receipt.pages.join('–')}</div><div class="ri-sub">${parts || '—'}</div>${notes ? `<div class="ri-sub ri-note">${notes}</div>` : ''}</td>
-        <td class="num"><span class="strong">${receipt.totalCents != null ? money(receipt.totalCents) : '—'}</span><div><span class="ri-pill ri-pill-${receipt._status}">${STATUS_LABEL[receipt._status]}</span></div></td>
+        <td class="num"><span class="strong">${receipt.totalCents != null ? 'AED ' + money(receipt.totalCents) : '—'}</span><div><span class="ri-pill ri-pill-${receipt._status}">${STATUS_LABEL[receipt._status]}</span></div></td>
       </tr>`;
-    }).join('') || '<tr><td colspan="3" class="ri-empty">No receipts yet.</td></tr>';
+    }).join('') || '<tr><td colspan="3" class="ri-empty">No receipts yet.</td></tr>');
 
     // Entries preview
     let entries = [];
     let buildError = '';
     try { entries = plannedEntries(); } catch (error) { buildError = error.message; }
     const type = selectedType();
-    entriesTable.querySelector('tbody').innerHTML = entries.map(entry => {
+    entriesTable.querySelector('tbody').innerHTML = PCRAed.mark(entries.map(entry => {
       const columns = [entry.renewal ? `Renewal ${money(entry.renewal)}` : '', entry.fines ? `Fines ${money(entry.fines)}` : '', entry.rta_passing ? `RTA Passing ${money(entry.rta_passing)}` : '', entry.misc_exp ? `Misc ${money(entry.misc_exp)}` : ''].filter(Boolean).join(' · ');
       return `<tr>
         <td>${escapeHtml(entry.supplier)}<div class="ri-sub"><span class="mono">${escapeHtml(entry.invoice_number)}</span> · ${escapeHtml(app.formatDmy(entry.entry_date))}</div><div class="ri-sub">${escapeHtml(columns)}${entry.note ? ` · ${escapeHtml(entry.note)}` : ''}</div></td>
-        <td class="num"><span class="strong">${money(entry.totalCents)}</span><div class="ri-sub">${type ? escapeHtml(type) : '<span class="ri-missing">Choose type</span>'}</div></td>
+        <td class="num"><span class="strong">AED ${money(entry.totalCents)}</span><div class="ri-sub">${type ? escapeHtml(type) : '<span class="ri-missing">Choose type</span>'}</div></td>
       </tr>`;
-    }).join('') || '<tr><td colspan="2" class="ri-empty">Tick at least one receipt.</td></tr>';
+    }).join('') || '<tr><td colspan="2" class="ri-empty">Tick at least one receipt.</td></tr>');
 
     const totalCents = entries.reduce((t, e) => t + e.totalCents, 0);
     const chosen = receipts.filter(receipt => receipt._include && receipt._canTick).length;
-    summary.textContent = hasReceipts
+    PCRAed.put(summary, hasReceipts
       ? `${chosen} of ${receipts.length} receipt${receipts.length === 1 ? '' : 's'} · ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} · AED ${money(totalCents)}`
-      : '';
+      : '');
     const reading = files.some(file => file.status === 'reading');
     confirmButton.disabled = busy || reading || !entries.length || !type || Boolean(buildError);
     confirmButton.textContent = entries.length
@@ -455,10 +455,10 @@ export function setupReceiptImport(app) {
     linkAsk.hidden = !(linkWait && found);
     if (linkAsk.hidden) { linkAsk.innerHTML = ''; return; }
     const { report } = linkWait, n = report.refunds.length, originals = [...new Set(report.refunds.map(item => item.originalDate))].sort().map(dmyIso);
-    linkAsk.innerHTML = `<div class="ld-text"><strong>On which day ${n === 1 ? 'was this refund' : `were these ${n} refunds`} made?</strong>
+    linkAsk.innerHTML = PCRAed.mark(`<div class="ld-text"><strong>On which day ${n === 1 ? 'was this refund' : `were these ${n} refunds`} made?</strong>
         <span>The payment-link report has only refunds, so it shows the original payment (${escapeHtml(originals.slice(0, 3).join(', '))}${originals.length > 3 ? '…' : ''}), not the day of the refund. ${found.conflict ? `<b>The files do not agree:</b> ${escapeHtml(found.why.join(' · '))}.`
           : found.why.length ? `Suggested from the ${escapeHtml(found.why.join(' · '))}.` : `Nothing in the file says it: ${escapeHtml(dmyIso(found.day))} is only a guess, please check.`}${otherDays.caryaati || otherDays.bank ? '' : ' Or add the bank or Caryaati report of that day.'}</span></div>
-      <div class="ld-form"><label><span>Refund date</span><input type="date" data-ld-date value="${escapeHtml(found.day)}" min="${escapeHtml(found.first)}" max="${escapeHtml(app.today())}"></label><button type="button" class="sp-btn sp-btn-primary" data-ld-ok>Use this date</button></div>`;
+      <div class="ld-form"><label><span>Refund date</span><input type="date" data-ld-date value="${escapeHtml(found.day)}" min="${escapeHtml(found.first)}" max="${escapeHtml(app.today())}"></label><button type="button" class="sp-btn sp-btn-primary" data-ld-ok>Use this date</button></div>`);
   }
   linkAsk.addEventListener('click', event => {
     if (!event.target.closest('[data-ld-ok]') || !linkWait) return;

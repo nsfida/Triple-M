@@ -286,7 +286,7 @@ async function signature() {
 
 function render(el, user) {
   S.el = el; S.user = user;
-  el.innerHTML = `<div class="pk-wrap">
+  el.innerHTML = PCRAed.mark(`<div class="pk-wrap">
     <div class="pk-tabs" role="tablist"><button type="button" data-pt="messages" class="${S.tab === 'messages' ? 'on' : ''}">${icon('send')}Messages</button><button type="button" data-pt="history" class="${S.tab === 'history' ? 'on' : ''}">${icon('history')}Sent history</button></div>
     <div data-pp="messages" ${S.tab === 'messages' ? '' : 'hidden'}>
       <div class="pk-top">
@@ -302,7 +302,7 @@ function render(el, user) {
       <div id="pkRes"></div>
     </div>
     <div data-pp="history" ${S.tab === 'history' ? '' : 'hidden'}><div id="pkHist"></div></div>
-  </div>`;
+  </div>`);
   drawXl();
   el.onclick = onClick; el.onchange = onChange;
   $('#pkText', el).addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); readMsgs(); } });
@@ -312,10 +312,10 @@ function render(el, user) {
 function drawXl() {
   const box = $('#pkXl', S.el), d = X.load();
   const age = d && d.generated ? Math.round((Date.now() - new Date(d.generated).getTime()) / 36e5) : null;
-  box.innerHTML = `<div class="pk-sh"><span class="pk-n ${d ? 'ok' : ''}">${d ? icon('check') : '1'}</span><div><b>Active contracts (Caryaati Excel)</b><small>Rental Contracts › Active Contracts — the current car is the exchange car, else the vehicle</small></div></div>
+  box.innerHTML = PCRAed.mark(`<div class="pk-sh"><span class="pk-n ${d ? 'ok' : ''}">${d ? icon('check') : '1'}</span><div><b>Active contracts (Caryaati Excel)</b><small>Rental Contracts › Active Contracts — the current car is the exchange car, else the vehicle</small></div></div>
     <label class="pk-drop" id="pkDrop">${d ? `${icon('xls')}<span><b>${esc(d.file)}</b><small>${U.int(d.rows.length)} contracts${d.generated ? ` · generated ${esc(dmyhm(d.generated))}` : ''} · imported ${esc(dmyhm(d.imported))}</small></span><em>Import a newer one</em>`
       : `${icon('upload')}<span><b>Drop the Excel here or click to choose</b><small>Rental_Contracts_Active_Contracts_….xlsx</small></span>`}<input type="file" accept=".xlsx,.xls" id="pkXlIn" hidden></label>
-    ${d && age != null && age > 30 ? `<p class="pk-warn">${icon('alert')}This Excel is ${age > 48 ? Math.round(age / 24) + ' days' : age + ' hours'} old — import today's report so new rentals and car exchanges are known.</p>` : ''}`;
+    ${d && age != null && age > 30 ? `<p class="pk-warn">${icon('alert')}This Excel is ${age > 48 ? Math.round(age / 24) + ' days' : age + ' hours'} old — import today's report so new rentals and car exchanges are known.</p>` : ''}`);
   const dz = $('#pkDrop', box);
   dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
   dz.addEventListener('dragleave', () => dz.classList.remove('over'));
@@ -348,7 +348,7 @@ async function match() {
     S.msgs.forEach(m => { m.m = candidates(m, rows, (r.agreements || []), r.customers || []); if (!m.choice || !m.m.list.find(c => c.id === m.choice.id)) m.choice = m.m.pick; });
     drawRes();
   } catch (e) { Toast.err('Could not look up the customers', e.message); }
-  finally { const b = $('#pkRead', S.el); if (b) { b.disabled = false; b.innerHTML = `${icon('search')}Find the customers`; } }
+  finally { const b = $('#pkRead', S.el); if (b) { b.disabled = false; b.innerHTML = PCRAed.mark(`${icon('search')}Find the customers`); } }
 }
 const stateOf = m => m.dup ? 'dup' : S.sent.get(m.msg_key) ? 'sent' : !m.choice ? 'none' : 'new';
 function drawRes() {
@@ -357,11 +357,11 @@ function drawRes() {
   const F = [['all', 'All'], ['new', 'To send'], ['sent', 'Already sent'], ['none', 'No customer found'], ['dup', 'Repeated']];
   const list = S.msgs.map((m, i) => [m, i]).filter(([m]) => S.filter === 'all' || stateOf(m) === S.filter);
   const toMail = S.msgs.filter(m => stateOf(m) === 'new' && m.choice && /@/.test(m.choice.email || ''));
-  box.innerHTML = `<div class="card pk-res">
+  box.innerHTML = PCRAed.mark(`<div class="card pk-res">
     <div class="pk-resh"><div class="pk-sh"><span class="pk-n">3</span><div><b>${S.msgs.length} message${S.msgs.length === 1 ? '' : 's'}</b><small>Check the customer, then send by e-mail or WhatsApp — every message sent is recorded</small></div></div>
       <div class="filter-chips">${F.map(([k, l]) => n(k) || k === 'all' ? `<button class="fchip ${S.filter === k ? 'active' : ''}" data-pf="${k}">${l}<i>${n(k)}</i></button>` : '').join('')}</div>
       <span class="spacer"></span>${toMail.length ? `<button class="btn btn-sm btn-primary" data-pall title="Opens every e-mail still to send together — one per customer">${icon('mail')}Send all e-mails at once (${toMail.length})</button>` : ''}</div>
-    <div class="pk-list">${list.map(([m, i]) => row(m, i)).join('') || '<p class="muted pk-empty">Nothing in this list.</p>'}</div></div>`;
+    <div class="pk-list">${list.map(([m, i]) => row(m, i)).join('') || '<p class="muted pk-empty">Nothing in this list.</p>'}</div></div>`);
 }
 function row(m, i) {
   const c = m.choice, st = stateOf(m), sent = S.sent.get(m.msg_key);
@@ -371,7 +371,7 @@ function row(m, i) {
   const conf = !c ? '' : m.m.several ? `<span class="chip sm t-amber" title="Several contracts have this car — the exchange date is not in the Excel">${icon('alert')}Check — ${m.m.list.filter(x => x.role === 'now').length} contracts</span>` : c.src === 'prs' ? '<span class="chip sm t-green plain">PRS rental</span>' : '';
   return `<div class="pk-row ${st}" data-i="${i}">
     <div class="pk-msg">
-      <div class="pk-plate"><span class="pk-plt">${esc(m.plate || '—')}</span>${m.kind === 'police' ? `<span class="chip sm t-rose pk-pol">${icon('alert')}Dubai Police</span>` : m.amount != null ? `<b>AED ${esc(amt(m.amount))}</b>` : '<small class="muted">amount on the link</small>'}</div>
+      <div class="pk-plate"><span class="pk-plt">${esc(m.plate || '—')}</span>${m.kind === 'police' ? `<span class="chip sm t-rose pk-pol">${icon('alert')}Dubai Police</span>` : m.amount != null ? `<b>${PCRAed.amt(esc(amt(m.amount)))}</b>` : '<small class="muted">amount on the link</small>'}</div>
       <div class="pk-where"><b>${esc(m.kind === 'police' ? 'Move the vehicle — it blocks other vehicles' : m.location)}</b><small>${m.kind === 'police' ? `${esc(m.plateFull || '')} · pasted ${esc(nice(m.event_at))} — the renter at this moment` : m.event_at ? esc(nice(m.event_at)) : ''}${m.duration ? ` · ${esc(m.duration)}` : ''}${m.pay_by ? `${m.event_at ? ' · ' : ''}pay before ${esc(nice(m.pay_by))}` : ''}</small>
         ${m.warn.length ? `<small class="pk-wtxt">${icon('alert')}${esc(m.warn.join(' · '))}</small>` : ''}
         <span class="pk-tools">${m.link ? `<a href="${esc(m.link)}" target="_blank" rel="noopener" title="Open the Parkin page">${icon('external')}Parkin link</a>` : ''}<button type="button" data-pa="raw">${icon('doc')}SMS</button></span></div>
@@ -456,8 +456,8 @@ function pickDialog(m) {
       let t = null; $('#pkQ', md).addEventListener('input', e => { clearTimeout(t); const q = e.target.value.trim(); t = setTimeout(async () => {
         if (q.length < 2) { $('#pkQres', md).innerHTML = ''; return; }
         try { const r = await API.call('cu_search', { p_q: q, p_limit: 8 }); md._res = (r.customers || []).map(x => ({ id: 'cu-' + x.id, src: 'cu', name: x.name, cuId: x.id, cid: x.caryaati_id ? String(x.caryaati_id) : '', mobile: x.mobile, wa: x.mobile, email: U.emailTo ? U.emailTo(x.email || '') : x.email, cu: x, why: 'Chosen from the Customers Base' }));
-          $('#pkQres', md).innerHTML = md._res.map((c, k) => `<button type="button" class="pk-pick" data-cs="${k}"><b>${esc(titleName(c.name))}</b><small>${c.mobile ? '+' + esc(c.mobile) : 'no mobile'} · ${c.email ? esc(c.email) : 'no e-mail'}</small></button>`).join('') || '<p class="muted small">No customer found.</p>'; }
-        catch (err) { $('#pkQres', md).innerHTML = `<p class="muted small">${esc(err.message)}</p>`; }
+          $('#pkQres', md).innerHTML = PCRAed.mark(md._res.map((c, k) => `<button type="button" class="pk-pick" data-cs="${k}"><b>${esc(titleName(c.name))}</b><small>${c.mobile ? '+' + esc(c.mobile) : 'no mobile'} · ${c.email ? esc(c.email) : 'no e-mail'}</small></button>`).join('') || '<p class="muted small">No customer found.</p>'); }
+        catch (err) { $('#pkQres', md).innerHTML = PCRAed.mark(`<p class="muted small">${esc(err.message)}</p>`); }
       }, 220); });
     } });
 }
@@ -477,7 +477,7 @@ async function moreMenu(m) {
 const shortTS = v => { if (!v) return ''; const d = new Date(v); return `${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`; };
 async function loadHist(fresh) {
   const box = $('#pkHist', S.el); if (!box) return;
-  if (!S.hist || fresh) { box.innerHTML = window.PCR.Skel ? `<div class="card">${window.PCR.Skel.table(8)}</div>` : ''; try { S.hist = await API.call('tb_parking_list', { p_limit: 500 }); } catch (e) { box.innerHTML = `<div class="card empty-state"><h3>History not available</h3><p>${esc(e.message)}</p></div>`; return; } }
+  if (!S.hist || fresh) { box.innerHTML = PCRAed.mark(window.PCR.Skel ? `<div class="card">${window.PCR.Skel.table(8)}</div>` : ''); try { S.hist = await API.call('tb_parking_list', { p_limit: 500 }); } catch (e) { box.innerHTML = PCRAed.mark(`<div class="card empty-state"><h3>History not available</h3><p>${esc(e.message)}</p></div>`); return; } }
   const t = new window.PCR.DataTable(box, { title: 'Parking messages sent', exportName: 'parking_messages', rowKey: r => r.id, pageSize: 50, search: true, canExport: true, sort: { key: 'last_at', dir: 'desc' },
     columns: [
       { key: 'last_at', label: 'Last sent', type: 'date', dt: true, html: r => `<span class="nowrap" title="${esc(U.fmtTS(r.last_at))}">${esc(shortTS(r.last_at))}</span>` },

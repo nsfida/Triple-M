@@ -166,15 +166,21 @@ body.vault-active .workspace-bar { display: none; }
 .cc-root .cv-foot .selection-sum { margin: 0 auto; }
 
 /* ---------- smaller screens ---------- */
+/* v146: room for the Dirham symbol in front of the figures */
+@container cv (max-width: 1760px) {
+  .cv-body { padding: 0 18px 0 44px; } .cv-counted { padding-inline: 16px; } .cv-counted strong { font-size: clamp(20px, 3.4cqw, 28px); } .cv-ring { width: 124px; height: 124px; margin-left: 18px; } .cv-ring b { font-size: 25px; } .cv-ring small { font-size: 10px; }
+  .cv-stat { gap: 4px 9px; padding-inline: 12px; } .cv-stat strong, .cv-stat strong.person-positive { font-size: clamp(19px, 1.5cqw, 24px); }
+}
 @container cv (max-width: 1240px) {
   .cv-top { grid-template-columns: minmax(0, 56fr) minmax(0, 50fr); gap: 14px; margin-bottom: 18px; }
   .cv-l { font-size: 11px; letter-spacing: .06em; } .cv-stat { gap: 4px 7px; padding-inline: 9px; } .cv-stat:first-child { padding-left: 2px; } .cv-stat:last-child { padding-right: 0; } .cv-stat .cv-i { width: 18px; height: 18px; } .cv-stat strong { grid-column: 1 / -1; font-size: 19px; } .cv-stat strong.person-positive { font-size: 20px; }
   .cv-side { padding-right: 2px; } .cv-pill { margin-right: 0; padding: 0 18px; font-size: 14.5px; min-height: 38px; } .cv-pill strong { font-size: 16px; }
-  .cv-body { padding: 0 14px 0 50px; } .cv-ring { width: 112px; height: 112px; } .cv-ring b { font-size: 23px; } .cv-ring small { font-size: 9.5px; }
+  .cv-body { padding: 0 12px 0 34px; } .cv-avail { padding-right: 12px; } .cv-counted { padding-inline: 12px; } .cv-counted strong { font-size: 21px; } .cv-ring { width: 104px; height: 104px; margin-left: 12px; } .cv-ring b { font-size: 21px; } .cv-ring small { font-size: 9px; }
+  .cv-stat strong, .cv-stat strong.person-positive { font-size: 17.5px; } .cv-stat .cv-l { letter-spacing: .03em; }
   .cv-card .cv-l { font-size: 12px; } .cv-kicker { font-size: 13px; margin-bottom: 20px !important; } .cv-card { height: 172px; } .cv-chip.variance-alert { font-size: 16px; }
 }
 @container cv (max-width: 960px) {
-  .cv-top { grid-template-columns: minmax(0, 1fr); } .cv-side { padding: 0; gap: 10px; } .cv-side::before { display: none; } .cv-pill { align-self: stretch; justify-content: center; }
+  .cv-top { grid-template-columns: minmax(0, 1fr); } .cv-side { padding: 0; gap: 10px; } .cv-counted { padding-inline: 20px; } .cv-counted strong { font-size: 28px; } .cv-stat strong, .cv-stat strong.person-positive { font-size: 20px; } .cv-side::before { display: none; } .cv-pill { align-self: stretch; justify-content: center; }
   .cv-ring { width: 136px; height: 136px; } .cv-ring b { font-size: 27px; } .cv-ring small { font-size: 11px; } .cv-stats { justify-content: space-around; }
   .cv-sep { display: none; } .cv-tools { gap: 10px; } .cv-head { padding: 8px 16px; }
 }

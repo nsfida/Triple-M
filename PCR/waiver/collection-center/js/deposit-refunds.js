@@ -229,7 +229,7 @@ export function createDepositRefunds(app) {
   function kpis() {
     const sum = list => list.reduce((s, r) => s + Number(r.refund_amount || 0), 0);
     const of = s => rows.filter(r => r.stage === s);
-    const card = (k, label, list, note, tone, total = null) => `<button type="button" class="dpr-kpi ${tone} ${stage === k ? 'on' : ''}" data-stage="${k}"><span>${label}</span><strong>${list.length}</strong><small>AED ${money(total ?? sum(list))}${note ? ` · ${note}` : ''}</small></button>`;
+    const card = (k, label, list, note, tone, total = null) => `<button type="button" class="dpr-kpi ${tone} ${stage === k ? 'on' : ''}" data-stage="${k}"><span>${label}</span><strong>${list.length}</strong><small>${PCRAed.amt(money(total ?? sum(list)))}${note ? ` · ${note}` : ''}</small></button>`;
     const due = of('due');
     const soon = of('waiting').filter(r => r.days_to_due <= 7);
     return `<div class="dpr-kpis">
@@ -244,20 +244,20 @@ export function createDepositRefunds(app) {
   }
   function render() {
     if (!pane || pane.classList.contains('hidden')) return;
-    if (!loaded) { pane.innerHTML = loadingSkel(); load(); return; }
+    if (!loaded) { pane.innerHTML = PCRAed.mark(loadingSkel()); load(); return; }
     if (missing) {
       pane.innerHTML = `<div class="dpr-empty card"><h3>Deposit refunds are not set up yet</h3><p>Run <b>migrations/SQL_014.sql</b> in Supabase (SQL Editor → paste → Run), then refresh this page.</p></div>`;
       return;
     }
     if (loadError) {
-      pane.innerHTML = `<div class="dpr-empty card"><h3>Deposit refunds could not be loaded</h3>
+      pane.innerHTML = PCRAed.mark(`<div class="dpr-empty card"><h3>Deposit refunds could not be loaded</h3>
         <p>${loadError === 'TIMEOUT' ? 'The database took too long to answer. Run <b>migrations/SQL_015.sql</b> in Supabase (SQL Editor → paste → Run) — it makes the refund list fast — then press Try again.' : esc(loadError)}</p>
-        <p style="margin-top:12px"><button type="button" class="sp-btn sp-btn-primary" data-rf="retry">Try again</button></p></div>`;
+        <p style="margin-top:12px"><button type="button" class="sp-btn sp-btn-primary" data-rf="retry">Try again</button></p></div>`);
       return;
     }
     const counts = Object.fromEntries(STAGES.map(([k]) => [k, rows.filter(r => inStage(r, k)).length]));
     const s = settings();
-    pane.innerHTML = `
+    pane.innerHTML = PCRAed.mark(`
       <div class="dpr-head">
         <div class="dpr-title"><h2>Deposit refunds</h2>
           <p>Deposits are due ${s.refund_after_days} days after the contract is closed. ${lastImport && lastImport.at ? `Caryaati report imported ${esc(new Date(lastImport.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}${lastImport.file ? ` · ${esc(lastImport.file)}` : ''}.` : 'Import the Caryaati “To Refund” report to start.'}</p></div>
@@ -271,11 +271,11 @@ export function createDepositRefunds(app) {
         </div>
       </div>
       ${kpis()}
-      <div class="dpr-stages" role="tablist">${STAGES.map(([k, label, hint]) => k === 'owes' ? [k, `Deduction more than ${kLabel(bigLimit())}`, `Deductions over AED ${money(bigLimit())} — send the balance notice, reminders and a follow-up`] : [k, label, hint]).map(([k, label, hint]) => `<button type="button" role="tab" class="dpr-stage ${stage === k ? 'on' : ''}" data-stage="${k}" title="${esc(hint)}">${label}<i>${counts[k]}</i></button>`).join('')}</div>
+      <div class="dpr-stages" role="tablist">${STAGES.map(([k, label, hint]) => k === 'owes' ? [k, `Deduction more than ${kLabel(bigLimit())}`, `Deductions over ${PCRAed.amt(money(bigLimit()))} — send the balance notice, reminders and a follow-up`] : [k, label, hint]).map(([k, label, hint]) => `<button type="button" role="tab" class="dpr-stage ${stage === k ? 'on' : ''}" data-stage="${k}" title="${esc(hint)}">${label}<i>${counts[k]}</i></button>`).join('')}</div>
       <p class="dpr-hint">${esc(stage === 'owes' ? `Deductions over AED ${money(bigLimit())} — these are not in “Due now”. Send the balance notice, then a reminder after ${settings().owe_remind_days} days and a final follow-up ${settings().owe_follow_days} days later (Email & settings).` : (STAGES.find(x => x[0] === stage) || [])[2] || '')}</p>
       ${dates.length && can.edit ? `<div class="dpr-dup"><span><b>${dates.length} refund${dates.length === 1 ? ' has a date' : 's have dates'} to check.</b> The date of the original payment was taken as the refund date, or day and month are changed over. PRS suggests the right date.</span><button type="button" class="sp-btn sp-btn-primary" data-rf="dates">Review ${dates.length}</button></div>` : ''}
       ${moves.length && can.edit ? `<div class="dpr-dup"><span><b>${moves.length} refund${moves.length === 1 ? ' is' : 's are'} in the list twice.</b> The same customer has the same deposit on a newer contract. Join them so each deposit is refunded once.</span><button type="button" class="sp-btn sp-btn-primary" data-rf="moves">Review ${moves.length}</button></div>` : ''}
-      <div id="rfTable"></div>`;
+      <div id="rfTable"></div>`);
     buildTable();
   }
   // v94: date range of the refund date (Refunded · tell customer / Done) — kept for the next visit
@@ -312,8 +312,8 @@ export function createDepositRefunds(app) {
   function prsCard(r) {
     const p = r.prs; if (!p) return '';
     return `<div class="dpr-orig"><div class="dpr-orig-st"><span class="dpr-chip violet">PRS</span><span class="dpr-chip ${{ Refunded: 'green', Pending: 'amber', 'Partially Refunded': 'blue', 'On Hold': 'amber' }[p.status] || 'slate'}">${esc(p.status)}</span><span>The rental account is the source of these figures.</span></div>
-      <dl class="dpr-kv"><dt>Contract</dt><dd><a href="../rentals/#/agreements/id/${p.agreement_id}" target="_blank" rel="noopener">${esc(p.agreement_no)} ↗</a> · closed ${dmy(String(p.closed || '').slice(0, 10))}</dd><dt>Registration</dt><dd class="dpr-mono">${esc(p.plate || '—')}</dd><dt>Original deposit</dt><dd>AED ${money(p.received)}</dd>
-      <dt>Used for charges</dt><dd>AED ${money(p.adjusted)}</dd><dt>Refunded before</dt><dd>AED ${money(p.refunded)}</dd><dt>Remaining deposit</dt><dd>AED ${money(p.held)}</dd><dt>Still outstanding</dt><dd>AED ${money(p.balance)}</dd><dt>Can be refunded</dt><dd><b>AED ${money(['Refunded', 'Cancelled / Not Eligible'].includes(p.status) ? 0 : r.refund_amount)}</b></dd></dl>
+      <dl class="dpr-kv"><dt>Contract</dt><dd><a href="../rentals/#/agreements/id/${p.agreement_id}" target="_blank" rel="noopener">${esc(p.agreement_no)} ↗</a> · closed ${dmy(String(p.closed || '').slice(0, 10))}</dd><dt>Registration</dt><dd class="dpr-mono">${esc(p.plate || '—')}</dd><dt>Original deposit</dt><dd>${PCRAed.amt(money(p.received))}</dd>
+      <dt>Used for charges</dt><dd>${PCRAed.amt(money(p.adjusted))}</dd><dt>Refunded before</dt><dd>${PCRAed.amt(money(p.refunded))}</dd><dt>Remaining deposit</dt><dd>${PCRAed.amt(money(p.held))}</dd><dt>Still outstanding</dt><dd>${PCRAed.amt(money(p.balance))}</dd><dt>Can be refunded</dt><dd><b>${PCRAed.amt(money(['Refunded', 'Cancelled / Not Eligible'].includes(p.status) ? 0 : r.refund_amount))}</b></dd></dl>
       <p class="dpr-help">“Mark refunded” here also posts the refund (and takes the outstanding charges from the deposit) in the PRS rental, once. No cash entry is made in Received.</p></div>`;
   }
   function buildTable() {
@@ -362,12 +362,12 @@ export function createDepositRefunds(app) {
       // v124: when and by whom it was approved, and whether that was before the refund day
       ...(stage === 'approved' ? [{ key: 'approved_at', label: 'Approved', type: 'date', html: r => { const a = approvedOn(r), early = a && r.due_date ? diffDays(r.due_date, a) : 0; return a ? `<span class="dpr-date">${dmy(a)}</span>${early > 0 ? `<span class="dpr-chip violet" title="Approved ${early} day${early === 1 ? '' : 's'} before the refund day">${early}d early</span>` : ''}<span class="dpr-sub">${esc(r.approved_by || '')}</span>` : '<span class="dpr-muted">—</span>'; }, sortGet: r => String(r.approved_at || ''), get: r => approvedOn(r) }] : []),
       { key: 'deposit_amount', label: 'Deposit', align: 'right', numeric: true, sum: true, html: r => money(r.deposit_amount), get: r => Number(r.deposit_amount) },
-      { key: 'deductions_total', label: 'Deductions', align: 'right', numeric: true, sum: true, html: r => Number(r.deductions_total) ? `<span class="dpr-neg">−${money(r.deductions_total)}</span>` : '<span class="dpr-muted">—</span>', get: r => Number(r.deductions_total) },
-      { key: 'refund_amount', label: 'Refund', align: 'right', numeric: true, sum: true, html: r => `<b>${money(r.refund_amount)}</b>`, get: r => Number(r.refund_amount) },
+      { key: 'deductions_total', label: 'Deductions', align: 'right', numeric: true, sum: true, html: r => Number(r.deductions_total) ? `<span class="dpr-neg">AED −${money(r.deductions_total)}</span>` : '<span class="dpr-muted">—</span>', get: r => Number(r.deductions_total) },
+      { key: 'refund_amount', label: 'Refund', align: 'right', numeric: true, sum: true, html: r => `<b>AED ${money(r.refund_amount)}</b>`, get: r => Number(r.refund_amount) },
       { key: 'card_no', label: 'Deposit paid with', html: payCell, get: r => r.pay_channel === 'card' || !r.pay_channel ? r.card_no : r.pay_channel },
       { key: 'contact', label: 'Customer contact', sortable: false, html: contactCell, get: r => [r.c_email, r.c_mobile].filter(Boolean).join(' ') },
       ...(stage === 'owes' ? [{ key: 'owe_next', label: 'Balance messages', html: r => oweCell(r), sortGet: r => r.owe.next ? (r.owe.due || '') : '9999', get: r => r.owe.last ? `${OWE_KIND[r.owe.last.kind]} ${dmy(String(r.owe.last.at).slice(0, 10))}` : 'none sent' },
-        { key: 'owed', label: 'Customer owes', align: 'right', numeric: true, sum: true, html: r => r.owed ? `<b class="dpr-neg">${money(r.owed)}</b>` : '<span class="dpr-muted">—</span>', get: r => r.owed }] : []),
+        { key: 'owed', label: 'Customer owes', align: 'right', numeric: true, sum: true, html: r => r.owed ? `<b class="dpr-neg">AED ${money(r.owed)}</b>` : '<span class="dpr-muted">—</span>', get: r => r.owed }] : []),
       { key: 'stage', label: 'Stage', html: r => `<span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage] || r.stage}</span>${r.refunded_at ? `<span class="dpr-sub">refunded ${dmy(r.refunded_at)}</span>` : ''}`, get: r => STAGE_LABEL[r.stage] }
     ];
     const bulkHtml = can.edit ? `${stage === 'due' || stage === 'all' ? '<button class="btn btn-xs btn-primary" data-bulk="approve">✓ Approve</button>' : ''}
@@ -464,7 +464,7 @@ export function createDepositRefunds(app) {
     return new Promise(resolve => {
       const box = document.createElement('dialog');
       box.className = 'dpr-confirm';
-      box.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3><p>${esc(text)}</p><div class="dpr-confirm-actions"><button type="submit" value="no" class="sp-btn">Cancel</button><button type="submit" value="yes" class="sp-btn sp-btn-primary" autofocus>${esc(ok)}</button></div></form>`;
+      box.innerHTML = PCRAed.mark(`<form method="dialog"><h3>${PCRAed.mark(esc(title))}</h3><p>${PCRAed.mark(esc(text))}</p><div class="dpr-confirm-actions"><button type="submit" value="no" class="sp-btn">Cancel</button><button type="submit" value="yes" class="sp-btn sp-btn-primary" autofocus>${esc(ok)}</button></div></form>`);
       (panel?.closest('.cc-root') || document.body).appendChild(box);
       box.addEventListener('close', () => { resolve(box.returnValue === 'yes'); box.remove(); });
       box.showModal();
@@ -525,12 +525,12 @@ export function createDepositRefunds(app) {
       panelMode = 'dates'; currentId = null; let done = false; const one = list.length === 1;
       panelTitle.textContent = one ? 'Date of the refund' : 'Refund dates to check';
       panelSub.textContent = one ? `${titleCase(list[0].name || '')}${list[0].contract ? ` · CN ${list[0].contract}` : ''}` : `${list.length} refunds — the suggested date can be changed`;
-      panelBody.innerHTML = `<p class="dpr-help">Ticked refunds get the date shown here, also in Reports and in Expenses. ${list.some(x => x.told) ? 'Customers who were already told are marked: send them the corrected message if you wish.' : ''}</p>
-        <div class="dpr-rvlist">${list.map((x, i) => `<div class="dpr-dt" data-dt="${i}"><label class="dpr-dth"><input type="checkbox" data-dton checked><b>${esc(titleCase(x.name || 'Customer not known'))}</b><span>${x.contract ? `CN ${esc(x.contract)} · ` : ''}AED ${money(x.amount)} · ****${esc(x.card || '')}${x.auth ? ` · auth ${esc(x.auth)}` : ''}</span>${x.told ? '<span class="dpr-chip amber">customer already told</span>' : ''}</label>
+      panelBody.innerHTML = PCRAed.mark(`<p class="dpr-help">Ticked refunds get the date shown here, also in Reports and in Expenses. ${list.some(x => x.told) ? 'Customers who were already told are marked: send them the corrected message if you wish.' : ''}</p>
+        <div class="dpr-rvlist">${list.map((x, i) => `<div class="dpr-dt" data-dt="${i}"><label class="dpr-dth"><input type="checkbox" data-dton checked><b>${esc(titleCase(x.name || 'Customer not known'))}</b><span>${x.contract ? `CN ${esc(x.contract)} · ` : ''}${PCRAed.amt(money(x.amount))} · ****${esc(x.card || '')}${x.auth ? ` · auth ${esc(x.auth)}` : ''}</span>${x.told ? '<span class="dpr-chip amber">customer already told</span>' : ''}</label>
           <div class="dpr-dtg"><div><small>Refund date now</small><b class="${x.suggest !== x.now ? 'dpr-neg' : ''}">${dmy(x.now)}</b>${x.original && x.now === x.original ? '<small>= the original payment</small>' : ''}</div><i aria-hidden="true">→</i>
             <label class="sp-field"><span>Refund date</span><input type="date" data-dtd value="${esc(x.suggest || x.now)}" min="${esc(x.original || '')}" max="${today()}"></label></div>
           ${x.why ? `<small class="dpr-dtw">Suggested ${esc(x.why)}.</small>` : ''}
-          ${x.orig_suggest ? `<label class="dpr-dtw"><input type="checkbox" data-dto checked> Also correct the original payment date: <b>${dmy(x.orig_now)}</b> → <b>${dmy(x.orig_suggest)}</b> (day and month were changed over; the report says ${dmy(x.orig_suggest)})</label>` : ''}</div>`).join('')}</div>`;
+          ${x.orig_suggest ? `<label class="dpr-dtw"><input type="checkbox" data-dto checked> Also correct the original payment date: <b>${dmy(x.orig_now)}</b> → <b>${dmy(x.orig_suggest)}</b> (day and month were changed over; the report says ${dmy(x.orig_suggest)})</label>` : ''}</div>`).join('')}</div>`);
       panelFoot.innerHTML = '<button type="button" class="sp-btn" data-dtx="stop">Later</button><span class="dpr-spacer"></span><button type="button" class="sp-btn sp-btn-primary" data-dtx="ok"></button>';
       const items = () => [...panelBody.querySelectorAll('[data-dt]')], ok = panelFoot.querySelector('[data-dtx="ok"]');
       const paint = () => { const n = items().filter(el => { const on = el.querySelector('[data-dton]').checked; el.classList.toggle('on', on); return on; }).length; ok.textContent = one ? 'Save the date' : `Save ${n}`; ok.disabled = !n; };
@@ -563,13 +563,13 @@ export function createDepositRefunds(app) {
       const imp = why === 'import', d = v => (v ? dmy(String(v).slice(0, 10)) : '—');
       panelTitle.textContent = imp ? 'Same customer, new contract' : 'The same deposit is in the list twice';
       panelSub.textContent = imp ? `${list.length} deposit${list.length === 1 ? '' : 's'} in “${fileName}” moved to a new rental` : `${list.length} older entr${list.length === 1 ? 'y' : 'ies'} to join with the newer contract`;
-      panelBody.innerHTML = `<p class="dpr-help">${imp ? 'These customers already have a refund here under an older contract, which is not in the new report. Ticked: the refund takes the new contract number, so there is still <b>one</b> refund. Not ticked: the new contract is added as a second deposit.'
+      panelBody.innerHTML = PCRAed.mark(`<p class="dpr-help">${imp ? 'These customers already have a refund here under an older contract, which is not in the new report. Ticked: the refund takes the new contract number, so there is still <b>one</b> refund. Not ticked: the new contract is added as a second deposit.'
         : 'Ticked: the newer contract stays, and the older entry leaves the list. The payment details, notes and history are kept, nothing is deleted.'}</p>
         <label class="dpr-mvall"><input type="checkbox" data-mvall ${list.every(x => x.sure) ? 'checked' : ''}> All ${list.length}</label>
         <div class="dpr-rvlist">${list.map((x, i) => `<label class="dpr-mv ${x.sure ? 'on' : ''}"><input type="checkbox" data-mv="${i}" ${x.sure ? 'checked' : ''}><span class="dpr-mvn"><b>${esc(titleCase(x.name))}</b>${x.sure ? '' : `<span class="dpr-chip amber">${x.status === 'requested' ? 'already sent to the bank' : Number(x.from_amount) !== Number(x.to_amount) ? 'different amount' : 'check the dates'}</span>`}</span>
-          <span class="dpr-mvc"><b class="dpr-mono">CN ${x.from}</b><small>${x.from_vehicle ? esc(x.from_vehicle) + ' · ' : ''}${d(x.from_open)} – ${d(x.from_close)}</small><small>AED ${money(x.from_amount)}</small></span><i aria-hidden="true">→</i>
-          <span class="dpr-mvc"><b class="dpr-mono">CN ${x.to}</b><small>${x.to_vehicle ? esc(x.to_vehicle) + ' · ' : ''}${d(x.to_open)} – ${d(x.to_close)}</small><small>AED ${money(x.to_amount)}</small></span></label>`).join('')}</div>`;
-      panelFoot.innerHTML = `<button type="button" class="sp-btn" data-mvx="stop">${imp ? 'Cancel the import' : 'Later'}</button><span class="dpr-spacer"></span><button type="button" class="sp-btn sp-btn-primary" data-mvx="ok"></button>`;
+          <span class="dpr-mvc"><b class="dpr-mono">CN ${x.from}</b><small>${x.from_vehicle ? esc(x.from_vehicle) + ' · ' : ''}${d(x.from_open)} – ${d(x.from_close)}</small><small>${PCRAed.amt(money(x.from_amount))}</small></span><i aria-hidden="true">→</i>
+          <span class="dpr-mvc"><b class="dpr-mono">CN ${x.to}</b><small>${x.to_vehicle ? esc(x.to_vehicle) + ' · ' : ''}${d(x.to_open)} – ${d(x.to_close)}</small><small>${PCRAed.amt(money(x.to_amount))}</small></span></label>`).join('')}</div>`);
+      panelFoot.innerHTML = PCRAed.mark(`<button type="button" class="sp-btn" data-mvx="stop">${imp ? 'Cancel the import' : 'Later'}</button><span class="dpr-spacer"></span><button type="button" class="sp-btn sp-btn-primary" data-mvx="ok"></button>`);
       const boxes = () => [...panelBody.querySelectorAll('[data-mv]')], ok = panelFoot.querySelector('[data-mvx="ok"]');
       const paint = () => { const n = boxes().filter(b => b.checked).length; boxes().forEach(b => b.closest('.dpr-mv').classList.toggle('on', b.checked)); ok.textContent = imp ? (n ? `Move ${n} and import` : 'Import') : `Join ${n}`; ok.disabled = !imp && !n; };
       const end = v => { if (done) return; done = true; panel.removeEventListener('close', onClose); panelFoot.removeEventListener('click', onFoot); panelBody.onchange = null; if (panel.open) panel.close(); setTimeout(() => resolve(v), 40); };   // after the panel's own close event
@@ -599,7 +599,7 @@ export function createDepositRefunds(app) {
     const r = byId(id); if (!r) return;
     panelTitle.textContent = `${titleCase(r.customer_name)} · CN ${r.contract_no}`;
     panelSub.textContent = [r.vehicle, r.open_date ? `opened ${dmy(r.open_date)}` : '', r.close_date ? `closed ${dmy(r.close_date)}` : 'contract still open'].filter(Boolean).join(' · ');
-    panelBody.innerHTML = (window.PCR && PCR.Skel) ? `<div class="dpr-skel" aria-busy="true">${PCR.Skel.lines([40, 14, 14])}${PCR.Skel.panel(3)}${PCR.Skel.panel(4)}${PCR.Skel.panel(2)}</div>` : '<div class="dpr-loading">Looking for the deposit payment…</div>';
+    panelBody.innerHTML = PCRAed.mark((window.PCR && PCR.Skel) ? `<div class="dpr-skel" aria-busy="true">${PCR.Skel.lines([40, 14, 14])}${PCR.Skel.panel(3)}${PCR.Skel.panel(4)}${PCR.Skel.panel(2)}</div>` : '<div class="dpr-loading">Looking for the deposit payment…</div>');
     panelFoot.innerHTML = '';
     if (!panel.open) panel.showModal();
     let info;
@@ -624,12 +624,12 @@ export function createDepositRefunds(app) {
       <dl class="dpr-kv">
         <dt>Customer</dt><dd>${esc(titleCase(r.customer_name))}${r.customer ? ' <span class="dpr-chip teal">Customers Base</span>' : ''}</dd>
         <dt>Rental</dt><dd>CN ${r.contract_no}${r.vehicle ? ` · ${esc(r.vehicle)}` : ''}${k.pickup_at ? ` · ${dmy(String(k.pickup_at).slice(0, 10))} – ${k.dropoff_at ? dmy(String(k.dropoff_at).slice(0, 10)) : 'open'}` : ''}</dd>
-        <dt>Original transaction</dt><dd>${has ? `${r.txn_date ? dmy(String(r.txn_date).slice(0, 10)) : '—'} · ${HOW[r.pay_channel] || '—'} · <b>AED ${r.original_amount != null ? money(r.original_amount) : '—'}</b>` : '<span class="dpr-muted">not set yet</span>'}</dd>
+        <dt>Original transaction</dt><dd>${has ? `${r.txn_date ? dmy(String(r.txn_date).slice(0, 10)) : '—'} · ${HOW[r.pay_channel] || '—'} · <b>${PCRAed.amt(r.original_amount != null ? money(r.original_amount) : '—')}</b>` : '<span class="dpr-muted">not set yet</span>'}</dd>
         ${(r.pay_channel || 'card') === 'card' ? `<dt>Card · auth code</dt><dd class="dpr-mono">${esc(r.card_no || '—')} · ${esc(r.auth_code || '—')}</dd>` : `<dt>${esc(HOW[r.pay_channel] || 'Payment')} details</dt><dd>${esc(detailsText(r.pay_details, PAY_FIELDS[r.pay_channel], PAY_OLD[r.pay_channel])) || '<span class="dpr-muted">not entered yet</span>'}</dd>`}
         ${(() => { const l = info.linked || {}; const auths = [...new Set(l.auths || [])], arns = [...new Set(l.arns || [])], rrns = [...new Set(l.rrns || [])];
           return auths.length || arns.length || rrns.length ? `<dt>Bank details <small>(linked transaction, live)</small></dt><dd class="dpr-mono">${auths.length ? 'Auth ' + esc(auths.join(', ')) : ''}${arns.length ? `${auths.length ? ' · ' : ''}ARN ${esc(arns.join(', '))}` : ''}${rrns.length ? ` · RRN ${esc(rrns.join(', '))}` : ''}${r.auth_code && auths.length && !auths.includes(r.auth_code) ? ' <span class="dpr-chip amber">differs from the auth on this refund</span>' : ''}</dd>` : ''; })()}
-        <dt>Refund</dt><dd><b>AED ${money(r.refund_amount)}</b> (deposit ${money(r.deposit_amount)}${Number(r.deductions_total) ? ` − deductions ${money(r.deductions_total)}` : ''})</dd>
-        ${rec ? `<dt>Received record</dt><dd>${dmy(String(rec.date).slice(0, 10))} · ${esc(rec.name)} · AED ${money(rec.total)}${Number(rec.deposit) ? ` (Fine Deposit ${money(rec.deposit)})` : ''}<br><small class="dpr-mono">${esc(rec.merchant)}</small></dd>` : ''}
+        <dt>Refund</dt><dd><b>${PCRAed.amt(money(r.refund_amount))}</b> (deposit AED ${money(r.deposit_amount)}${Number(r.deductions_total) ? ` − deductions AED ${money(r.deductions_total)}` : ''})</dd>
+        ${rec ? `<dt>Received record</dt><dd>${dmy(String(rec.date).slice(0, 10))} · ${esc(rec.name)} · ${PCRAed.amt(money(rec.total))}${Number(rec.deposit) ? ` (Fine Deposit AED ${money(rec.deposit)})` : ''}<br><small class="dpr-mono">${esc(rec.merchant)}</small></dd>` : ''}
       </dl></div>`;
   }
   const HOW = { card: 'Card (POS)', link: 'Payment link', bank: 'Bank transfer', cash: 'Cash' };
@@ -737,11 +737,11 @@ export function createDepositRefunds(app) {
       gone: 'This contract is no longer in the Caryaati “To Refund” report: the deposit was refunded or used in Caryaati. Check, then close it here.',
       cancelled: 'Cancelled.'
     }[r.stage] || '';
-    panelBody.innerHTML = `
+    panelBody.innerHTML = PCRAed.mark(`
       <div class="dpr-top">
-        <div class="dpr-money"><span>Deposit</span><strong>${money(r.deposit_amount)}</strong><small>received ${money(r.deposit_received)}${Number(r.deposit_used) ? ` · used ${money(r.deposit_used)}` : ''}</small></div>
-        <div class="dpr-money neg"><span>Deductions</span><strong id="rfDedTotal">${neg(r.deductions_total)}</strong><small>${draft.deductions.length} item${draft.deductions.length === 1 ? '' : 's'}</small></div>
-        <div class="dpr-money pos"><span>Refund</span><strong id="rfRefundTotal">${money(r.refund_amount)}</strong><small>${r.pay_channel === 'link' ? 'via payment link' : r.pay_channel === 'cash' ? 'in cash' : r.pay_channel === 'bank' ? 'by bank transfer' : 'to the card'}</small></div>
+        <div class="dpr-money"><span>Deposit</span><strong>AED ${money(r.deposit_amount)}</strong><small>received AED ${money(r.deposit_received)}${Number(r.deposit_used) ? ` · used AED ${money(r.deposit_used)}` : ''}</small></div>
+        <div class="dpr-money neg"><span>Deductions</span><strong id="rfDedTotal">AED ${neg(r.deductions_total)}</strong><small>${draft.deductions.length} item${draft.deductions.length === 1 ? '' : 's'}</small></div>
+        <div class="dpr-money pos"><span>Refund</span><strong id="rfRefundTotal">AED ${money(r.refund_amount)}</strong><small>${r.pay_channel === 'link' ? 'via payment link' : r.pay_channel === 'cash' ? 'in cash' : r.pay_channel === 'bank' ? 'by bank transfer' : 'to the card'}</small></div>
       </div>
       <div class="dpr-stagebar"><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage]}</span><span>${esc(stageNote)}${r.refunded_at && can.edit ? ' <button type="button" class="sp-btn-link" data-rf="chgdate" title="Correct the day of the refund">Change date</button>' : ''}</span>
         <label class="dpr-typesel" title="Type of refund"><span>Type</span><select id="rfType" ${editable ? '' : 'disabled'}>${Object.entries(RTYPE).map(([k, l]) => `<option value="${k}" ${(r.refund_type || 'deposit') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
@@ -752,9 +752,9 @@ export function createDepositRefunds(app) {
         ${prsCard(r)}${originalCard(r, info, pays)}
         ${pays.length ? `<div class="dpr-found">${pays.map((p, i) => `<button type="button" class="dpr-pay ${isCurPay(p, r) ? 'on' : ''} ${p.usedBy ? 'used' : ''} ${weakPay(p) ? 'weak' : ''}" data-pay="${i}" ${editable ? '' : 'disabled'}>
             <span class="dpr-chip ${p.how === 'card' ? 'indigo' : p.how === 'link' ? 'violet' : 'slate'}">${HOW[p.how] || p.how}</span>
-            <b>AED ${money(p.amount)}</b>${p.usedBy ? `<span class="dpr-chip rose" title="This payment was already used for the deposit refund of CN ${p.usedBy.contract_no}">${esc(usedLabel(p.usedBy))}</span>` : ''}${p.exact ? '<span class="dpr-chip green">Deposit</span>' : p.small ? '<span class="dpr-chip amber">Not the deposit</span>' : p.basis === 'earlier' ? '<span class="dpr-chip blue">Earlier rental</span>' : weakPay(p) ? '<span class="dpr-chip rose dpr-weakchip" title="No contract number, no customer name, not the same card — only the amount and the date are close">Not linked to this customer</span>' : ''}${p.exact && p.basis === 'earlier' && p.from_cn ? `<span class="dpr-chip blue">from CN ${esc(p.from_cn)}</span>` : ''}<span class="dpr-pay-when">${dmy(p.date)}</span>
+            <b>${PCRAed.amt(money(p.amount))}</b>${p.usedBy ? `<span class="dpr-chip rose" title="This payment was already used for the deposit refund of CN ${p.usedBy.contract_no}">${esc(usedLabel(p.usedBy))}</span>` : ''}${p.exact ? '<span class="dpr-chip green">Deposit</span>' : p.small ? '<span class="dpr-chip amber">Not the deposit</span>' : p.basis === 'earlier' ? '<span class="dpr-chip blue">Earlier rental</span>' : weakPay(p) ? '<span class="dpr-chip rose dpr-weakchip" title="No contract number, no customer name, not the same card — only the amount and the date are close">Not linked to this customer</span>' : ''}${p.exact && p.basis === 'earlier' && p.from_cn ? `<span class="dpr-chip blue">from CN ${esc(p.from_cn)}</span>` : ''}<span class="dpr-pay-when">${dmy(p.date)}</span>
             <span class="dpr-pay-ids">${[p.card ? esc(p.card) : '', p.auth ? `auth ${esc(p.auth)}` : p.auths_all ? `auth ${esc(p.auths_all)}` : '', p.arn ? `ARN ${esc(p.arn)}` : ''].filter(Boolean).map(t => `<i>${t}</i>`).join('')}</span>
-            <small>${esc((p.sources || [p.src]).join(' + '))}${p.deposit ? ` · Fine Deposit ${money(p.deposit)}` : ''}${p.split ? ` · paid in several card transactions: ${esc(p.split)}` : ''}${p.name ? ` · ${esc(p.name)}` : ''}${p.auth_from ? ' · auth from the bank POS report' : ''}</small>
+            <small>${esc((p.sources || [p.src]).join(' + '))}${p.deposit ? ` · Fine Deposit AED ${money(p.deposit)}` : ''}${p.split ? ` · paid in several card transactions: ${esc(p.split)}` : ''}${p.name ? ` · ${esc(p.name)}` : ''}${p.auth_from ? ' · auth from the bank POS report' : ''}</small>
             <small class="${p.exact || (p.score >= 8 && !p.small) || /^The Received row of that payment/.test(payWhy(p, r)) ? '' : 'dpr-warn-t'}">${payWhy(p, r)}${p.ref && p.basis !== 'earlier' && ![p.arn, p.rrn, p.auth].includes(p.ref) ? ` · ${esc(String(p.ref).replace(/^CN\s*[\d/ ,]+·\s*/, '').slice(0, 70))}` : ''}</small></button>`).join('')}</div>
           <p class="dpr-help">${pays.every(weakPay) ? `<b class="dpr-weak-t">Nothing in the reports is linked to contract ${esc(r.contract_no)} or to this customer.</b> ${pays.length === 1 ? 'This payment was' : 'These payments were'} found only by the same amount around the opening date — it can be another customer’s payment. Use it only after checking (card slip / card ending with the customer).` : pays.length === 1 ? 'Click the payment to use it.' : `${pays.length} payments found${pays[0].exact ? ' — the deposit payment is first' : ''}. Click another one to use it instead: its card, auth code and ARN are filled in.`} Searched in every imported Caryaati, bank POS and payment-link report and in Received, whatever their date.</p>`
           : r.card_no || (r.pay_channel && r.pay_channel !== 'card') ? `<p class="dpr-help">${r.source_kind === 'prs' ? 'Taken from the PRS rental' : 'Entered by hand'}${r.source_note ? ` · ${esc(r.source_note)}` : ''}.</p>` : `<div class="dpr-warn"><b>No receiving entry found</b> for ${esc(titleCase(r.customer_name))} (contract ${esc(r.contract_no)}): nothing in Received, the Caryaati receipts or the bank POS / payment-link reports with this contract number, the customer’s name or a card used on this contract. Payments of other customers with the same amount are not shown.<br><b>Please import the reports of the day the customer paid</b> (Received → Import: Caryaati, bank POS and payment-link reports) — the payment is matched by itself. Searched: ${esc(searchDays(r))}. Or enter it below by hand.</div>`}
@@ -767,13 +767,13 @@ export function createDepositRefunds(app) {
           <label class="sp-field"><span>ARN <small>from the bank report of this payment</small></span><input id="rfArn" class="dpr-mono" readonly tabindex="-1" placeholder="—" value="${esc(arnOf(r, info, pays))}"></label>
           </div></div>
           ${['cash', 'link', 'bank'].map(c => `<div class="dpr-wide dpr-ch" data-ch="${c}" ${(r.pay_channel || 'card') === c ? '' : 'hidden'}><div class="dpr-grid">${fieldsHtml(PAY_FIELDS[c], (r.pay_channel === c && r.pay_details) || {}, 'data-pd', editable)}</div></div>`).join('')}
-          <label class="sp-field"><span id="rfOrigLbl">${(r.pay_channel || 'card') === 'card' ? 'Original transaction amount' : 'Amount paid'}</span><input id="rfOrig" type="number" step="0.01" min="0" value="${r.original_amount != null ? esc(r.original_amount) : ''}" ${editable ? '' : 'disabled'}><small id="rfOrigMsg" class="dpr-fieldmsg ${r.original_amount != null && Number(r.original_amount) < depOf(r) - 0.005 ? 'bad' : ''}">${r.original_amount != null && Number(r.original_amount) < depOf(r) - 0.005 ? `Less than the deposit (AED ${money(depOf(r))}) — is this the deposit payment?` : ''}</small></label>
+          <label class="sp-field"><span id="rfOrigLbl">${(r.pay_channel || 'card') === 'card' ? 'Original transaction amount' : 'Amount paid'}</span><input id="rfOrig" type="number" step="0.01" min="0" value="${r.original_amount != null ? esc(r.original_amount) : ''}" ${editable ? '' : 'disabled'}><small id="rfOrigMsg" class="dpr-fieldmsg ${r.original_amount != null && Number(r.original_amount) < depOf(r) - 0.005 ? 'bad' : ''}">${r.original_amount != null && Number(r.original_amount) < depOf(r) - 0.005 ? `Less than the deposit (${PCRAed.amt(money(depOf(r)))}) — is this the deposit payment?` : ''}</small></label>
         </div>
-        ${paid.length ? `<div class="dpr-warn">Expenses already has an FD REFUND for this customer: ${paid.map(p => `AED ${money(p.amount)} on ${dmy(p.date)}`).join(', ')}. It may have been refunded already (e.g. in cash).</div>` : ''}
+        ${paid.length ? `<div class="dpr-warn">Expenses already has an FD REFUND for this customer: ${paid.map(p => `${PCRAed.amt(money(p.amount))} on ${dmy(p.date)}`).join(', ')}. It may have been refunded already (e.g. in cash).</div>` : ''}
       </section>
 
       <section class="dpr-sec"><h4>2 · Deductions <small>outstanding charges taken from the deposit</small></h4>
-        ${suggestBalance && editable ? `<div class="dpr-suggest">Caryaati shows an outstanding balance of <b>AED ${money(k.balance)}</b> on this contract${k.itemised === false ? ` (${esc(k.balance_from || 'Caryaati')}${k.balance_at ? ', ' + dmy(String(k.balance_at).slice(0, 10)) : ''})` : ` (rent ${money(k.rent)}, Salik ${money(k.salik)}, fines ${money(k.fine)})`}. <button type="button" class="sp-btn" data-rf="refill">Add as deductions</button></div>` : ''}
+        ${suggestBalance && editable ? `<div class="dpr-suggest">Caryaati shows an outstanding balance of <b>${PCRAed.amt(money(k.balance))}</b> on this contract${k.itemised === false ? ` (${esc(k.balance_from || 'Caryaati')}${k.balance_at ? ', ' + dmy(String(k.balance_at).slice(0, 10)) : ''})` : ` (rent AED ${money(k.rent)}, Salik AED ${money(k.salik)}, fines AED ${money(k.fine)})`}. <button type="button" class="sp-btn" data-rf="refill">Add as deductions</button></div>` : ''}
         <div id="rfDeds" class="dpr-deds"></div>
         ${editable ? `<div class="dpr-presets">${r.status === 'open' ? '<button type="button" class="dpr-preset dpr-refill" data-rf="refill" title="Replace these lines with what is found now on the Caryaati contract, Salik Trips and Traffic Fines">↻ Fill again from Caryaati</button>' : ''}${DEDUCTION_PRESETS.map(p => `<button type="button" class="dpr-preset" data-ded="${esc(p)}">+ ${esc(p)}</button>`).join('')}</div>` : ''}
       </section>
@@ -789,15 +789,15 @@ export function createDepositRefunds(app) {
       </section>
       ${refundToHtml(r)}
 
-      ${r.stage === 'owes' || (r.owe && r.owe.mails.length) ? `<section class="dpr-sec dpr-owe"><h4>Balance messages <small>deductions more than AED ${money(bigLimit())}</small></h4>
-        <div class="dpr-owe-sum"><span>Charges <b>AED ${money(r.ded_total)}</b></span><span>Deposit <b>AED ${money(r.deposit_amount)}</b></span><span>${r.owed > 0 ? `Customer owes <b class="dpr-neg">AED ${money(r.owed)}</b>` : `Refund <b>AED ${money(Math.max(num(r.deposit_amount) - r.ded_total, 0))}</b>`}</span></div>
+      ${r.stage === 'owes' || (r.owe && r.owe.mails.length) ? `<section class="dpr-sec dpr-owe"><h4>Balance messages <small>deductions more than ${PCRAed.amt(money(bigLimit()))}</small></h4>
+        <div class="dpr-owe-sum"><span>Charges <b>${PCRAed.amt(money(r.ded_total))}</b></span><span>Deposit <b>${PCRAed.amt(money(r.deposit_amount))}</b></span><span>${r.owed > 0 ? `Customer owes <b class="dpr-neg">${PCRAed.amt(money(r.owed))}</b>` : `Refund <b>${PCRAed.amt(money(Math.max(num(r.deposit_amount) - r.ded_total, 0)))}</b>`}</span></div>
         ${r.owe.mails.length ? `<ul class="dpr-owe-list">${r.owe.mails.slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).map(m => `<li><span class="dpr-chip ${m.kind === 'followup' ? 'rose' : m.kind === 'reminder' ? 'amber' : 'blue'}">${esc(OWE_KIND[m.kind] || m.kind)}</span>${m.via === 'whatsapp' ? 'WhatsApp' : 'E-mail'}${m.to ? ` to ${esc(m.to)}` : ''} · ${esc(new Date(m.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))} · ${esc(m.by || '')}</li>`).join('')}</ul>` : '<p class="dpr-help">Nothing sent yet. Start with the balance notice.</p>'}
         ${r.owe.next ? `<p class="dpr-help">Next: <b>${OWE_KIND[r.owe.next]}</b>${r.owe.next === 'notice' ? ' — now' : ` — ${r.owe.overdue ? 'due since' : 'on'} ${dmy(r.owe.due)}`}. Use “✉ Balance message” below; the e-mail opens in Outlook for you to check and send.</p>` : ''}
       </section>` : ''}
       ${['sent', 'refunded', 'done', 'approved'].includes(r.stage) || r.refunded_at || bank.length ? `<section class="dpr-sec"><h4>4 · ${(r.pay_channel || 'card') === 'card' ? 'Bank refund <small>from the bank POS report (Received → Import → Refunds)</small>' : `Refund paid <small>${HOW[r.pay_channel] || ''} deposit — record how it was paid back</small>`}</h4>
-        ${r.refunded_at && r.refund_amount_bank != null && Number(r.refund_amount_bank) < Number(r.refund_amount) - 0.005 ? `<div class="dpr-warn">The bank refunded <b>AED ${money(r.refund_amount_bank)}</b>, <b>AED ${money(Number(r.refund_amount) - Number(r.refund_amount_bank))}</b> less than the refund in this record (deposit ${money(r.deposit_amount)}${Number(r.deductions_total) ? ` − deductions ${money(r.deductions_total)}` : ''}). Add the deductions that explain it (section 2) and press Save before telling the customer — the email and WhatsApp list them.${editable ? ' <button type="button" class="sp-btn" data-rf="adddiff">+ Add the difference as a deduction</button>' : ''}</div>` : ''}
-        ${r.refunded_at ? `<div class="dpr-okbox">Refunded <b>AED ${money(r.refund_amount_bank ?? r.refund_amount)}</b> on ${dmy(r.refunded_at)}${r.refund_details && r.refund_details.method ? ` · ${esc(HOW[r.refund_details.method] || r.refund_details.method)}${detailsText(r.refund_details, REFUND_FIELDS[r.refund_details.method], REFUND_OLD[r.refund_details.method]) ? ' · ' + esc(detailsText(r.refund_details, REFUND_FIELDS[r.refund_details.method], REFUND_OLD[r.refund_details.method])) : ''}` : ''}${r.refund_card ? ` · ${esc(r.refund_card)}` : ''}${r.refund_auth ? ` · auth ${esc(r.refund_auth)}` : ''}${r.refund_arn ? ` · ARN ${esc(r.refund_arn)}` : ''} <small>(${r.refund_source === 'bank_report' ? ((m => (m.src === 'Payment-link report' || /link/i.test(m.txn_type || '') ? 'payment-link report' : 'bank report'))((info.bank || []).find(x => (r.refund_line_id && Number(x.line_id) === Number(r.refund_line_id)) || (r.card_refund_id && String(x.id) === String(r.card_refund_id))) || {})) : 'entered by hand'})</small></div>` : ''}
-        ${!r.refunded_at && bank.length ? `<div class="dpr-found">${bank.map(x => `<button type="button" class="dpr-pay" data-bankref="${esc(x.id || 'L' + x.line_id)}" ${x.used_by || !editable ? `disabled title="${x.used_by ? `Already used for CN ${x.used_by}` : ''}"` : ''}><span class="dpr-chip green">Bank refund</span><b>AED ${money(x.amount)}</b>${x.src ? `<small>${esc(x.src)}</small>` : ''}<span>${dmy(x.refund_date)} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')}</span><small>${x.original_date ? `refunds the payment of ${dmy(x.original_date)} · ` : ''}ARN ${esc(x.arn || '—')}${x.customer_name ? ` · ${esc(x.customer_name)}` : ''}${x.used_by ? ` · already used for CN ${x.used_by}` : ''}</small><small>${esc(x.why || '')}</small></button>`).join('')}</div><p class="dpr-help">${['sent', 'approved', 'refunded', 'done'].includes(r.stage) ? 'Click the bank refund line to mark this refund as done.' : 'The bank already shows a refund that fits this deposit (e.g. refunded directly in the bank portal). Click it to mark this refund as done.'}</p>` : ''}
+        ${r.refunded_at && r.refund_amount_bank != null && Number(r.refund_amount_bank) < Number(r.refund_amount) - 0.005 ? `<div class="dpr-warn">The bank refunded <b>${PCRAed.amt(money(r.refund_amount_bank))}</b>, <b>${PCRAed.amt(money(Number(r.refund_amount) - Number(r.refund_amount_bank)))}</b> less than the refund in this record (deposit AED ${money(r.deposit_amount)}${Number(r.deductions_total) ? ` − deductions AED ${money(r.deductions_total)}` : ''}). Add the deductions that explain it (section 2) and press Save before telling the customer — the email and WhatsApp list them.${editable ? ' <button type="button" class="sp-btn" data-rf="adddiff">+ Add the difference as a deduction</button>' : ''}</div>` : ''}
+        ${r.refunded_at ? `<div class="dpr-okbox">Refunded <b>${PCRAed.amt(money(r.refund_amount_bank ?? r.refund_amount))}</b> on ${dmy(r.refunded_at)}${r.refund_details && r.refund_details.method ? ` · ${esc(HOW[r.refund_details.method] || r.refund_details.method)}${detailsText(r.refund_details, REFUND_FIELDS[r.refund_details.method], REFUND_OLD[r.refund_details.method]) ? ' · ' + esc(detailsText(r.refund_details, REFUND_FIELDS[r.refund_details.method], REFUND_OLD[r.refund_details.method])) : ''}` : ''}${r.refund_card ? ` · ${esc(r.refund_card)}` : ''}${r.refund_auth ? ` · auth ${esc(r.refund_auth)}` : ''}${r.refund_arn ? ` · ARN ${esc(r.refund_arn)}` : ''} <small>(${r.refund_source === 'bank_report' ? ((m => (m.src === 'Payment-link report' || /link/i.test(m.txn_type || '') ? 'payment-link report' : 'bank report'))((info.bank || []).find(x => (r.refund_line_id && Number(x.line_id) === Number(r.refund_line_id)) || (r.card_refund_id && String(x.id) === String(r.card_refund_id))) || {})) : 'entered by hand'})</small></div>` : ''}
+        ${!r.refunded_at && bank.length ? `<div class="dpr-found">${bank.map(x => `<button type="button" class="dpr-pay" data-bankref="${esc(x.id || 'L' + x.line_id)}" ${x.used_by || !editable ? `disabled title="${x.used_by ? `Already used for CN ${x.used_by}` : ''}"` : ''}><span class="dpr-chip green">Bank refund</span><b>${PCRAed.amt(money(x.amount))}</b>${x.src ? `<small>${esc(x.src)}</small>` : ''}<span>${dmy(x.refund_date)} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')}</span><small>${x.original_date ? `refunds the payment of ${dmy(x.original_date)} · ` : ''}ARN ${esc(x.arn || '—')}${x.customer_name ? ` · ${esc(x.customer_name)}` : ''}${x.used_by ? ` · already used for CN ${x.used_by}` : ''}</small><small>${esc(x.why || '')}</small></button>`).join('')}</div><p class="dpr-help">${['sent', 'approved', 'refunded', 'done'].includes(r.stage) ? 'Click the bank refund line to mark this refund as done.' : 'The bank already shows a refund that fits this deposit (e.g. refunded directly in the bank portal). Click it to mark this refund as done.'}</p>` : ''}
         ${!r.refunded_at && !bank.length ? ((r.pay_channel || 'card') === 'card' ? '<p class="dpr-help">Not in the imported bank reports yet. After the bank refunds it, import that day’s bank POS report in Received → Import, or enter it below.</p>' : '<p class="dpr-help">Not a card payment, so it is not in the bank refund file. When the deposit is paid back, enter how below and mark it as refunded.</p>') : ''}
         ${!r.refunded_at && editable ? `<div class="dpr-grid dpr-manual">
           <label class="sp-field"><span>Refunded on</span><input id="rfRefDate" type="date" value="${today()}"></label>
@@ -809,14 +809,14 @@ export function createDepositRefunds(app) {
 
       <section class="dpr-sec" data-key="rentals"><h4>Customer <small>every contract of this customer in Caryaati and PRS</small></h4><div id="rfRentals">${(window.PCR && PCR.Skel) ? PCR.Skel.lines([14, 14, 14, 14]) : '<span class="dpr-muted">Loading…</span>'}</div></section>
       <section class="dpr-sec"><h4>Notes</h4><textarea id="rfNotes" rows="2" maxlength="2000" placeholder="Anything the team should know" ${can.edit ? '' : 'disabled'}>${esc(r.notes)}</textarea></section>
-      <section class="dpr-sec"><h4>History</h4><div id="rfHistory" class="dpr-history">${(window.PCR && PCR.Skel) ? PCR.Skel.lines([14, 14, 14]) : '<span class="dpr-muted">Loading…</span>'}</div></section>`;
+      <section class="dpr-sec"><h4>History</h4><div id="rfHistory" class="dpr-history">${(window.PCR && PCR.Skel) ? PCR.Skel.lines([14, 14, 14]) : '<span class="dpr-muted">Loading…</span>'}</div></section>`);
     paintDeductions(r, editable);
     bindRefund(r, editable, pays, bank);
     bindRefundTo(r);
     makeTabs(r);
     const canNotify = ['refunded', 'done'].includes(r.stage) || r.refunded_at;
     const mobInput = panelBody.querySelector('#rfMobile'); if (mobInput && window.PCR?.Contact) window.PCR.Contact.attach(mobInput, { passive: true, name: r.customer_name });   // v118: marks a wrong number while typing
-    panelFoot.innerHTML = `
+    panelFoot.innerHTML = PCRAed.mark(`
       ${can.edit && !['cancelled', 'done'].includes(r.stage) ? `<div class="dpr-more dd dd-left" data-dd><button type="button" class="sp-btn" data-rf="moremenu">More ▾</button><div class="dd-menu">
         ${r.status !== 'on_hold' ? '<button data-status="on_hold">Put on hold</button>' : '<button data-status="open">Take off hold</button>'}
         <button data-status="no_refund">Nothing to refund</button>
@@ -831,24 +831,24 @@ export function createDepositRefunds(app) {
       ${editable && ['due', 'owes', 'waiting', 'held', 'gone'].includes(r.stage) ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="approve">✓ Save &amp; approve</button>' : ''}
       ${editable && r.stage === 'approved' ? (refundHow(r) === 'card' ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="bankfile1">⬇ Bank file</button>'
         : refundHow(r) === 'link' ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="bankfile1">⬇ Link refund file</button><button type="button" class="sp-btn" data-rf="markref">✓ Mark refunded</button>'
-        : `<button type="button" class="sp-btn sp-btn-primary" data-rf="markref">✓ Mark refunded · ${esc(HOW[refundHow(r)] || refundHow(r))}</button>`) : ''}`;
+        : `<button type="button" class="sp-btn sp-btn-primary" data-rf="markref">✓ Mark refunded · ${esc(HOW[refundHow(r)] || refundHow(r))}</button>`) : ''}`);
   }
   function paintDeductions(r, editable) {
     const box = panelBody.querySelector('#rfDeds');
     const total = draft.deductions.reduce((s, d) => s + num(d.amount), 0);
     const autoNote = r.ded_source === 'auto' && draft.deductions.some(d => d.auto) ? `<div class="dpr-suggest dpr-auto">Filled in automatically from ${[...new Set(draft.deductions.filter(d => d.auto).map(d => d.auto === 'cy_rest' && /Customers Base|contracts import/i.test(d.note || '') ? 'the Caryaati contracts import (Customers Base)' : /^(cy_|caryaati)/.test(d.auto) ? 'the Caryaati contract (Deposit Waiver)' : ({ salik: 'Salik Trips', fines: 'Traffic Fines' })[d.auto] || 'PRS'))].join(', ')}. Check them — change an amount, remove a line or add one before approving.</div>` : '';
-    box.innerHTML = autoNote + (draft.deductions.length ? draft.deductions.map((d, i) => `<div class="dpr-ded ${d.auto ? 'is-auto' : ''}">
+    box.innerHTML = PCRAed.mark(autoNote + (draft.deductions.length ? draft.deductions.map((d, i) => `<div class="dpr-ded ${d.auto ? 'is-auto' : ''}">
         <input data-dl="${i}" value="${esc(d.label)}" placeholder="What for" ${editable ? '' : 'disabled'} title="${d.auto ? 'Found automatically' : ''}">
         <input data-dn="${i}" value="${esc(d.note || '')}" placeholder="Note (optional)" title="${esc(d.note || '')}" ${editable ? '' : 'disabled'}>
         <input data-da="${i}" type="number" step="0.01" min="0" class="dpr-mono" value="${d.amount === '' || d.amount == null ? '' : esc(typeof d.amount === 'number' ? d.amount.toFixed(2) : d.amount)}" placeholder="0.00" ${editable ? '' : 'disabled'}>
         ${editable ? `<button type="button" class="dpr-x" data-drm="${i}" title="Remove">×</button>` : ''}</div>`).join('')
       + `<div class="dpr-found" id="rfFound">${foundHint()}</div>`
-      + `<div class="dpr-ded total"><span>Total deductions</span><b>AED ${money(total)}</b></div>`
-      : `<p class="dpr-help">No deductions — the full deposit is refunded.${r.ded_source === '' ? ' Nothing owed was found on this contract (Caryaati balance, Salik trips, traffic fines).' : ''}</p>`);
+      + `<div class="dpr-ded total"><span>Total deductions</span><b>${PCRAed.amt(money(total))}</b></div>`
+      : `<p class="dpr-help">No deductions — the full deposit is refunded.${r.ded_source === '' ? ' Nothing owed was found on this contract (Caryaati balance, Salik trips, traffic fines).' : ''}</p>`));
     const refund = Math.max(num(r.deposit_amount) - total, 0);
-    panelBody.querySelector('#rfDedTotal').textContent = neg(total);
-    panelBody.querySelector('#rfRefundTotal').textContent = money(refund);
-    if (total > num(r.deposit_amount)) box.insertAdjacentHTML('beforeend', `<div class="dpr-warn">The deductions (${money(total)}) are more than the deposit — the refund is 0 and AED ${money(total - num(r.deposit_amount))} is still to be collected from the customer.</div>`);
+    PCRAed.put(panelBody.querySelector('#rfDedTotal'), 'AED ' + neg(total));
+    PCRAed.put(panelBody.querySelector('#rfRefundTotal'), 'AED ' + money(refund));
+    if (total > num(r.deposit_amount)) box.insertAdjacentHTML('beforeend', PCRAed.mark(`<div class="dpr-warn">The deductions (AED ${money(total)}) are more than the deposit — the refund is 0 and ${PCRAed.amt(money(total - num(r.deposit_amount)))} is still to be collected from the customer.</div>`));
   }
   // lines PRS found whose amount a person changed: "Salik: found AED 20.50, now 15.00"
   function foundHint() {
@@ -895,7 +895,7 @@ export function createDepositRefunds(app) {
     if (forBank && channel === 'bank' && !((patch.pay_details ?? r.pay_details ?? {}).transfer_ref)) return 'Enter the reference number of the bank transfer.';
     const orig = num(patch.original_amount ?? r.original_amount), deds = (patch.deductions ?? r.deductions ?? []).reduce((s, d) => s + num(d.amount), 0);
     const refund = Math.max(num(r.deposit_amount) - deds, 0);
-    if (orig && refund > orig + 0.001) return `The refund (${money(refund)}) can not be more than the original transaction (${money(orig)}).`;
+    if (orig && refund > orig + 0.001) return `The refund (AED ${money(refund)}) can not be more than the original transaction (AED ${money(orig)}).`;
     return null;
   }
   function bindRefund(r, editable, pays, bankLines = []) {
@@ -924,7 +924,7 @@ export function createDepositRefunds(app) {
       const t = event.target;
       if (t.dataset.dl != null) draft.deductions[+t.dataset.dl].label = t.value;
       if (t.dataset.dn != null) draft.deductions[+t.dataset.dn].note = t.value;
-      if (t.dataset.da != null) { draft.deductions[+t.dataset.da].amount = t.value; const total = draft.deductions.reduce((s, d) => s + num(d.amount), 0); panelBody.querySelector('#rfDedTotal').textContent = neg(total); panelBody.querySelector('#rfRefundTotal').textContent = money(Math.max(num(r.deposit_amount) - total, 0)); const tot = panelBody.querySelector('.dpr-ded.total b'); if (tot) tot.textContent = `AED ${money(total)}`; const fh = panelBody.querySelector('#rfFound'); if (fh) fh.innerHTML = foundHint(); }
+      if (t.dataset.da != null) { draft.deductions[+t.dataset.da].amount = t.value; const total = draft.deductions.reduce((s, d) => s + num(d.amount), 0); PCRAed.put(panelBody.querySelector('#rfDedTotal'), 'AED ' + neg(total)); PCRAed.put(panelBody.querySelector('#rfRefundTotal'), 'AED ' + money(Math.max(num(r.deposit_amount) - total, 0))); const tot = panelBody.querySelector('.dpr-ded.total b'); if (tot) PCRAed.put(tot, `AED ${money(total)}`); const fh = panelBody.querySelector('#rfFound'); if (fh) fh.innerHTML = PCRAed.mark(foundHint()); }
     });
     panelBody.onclick = async event => {
       const pay = event.target.closest('[data-pay]');
@@ -945,7 +945,7 @@ export function createDepositRefunds(app) {
         panelBody.querySelector('#rfOrig').value = p.amount;
         panelBody.querySelector('#rfArn').value = p.arn || '';
         const om = panelBody.querySelector('#rfOrigMsg');
-        if (om) { const low = p.amount < depOf(r) - 0.005; om.className = 'dpr-fieldmsg' + (low ? ' bad' : ''); om.textContent = low ? `Less than the deposit (AED ${money(depOf(r))}) — is this the deposit payment?` : ''; }
+        if (om) { const low = p.amount < depOf(r) - 0.005; om.className = 'dpr-fieldmsg' + (low ? ' bad' : ''); PCRAed.put(om, low ? `Less than the deposit (AED ${money(depOf(r))}) — is this the deposit payment?` : ''); }
         draft.pick = { received_id: p.received_id || null, pay_line_id: p.line_id || null, note: (p.sources || [p.src]).join(' + ') };
         panelBody.querySelectorAll('[data-pay]').forEach(b => b.classList.toggle('on', b === pay));
         cardMsg();
@@ -1015,8 +1015,8 @@ export function createDepositRefunds(app) {
       const box = panelBody.querySelector('#rfHistory'); if (!box || currentId !== Number(id)) return;
       const label = k => ({ deductions: 'Deductions', card_no: 'Card', auth_code: 'Auth code', txn_date: 'Payment date', original_amount: 'Original amount', status: 'Status', email: 'Email', mobile: 'Mobile', notes: 'Notes', close_date: 'Close date', deposit_amount: 'Deposit', customer_name: 'Name', caryaati_status: 'Caryaati status', pay_channel: 'Paid by', batch_no: 'Bank file', refunded_at: 'Refunded on', emailed_at: 'Emailed', whatsapp_at: 'WhatsApp' })[k] || k.replace(/_/g, ' ');
       const val = v => Array.isArray(v) ? v.map(d => `${d.label} ${money(d.amount)}`).join(', ') || '—' : v == null || v === '' ? '—' : String(v).length > 40 ? String(v).slice(0, 40) + '…' : String(v);
-      box.innerHTML = (events || []).map(e => `<div class="dpr-ev"><b>${esc(e.summary || e.kind)}</b><small>${new Date(e.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}${e.username ? ` · ${esc(e.username)}` : ''}</small>
-        ${e.changes && Object.keys(e.changes).length ? `<div class="dpr-chg">${Object.entries(e.changes).filter(([key]) => !['source_note', 'source_kind', 'approved_at', 'approved_by', 'requested_at', 'requested_by', 'emailed_by', 'whatsapp_by', 'in_last_import'].includes(key)).slice(0, 8).map(([key, v]) => `<span>${esc(label(key))}: <s>${esc(val(v[0]))}</s> → ${esc(val(v[1]))}</span>`).join('')}</div>` : ''}</div>`).join('') || '<span class="dpr-muted">No history.</span>';
+      box.innerHTML = PCRAed.mark((events || []).map(e => `<div class="dpr-ev"><b>${esc(e.summary || e.kind)}</b><small>${new Date(e.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}${e.username ? ` · ${esc(e.username)}` : ''}</small>
+        ${e.changes && Object.keys(e.changes).length ? `<div class="dpr-chg">${Object.entries(e.changes).filter(([key]) => !['source_note', 'source_kind', 'approved_at', 'approved_by', 'requested_at', 'requested_by', 'emailed_by', 'whatsapp_by', 'in_last_import'].includes(key)).slice(0, 8).map(([key, v]) => `<span>${esc(label(key))}: <s>${esc(val(v[0]))}</s> → ${esc(val(v[1]))}</span>`).join('')}</div>` : ''}</div>`).join('') || '<span class="dpr-muted">No history.</span>');
     } catch (e) { /* history is optional */ }
   }
   async function footAction(action) {
@@ -1084,7 +1084,7 @@ export function createDepositRefunds(app) {
     const fileDate = today();
     const otherVia = via === 'card' ? 'link' : 'card';
     const otherN = other.filter(r => refundHow(r) === otherVia).length;
-    panelBody.innerHTML = `
+    panelBody.innerHTML = PCRAed.mark(`
       <div class="dpr-bankhead">
         <label class="sp-field"><span>Merchant ID (${F.midLen} digits)</span><input id="rfMid" class="dpr-mono" maxlength="${F.midLen}" value="${esc(s[F.midKey] || '')}"></label>
         ${via === 'link' ? `<label class="sp-field"><span>Virtual MID <small>if required · 9 digits</small></span><input id="rfVmid" class="dpr-mono" maxlength="9" value="${esc(s.link_vmid || '')}"></label>` : ''}
@@ -1092,18 +1092,18 @@ export function createDepositRefunds(app) {
       </div>
       <p class="dpr-help">Every refund below becomes one row of the <b>Sales_Refund_Request</b> sheet: Request Type <i>Refund</i>, Date of Transaction, Merchant ID, Card Number (first 6 + last 4), Auth Code, Original Transaction Amount and Claim Amount (the refund)${via === 'link' ? ', and the Virtual MID when entered' : ''}. All other sheets, the protection, the formats and the drop-down lists of the ${via === 'link' ? 'provider' : 'bank'} form stay exactly as they are.</p>
       <div class="dpr-banklist">${list.map(r => { const p = check(r); return `<label class="dpr-bankrow ${p.length ? 'bad' : ''}"><input type="checkbox" data-bf="${r.id}" ${p.length ? '' : 'checked'}>
-          <span><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b><small>${dmy(r.txn_date)} · ${esc(r.card_no || '—')} · auth ${esc(r.auth_code || '—')} · original ${r.original_amount ? money(r.original_amount) : '—'}</small>${p.length ? `<em>Missing: ${esc(p.join(', '))}</em>` : ''}</span>
-          <strong>${money(r.refund_amount)}</strong><button type="button" class="sp-btn" data-open="${r.id}">Edit</button></label>`; }).join('') || `<p class="dpr-help">${F.none}</p>`}</div>
+          <span><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b><small>${dmy(r.txn_date)} · ${esc(r.card_no || '—')} · auth ${esc(r.auth_code || '—')} · original ${r.original_amount ? 'AED ' + money(r.original_amount) : '—'}</small>${p.length ? `<em>Missing: ${esc(p.join(', '))}</em>` : ''}</span>
+          <strong>AED ${money(r.refund_amount)}</strong><button type="button" class="sp-btn" data-open="${r.id}">Edit</button></label>`; }).join('') || `<p class="dpr-help">${F.none}</p>`}</div>
       ${other.length ? `<div class="dpr-warn">${other.length} ${ids ? 'chosen' : 'approved'} refund${other.length === 1 ? ' is' : 's are'} not ${via === 'link' ? 'payment-link' : 'card'} refunds (${other.map(r => `CN ${r.contract_no} – ${HOW[refundHow(r)] || refundHow(r)}`).join(', ')}): they are not in this file.${otherN ? ` <button type="button" class="sp-btn" data-rf="${otherVia}file">Open the ${otherVia === 'link' ? 'payment-link' : 'bank'} refund file (${otherN})</button>` : ''}</div>` : ''}
-      <div class="dpr-banktotal"><span id="rfBankCount"></span><b id="rfBankSum"></b></div>`;
+      <div class="dpr-banktotal"><span id="rfBankCount"></span><b id="rfBankSum"></b></div>`);
     const paint = () => {
       const sel = [...panelBody.querySelectorAll('[data-bf]:checked')].map(i => byId(i.dataset.bf));
       panelBody.querySelector('#rfBankCount').textContent = `${sel.length} refund${sel.length === 1 ? '' : 's'} in the file`;
-      panelBody.querySelector('#rfBankSum').textContent = `AED ${money(sel.reduce((s, r) => s + Number(r.refund_amount), 0))}`;
+      PCRAed.put(panelBody.querySelector('#rfBankSum'), `AED ${money(sel.reduce((s, r) => s + Number(r.refund_amount), 0))}`);
       panelFoot.querySelector('[data-rf="downloadbank"]').disabled = !sel.length;
       const mb = panelFoot.querySelector('[data-rf="mailbank"]'); if (mb) mb.disabled = !sel.length;
     };
-    panelFoot.innerHTML = `<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button><button type="button" class="sp-btn" data-rf="downloadbank">${F.button}</button><button type="button" class="sp-btn sp-btn-primary" data-rf="mailbank" title="Makes the same file and opens an e-mail to ${F.to} with it attached">✉ E-mail to ${via === 'link' ? 'the provider' : 'the bank'}</button>`;
+    panelFoot.innerHTML = PCRAed.mark(`<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button><button type="button" class="sp-btn" data-rf="downloadbank">${F.button}</button><button type="button" class="sp-btn sp-btn-primary" data-rf="mailbank" title="Makes the same file and opens an e-mail to ${F.to} with it attached">✉ E-mail to ${via === 'link' ? 'the provider' : 'the bank'}</button>`);
     panelBody.onclick = event => {
       const o = event.target.closest('[data-open]'); if (o) { event.preventDefault(); open(o.dataset.open); return; }
       const sw = event.target.closest('[data-rf="linkfile"], [data-rf="cardfile"]'); if (sw) { event.preventDefault(); openBankFile(ids, sw.dataset.rf === 'linkfile' ? 'link' : 'card'); }
@@ -1156,12 +1156,12 @@ export function createDepositRefunds(app) {
     const subject = `Refund Request for MID # ${mid}${vmid ? ` / VMID # ${vmid}` : ''} (Dated: ${dMonY(fileDate)})`;
     return new Promise(resolve => {
       const box = document.createElement('dialog'); box.className = 'dpr-confirm dpr-mailbox';
-      box.innerHTML = `<form method="dialog"><h3>E-mail to ${via === 'link' ? 'the payment-link provider' : 'the bank'}</h3>
+      box.innerHTML = PCRAed.mark(`<form method="dialog"><h3>E-mail to ${via === 'link' ? 'the payment-link provider' : 'the bank'}</h3>
         <label class="sp-field"><span>To</span><input id="bmTo" value="${esc(s[key + '_to'] ?? def.to)}" placeholder="e-mail address"></label>
         <label class="sp-field"><span>CC <small>separate with ;</small></span><input id="bmCc" value="${esc(s[key + '_cc'] ?? def.cc)}"></label>
         <label class="sp-field"><span>Subject</span><input id="bmSub" value="${esc(subject)}"></label>
         <div class="dpr-mailprev"><b>High importance</b> · attachment <i>${esc(name)}</i><ul>${sel.map(r => `<li>${esc(mailLine(r))}</li>`).join('')}</ul></div>
-        <div class="dpr-confirm-actions"><button type="button" class="sp-btn" value="no">Cancel</button><button type="button" class="sp-btn sp-btn-primary" value="go">✉ Open the e-mail</button></div></form>`;
+        <div class="dpr-confirm-actions"><button type="button" class="sp-btn" value="no">Cancel</button><button type="button" class="sp-btn sp-btn-primary" value="go">✉ Open the e-mail</button></div></form>`);
       (panel?.closest('.cc-root') || document.body).appendChild(box);
       const done = v => { if (box.open) box.close(); box.remove(); resolve(v); };
       box.addEventListener('cancel', () => done(false));
@@ -1194,18 +1194,18 @@ export function createDepositRefunds(app) {
     panelTitle.textContent = 'Not in the new Caryaati report';
     panelSub.textContent = `${list.length} refund${list.length === 1 ? '' : 's'} still open here are not in “${fileName}”`;
     const waiting = rows.filter(r => ['open', 'approved', 'requested', 'on_hold'].includes(r.status)).length;
-    panelBody.innerHTML = `
+    panelBody.innerHTML = PCRAed.mark(`
       ${fileCount < waiting / 2 ? `<div class="dpr-warn"><b>The file has only ${fileCount} contract${fileCount === 1 ? '' : 's'}.</b> If it is not the full “To Refund” report, leave these as they are.</div>` : ''}
       <p class="dpr-help">For each one choose what happened. A deposit moved to a new contract keeps its entry under the new number, so the customer is not listed for the old one any more. Nothing changes until you press <b>Apply</b>; every change is kept in the refund’s history.</p>
       <div class="dpr-rvbulk"><span>Set all to</span><select id="rvAll"><option value="">—</option>${REVIEW.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
       <div class="dpr-rvlist">${list.map(r => `<div class="dpr-rv" data-rv="${r.id}">
-        <div class="dpr-rvh"><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage] || r.stage}</span><strong>AED ${money(r.refund_amount)}</strong>
+        <div class="dpr-rvh"><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b><span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage] || r.stage}</span><strong>${PCRAed.amt(money(r.refund_amount))}</strong>
           <small>${HOW[refundHow(r)] || ''}${r.batch_no ? ` · file ${esc(r.batch_no)}` : ''}${r.close_date ? ` · closed ${dmy(r.close_date)}` : ''}</small></div>
         ${guess(r) ? `<div class="dpr-rvg">Later rental found: <b class="dpr-mono">CN ${guess(r).contract_no}</b> · ${esc(guess(r).vehicle || '')} · from ${dmy(String(guess(r).open_date || '').slice(0, 10))}${guess(r).status ? ` · ${esc(guess(r).status)}` : ''}</div>` : ''}
         <div class="dpr-rvrow"><select data-rva>${REVIEW.map(([k, l]) => `<option value="${k}" ${guess(r) && fileCount >= waiting / 2 && k === 'transferred' ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <span class="dpr-rvx" data-x="refunded" hidden><select data-rvhow>${Object.entries(HOW).map(([k, l]) => `<option value="${k}" ${refundHow(r) === k ? 'selected' : ''}>${l}</option>`).join('')}</select><input type="date" data-rvdate value="${today()}"><input data-rvref placeholder="Reference (ARN / transfer / voucher)"></span>
           <span class="dpr-rvx" data-x="transferred" hidden><input data-rvnext inputmode="numeric" placeholder="New contract no." value="${guess(r) ? guess(r).contract_no : ''}"></span>
-          <span class="dpr-rvx" data-x="any" hidden><input data-rvnote placeholder="Note (optional)"></span></div></div>`).join('')}</div>`;
+          <span class="dpr-rvx" data-x="any" hidden><input data-rvnote placeholder="Note (optional)"></span></div></div>`).join('')}</div>`);
     const paint = () => {
       panelBody.querySelectorAll('.dpr-rv').forEach(el => { const a = el.querySelector('[data-rva]').value; el.classList.toggle('on', a !== 'keep');
         el.querySelectorAll('.dpr-rvx').forEach(x => { x.hidden = !(x.dataset.x === a || (x.dataset.x === 'any' && a !== 'keep')); }); });
@@ -1262,10 +1262,10 @@ export function createDepositRefunds(app) {
     panelMode = 'match'; currentId = null;
     panelTitle.textContent = 'Match bank refunds';
     panelSub.textContent = 'Refund lines of every imported bank POS report';
-    panelBody.innerHTML = `<p class="dpr-help">Every bank refund line imported so far (Received → Import → bank POS report → Refunds) is compared with every refund not yet marked refunded — also refunds still “due” that were refunded directly in the bank. The bank shows the <b>original payment date</b> on a refund line; it is matched with the deposit payment by card, amount, date and contract. A line is proposed only when it fits one refund.</p>
-      ${pairs.length ? `<div class="dpr-banklist">${pairs.map(([r, x, others], i) => `<label class="dpr-bankrow"><input type="checkbox" data-mp="${i}" checked><span><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b> <span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage]}</span><small>bank refund ${dmy(x.refund_date)}${x.original_date ? ` of the payment of ${dmy(x.original_date)}` : ''} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')} · ARN ${esc(x.arn || '—')}</small><small>${esc(x.why || '')}${others ? ` · ${others} weaker line${others === 1 ? '' : 's'} not used` : ''}</small></span><strong>${money(x.amount)}</strong></label>`).join('')}</div>`
-        : '<div class="dpr-okbox">Nothing new to match. Import the latest bank POS report in Received → Import first.</div>'}`;
-    panelFoot.innerHTML = `<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button>${pairs.length ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="confirmmatch">Mark matched as refunded</button>' : ''}`;
+    panelBody.innerHTML = PCRAed.mark(`<p class="dpr-help">Every bank refund line imported so far (Received → Import → bank POS report → Refunds) is compared with every refund not yet marked refunded — also refunds still “due” that were refunded directly in the bank. The bank shows the <b>original payment date</b> on a refund line; it is matched with the deposit payment by card, amount, date and contract. A line is proposed only when it fits one refund.</p>
+      ${pairs.length ? `<div class="dpr-banklist">${pairs.map(([r, x, others], i) => `<label class="dpr-bankrow"><input type="checkbox" data-mp="${i}" checked><span><b>CN ${r.contract_no} · ${esc(titleCase(r.customer_name))}</b> <span class="dpr-chip ${STAGE_TONE[r.stage]}">${STAGE_LABEL[r.stage]}</span><small>bank refund ${dmy(x.refund_date)}${x.original_date ? ` of the payment of ${dmy(x.original_date)}` : ''} · ${esc(x.card_number || '****' + x.card_last4)} · auth ${esc(x.auth_code || '—')} · ARN ${esc(x.arn || '—')}</small><small>${esc(x.why || '')}${others ? ` · ${others} weaker line${others === 1 ? '' : 's'} not used` : ''}</small></span><strong>AED ${money(x.amount)}</strong></label>`).join('')}</div>`
+        : '<div class="dpr-okbox">Nothing new to match. Import the latest bank POS report in Received → Import first.</div>'}`);
+    panelFoot.innerHTML = PCRAed.mark(`<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button>${pairs.length ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="confirmmatch">Mark matched as refunded</button>' : ''}`);
     panelFoot._pairs = pairs;
     if (!panel.open) panel.showModal();
   }
@@ -1328,7 +1328,7 @@ export function createDepositRefunds(app) {
   <div style="font-size:14px;line-height:21px;">Dear ${esc(o.name || 'Customer')},<br>Hope you are doing well.</div>
   ${o.intro ? `<div style="font-size:14px;line-height:21px;margin-top:12px;">${esc(o.intro)}</div>` : ''}
   <div style="font-size:22px;line-height:28px;font-weight:600;margin-top:18px;">${esc(o.title)}</div>
-  ${o.amount != null ? `<div class="pcr-amt" style="font-size:34px;line-height:42px;font-weight:600;color:${o.amountTone === 'red' ? red : ink};margin-top:6px;">AED ${esc(o.amount)}</div>` : ''}
+  ${o.amount != null ? `<div class="pcr-amt" style="font-size:34px;line-height:42px;font-weight:600;color:${o.amountTone === 'red' ? red : ink};margin-top:6px;">${PCRAed.amt(esc(o.amount))}</div>` : ''}
   ${o.big ? `<div class="pcr-amt" style="font-size:34px;line-height:42px;font-weight:600;color:${ink};margin-top:6px;letter-spacing:.5px;">${esc(o.big)}</div>` : ''}
   ${o.sub ? `<div style="font-size:13px;color:${soft};margin-top:4px;">${o.sub}</div>` : ''}
   ${o.chip ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:12px;"><tr><td style="${F}border:1px solid ${line};border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;color:${ink};">${esc(o.chip)}</td></tr></table>` : ''}
@@ -1402,8 +1402,8 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     }
     rows.push({ k: 'Deposit', v: `AED ${esc(money(r.deposit_amount))}` });
     deds.forEach(d => rows.push({ k: `Less: ${esc(custLabel(d.label))}`, v: `AED ${esc(money(d.amount))}`, tone: 'red' }));
-    if (deds.length) rows.push({ k: '<b>Total deductions</b>', v: `<b>AED ${esc(money(dedTotal))}</b>`, tone: 'red' });
-    rows.push({ k: '<b>Refund amount</b>', v: `<b>AED ${esc(amount)}</b>`, tone: 'red', big: true });
+    if (deds.length) rows.push({ k: '<b>Total deductions</b>', v: `<b>${PCRAed.amt(esc(money(dedTotal)))}</b>`, tone: 'red' });
+    rows.push({ k: '<b>Refund amount</b>', v: `<b>${PCRAed.amt(esc(amount))}</b>`, tone: 'red', big: true });
     rows.push({ k: 'Transaction status', v: 'Refunded', last: true });
     const html = mailHtml({ name: titleCase(r.customer_name), title: 'Deposit Refunded Successfully', amount, sub, chip, boxTitle: 'Premium Car Rentals · Deposit refund',
       rows, note: f.note, ask: method === 'cash' ? '' : 'Please confirm once you have received the funds — simply reply to this email.' });
@@ -1425,9 +1425,9 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     if (r.vehicle) rows.push({ k: 'Vehicle', v: esc(r.vehicle) });
     if (r.open_date || r.close_date) rows.push({ k: 'Rental period', v: `${esc(dmy(r.open_date) || '—')} – ${esc(dmy(r.close_date) || '—')}` });
     deds.forEach(d => rows.push({ k: esc(custLabel(d.label)), v: `AED ${esc(money(d.amount))}` }));
-    rows.push({ k: '<b>Total charges</b>', v: `<b>AED ${esc(money(dedTotal))}</b>` });
+    rows.push({ k: '<b>Total charges</b>', v: `<b>${PCRAed.amt(esc(money(dedTotal)))}</b>` });
     rows.push({ k: 'Less: security deposit', v: `AED ${esc(money(Math.min(deposit, dedTotal)))}` });
-    rows.push(owed > 0 ? { k: '<b>Balance due</b>', v: `<b>AED ${esc(money(owed))}</b>`, tone: 'red', big: true } : { k: '<b>Refund to you</b>', v: `<b>AED ${esc(money(refund))}</b>`, big: true });
+    rows.push(owed > 0 ? { k: '<b>Balance due</b>', v: `<b>${PCRAed.amt(esc(money(owed)))}</b>`, tone: 'red', big: true } : { k: '<b>Refund to you</b>', v: `<b>${PCRAed.amt(esc(money(refund)))}</b>`, big: true });
     rows.push(owed > 0 ? { k: 'Payment status', v: 'Unpaid', last: true, tone: 'red' } : { k: 'Status', v: 'Refund pending', last: true });
     const title = owed <= 0 ? 'Deductions from your security deposit' : kind === 'notice' ? 'Outstanding balance on your rental' : kind === 'reminder' ? 'Payment reminder' : 'Final reminder';
     const pre = owed <= 0 ? 'Security deposit' : kind === 'notice' ? 'Outstanding balance' : kind === 'reminder' ? 'Reminder: outstanding balance' : 'Final reminder: outstanding balance';
@@ -1478,7 +1478,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     const patch = readForm(r);
     if (patch.deductions) { try { r = await save(r.id, { deductions: patch.deductions }, 'updated', 'Deductions updated before telling the customer'); renderRefund(r); loadHistory(r.id); } catch (e) { app.showToast(e.message, true); return null; } }
     if (r.refund_amount_bank != null && Math.abs(Number(r.refund_amount_bank) - Number(r.refund_amount)) > 0.005
-        && !(await confirmBox('The amounts do not agree', `The bank refunded AED ${money(r.refund_amount_bank)} but deposit ${money(r.deposit_amount)} − deductions ${money(r.deductions_total)} = AED ${money(r.refund_amount)}. Add the missing deduction first (section 2), or continue anyway.`, 'Continue anyway'))) return null;
+        && !(await confirmBox('The amounts do not agree', `The bank refunded AED ${money(r.refund_amount_bank)} but deposit AED ${money(r.deposit_amount)} − deductions AED ${money(r.deductions_total)} = AED ${money(r.refund_amount)}. Add the missing deduction first (section 2), or continue anyway.`, 'Continue anyway'))) return null;
     return r;
   }
   async function emailCustomer(r) {
@@ -1569,7 +1569,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     panelTitle.textContent = 'Email & refund settings';
     panelSub.textContent = 'Outlook helper · bank form · email sender';
     const tool = file => new URL(`../tools/${file}`, import.meta.url).href;
-    panelBody.innerHTML = `
+    panelBody.innerHTML = PCRAed.mark(`
       <section class="dpr-sec"><h4>Outlook helper <small>opens the refund email straight in Outlook</small></h4>
         <div class="dpr-helper"><span class="dpr-dot" id="rfHelperDot"></span><span id="rfHelperState">Checking this PC…</span><button type="button" class="sp-btn" data-rf="pinghelper">Check again</button></div>
         <ol class="dpr-steps"><li>Download <b>both</b> files into the same folder.</li><li>Double-click <b>Install Outlook Helper (run once).bat</b>. It copies the helper to this PC and starts it with Windows.</li><li>Press <b>✉ Email customer</b> on a refund: the email opens in Outlook, ready to send.</li></ol>
@@ -1592,7 +1592,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
         <label class="sp-field dpr-wide"><span>Bank transfer</span><textarea id="rfsNoteBank" rows="3" placeholder="${esc(REFUND_NOTES.bank)}">${esc(s.note_bank || '')}</textarea></label>
       </div></section>
       <section class="dpr-sec"><h4>Deductions more than the limit <small>own tab, balance notice → reminder → final follow-up</small></h4><div class="dpr-grid">
-        <label class="sp-field"><span>Limit (AED) — deductions above it leave “Due now”</span><input id="rfsBig" type="number" min="0" step="100" value="${esc(s.big_deduction)}"></label>
+        <label class="sp-field"><span>Limit (${PCRAed.SYM}) — deductions above it leave “Due now”</span><input id="rfsBig" type="number" min="0" step="100" value="${esc(s.big_deduction)}"></label>
         <label class="sp-field"><span>Reminder after the notice (days)</span><input id="rfsRemind" type="number" min="1" max="90" value="${esc(s.owe_remind_days)}"></label>
         <label class="sp-field"><span>Final follow-up after the reminder (days)</span><input id="rfsFollow" type="number" min="1" max="90" value="${esc(s.owe_follow_days)}"></label>
         <p class="dpr-help dpr-wide">In the texts you can use {contract}, {amount} (balance due), {deposit}, {deductions} and {vehicle}. Empty = the standard wording.</p>
@@ -1600,8 +1600,8 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
         <label class="sp-field dpr-wide"><span>Reminder — opening text</span><textarea id="rfsOweReminder" rows="3" placeholder="${esc(OWE_TEXTS.reminder)}">${esc(s.owe_reminder_text || '')}</textarea></label>
         <label class="sp-field dpr-wide"><span>Final follow-up — opening text</span><textarea id="rfsOweFollow" rows="3" placeholder="${esc(OWE_TEXTS.followup)}">${esc(s.owe_followup_text || '')}</textarea></label>
         <label class="sp-field dpr-wide"><span>How to pay (shown as the note)</span><textarea id="rfsOwePay" rows="2" placeholder="${esc(OWE_PAY)}">${esc(s.owe_pay_text || '')}</textarea></label>
-      </div>${app.canSettings() ? '' : '<p class="dpr-help">Only users who can change Collection Center settings can save these.</p>'}</section>`;
-    panelFoot.innerHTML = `<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button>${app.canSettings() ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="savesettings">Save settings</button>' : ''}`;
+      </div>${app.canSettings() ? '' : '<p class="dpr-help">Only users who can change Collection Center settings can save these.</p>'}</section>`);
+    panelFoot.innerHTML = PCRAed.mark(`<span class="dpr-spacer"></span><button type="button" class="sp-btn" data-close-panel>Close</button>${app.canSettings() ? '<button type="button" class="sp-btn sp-btn-primary" data-rf="savesettings">Save settings</button>' : ''}`);
     if (!panel.open) panel.showModal();
     paintHelper();
   }
@@ -1651,7 +1651,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     const order = ['pay', 'ded', 'cust', 'to', 'owe', 'bank', 'rentals', 'notes']; tabs.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
     const nDed = draft.deductions.length;
     const bar = document.createElement('div'); bar.className = 'dpr-tabs'; bar.setAttribute('role', 'tablist');
-    bar.innerHTML = tabs.map(t => `<button type="button" role="tab" data-ptab="${t.key}">${esc(t.label)}${t.key === 'ded' && nDed ? `<i>${nDed}</i>` : ''}<b class="dpr-dot" title="Changed — not saved yet"></b></button>`).join('');
+    bar.innerHTML = PCRAed.mark(tabs.map(t => `<button type="button" role="tab" data-ptab="${t.key}">${esc(t.label)}${t.key === 'ded' && nDed ? `<i>${nDed}</i>` : ''}<b class="dpr-dot" title="Changed — not saved yet"></b></button>`).join(''));
     const after = panelBody.querySelector('.dpr-stagebar') || panelBody.firstElementChild; after.after(bar);
     // the order of the sections follows the tabs
     tabs.forEach(t => secs.filter(x => x.dataset.tab === t.key).forEach(x => panelBody.appendChild(x)));
@@ -1679,14 +1679,14 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   async function loadRentals(id) {
     const draw = d => {
       const box = panelBody.querySelector('#rfRentals'); if (!box || currentId !== id) return; const rows = d.rows || [], due = x => Math.max(0, Number(x.due) || 0), c = d.customer, root = (window.PCR && PCR.ROOT) || '../', st = v => { const k = String(v || '').toLowerCase(); return `<span class="dpr-chip ${k === 'open' ? 'green' : k === 'closed' ? 'slate' : 'amber'}">${esc(v ? titleCase(v) : '—')}</span>`; };
-      const tab = panelBody.querySelector('.dpr-tabs [data-ptab="rentals"]'); if (tab && !tab.querySelector('i') && rows.length) tab.querySelector('.dpr-dot').insertAdjacentHTML('beforebegin', `<i>${rows.length}</i>`);
-      box.innerHTML = `${c ? `<p class="dpr-help"><b>${esc(titleCase(c.name || ''))}</b>${c.mobile ? ' · ' + esc(c.mobile) : ''}${c.email ? ' · ' + esc(c.email) : ''} · <a href="${root}customers/#/customer/${d.customer_id}" target="_blank" rel="noopener">Open in Customers Base</a></p>` : ''}
-        ${rows.length ? `<div class="dpr-ctw"><table class="dpr-ct"><thead><tr><th>Contract no.</th><th>Name</th><th>Last vehicle</th><th>Open date</th><th>Close date</th><th>Status</th><th class="r">Outstanding</th></tr></thead><tbody>${rows.map(x => `<tr class="${x.this ? 'on' : ''}"><td class="dpr-mono">${x.src === 'prs' ? `<a href="${root}rentals/#/agreements/id/${x.agreement}" target="_blank" rel="noopener">${esc(x.no)}</a>` : esc(x.no)}${x.this ? '<small>this refund</small>' : x.refund && x.refund !== id ? `<small><button type="button" class="dpr-link" data-orf="${x.refund}">its refund</button></small>` : ''}</td><td>${esc(titleCase(x.name || '—'))}</td><td>${esc(x.car || '—')}</td><td>${x.open ? dmy(String(x.open).slice(0, 10)) : '—'}</td><td>${x.close ? dmy(String(x.close).slice(0, 10)) : '—'}</td><td>${st(x.status)}</td><td class="r dpr-mono ${due(x) ? 'dpr-neg' : ''}" ${Number(x.due) < -0.005 ? `title="Balance in Caryaati: ${money(x.due)}"` : ''}>${x.due == null ? '—' : money(due(x))}</td></tr>`).join('')}</tbody>${Number(d.due) > 0.005 ? `<tfoot><tr><td colspan="6">Total outstanding (${d.due_n} contract${d.due_n === 1 ? '' : 's'})</td><td class="r dpr-mono dpr-neg">${money(d.due)}</td></tr></tfoot>` : ''}</table></div><p class="dpr-help">${rows.length} contract${rows.length === 1 ? '' : 's'}, newest first. For an open contract the close date is the planned return.${d.at ? ` Outstanding amounts are from the Caryaati report of ${dmy(String(d.at).slice(0, 10))}${rows.some(x => x.src === 'prs') ? ' and, for PRS rentals, from the rental account' : ''}.` : ''}</p>` : '<p class="dpr-help">No other contract was found for this customer.</p>'}`;
+      const tab = panelBody.querySelector('.dpr-tabs [data-ptab="rentals"]'); if (tab && !tab.querySelector('i') && rows.length) tab.querySelector('.dpr-dot').insertAdjacentHTML('beforebegin', PCRAed.mark(`<i>${rows.length}</i>`));
+      box.innerHTML = PCRAed.mark(`${c ? `<p class="dpr-help"><b>${esc(titleCase(c.name || ''))}</b>${c.mobile ? ' · ' + esc(c.mobile) : ''}${c.email ? ' · ' + esc(c.email) : ''} · <a href="${root}customers/#/customer/${d.customer_id}" target="_blank" rel="noopener">Open in Customers Base</a></p>` : ''}
+        ${rows.length ? `<div class="dpr-ctw"><table class="dpr-ct"><thead><tr><th>Contract no.</th><th>Name</th><th>Last vehicle</th><th>Open date</th><th>Close date</th><th>Status</th><th class="r">Outstanding</th></tr></thead><tbody>${rows.map(x => `<tr class="${x.this ? 'on' : ''}"><td class="dpr-mono">${x.src === 'prs' ? `<a href="${root}rentals/#/agreements/id/${x.agreement}" target="_blank" rel="noopener">${esc(x.no)}</a>` : esc(x.no)}${x.this ? '<small>this refund</small>' : x.refund && x.refund !== id ? `<small><button type="button" class="dpr-link" data-orf="${x.refund}">its refund</button></small>` : ''}</td><td>${esc(titleCase(x.name || '—'))}</td><td>${esc(x.car || '—')}</td><td>${x.open ? dmy(String(x.open).slice(0, 10)) : '—'}</td><td>${x.close ? dmy(String(x.close).slice(0, 10)) : '—'}</td><td>${st(x.status)}</td><td class="r dpr-mono ${due(x) ? 'dpr-neg' : ''}" ${Number(x.due) < -0.005 ? `title="Balance in Caryaati: AED ${money(x.due)}"` : ''}>${x.due == null ? '—' : 'AED ' + money(due(x))}</td></tr>`).join('')}</tbody>${Number(d.due) > 0.005 ? `<tfoot><tr><td colspan="6">Total outstanding (${d.due_n} contract${d.due_n === 1 ? '' : 's'})</td><td class="r dpr-mono dpr-neg">AED ${money(d.due)}</td></tr></tfoot>` : ''}</table></div><p class="dpr-help">${rows.length} contract${rows.length === 1 ? '' : 's'}, newest first. For an open contract the close date is the planned return.${d.at ? ` Outstanding amounts are from the Caryaati report of ${dmy(String(d.at).slice(0, 10))}${rows.some(x => x.src === 'prs') ? ' and, for PRS rentals, from the rental account' : ''}.` : ''}</p>` : '<p class="dpr-help">No other contract was found for this customer.</p>'}`);
       box.querySelectorAll('[data-orf]').forEach(b => { b.onclick = () => open(Number(b.dataset.orf)); });
     };
     const k = rentalsKept.get(id); if (k && Date.now() - k.at < 60000) return draw(k.d);
     try { const d = await app.call('cc_refund_customer', { p_id: Number(id) }); rentalsKept.set(id, { at: Date.now(), d }); draw(d || {}); }
-    catch (e) { const box = panelBody.querySelector('#rfRentals'); if (box && currentId === id) box.innerHTML = `<div class="dpr-warn">${/function|schema cache|not find/i.test(e.message) ? 'Run SQL_090 in Supabase first.' : esc(e.message)}</div>`; }
+    catch (e) { const box = panelBody.querySelector('#rfRentals'); if (box && currentId === id) box.innerHTML = PCRAed.mark(`<div class="dpr-warn">${/function|schema cache|not find/i.test(e.message) ? 'Run SQL_090 in Supabase first.' : esc(e.message)}</div>`); }
   }
   function showTabOf(el) { const sec = el && el.closest('section.dpr-sec[data-tab]'); if (sec && sec.hidden) showTab(sec.dataset.tab); }
   function reveal(sel) { const el = panelBody.querySelector(sel); if (!el) return; showTabOf(el); el.focus(); }
@@ -1726,8 +1726,8 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
         ${q.status === 'answered' && can.edit ? `<span class="dpr-qb"><button type="button" class="sp-btn sp-btn-primary" data-apply="${q.id}">${q.answer.choice === 'keep' ? 'Apply: keep (on hold)' : 'Apply to this refund'}</button><button type="button" class="sp-btn" data-dismiss="${q.id}">Set aside</button></span>` : ''}</li>`; }).join('')}</ul>`;
   }
   async function loadReqs(r) {
-    try { const list = await app.call('cc_refund_requests', { p_refund: r.id }); reqCache.set(r.id, list || []); const box = panelBody.querySelector('#rfReqs'); if (box && currentId === r.id) box.innerHTML = reqsHtml(r, list); }
-    catch (e) { const box = panelBody.querySelector('#rfReqs'); if (box) box.innerHTML = /cc_refund_requests|Could not find/i.test(e.message) ? '<div class="dpr-warn">Customer requests need migrations/SQL_069.sql.</div>' : ''; }
+    try { const list = await app.call('cc_refund_requests', { p_refund: r.id }); reqCache.set(r.id, list || []); const box = panelBody.querySelector('#rfReqs'); if (box && currentId === r.id) box.innerHTML = PCRAed.mark(reqsHtml(r, list)); }
+    catch (e) { const box = panelBody.querySelector('#rfReqs'); if (box) box.innerHTML = PCRAed.mark(/cc_refund_requests|Could not find/i.test(e.message) ? '<div class="dpr-warn">Customer requests need migrations/SQL_069.sql.</div>' : ''); }
   }
   function bindRefundTo(r) {
     const sec = panelBody.querySelector('#rfTo'); if (!sec) return;
@@ -1855,7 +1855,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
   // ---- the 🔔: answers from customers ----
   async function loadInbox() {
     try { inbox = await app.call('cc_refund_inbox'); } catch (e) { inbox = { new: 0, items: [] }; }
-    const b = pane?.querySelector('[data-rf="inbox"]'); if (b) { b.classList.toggle('has', !!inbox.new); b.innerHTML = BELL + (inbox.new ? `<i class="dpr-badge">${inbox.new}</i>` : ''); }
+    const b = pane?.querySelector('[data-rf="inbox"]'); if (b) { b.classList.toggle('has', !!inbox.new); b.innerHTML = PCRAed.mark(BELL + (inbox.new ? `<i class="dpr-badge">${inbox.new}</i>` : '')); }
     if (document.getElementById('rfInbox')) paintInbox();
   }
   function startInboxPoll() { if (inboxTimer) return; inboxTimer = setInterval(() => { if (document.visibilityState === 'visible' && pane && !pane.classList.contains('hidden')) loadInbox(); }, 90000); }
@@ -1865,19 +1865,19 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     const card = x => { const r = x.refund, a = x.answer || {};
       return `<div class="dpr-ib ${x.status}"><div class="dpr-ib-h"><span class="dpr-chip ${a.choice === 'keep' ? 'amber' : a.choice === 'card' ? 'indigo' : 'green'}">${a.choice === 'keep' ? 'Keep deposit' : a.choice === 'card' ? 'Refund to card' : 'Bank details'}</span>
           <b>${esc(titleCase(r.customer_name))}</b><span class="dpr-ib-cn">CN ${esc(r.contract_no)}</span><small>${esc(new Date(x.answered_at || x.created_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}</small></div>
-        <div class="dpr-ib-r">${esc(r.vehicle || '')}${r.vehicle ? ' · ' : ''}Deposit AED ${esc(money(r.deposit_amount))} · refund <b>AED ${esc(money(r.refund_amount))}</b>${r.email ? ' · ' + esc(r.email) : ''}${r.mobile ? ' · +' + esc(onlyDigits(r.mobile)) : ''}</div>
+        <div class="dpr-ib-r">${esc(r.vehicle || '')}${r.vehicle ? ' · ' : ''}Deposit ${PCRAed.amt(esc(money(r.deposit_amount)))} · refund <b>${PCRAed.amt(esc(money(r.refund_amount)))}</b>${r.email ? ' · ' + esc(r.email) : ''}${r.mobile ? ' · +' + esc(onlyDigits(r.mobile)) : ''}</div>
         ${a.choice === 'bank' ? `<dl class="dpr-ib-acct"><dt>Account holder</dt><dd>${esc(a.holder)}</dd><dt>Bank</dt><dd>${esc(a.bank)}</dd><dt>IBAN</dt><dd class="dpr-mono">${esc(ibanFmt(a.iban))} ${ibanOk(a.iban) ? '<span class="dpr-ok">✓</span>' : ''}</dd><dt>Account no.</dt><dd class="dpr-mono">${esc(a.account || '—')}</dd></dl>`
           : `<div class="dpr-ib-r">${esc(answerText(x, r))}</div>`}
         ${a.note ? `<div class="dpr-ib-note">“${esc(a.note)}”</div>` : ''}
         ${x.status === 'answered' ? `<div class="dpr-qb"><button type="button" class="sp-btn sp-btn-primary" data-ib-apply="${x.id}" ${can.edit ? '' : 'disabled'}>${a.choice === 'keep' ? 'Apply: keep (on hold)' : 'Apply to the refund'}</button><button type="button" class="sp-btn" data-ib-open="${r.id}">Open refund</button><button type="button" class="sp-btn" data-ib-dismiss="${x.id}" ${can.edit ? '' : 'disabled'}>Set aside</button></div>`
           : `<div class="dpr-ib-r"><span class="dpr-chip ${x.status === 'applied' ? 'teal' : 'slate'}">${x.status === 'applied' ? 'Applied' : 'Set aside'}</span> by ${esc(x.handled_by || '')} · <a href="#" data-ib-open="${r.id}">open refund</a></div>`}</div>`; };
-    box.querySelector('.dpr-ib-list').innerHTML = (fresh.length ? fresh.map(card).join('') : '<p class="dpr-help">No new answer from customers.</p>') + (old.length ? `<h5>Handled in the last 14 days</h5>${old.map(card).join('')}` : '');
+    box.querySelector('.dpr-ib-list').innerHTML = PCRAed.mark((fresh.length ? fresh.map(card).join('') : '<p class="dpr-help">No new answer from customers.</p>') + (old.length ? `<h5>Handled in the last 14 days</h5>${old.map(card).join('')}` : ''));
   }
   function openInbox() {
     let box = document.getElementById('rfInbox');
     if (box) { box.remove(); return; }
     box = document.createElement('div'); box.id = 'rfInbox'; box.className = 'dpr-inbox';
-    box.innerHTML = `<div class="dpr-ib-top"><b>${BELL} Customer answers</b><small>Bank details and refund / keep confirmations sent from the secure page</small><button type="button" class="sp-btn" data-ib-close>✕</button></div><div class="dpr-ib-list"></div>`;
+    box.innerHTML = PCRAed.mark(`<div class="dpr-ib-top"><b>${BELL} Customer answers</b><small>Bank details and refund / keep confirmations sent from the secure page</small><button type="button" class="sp-btn" data-ib-close>✕</button></div><div class="dpr-ib-list"></div>`);
     (document.querySelector('.cc-root.cc-workspace') || document.body).appendChild(box); paintInbox(); loadInbox();   // inside .cc-root: the refund styles apply
     box.addEventListener('click', e => {
       if (e.target.closest('[data-ib-close]')) { box.remove(); return; }
@@ -1899,7 +1899,7 @@ ${o.ask ? `<tr><td class="pcr-pad" style="padding:16px 34px 0 34px;">
     if (a === 'moves') askMoves(moves, 'dup').then(async n => { if (n) { await load('autofill'); reconcile(true); } });
     if (a === 'helper') openHelper();
     if (a === 'inbox') openInbox();
-    if (a === 'retry') { pane.innerHTML = loadingSkel(); load(true); }
+    if (a === 'retry') { pane.innerHTML = PCRAed.mark(loadingSkel()); load(true); }
   });
   pane?.addEventListener('change', event => { if (event.target.id === 'rfFile' && event.target.files[0]) { importFile(event.target.files[0]); event.target.value = ''; } });
   panelFoot?.addEventListener('click', event => {

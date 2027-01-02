@@ -303,7 +303,7 @@ export function createCollectionsImport(app, { section, footer }) {
     const open = snap ? snap.exceptions.some(item => item.severity === 'error' && !item.ack) : true;
     const tolerance = snap?.totals?.tolerance ?? 100;
     const small = !open || Math.abs(diff) <= tolerance;
-    return `<td class="num ${small ? 'rc-warn' : 'rc-bad'}" title="${small ? 'Small or resolved difference' : 'Difference to resolve'}">${diff > 0 ? '+' : '−'}${money(Math.abs(diff))}</td>`;
+    return `<td class="num ${small ? 'rc-warn' : 'rc-bad'}" title="${small ? 'Small or resolved difference' : 'Difference to resolve'}">AED ${diff > 0 ? '+' : '−'}${money(Math.abs(diff))}</td>`;
   }
 
   function exceptionHtml(item, editable) {
@@ -330,22 +330,22 @@ export function createCollectionsImport(app, { section, footer }) {
         <table class="rc-table">
           <thead><tr><th>Channel</th><th class="num">Caryaati</th><th class="num">Report</th><th class="num">Diff</th></tr></thead>
           <tbody>
-            <tr><td>Payment link<small>${snap.counts.link == null ? 'link report not uploaded' : `${snap.counts.linkMatched} of ${snap.counts.link} payments identified`}</small></td><td class="num">${money(t.link)}</td><td class="num">${t.linkReport == null ? '—' : money(t.linkReport)}</td>${diffCell(t.linkDiff, snap)}</tr>
-            <tr><td>Card machine (POS)<small>${snap.counts.pos == null ? 'bank report not uploaded' : `${snap.counts.posMatched} of ${snap.counts.pos} transactions matched${snap.counts.voided ? ` · ${snap.counts.voided} voided` : ''}`}</small></td><td class="num">${money(t.pos)}</td><td class="num">${t.posReport == null ? '—' : money(t.posReport)}</td>${diffCell(t.posDiff, snap)}</tr>
-            <tr><td>Bank transfer<small>not in these reports: check the bank statement</small></td><td class="num">${money(t.bank)}</td><td class="num muted">—</td><td class="num muted">—</td></tr>
-            ${t.unknown ? `<tr><td>Unknown method</td><td class="num">${money(t.unknown)}</td><td class="num muted">—</td><td class="num muted">—</td></tr>` : ''}
-            <tr class="rc-total"><td>Total non-cash<small>link + POS + bank transfer</small></td><td class="num">${money(t.nonCash)}</td><td class="num">${reportSum == null ? '—' : money(reportSum)}</td>${diffCell(reportSum == null ? null : t.nonCash - reportSum, snap)}</tr>
+            <tr><td>Payment link<small>${snap.counts.link == null ? 'link report not uploaded' : `${snap.counts.linkMatched} of ${snap.counts.link} payments identified`}</small></td><td class="num">AED ${money(t.link)}</td><td class="num">${t.linkReport == null ? '—' : 'AED ' + money(t.linkReport)}</td>${diffCell(t.linkDiff, snap)}</tr>
+            <tr><td>Card machine (POS)<small>${snap.counts.pos == null ? 'bank report not uploaded' : `${snap.counts.posMatched} of ${snap.counts.pos} transactions matched${snap.counts.voided ? ` · ${snap.counts.voided} voided` : ''}`}</small></td><td class="num">AED ${money(t.pos)}</td><td class="num">${t.posReport == null ? '—' : 'AED ' + money(t.posReport)}</td>${diffCell(t.posDiff, snap)}</tr>
+            <tr><td>Bank transfer<small>not in these reports: check the bank statement</small></td><td class="num">AED ${money(t.bank)}</td><td class="num muted">—</td><td class="num muted">—</td></tr>
+            ${t.unknown ? `<tr><td>Unknown method</td><td class="num">AED ${money(t.unknown)}</td><td class="num muted">—</td><td class="num muted">—</td></tr>` : ''}
+            <tr class="rc-total"><td>Total non-cash<small>link + POS + bank transfer</small></td><td class="num">AED ${money(t.nonCash)}</td><td class="num">${reportSum == null ? '—' : 'AED ' + money(reportSum)}</td>${diffCell(reportSum == null ? null : t.nonCash - reportSum, snap)}</tr>
           </tbody>
         </table>
         <div class="rc-grid">
-          <div><span>Cash in Caryaati</span><strong>${money(snap.cash.cents)}</strong><small>not imported · entered manually</small></div>
-          <div class="${cashDiff === 0 ? 'ok' : 'warn'}"><span>Cash in Received ${escapeHtml(dmy(snap.date))}</span><strong>${money(snap.cash.sheetCents)}</strong><small>${cashDiff === 0 ? '✓ matches Caryaati' : `${cashDiff > 0 ? '+' : '−'}${money(Math.abs(cashDiff))} vs Caryaati`} · ${snap.cash.sheetCount} row${snap.cash.sheetCount === 1 ? '' : 's'}</small></div>
-          ${t.linkFees != null ? `<div><span>Link fees</span><strong>${money(t.linkFees)}</strong><small>net ${money(t.linkNet)}</small></div>` : ''}
-          ${t.linkRefundsCount ? `<div class="warn"><span>Refunds in link report</span><strong>−${money(t.linkRefundsNet)}</strong><small>${t.linkRefundsCount} refund${t.linkRefundsCount === 1 ? '' : 's'} · AED ${money(t.linkRefunds)} to the customers, ${money(t.linkRefundsNet)} taken from the link payout (charges given back)</small></div>` : ''}
-          ${t.posFees != null ? `<div><span>POS fees</span><strong>${money(t.posFees)}</strong><small>commission + VAT on the sales · net payable ${money(t.posNet)}</small></div>` : ''}
-          ${t.posExtra || (t.posExtraLines || []).length ? `<div class="warn"><span>Other deduction</span><strong>${t.posExtra < 0 ? '+' : '−'}${money(Math.abs(t.posExtra))}</strong><small>${(t.posExtraLines || []).map(c => `${escapeHtml(c.label)} ${money(c.cents)}`).join(' · ')} · already deducted in the net payable</small></div>` : ''}
-          ${t.refundsCount ? `<div class="warn"><span>Card refunds in bank report</span><strong>−${money(t.refunds)}</strong><small>${t.refundsCount} refund${t.refundsCount === 1 ? '' : 's'} of earlier payments · fees back ${money(t.refundsFeesReturned)} · see Refunds tab</small></div>` : ''}
-          ${t.linkNet != null || t.posNet != null ? `<div class="rc-wide"><span>Expected card settlement (net)</span><strong>${money(settlement)}</strong><small>link net${t.linkRefundsCount ? ' − link refunds' : ''} + bank net payable${t.refundsCount ? ' (after refunds)' : ''}${t.linkNet == null || t.posNet == null ? ' (one report missing)' : ''}</small></div>` : ''}
+          <div><span>Cash in Caryaati</span><strong>AED ${money(snap.cash.cents)}</strong><small>not imported · entered manually</small></div>
+          <div class="${cashDiff === 0 ? 'ok' : 'warn'}"><span>Cash in Received ${escapeHtml(dmy(snap.date))}</span><strong>AED ${money(snap.cash.sheetCents)}</strong><small>${cashDiff === 0 ? '✓ matches Caryaati' : `AED ${cashDiff > 0 ? '+' : '−'}${money(Math.abs(cashDiff))} vs Caryaati`} · ${snap.cash.sheetCount} row${snap.cash.sheetCount === 1 ? '' : 's'}</small></div>
+          ${t.linkFees != null ? `<div><span>Link fees</span><strong>AED ${money(t.linkFees)}</strong><small>net AED ${money(t.linkNet)}</small></div>` : ''}
+          ${t.linkRefundsCount ? `<div class="warn"><span>Refunds in link report</span><strong>AED −${money(t.linkRefundsNet)}</strong><small>${t.linkRefundsCount} refund${t.linkRefundsCount === 1 ? '' : 's'} · ${PCRAed.amt(money(t.linkRefunds))} to the customers, AED ${money(t.linkRefundsNet)} taken from the link payout (charges given back)</small></div>` : ''}
+          ${t.posFees != null ? `<div><span>POS fees</span><strong>AED ${money(t.posFees)}</strong><small>commission + VAT on the sales · net payable AED ${money(t.posNet)}</small></div>` : ''}
+          ${t.posExtra || (t.posExtraLines || []).length ? `<div class="warn"><span>Other deduction</span><strong>AED ${t.posExtra < 0 ? '+' : '−'}${money(Math.abs(t.posExtra))}</strong><small>${(t.posExtraLines || []).map(c => `${escapeHtml(c.label)} AED ${money(c.cents)}`).join(' · ')} · already deducted in the net payable</small></div>` : ''}
+          ${t.refundsCount ? `<div class="warn"><span>Card refunds in bank report</span><strong>AED −${money(t.refunds)}</strong><small>${t.refundsCount} refund${t.refundsCount === 1 ? '' : 's'} of earlier payments · fees back AED ${money(t.refundsFeesReturned)} · see Refunds tab</small></div>` : ''}
+          ${t.linkNet != null || t.posNet != null ? `<div class="rc-wide"><span>Expected card settlement (net)</span><strong>AED ${money(settlement)}</strong><small>link net${t.linkRefundsCount ? ' − link refunds' : ''} + bank net payable${t.refundsCount ? ' (after refunds)' : ''}${t.linkNet == null || t.posNet == null ? ' (one report missing)' : ''}</small></div>` : ''}
         </div>
         ${snap.warnings.length ? `<ul class="rc-notes">${snap.warnings.map(text => `<li>${escapeHtml(text)}</li>`).join('')}</ul>` : ''}
         ${snap.exceptions.length ? `<div class="rc-exceptions"><strong>${snap.exceptions.some(item => item.severity === 'error' && !item.ack) ? `Needs attention (${snap.exceptions.filter(item => item.severity === 'error' && !item.ack).length})` : 'Checks'} <span class="rc-ex-legend"><i class="lg-bad"></i>to resolve <i class="lg-warn"></i>small / fils <i class="lg-ok"></i>resolved</span></strong>${snap.exceptions.slice().sort((a, b) => (Number(Boolean(a.ack)) - Number(Boolean(b.ack))) || (['error', 'warn', 'small', 'info'].indexOf(a.severity) - ['error', 'warn', 'small', 'info'].indexOf(b.severity))).map(item => exceptionHtml(item, phase === 'review' || phase === 'done')).join('')}</div>` : ''}
@@ -384,7 +384,7 @@ export function createCollectionsImport(app, { section, footer }) {
         <div class="ri-sub">${escapeHtml(columnsText(entry.columns))}</div>
         ${(() => { const notes = entry.channel !== entry.origChannel ? entry.notes.filter(note => !/→ entered as/.test(note)).concat(`Entered as ${CHANNELS[entry.channel].label} (changed by you).`) : entry.notes;
           return notes.length || entry.others.length ? `<div class="ri-sub ri-note">${[...notes, ...entry.others.map(text => `OTHERS: ${text}`)].map(escapeHtml).join('<br>')}</div>` : ''; })()}</td>
-      <td class="num"><span class="strong">${money(entry.cents)}</span>
+      <td class="num"><span class="strong">AED ${money(entry.cents)}</span>
         <div>${entry.leftover && ['link', 'card'].includes(entry.channel) && canTick
           ? `<button type="button" class="cl-chan cl-chan-${entry.channel} cl-chan-switch" data-switch="${escapeHtml(entry.key)}" title="Not matched with a report — click to enter it as ${entry.channel === 'link' ? 'Card machine' : 'Payment link'} instead">${channel} ⇄</button>`
           : `<span class="cl-chan cl-chan-${entry.channel}">${channel}</span>`}${entry.channel !== entry.origChannel ? '<div class="ri-sub">changed by you</div>' : ''}</div>
@@ -434,7 +434,7 @@ export function createCollectionsImport(app, { section, footer }) {
     if (phase === 'done' || phase === 'last') { renderReport(); return; }
     if (!result) {
       const pending = Object.entries(reports).filter(([, report]) => report).map(([kind]) => kind);
-      section.innerHTML = pending.length ? checklistHtml() : '';
+      section.innerHTML = PCRAed.mark(pending.length ? checklistHtml() : '');
       renderFooter();
       return;
     }
@@ -446,7 +446,7 @@ export function createCollectionsImport(app, { section, footer }) {
     const shown = result.entries.filter(entry => filter === 'all' ? true : filter === 'issues' ? isIssue(entry) : entry.channel === filter);
     const snap = buildSnapshot();
 
-    section.innerHTML = `
+    section.innerHTML = PCRAed.mark(`
       ${missingReports().length ? checklistHtml() : ''}
       ${reconciliationHtml(snap)}
       ${leftoverHtml()}
@@ -460,22 +460,22 @@ export function createCollectionsImport(app, { section, footer }) {
       <div class="ri-table-wrap ri-entries-wrap cl-entries">
         <table class="ri-table"><thead><tr><th></th><th>Customer · contract · vouchers</th><th class="num">Amount</th></tr></thead>
         <tbody>${shown.map(entryRowHtml).join('') || '<tr><td colspan="3" class="ri-empty">Nothing in this view.</td></tr>'}</tbody></table>
-      </div>`;
+      </div>`);
     renderFooter();
   }
 
   function renderReport() {
     const snap = snapshot;
     if (!snap) { section.innerHTML = ''; renderFooter(); return; }
-    section.innerHTML = `
+    section.innerHTML = PCRAed.mark(`
       ${phase === 'done'
         ? `<div class="cl-done"><strong>✓ ${snap.added} entr${snap.added === 1 ? 'y' : 'ies'} added to Received</strong><small>Saving automatically. Link → ${escapeHtml(snap.types.link || '—')} · Card → ${escapeHtml(snap.types.card || '—')} · Bank transfer → ${escapeHtml(snap.types.bank || '—')}</small></div>`
         : `<p class="ap-note">Last reconciliation, saved ${escapeHtml(new Date(snap.savedAt).toLocaleString('en-GB'))}${snap.added ? ` · ${snap.added} entries were added` : ''}.</p>`}
       ${reconciliationHtml(snap)}
       <div class="sp-toolbar ap-tight"><span class="sp-section-label">BANK POS · ${snap.bank.length}</span></div>
-      ${snap.bank.length ? `<div class="ri-table-wrap"><table class="ri-table"><tbody>${snap.bank.map(txn => `<tr class="cl-${txn.status === 'matched' ? 'ok' : txn.status === 'voided' ? 'grey' : 'bad'}"><td><span class="mono">${escapeHtml(txn.card)}</span><div class="ri-sub">${escapeHtml(txn.type)} · auth ${escapeHtml(txn.auth)}${txn.name ? ` · ${escapeHtml(txn.name)} · CN ${escapeHtml(txn.contract)}` : ''}</div></td><td class="num"><span class="strong">${money(txn.cents)}</span><div><span class="ri-pill cl-st-${txn.status === 'matched' ? 'ok' : txn.status === 'voided' ? 'grey' : 'bad'}">${txn.status === 'matched' ? 'Matched' : txn.status === 'voided' ? 'Voided' : 'Not in Caryaati'}</span></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="ri-hint">Bank POS report not added.</p>'}
+      ${snap.bank.length ? `<div class="ri-table-wrap"><table class="ri-table"><tbody>${snap.bank.map(txn => `<tr class="cl-${txn.status === 'matched' ? 'ok' : txn.status === 'voided' ? 'grey' : 'bad'}"><td><span class="mono">${escapeHtml(txn.card)}</span><div class="ri-sub">${escapeHtml(txn.type)} · auth ${escapeHtml(txn.auth)}${txn.name ? ` · ${escapeHtml(txn.name)} · CN ${escapeHtml(txn.contract)}` : ''}</div></td><td class="num"><span class="strong">AED ${money(txn.cents)}</span><div><span class="ri-pill cl-st-${txn.status === 'matched' ? 'ok' : txn.status === 'voided' ? 'grey' : 'bad'}">${txn.status === 'matched' ? 'Matched' : txn.status === 'voided' ? 'Voided' : 'Not in Caryaati'}</span></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="ri-hint">Bank POS report not added.</p>'}
       <div class="sp-toolbar ap-tight"><span class="sp-section-label">PAYMENT LINK · ${snap.link.length}</span></div>
-      ${snap.link.length ? `<div class="ri-table-wrap"><table class="ri-table"><tbody>${snap.link.map(txn => `<tr class="cl-${txn.status === 'matched' ? 'ok' : 'bad'}"><td>${escapeHtml(txn.order || txn.rrn)}<div class="ri-sub"><span class="mono">${escapeHtml(txn.card)}</span> · ${escapeHtml(dmy(txn.date))}${txn.name ? ` · ${escapeHtml(txn.name)}` : ''}</div></td><td class="num"><span class="strong">${money(txn.cents)}</span><div><span class="ri-pill cl-st-${txn.status === 'matched' ? 'ok' : 'bad'}">${txn.status === 'matched' ? 'Matched' : 'Not in Caryaati'}</span></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="ri-hint">Payment-link report not added.</p>'}`;
+      ${snap.link.length ? `<div class="ri-table-wrap"><table class="ri-table"><tbody>${snap.link.map(txn => `<tr class="cl-${txn.status === 'matched' ? 'ok' : 'bad'}"><td>${escapeHtml(txn.order || txn.rrn)}<div class="ri-sub"><span class="mono">${escapeHtml(txn.card)}</span> · ${escapeHtml(dmy(txn.date))}${txn.name ? ` · ${escapeHtml(txn.name)}` : ''}</div></td><td class="num"><span class="strong">AED ${money(txn.cents)}</span><div><span class="ri-pill cl-st-${txn.status === 'matched' ? 'ok' : 'bad'}">${txn.status === 'matched' ? 'Matched' : 'Not in Caryaati'}</span></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="ri-hint">Payment-link report not added.</p>'}`);
     renderFooter();
   }
 
@@ -485,23 +485,23 @@ export function createCollectionsImport(app, { section, footer }) {
     const message = footer.querySelector('[data-role="message"]');
     const actions = footer.querySelector('[data-role="actions"]');
     if (phase === 'done' || phase === 'last') {
-      summary.textContent = snapshot ? `Collections ${dmy(snapshot.date)} · non-cash AED ${money(snapshot.totals.nonCash)}` : '';
+      PCRAed.put(summary, snapshot ? `Collections ${dmy(snapshot.date)} · non-cash AED ${money(snapshot.totals.nonCash)}` : '');
       message.textContent = '';
-      actions.innerHTML = `<button class="sp-btn" type="button" data-action="download">⬇ Reconciliation (Excel)</button>${phase === 'done' ? '<button class="sp-btn" type="button" data-action="open-received">Open Received</button>' : '<button class="sp-btn" type="button" data-action="back-review">Back</button>'}<button class="sp-btn sp-btn-primary" type="button" data-action="close">Done</button>`;
+      actions.innerHTML = PCRAed.mark(`<button class="sp-btn" type="button" data-action="download">⬇ Reconciliation (Excel)</button>${phase === 'done' ? '<button class="sp-btn" type="button" data-action="open-received">Open Received</button>' : '<button class="sp-btn" type="button" data-action="back-review">Back</button>'}<button class="sp-btn sp-btn-primary" type="button" data-action="close">Done</button>`);
       return;
     }
     if (!result) {
       summary.textContent = '';
       message.textContent = '';
       const last = readLast();
-      actions.innerHTML = last ? `<button class="sp-btn" type="button" data-action="show-last">View last reconciliation (${escapeHtml(dmy(last.date))})</button>` : '';
+      actions.innerHTML = PCRAed.mark(last ? `<button class="sp-btn" type="button" data-action="show-last">View last reconciliation (${escapeHtml(dmy(last.date))})</button>` : '');
       return;
     }
     const chosen = ticked();
     const total = chosen.reduce((sum, entry) => sum + entry.cents, 0);
     const re = reimport();
     const existing = result.entries.filter(entry => entry.uiStatus === 'imported').length;
-    summary.textContent = `${chosen.length} new of ${result.entries.length} · AED ${money(total)}${existing ? ` · ${existing} already in Received: ${re.enriched.length} to complete, ${re.unchanged} unchanged${re.conflicts.length ? `, ${re.conflicts.length} conflict${re.conflicts.length === 1 ? '' : 's'}` : ''}` : ''}`;
+    PCRAed.put(summary, `${chosen.length} new of ${result.entries.length} · AED ${money(total)}${existing ? ` · ${existing} already in Received: ${re.enriched.length} to complete, ${re.unchanged} unchanged${re.conflicts.length ? `, ${re.conflicts.length} conflict${re.conflicts.length === 1 ? '' : 's'}` : ''}` : ''}`);
     const blockers = result.blockers || [];
     const problems = blockers.length ? blockers : typeProblems();
     message.textContent = busy ? 'Adding entries…' : (!app.canAddReceived() ? 'Your access does not include editing Received.' : problems[0] || '');
@@ -514,7 +514,7 @@ export function createCollectionsImport(app, { section, footer }) {
     }
     // v108: entries of this day imported before (e.g. with a wrong report): remove them, then add them again from these reports
     const oldRows = app.importedReceivedRows ? app.importedReceivedRows(result.date, result.entries.flatMap(entry => entry.vouchers)) : [];
-    actions.innerHTML = `${oldRows.length && app.canAddReceived() && !busy ? `<button class="sp-btn" type="button" data-action="replace-day" title="Delete the ${oldRows.length} rows this day's Caryaati vouchers already have in Received (imported rows only), then add them again from these reports">↻ Replace ${oldRows.length} imported row${oldRows.length === 1 ? '' : 's'}</button>` : ''}${re.conflicts.length ? `<button class="sp-btn" type="button" data-action="conflicts" title="Saved values that differ from this report — nothing was changed">⚠ Conflicts (${re.conflicts.length})</button>` : ''}${authMissing && !busy && app.canAddReceived() ? `<button class="sp-btn" type="button" data-action="add-auth" title="Entries already in Received: add the auth code / ARN / RRN this report has and they do not (no new rows)">Complete ${authMissing} existing entr${authMissing === 1 ? 'y' : 'ies'}</button>` : ''}<button class="sp-btn" type="button" data-action="download">⬇ Excel</button><button class="sp-btn" type="button" data-action="save-recon" title="Save this reconciliation for Reports without adding entries">Save</button><button class="sp-btn sp-btn-primary" type="button" data-action="add" ${disabled ? 'disabled' : ''}>Add ${chosen.length} entr${chosen.length === 1 ? 'y' : 'ies'} to Received</button>`;
+    actions.innerHTML = PCRAed.mark(`${oldRows.length && app.canAddReceived() && !busy ? `<button class="sp-btn" type="button" data-action="replace-day" title="Delete the ${oldRows.length} rows this day's Caryaati vouchers already have in Received (imported rows only), then add them again from these reports">↻ Replace ${oldRows.length} imported row${oldRows.length === 1 ? '' : 's'}</button>` : ''}${re.conflicts.length ? `<button class="sp-btn" type="button" data-action="conflicts" title="Saved values that differ from this report — nothing was changed">⚠ Conflicts (${re.conflicts.length})</button>` : ''}${authMissing && !busy && app.canAddReceived() ? `<button class="sp-btn" type="button" data-action="add-auth" title="Entries already in Received: add the auth code / ARN / RRN this report has and they do not (no new rows)">Complete ${authMissing} existing entr${authMissing === 1 ? 'y' : 'ies'}</button>` : ''}<button class="sp-btn" type="button" data-action="download">⬇ Excel</button><button class="sp-btn" type="button" data-action="save-recon" title="Save this reconciliation for Reports without adding entries">Save</button><button class="sp-btn sp-btn-primary" type="button" data-action="add" ${disabled ? 'disabled' : ''}>Add ${chosen.length} entr${chosen.length === 1 ? 'y' : 'ies'} to Received</button>`);
   }
 
   // ---- Actions --------------------------------------------------------------------

@@ -42,7 +42,7 @@ const COMP = [['fixed', 'Income Fixed Component'], ['housing', 'Housing Allowanc
   ['annual_passage', 'Annual Passage Allowance'], ['overtime', 'Overtime Allowance'], ['other', 'Other Allowance'], ['leave_encashment', 'Leave Encashment']];
 const ALLOW = COMP.slice(1).map(c => c[0]);
 const maskAcc = a => !a ? '—' : a.length > 8 ? `${a.slice(0, 4)}•••${a.slice(-4)}` : a;
-const field = (name, label, val, o = {}) => `<label class="field ${o.cls || ''}"><span>${label}${o.req ? ' <i class="req">*</i>' : ''}</span>${o.select ? `<select class="select" name="${name}">${o.select}</select>` : `<input class="input ${o.mono ? 'mono' : ''}" name="${name}" type="${o.type || 'text'}" value="${esc(val == null ? '' : val)}" ${o.attrs || ''} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}>`}${o.hint ? `<small>${o.hint}</small>` : ''}</label>`;
+const field = (name, label, val, o = {}) => `<label class="field ${o.cls || ''}"><span>${PCRAed.mark(label)}${o.req ? ' <i class="req">*</i>' : ''}</span>${o.select ? `<select class="select" name="${name}">${o.select}</select>` : `<input class="input ${o.mono ? 'mono' : ''}" name="${name}" type="${o.type || 'text'}" value="${esc(val == null ? '' : val)}" ${o.attrs || ''} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}>`}${o.hint ? `<small>${o.hint}</small>` : ''}</label>`;
 const vals = m => { const v = {}; $$('[name]', m).forEach(i => { v[i.name] = i.type === 'checkbox' ? i.checked : i.value.trim(); }); return v; };
 const chip = (t, tone) => `<span class="chip sm ${tone}">${esc(t)}</span>`;
 const kpi = (tone, ic, label, value, sub, href) => `<${href ? `a href="${href}"` : 'div'} class="card kpi ${tone} ${href ? 'click' : ''}"><div class="kpi-top"><span class="kpi-ico">${icon(ic)}</span><span class="kpi-label">${label}</span></div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></${href ? 'a' : 'div'}>`;
@@ -54,7 +54,7 @@ const ask = (title, body, ok = 'Save', size = 'narrow') => new Promise(res => {
 });
 // the modal element is shared by every modal: listeners bound to it remove themselves once their modal's content is gone
 const bindM = (m, type, fn) => { const mine = m.querySelector('.m-body'); const h = e => { if (!mine || !mine.isConnected) { m.removeEventListener(type, h); return; } fn(e); }; m.addEventListener(type, h); };
-const busy = (btn, on, txt) => { if (!btn) return; if (on) { btn._h = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="ap-spin"></span>${txt || 'Working…'}`; } else { btn.disabled = false; if (btn._h) btn.innerHTML = btn._h; } };
+const busy = (btn, on, txt) => { if (!btn) return; if (on) { btn._h = btn.innerHTML; btn.disabled = true; btn.innerHTML = PCRAed.mark(`<span class="ap-spin"></span>${txt || 'Working…'}`); } else { btn.disabled = false; if (btn._h) btn.innerHTML = PCRAed.mark(btn._h); } };
 const download = (bytes, name, mime) => { const b = new Blob([bytes], { type: mime }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); };
 const b64 = bytes => { let s = ''; const ch = 0x8000; for (let i = 0; i < bytes.length; i += ch) s += String.fromCharCode.apply(null, bytes.subarray(i, i + ch)); return btoa(s); };
 const fromB64 = s => { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
@@ -91,7 +91,7 @@ const App = {
     if (!S.me) { API.clearSession(); return toLogin(); }
     if (S.me.role !== 'admin') {
       this.hideBoot();
-      document.body.innerHTML = `<div class="ap-denied"><div class="card empty-state"><h3>Administrators only</h3><p>Attendance &amp; Payroll holds salary, bank and attendance information. Only an administrator can open it.</p><a class="btn btn-primary" href="${ROOT}">Back to Home</a></div></div>`;
+      document.body.innerHTML = PCRAed.mark(`<div class="ap-denied"><div class="card empty-state"><h3>Administrators only</h3><p>Attendance &amp; Payroll holds salary, bank and attendance information. Only an administrator can open it.</p><a class="btn btn-primary" href="${ROOT}">Back to Home</a></div></div>`);
       return;
     }
     $('#app').hidden = false;
@@ -132,7 +132,7 @@ const App = {
     const el = $('#view-' + sec);
     const fn = { dashboard: Dash.render, staff: Staff.render, qr: QR.render, devices: Devices.render, attendance: Att.render, calendar: Cal.render, payroll: Pay.render, 'payroll-history': Pay.history,
       bills: Bills.render, bill: Bills.review, 'bill-history': Bills.history, 'bill-payments': BillPay.render, settings: Settings.render }[v];
-    Promise.resolve(fn.call(null, el, parts.slice(1))).catch(e => { el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(e.message)}</p></div>`; });
+    Promise.resolve(fn.call(null, el, parts.slice(1))).catch(e => { el.innerHTML = PCRAed.mark(`<div class="card empty-state"><h3>Could not load</h3><p>${esc(e.message)}</p></div>`); });
     $('.views').scrollTop = 0; window.scrollTo(0, 0);
   }
 };
@@ -174,7 +174,7 @@ const Dash = {
     try {
       const x = date === today && S.dash ? Dash.fromToday(S.dash) : await API.call('ap_day', { p_date: date });
       Dash.day = date === today ? null : x;
-      if ($('#dashDay') === box) box.innerHTML = Dash.dayCard(x);
+      if ($('#dashDay') === box) box.innerHTML = PCRAed.mark(Dash.dayCard(x));
     } catch (e) { Toast.err('Could not load that day', e.message); }
     finally { box.classList.remove('ap-loading'); }
   },
@@ -193,10 +193,10 @@ const Dash = {
   },
   async render(el) {
     if (!el._dayBound) { el._dayBound = true; Dash.bindDay(el); }
-    if (!S.dash) el.innerHTML = Skel ? Skel.panel(4) : '';
+    if (!S.dash) el.innerHTML = PCRAed.mark(Skel ? Skel.panel(4) : '');
     const d = S.dash = await API.call('ap_dashboard'); App.badges();
     const b = d.bill, m = d.month || {};
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       ${(() => { const v = S.staff.filter(x => x.active && visaDays(x.visa_expiry) != null && visaDays(x.visa_expiry) <= 30); return v.length ? `<div class="notice ${v.some(x => visaDays(x.visa_expiry) < 0) ? 'rose' : 'amber'} ap-mb">${icon('idcard')}<span><b>Visa:</b> ${v.map(x => `${esc(x.name)} (${visaDays(x.visa_expiry) < 0 ? 'expired ' + dmy(x.visa_expiry) : 'expires ' + dmy(x.visa_expiry)})`).join(', ')} — <a href="#/staff">Staff Management</a></span></div>` : ''; })()}
       ${!d.qr_active ? `<div class="notice amber ap-mb">${icon('alert')}<span>No active attendance QR code yet — <a href="#/qr"><b>create and print it</b></a>.</span></div>` : ''}
       <div class="kpis ap-kpis">
@@ -206,9 +206,9 @@ const Dash = {
         ${kpi('t-amber', 'phone', 'Pending device approvals', U.int(d.pending_devices), 'registration requests', '#/devices')}
       </div>
       <div class="kpis ap-kpis">
-        ${kpi('t-indigo', 'wallet', 'Payroll this month', d.payroll ? `<small>AED</small>${money(d.payroll.total)}` : '—', d.payroll ? `${d.payroll.status} · ${U.plural(d.payroll.count, 'employee')}` : `not prepared · salaries AED ${money(d.salary_total)}`, '#/payroll')}
-        ${kpi('t-sky', 'receipt', 'Latest du bill', b ? `<small>AED</small>${money(b.totals && b.totals.this_month)}` : '—', b ? `${dmy(b.period_from)} – ${dmy(b.period_to)} · ${b.status}` : 'no bill imported', b ? '#/bill/' + b.id : '#/bills')}
-        ${kpi('t-violet', 'cash', 'Pending mobile payments', U.int(d.pending_pay), `employees · AED ${money(d.pending_amount)} open`, '#/bill-payments')}
+        ${kpi('t-indigo', 'wallet', 'Payroll this month', d.payroll ? `<small>${PCRAed.SYM}</small>${money(d.payroll.total)}` : '—', d.payroll ? `${d.payroll.status} · ${U.plural(d.payroll.count, 'employee')}` : `not prepared · salaries ${PCRAed.amt(money(d.salary_total))}`, '#/payroll')}
+        ${kpi('t-sky', 'receipt', 'Latest du bill', b ? `<small>${PCRAed.SYM}</small>${money(b.totals && b.totals.this_month)}` : '—', b ? `${dmy(b.period_from)} – ${dmy(b.period_to)} · ${b.status}` : 'no bill imported', b ? '#/bill/' + b.id : '#/bills')}
+        ${kpi('t-violet', 'cash', 'Pending mobile payments', U.int(d.pending_pay), `employees · ${PCRAed.amt(money(d.pending_amount))} open`, '#/bill-payments')}
         ${kpi('t-orange', 'alert', 'Unmatched numbers', U.int(d.unmatched), 'on bills under review', b ? '#/bill/' + b.id : '#/bills')}
       </div>
       ${m.out_pending ? `<a class="ap-alertbar" href="#/attendance">${icon('alert')}<b>${m.out_pending} check-out${m.out_pending === 1 ? '' : 's'} outside the office</b> this month ${m.out_pending === 1 ? 'is' : 'are'} waiting for your approval — open the attendance sheet</a>` : ''}
@@ -216,7 +216,7 @@ const Dash = {
         <div class="card ap-daycard" id="dashDay">${Dash.dayCard(Dash.day && Dash.day.date !== d.today ? Dash.day : Dash.fromToday(d))}</div>
         <div class="card"><div class="card-head"><h3>${icon('calendar')}${monLabel(d.today.slice(0, 7))}</h3><span class="spacer"></span><small class="muted">${U.int(m.present || 0)} present · ${U.int(m.late || 0)} late${m.late_hours ? ' (' + m.late_hours + ' h)' : ''} · ${U.int(m.incomplete || 0)} incomplete · ${U.int(m.absent || 0)} absent</small></div>
           <div class="card-body">${(d.month_staff || []).length ? `<table class="ap-mini"><thead><tr><th>Employee</th><th class="r">Present</th><th class="r">Late (h)</th><th class="r">Incomplete</th><th class="r">Absent</th><th class="r">Hours</th></tr></thead><tbody>${d.month_staff.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.present}</td><td class="r">${r.late ? `${r.late} (${r.late_hours}h)` : ''}</td><td class="r">${r.incomplete || ''}</td><td class="r">${r.absent || ''}</td><td class="r mono">${Number(r.hours || 0).toFixed(1)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Add your employees in Staff Management.</p>'}</div></div>
-      </div>`;
+      </div>`);
   }
 };
 
@@ -225,7 +225,7 @@ const Staff = {
   f: 'active',
   render(el) {
     const L = S.staff, F = { active: ['Active', s => s.active], inactive: ['Inactive', s => !s.active], all: ['All', () => true], nosal: ['No salary', s => s.active && !s.salary], nomob: ['No mobile', s => s.active && !s.mobile_key], visa: ['Visa expiring', s => s.active && visaDays(s.visa_expiry) != null && visaDays(s.visa_expiry) <= 30], novisa: ['No visa date', s => s.active && !s.visa_expiry] };
-    el.innerHTML = `<div class="filter-chips ap-mb">${Object.entries(F).map(([k, [l, fn]]) => `<button class="fchip ${Staff.f === k ? 'active' : ''}" data-sf="${k}">${l}<i>${U.int(L.filter(fn).length)}</i></button>`).join('')}</div><div id="stTable"></div>`;
+    el.innerHTML = PCRAed.mark(`<div class="filter-chips ap-mb">${Object.entries(F).map(([k, [l, fn]]) => `<button class="fchip ${Staff.f === k ? 'active' : ''}" data-sf="${k}">${l}<i>${U.int(L.filter(fn).length)}</i></button>`).join('')}</div><div id="stTable"></div>`);
     const t = new DataTable($('#stTable', el), {
       title: 'Staff', exportName: 'staff', rowKey: s => s.id, sort: { key: 'name', dir: 'asc' }, pageSize: 50, psKey: 'ap_ps', search: true, canExport: true,
       columns: [
@@ -233,7 +233,7 @@ const Staff = {
         { key: 'name', label: 'Employee', html: s => `<b>${esc(s.name)}</b><span class="cell-sub">${esc([s.designation, s.department].filter(Boolean).join(' · ') || '—')}</span>` },
         { key: 'mobile', label: 'Mobile', html: s => s.mobile ? `<span class="mono">${esc(s.mobile)}</span>` : chip('no mobile', 't-amber plain') },
         { key: 'account', label: 'Account with agent', get: s => s.account, html: s => `<span class="mono">${esc(maskAcc(s.account))}</span><span class="cell-sub">${s.account_kind === 'iban' ? 'IBAN' : 'agent account'} · routing <span class="mono">${esc(s.routing_code)}</span></span>` },
-        { key: 'salary', label: 'Total salary', align: 'right', numeric: true, get: s => s.salary ? Number(s.salary.total) : 0, html: s => s.salary ? `<b>${money(s.salary.total)}</b><span class="cell-sub">from ${dmy(s.salary.effective_from)}</span>` : chip('not set', 't-amber plain') },
+        { key: 'salary', label: 'Total salary', align: 'right', numeric: true, get: s => s.salary ? Number(s.salary.total) : 0, html: s => s.salary ? `<b>AED ${money(s.salary.total)}</b><span class="cell-sub">from ${dmy(s.salary.effective_from)}</span>` : chip('not set', 't-amber plain') },
         { key: 'joining_date', label: 'Joined', html: s => dmy(s.joining_date), get: s => s.joining_date || '' },
         { key: 'visa_expiry', label: 'Visa expiry', get: s => s.visa_expiry || '9999', html: s => visaCell(s.visa_expiry), exp: s => s.visa_expiry ? dmy(s.visa_expiry) : '' },
         { key: 'devices', label: 'Devices', align: 'right', numeric: true, html: s => s.devices ? chip(U.plural(s.devices, 'device'), 't-teal plain') : '<span class="muted">—</span>' },
@@ -250,10 +250,10 @@ const Staff = {
     Modal.open({ title: id ? esc(s.name) : 'New employee', sub: id ? `${esc(s.emp_uid)} · ${s.active ? 'active' : 'inactive'}` : 'All fields can be edited later', size: 'wide', body: body(),
       foot: `<span class="muted small" id="stFoot"></span><span class="spacer"></span><button class="btn" data-close>Close</button><button class="btn btn-primary" id="stSave">${icon('check')}${id ? 'Save' : 'Create employee'}</button>`,
       onOpen: m => {
-        const foot = () => { $('#stSave', m).hidden = !['details', 'salary'].includes(tab); $('#stSave', m).innerHTML = `${icon('check')}${tab === 'salary' ? 'Save new salary structure' : id ? 'Save' : 'Create employee'}`; };
+        const foot = () => { $('#stSave', m).hidden = !['details', 'salary'].includes(tab); $('#stSave', m).innerHTML = PCRAed.mark(`${icon('check')}${tab === 'salary' ? 'Save new salary structure' : id ? 'Save' : 'Create employee'}`); };
         foot();
         bindM(m, 'click', async e => {
-          const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; $$('.ap-tabs button', m).forEach(b => b.classList.toggle('on', b === tb)); $('#stBody', m).innerHTML = Staff.tab(s, tab); foot(); return; }
+          const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; $$('.ap-tabs button', m).forEach(b => b.classList.toggle('on', b === tb)); $('#stBody', m).innerHTML = PCRAed.mark(Staff.tab(s, tab)); foot(); return; }
           const rv = e.target.closest('[data-revoke]'); if (rv) { const v = await ask('Revoke device', '<label class="field"><span>Reason *</span><input class="input" name="reason"></label>', 'Revoke'); if (!v) return Staff.open(s.id, 'devices');
             try { await API.call('ap_device_revoke', { p_device: Number(rv.dataset.revoke), p_reason: v.reason }); Toast.ok('Device revoked'); } catch (err) { Toast.err(err.message); } await App.loadBase(); return Staff.open(s.id, 'devices'); }
           if (e.target.closest('#stSave')) {
@@ -300,8 +300,8 @@ const Staff = {
           <div class="form-grid ap-form">${field('effective_from', 'Effective from', `${monthISO()}-01`, { type: 'date', req: true })}
           ${COMP.map(([k, l]) => field(k, l, cur[k] != null ? Number(cur[k]) : 0, { type: 'number', mono: true, attrs: 'step="0.01" min="0"' })).join('')}
           ${field('note', 'Note', '', { cls: 'span2', ph: 'e.g. annual increment' })}</div>
-          <div class="ap-saltot">Total salary <b>AED <span id="salTot">${money(cur.total || 0)}</span></b></div></div>
-        <div><h4>History</h4>${next ? `<div class="notice ap-mb">${icon('info')}<span>A new structure starts on <b>${dmy(next.effective_from)}</b> (AED ${money(next.total)}).</span></div>` : ''}
+          <div class="ap-saltot">Total salary <b>${PCRAed.SYM} <span id="salTot">${money(cur.total || 0)}</span></b></div></div>
+        <div><h4>History</h4>${next ? `<div class="notice ap-mb">${icon('info')}<span>A new structure starts on <b>${dmy(next.effective_from)}</b> (${PCRAed.amt(money(next.total))}).</span></div>` : ''}
           <table class="ap-mini"><thead><tr><th>From</th>${COMP.map(([, l]) => `<th class="r">${esc(l.replace(' Allowance', '').replace('Income Fixed Component', 'Fixed').replace('Leave Encashment', 'Leave enc.'))}</th>`).join('')}<th class="r">Total</th><th>By</th></tr></thead>
           <tbody>${(s.salaries || []).map(x => `<tr class="${cur.id === x.id ? 'ap-cur' : ''}"><td class="mono">${dmy(x.effective_from)}</td>${COMP.map(([k]) => `<td class="r mono">${Number(x[k]) ? money(x[k]) : '<span class="muted">0</span>'}</td>`).join('')}<td class="r mono"><b>${money(x.total)}</b></td><td class="small muted">${esc(x.created_by || '')} ${dmy(x.created_at)}${x.note ? '<br>' + esc(x.note) : ''}</td></tr>`).join('') || `<tr><td colspan="11" class="muted">No salary structure yet.</td></tr>`}</tbody></table></div></div>`;
     }
@@ -320,7 +320,7 @@ const devName = i => { i = i || {}; const ua = i.ua || i.ua_server || ''; const 
 const QR = {
   async render(el) {
     const list = S.qr = await API.call('ap_qr_list'), cur = list.find(q => q.active);
-    el.innerHTML = `<div class="ap-grid2">
+    el.innerHTML = PCRAed.mark(`<div class="ap-grid2">
       <div class="card ap-qrcard">${cur ? `<div class="ap-qrimg" id="qrImg">${PCRQR.svg(attUrl(cur.qr_key), { level: 'M' })}</div>
           <div class="ap-qrmeta"><h3>${esc(cur.label)}</h3><p class="muted small">Created ${when(cur.created_at)} by ${esc(cur.created_by || '')}</p>
             <p class="small">Opens: <span class="mono ap-url">${esc(attUrl(cur.qr_key).replace(/#q=.*/, '#q=…'))}</span></p>
@@ -334,7 +334,7 @@ const QR = {
         <p><b>3.</b> From then on the page shows their name and <b>Check In</b> / <b>Check Out</b>.</p>
         <p><b>4.</b> Every check-in / check-out needs the phone's location: it must be within <b>${esc(S.settings.radius_m)} m</b> of ${esc(S.settings.office_name)} with accuracy better than ±${esc(S.settings.max_accuracy_m)} m. The time is the server's, never the phone's.</p>
         <p class="muted small">If a phone's browser data is cleared, it has to be registered again (approve the new request and revoke the old device).</p></div></div></div>
-      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}All QR codes</h3></div><div class="card-body"><table class="ap-mini"><thead><tr><th>#</th><th>Label</th><th>Created</th><th>Status</th><th></th></tr></thead><tbody>${list.map(q => `<tr><td class="mono">${q.id}</td><td>${esc(q.label)}</td><td>${when(q.created_at)} · ${esc(q.created_by || '')}</td><td>${q.active ? chip('active', 't-green') : chip('deactivated', 't-slate') + `<span class="cell-sub">${q.deactivated_at ? when(q.deactivated_at) : ''}</span>`}</td><td>${q.active ? '' : `<button class="btn btn-xs ghost" data-q="on" data-id="${q.id}">Activate again</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None yet.</td></tr>'}</tbody></table></div></div>`;
+      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}All QR codes</h3></div><div class="card-body"><table class="ap-mini"><thead><tr><th>#</th><th>Label</th><th>Created</th><th>Status</th><th></th></tr></thead><tbody>${list.map(q => `<tr><td class="mono">${q.id}</td><td>${esc(q.label)}</td><td>${when(q.created_at)} · ${esc(q.created_by || '')}</td><td>${q.active ? chip('active', 't-green') : chip('deactivated', 't-slate') + `<span class="cell-sub">${q.deactivated_at ? when(q.deactivated_at) : ''}</span>`}</td><td>${q.active ? '' : `<button class="btn btn-xs ghost" data-q="on" data-id="${q.id}">Activate again</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None yet.</td></tr>'}</tbody></table></div></div>`);
     el.onclick = async e => {
       const b = e.target.closest('[data-q]'); if (!b) return; const a = b.dataset.q;
       try {
@@ -350,7 +350,7 @@ const QR = {
   },
   print(q) {
     const w = window.open('', '_blank'); if (!w) return Toast.warn('Allow pop-ups to print.');
-    w.document.write(`<!DOCTYPE html><html><head><title>Attendance QR</title><style>@page{size:A4;margin:16mm}body{font-family:Arial,sans-serif;text-align:center;color:#0f172a}
+    w.document.write(`<!DOCTYPE html><html><head><title>Attendance QR</title><style>${PCRAed.CSS}@page{size:A4;margin:16mm}body{font-family:Arial,sans-serif;text-align:center;color:#0f172a}
       h1{font-size:30px;margin:10px 0 4px}p{font-size:15px;margin:4px 0;color:#334155}.qr{width:120mm;height:120mm;margin:12mm auto 8mm}.qr svg{width:100%;height:100%}.s{font-size:12px;color:#64748b;margin-top:14mm}img{height:22mm}</style></head>
       <body><img src="${new URL(ROOT + 'assets/brand/pcr/pcr_logo.png', location.href).href}" alt=""><h1>Staff Attendance</h1><p>Scan with your phone camera · Check In / Check Out</p>
       <div class="qr">${PCRQR.svg(attUrl(q.qr_key), { level: 'M' })}</div><p><b>Premium Car Rentals</b> · ${esc(S.settings.office_name || '')}</p>
@@ -367,7 +367,7 @@ const Devices = {
     const pend = d.requests.filter(r => r.status === 'pending'), act = d.devices.filter(x => x.status === 'active');
     const staffOpts = sel => `<option value="">— choose the employee —</option>${S.staff.filter(s => s.active).map(s => `<option value="${s.id}" ${sel === s.id ? 'selected' : ''}>${esc(s.name)} · ${esc(s.emp_uid)}</option>`).join('')}`;
     const guess = name => { const n = String(name || '').toLowerCase().split(/\s+/).filter(x => x.length > 2); let best = null, sc = 0; S.staff.filter(s => s.active).forEach(s => { const k = n.filter(w => s.name.toLowerCase().includes(w)).length; if (k > sc) { sc = k; best = s.id; } }); return best; };
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       <div class="card"><div class="card-head"><h3>${icon('phone')}Waiting for approval</h3><span class="spacer"></span>${chip(U.int(pend.length) + ' pending', pend.length ? 't-amber' : 't-slate plain')}</div>
         <div class="card-body">${pend.length ? `<table class="ap-mini ap-req"><thead><tr><th>Name entered</th><th>Device</th><th>Requested</th><th>Assign to employee</th><th></th></tr></thead><tbody>${pend.map(r => `<tr data-req="${r.id}">
           <td><b>${esc(r.name)}</b></td><td>${esc(devName(r.info))}<span class="cell-sub mono">id …${esc(r.token_tail)}</span>${r.same_device ? `<span class="cell-sub ap-warn">Same browser was approved before: ${r.same_device.map(x => esc(x.staff) + ' (' + x.status + ')').join(', ')}</span>` : ''}</td>
@@ -375,7 +375,7 @@ const Devices = {
           <td class="nowrap"><button class="btn btn-xs btn-primary" data-dec="approve">${icon('check')}Approve</button> <button class="btn btn-xs ghost" data-dec="reject">Reject</button></td></tr>`).join('')}</tbody></table>`
           : '<p class="muted">No pending requests. When someone scans the office QR code on a new phone, their request appears here.</p>'}</div></div>
       <div class="card ap-mt"><div class="card-head"><h3>${icon('check')}Approved devices</h3><span class="spacer"></span><small class="muted">${U.int(act.length)} active</small></div><div class="card-body"><div id="devTable"></div></div></div>
-      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}All requests</h3></div><div class="card-body"><table class="ap-mini"><thead><tr><th>Requested</th><th>Name entered</th><th>Device</th><th>Status</th><th>Decision</th></tr></thead><tbody>${d.requests.filter(r => r.status !== 'pending').slice(0, 100).map(r => `<tr><td>${when(r.created_at)}</td><td>${esc(r.name)}</td><td>${esc(devName(r.info))}</td><td>${r.status === 'approved' ? chip('approved', 't-green') : chip('rejected', 't-rose')}</td><td class="small">${r.staff_name ? '→ ' + esc(r.staff_name) + ' · ' : ''}${esc(r.decided_by || '')} ${r.decided_at ? when(r.decided_at) : ''}${r.note ? '<br><span class="muted">' + esc(r.note) + '</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None yet.</td></tr>'}</tbody></table></div></div>`;
+      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}All requests</h3></div><div class="card-body"><table class="ap-mini"><thead><tr><th>Requested</th><th>Name entered</th><th>Device</th><th>Status</th><th>Decision</th></tr></thead><tbody>${d.requests.filter(r => r.status !== 'pending').slice(0, 100).map(r => `<tr><td>${when(r.created_at)}</td><td>${esc(r.name)}</td><td>${esc(devName(r.info))}</td><td>${r.status === 'approved' ? chip('approved', 't-green') : chip('rejected', 't-rose')}</td><td class="small">${r.staff_name ? '→ ' + esc(r.staff_name) + ' · ' : ''}${esc(r.decided_by || '')} ${r.decided_at ? when(r.decided_at) : ''}${r.note ? '<br><span class="muted">' + esc(r.note) + '</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None yet.</td></tr>'}</tbody></table></div></div>`);
     const t = new DataTable($('#devTable', el), { title: 'Devices', exportName: 'attendance_devices', rowKey: x => x.id, pageSize: 50, search: true, sort: { key: 'staff_name', dir: 'asc' },
       columns: [{ key: 'staff_name', label: 'Employee', html: x => `<b>${esc(x.staff_name)}</b><span class="cell-sub mono">${esc(x.emp_uid)}</span>` },
         { key: 'info', label: 'Device', get: x => devName(x.info), html: x => `${esc(devName(x.info))}<span class="cell-sub mono">id …${esc(x.token_tail)}</span>` },
@@ -443,7 +443,7 @@ const Sum = {
     Sum.el = el;
     if (parts && /^\d{4}-\d{2}$/.test(parts[1] || '')) Sum.month = parts[1];
     Sum.month = Sum.month || Att.month || monthISO();
-    el.innerHTML = `${Att.tabs('summary')}
+    el.innerHTML = PCRAed.mark(`${Att.tabs('summary')}
       <div class="card ap-bar ap-attbar">
         <label class="field"><span>Month</span><input class="input input-sm" type="month" id="smMonth" value="${Sum.month}"></label>
         <div class="field"><span>Show in the days</span><div class="seg-sm" id="smMode"><button type="button" data-m="marks" class="${Sum.mode === 'marks' ? 'on' : ''}">Marks</button><button type="button" data-m="times" class="${Sum.mode === 'times' ? 'on' : ''}">Check-in times</button></div></div>
@@ -456,7 +456,7 @@ const Sum = {
             <button data-s="oldxlsx" role="menuitem">${icon('xls')}<span><b>Old Format Excel</b><small>The company’s Calculation sheet, with its formulas</small></span></button>
             <button data-s="oldpdf" role="menuitem">${icon('pdf')}<span><b>Old Format PDF</b><small>The same Calculation sheet as PDF</small></span></button></div></div></div>
       </div>
-      <div id="smBody">${Skel ? Skel.panel(6) : ''}</div>`;
+      <div id="smBody">${Skel ? Skel.panel(6) : ''}</div>`);
     $('#smMonth', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { Sum.month = Att.month = e.target.value; history.replaceState(null, '', '#/attendance/summary/' + Sum.month); Sum.load(); } };
     $('#smMode', el).onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; Sum.mode = b.dataset.m; $$('#smMode button', el).forEach(x => x.classList.toggle('on', x === b)); Sum.draw(); };
     el.onclick = e => { const b = e.target.closest('[data-s]'), pop = $('#smMenu', el); if (b && b.dataset.s === 'menu') { pop.hidden = !pop.hidden; return; } if (pop) pop.hidden = true; if (b) Sum.action(b.dataset.s, b.closest('.ap-menu') ? $('[data-s=menu]', el) : b); };
@@ -464,11 +464,11 @@ const Sum = {
   },
   async load() {
     const box = $('#smBody', Sum.el); if (!box) return;
-    box.innerHTML = Skel ? Skel.panel(6) : '';
+    box.innerHTML = PCRAed.mark(Skel ? Skel.panel(6) : '');
     try {
       const [G, P] = await Promise.all([API.call('ap_att_grid', { p_month: `${Sum.month}-01`, p_staff: null }), API.call('ap_month_pay', { p_month: `${Sum.month}-01` })]);
       Sum.G = G; Sum.P = P; Sum.build(); Sum.draw();
-    } catch (e) { box.innerHTML = `<div class="card empty-state"><h3>Could not load the summary</h3><p>${esc(e.message)}</p></div>`; }
+    } catch (e) { box.innerHTML = PCRAed.mark(`<div class="card empty-state"><h3>Could not load the summary</h3><p>${esc(e.message)}</p></div>`); }
   },
   // the sheet as data: rows of cells { t: text, v: number|null, cls } — used by screen, copy, Excel, PDF and image
   build() {
@@ -564,8 +564,8 @@ const Sum = {
     const joined = people.map(x => ({ x, n: x.joining && x.joining.slice(0, 7) === Sum.month ? +x.joining.slice(8) - 1 : 0 })).filter(j => j.n > 0 && j.x.pay.source === 'payroll' && !(j.x.pay.items || []).some(i => /^before joining/i.test(i.label || '')));
     // days off worked that cannot be paid yet
     const open = people.flatMap(x => ((x.pay.ot || {}).open || []).map(o => ({ x, o })));
-    box.innerHTML = `${P.stale ? `<div class="notice amber ap-mt">${icon('alert')}<span><b>The payroll draft is older than the attendance.</b> ${P.stale} employee${P.stale === 1 ? '' : 's'}: overtime or deductions are different now. Work it out again to use the latest attendance — changes made by hand are kept.</span><button class="btn btn-sm btn-primary" data-s="recalc">${icon('refresh')}Work out again</button></div>` : ''}
-      ${P.payroll && P.payroll.status === 'draft' ? joined.map(({ x, n }) => `<div class="notice amber ap-mt">${icon('user')}<span><b>${esc(x.name)} joined on ${dmy(x.joining)}</b>, but the payroll has the full month. ${U.plural(n, 'day')} before joining = AED ${money(n * Number(x.pay.daily || 0))}.</span><button class="btn btn-sm" data-s="joined" data-line="${x.pay.line_id}" data-id="${x.id}" data-n="${n}">Pay from the joining date</button></div>`).join('') : ''}
+    box.innerHTML = PCRAed.mark(`${P.stale ? `<div class="notice amber ap-mt">${icon('alert')}<span><b>The payroll draft is older than the attendance.</b> ${P.stale} employee${P.stale === 1 ? '' : 's'}: overtime or deductions are different now. Work it out again to use the latest attendance — changes made by hand are kept.</span><button class="btn btn-sm btn-primary" data-s="recalc">${icon('refresh')}Work out again</button></div>` : ''}
+      ${P.payroll && P.payroll.status === 'draft' ? joined.map(({ x, n }) => `<div class="notice amber ap-mt">${icon('user')}<span><b>${esc(x.name)} joined on ${dmy(x.joining)}</b>, but the payroll has the full month. ${U.plural(n, 'day')} before joining = ${PCRAed.amt(money(n * Number(x.pay.daily || 0)))}.</span><button class="btn btn-sm" data-s="joined" data-line="${x.pay.line_id}" data-id="${x.id}" data-n="${n}">Pay from the joining date</button></div>`).join('') : ''}
       ${open.length ? `<div class="notice ap-mt">${icon('clock')}<span><b>Worked on a day off, not paid yet:</b> ${open.map(({ x, o }) => `<a href="#/attendance/p/${x.id}/${Sum.month}">${esc(x.name)} ${dmy(o.date).slice(0, 5)}</a> (${esc(o.why)})`).join(', ')}. Enter or approve the check-out and the hours are added.</span></div>` : ''}<div class="card ap-mt ap-sumcard">
         <div class="card-head"><h3>${icon('grid')}Summary · ${monLabel(Sum.month)}</h3><span class="spacer"></span>
           ${chip(Sum.S.source, P.payroll ? (P.payroll.status === 'finalized' ? 't-green' : 't-sky') : 't-amber')}
@@ -581,7 +581,7 @@ const Sum = {
           </tbody></table></div>
         <div class="ap-sumfoot"><span id="smSel" class="ap-selsum" hidden></span><span class="spacer"></span>
           <span class="small muted">${est ? `${est} employee${est === 1 ? '' : 's'}: <b>estimate</b> with the payroll rules (per day = salary ÷ ${P.days} days, per hour = per day ÷ 10) — counted to ${dmy(Sum.P.staff.find(x => x.counted_to) ? String(Sum.P.staff.find(x => x.counted_to).counted_to) : P.today)}. ` : ''}${nos.length ? `No salary: ${nos.map(x => esc(x.name)).join(', ')}. ` : ''}Overtime = hours worked on a Sunday or public holiday × rate per hour. Fines, phone bills and advances come from the deductions added on the payroll line. Drag over cells to select · Ctrl+C copies.</span></div>
-      </div>`;
+      </div>`);
     Sum.bindSel();
   },
   // ---------- cell selection (drag / Shift+click / Ctrl+A) and copy ----------
@@ -596,7 +596,7 @@ const Sum = {
       let n = 0, sum = 0, cnt = 0;
       $$('td[data-r]', t).forEach(td => { const r = +td.dataset.r, c = +td.dataset.c; if (r >= r1 && r <= r2_ && c >= c1 && c <= c2) { td.classList.add('sel'); n++; if (td.dataset.v != null) { sum += +td.dataset.v; cnt++; } } });
       const el = $('#smSel'); el.hidden = n < 2 && !cnt;
-      el.innerHTML = `${n} cell${n === 1 ? '' : 's'}${cnt ? ` · <b>Sum ${Sum.S.m2(sum)}</b> · Average ${Sum.S.m2(sum / cnt)} · Count ${cnt}` : ''} · <kbd>Ctrl</kbd>+<kbd>C</kbd> copies`;
+      el.innerHTML = PCRAed.mark(`${n} cell${n === 1 ? '' : 's'}${cnt ? ` · <b>Sum ${Sum.S.m2(sum)}</b> · Average ${Sum.S.m2(sum / cnt)} · Count ${cnt}` : ''} · <kbd>Ctrl</kbd>+<kbd>C</kbd> copies`);
     };
     t.addEventListener('mousedown', e => { const p = pos(e.target.closest('td')); if (!p) return; e.preventDefault(); wrap.focus({ preventScroll: true }); down = true; if (e.shiftKey && a) Sum.sel = [a, p]; else { a = p; Sum.sel = [p, p]; } paint(); });
     t.addEventListener('mouseover', e => { if (!down) return; const p = pos(e.target.closest('td')); if (p && a) { Sum.sel = [a, p]; paint(); } });
@@ -630,7 +630,7 @@ const Sum = {
     if (['xlsx', 'pdf', 'oldxlsx', 'oldpdf'].includes(k)) {   // v119: payroll/sheets.js — one sheet model for Excel and PDF
       busy(btn, true, 'Preparing…');
       try {
-        if (!window.PCRSheets) await Libs.script(new URL('sheets.js?v=145', document.baseURI).href);
+        if (!window.PCRSheets) await Libs.script(new URL('sheets.js?v=146', document.baseURI).href);
         const old = k.startsWith('old'), X = window.PCRSheets, m = old ? X.oldModel(Sum.S, Sum.month) : X.newModel(Sum.S, Sum.month), file = old ? `Calculation_${Sum.month}` : name;
         if (k.endsWith('xlsx')) download(X.xlsx(m), file + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         else {
@@ -639,7 +639,7 @@ const Sum = {
           X.pdf(m, window.jspdf.jsPDF).save(file + '.pdf');
         }
         Toast.ok('Downloaded', file + (k.endsWith('xlsx') ? '.xlsx' : '.pdf'));
-      } catch (e) { Toast.err('The file was not made', e.message); } finally { busy(btn, false); btn.innerHTML = `${icon('download')}Download ▾`; }
+      } catch (e) { Toast.err('The file was not made', e.message); } finally { busy(btn, false); btn.innerHTML = PCRAed.mark(`${icon('download')}Download ▾`); }
       return;
     }
     if (k === 'png') { busy(btn, true, 'Image…'); try { await Sum.png(name); } catch (e) { Toast.err('Image not made', e.message); } finally { busy(btn, false); } }
@@ -694,7 +694,7 @@ const Att = {
     const person = parts && parts[0] === 'p' ? Number(parts[1]) : null;
     if (parts && parts[2] && /^\d{4}-\d{2}$/.test(parts[2])) Att.month = parts[2];
     Att.month = Att.month || monthISO(); Att.person = person;
-    el.innerHTML = `${person ? '' : Att.tabs('sheet')}<div class="card ap-bar ap-attbar">
+    el.innerHTML = PCRAed.mark(`${person ? '' : Att.tabs('sheet')}<div class="card ap-bar ap-attbar">
         ${person ? `<a class="btn btn-sm btn-ghost" href="#/attendance">← All employees</a>` : ''}
         <label class="field"><span>Month</span><input class="input input-sm" type="month" id="atMonth" value="${Att.month}"></label>
         ${person ? '' : `<label class="field"><span>Employees</span><select class="select input-sm" id="atStaff"><option value="">All employees</option>${S.staff.map(s => `<option value="${s.id}" ${String(Att.staff) === String(s.id) ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (inactive)'}</option>`).join('')}</select></label>`}
@@ -707,7 +707,7 @@ const Att = {
         </div></div></div></div>
       <div class="ap-legend small muted"><span id="atRule">${Att.ruleHtml()}</span>
         ${chip('late', 't-amber plain')} ${chip('early', 't-orange plain')} ${chip('absent', 't-rose plain')} ${chip('paid off', 't-slate plain')} ${chip('changed by hand', 't-sky plain')} ${chip('leave', 't-violet plain')} · click a time to change it, a date for a day off${person ? '' : ', a name for the employee\'s month'}</div>
-      <div id="atBody">${Skel ? Skel.panel(5) : ''}</div>`;
+      <div id="atBody">${Skel ? Skel.panel(5) : ''}</div>`);
     $('#atMonth', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { Att.month = e.target.value; Att.load(); } };
     const sf = $('#atStaff', el); if (sf) sf.onchange = e => { Att.staff = e.target.value; Att.load(); };
     el.onclick = e => Att.click(e);
@@ -720,12 +720,12 @@ const Att = {
     const sid = Att.person || (Att.staff ? Number(Att.staff) : null);
     const G = Att.G = await API.call('ap_att_grid', { p_month: `${Att.month}-01`, p_staff: sid });
     G.cell = {}; G.rows.forEach(r => { (G.cell[r.staff_id] = G.cell[r.staff_id] || {})[r.date] = r; });
-    G.dayBy = {}; G.days.forEach(d => { G.dayBy[d.date] = d; }); { const r = $('#atRule', el); if (r) r.innerHTML = Att.ruleHtml(); }
+    G.dayBy = {}; G.days.forEach(d => { G.dayBy[d.date] = d; }); { const r = $('#atRule', el); if (r) r.innerHTML = PCRAed.mark(Att.ruleHtml()); }
     if (Att.person) return Att.renderPerson(box, G.staff.find(s => s.id === Att.person));
     const offN = G.days.filter(d => d.off_kind).length, hol = G.holidays.filter(h => h.active);
     const lvs = G.leaves || [], certOpen = lvs.filter(l => l.cert_status === 'pending').length;
     const pend = Object.values(G.cell || {}).flatMap(m => Object.values(m)).filter(r => r && r.out_review === 'pending').sort((a, b) => (a.date + a.name).localeCompare(b.date + b.name));
-    box.innerHTML = `${pend.length ? `<div class="card ap-mt ap-revcard"><div class="card-head"><h3>${icon('alert')}Check-outs outside the office · waiting for approval</h3><span class="spacer"></span>${chip(String(pend.length), 't-amber')}</div>
+    box.innerHTML = PCRAed.mark(`${pend.length ? `<div class="card ap-mt ap-revcard"><div class="card-head"><h3>${icon('alert')}Check-outs outside the office · waiting for approval</h3><span class="spacer"></span>${chip(String(pend.length), 't-amber')}</div>
         <div class="card-body"><table class="ap-mini"><thead><tr><th>Day</th><th>Employee</th><th>Check in</th><th>Check out</th><th class="r">From the office</th><th></th></tr></thead><tbody>${pend.map(r => `<tr class="click" data-review="${r.staff_id}|${r.date}">
           <td class="mono">${dmy(r.date)}</td><td><b>${esc(r.name)}</b></td><td class="mono">${hhmm(r.in_at)}</td><td class="mono">${hhmm(r.out_at)} <i class="ap-b rev">⚠</i></td><td class="r">${r.out_distance != null ? (r.out_distance >= 1000 ? (r.out_distance / 1000).toFixed(1) + ' km' : Math.round(r.out_distance) + ' m') : '—'}</td><td class="r"><button class="btn btn-sm">Review</button></td></tr>`).join('')}</tbody></table>
         <p class="small muted">The check-out was recorded away from the office. Open it to see the location, then approve it or reject it with the correct time.</p></div></div>` : ''}<div class="card ap-mt ap-sheetcard">${G.staff.length ? `<div class="ap-sheetwrap">${Att.sheetHtml(G)}</div>` : '<div class="empty-state"><h3>No employees</h3><p>Add employees in Staff Management.</p></div>'}</div>
@@ -740,7 +740,7 @@ const Att = {
           ${G.holidays.filter(h => !h.active).length ? `<p class="small muted ap-mt">Removed: ${G.holidays.filter(h => !h.active).map(h => `${dmy(h.work_date)} (${esc(h.reason)})`).join(', ')}</p>` : ''}
           <p class="small muted ap-mt">Click a date in the sheet to mark a public holiday, or plan the whole year in the <a href="#/calendar/${Att.month.slice(0, 4)}">Year calendar</a>.</p></div></div>
         <div class="card"><div class="card-head"><h3>${icon('edit')}Changes made by hand</h3><span class="spacer"></span><small class="muted">${G.corrections.length}</small></div><div class="card-body">${G.corrections.length ? `<table class="ap-mini"><thead><tr><th>Day</th><th>Employee</th><th>Was</th><th>Now</th><th>Reason</th><th>By</th></tr></thead><tbody>${G.corrections.slice(0, 60).map(x => `<tr><td class="mono">${dmy(x.work_date)}</td><td>${esc((S.staff.find(s => s.id === x.staff_id) || {}).name || '')}</td><td class="mono small">${hhmm(x.old_in_l) || '—'}–${hhmm(x.old_out_l) || '—'}</td><td class="mono small">${hhmm(x.new_in_l) || '—'}–${hhmm(x.new_out_l) || '—'}</td><td class="small">${esc(x.reason)}</td><td class="small">${esc(x.by_user || '')}<br>${when(x.at_l)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No changes this month.</p>'}</div></div></div>
-      <details class="card ap-mt ap-det"><summary>${icon('alert')}Refused check-ins / check-outs (${G.refused.length}) — outside the office, poor GPS, duplicates…</summary><div class="card-body">${G.refused.length ? `<table class="ap-mini"><thead><tr><th>When</th><th>Employee</th><th></th><th>Reason</th></tr></thead><tbody>${G.refused.slice(0, 120).map(a => `<tr><td class="small">${when(a.at)}</td><td>${esc(a.name || 'unknown device')}</td><td>${esc(a.kind || '')}</td><td class="small">${esc(a.reason)}${a.accuracy_m ? ` · ±${Math.round(a.accuracy_m)} m` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">None this month.</p>'}</div></details>`;
+      <details class="card ap-mt ap-det"><summary>${icon('alert')}Refused check-ins / check-outs (${G.refused.length}) — outside the office, poor GPS, duplicates…</summary><div class="card-body">${G.refused.length ? `<table class="ap-mini"><thead><tr><th>When</th><th>Employee</th><th></th><th>Reason</th></tr></thead><tbody>${G.refused.slice(0, 120).map(a => `<tr><td class="small">${when(a.at)}</td><td>${esc(a.name || 'unknown device')}</td><td>${esc(a.kind || '')}</td><td class="small">${esc(a.reason)}${a.accuracy_m ? ` · ±${Math.round(a.accuracy_m)} m` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">None this month.</p>'}</div></details>`);
     if (hol.length === 0) { /* nothing */ }
   },
   // one cell pair of the sheet → { html, print text, class } for screen, print, PDF and Excel
@@ -800,7 +800,7 @@ const Att = {
     const G = Att.G; if (!s) { box.innerHTML = '<div class="card empty-state"><h3>Employee not found</h3></div>'; return; }
     const m = s.summary || {}, rows = G.days.map(d => ({ d, r: (G.cell[s.id] || {})[d.date] }));
     const pairOf = (r, d) => Att.pair(r, d, G, s.id);
-    box.innerHTML = `<div class="ap-person-h ap-mt"><span class="ap-av">${esc(s.name.split(/\s+/).map(w => w[0]).slice(0, 2).join(''))}</span><div><h2>${esc(s.name)}</h2><small class="muted">${esc(s.emp_uid)}${s.designation ? ' · ' + esc(s.designation) : ''} · ${monLabel(Att.month)}</small></div></div>
+    box.innerHTML = PCRAed.mark(`<div class="ap-person-h ap-mt"><span class="ap-av">${esc(s.name.split(/\s+/).map(w => w[0]).slice(0, 2).join(''))}</span><div><h2>${esc(s.name)}</h2><small class="muted">${esc(s.emp_uid)}${s.designation ? ' · ' + esc(s.designation) : ''} · ${monLabel(Att.month)}</small></div></div>
       <div class="kpis ap-kpis ap-k8 ap-mt">
         ${kpi('t-green', 'check', 'Present', U.int(m.present || 0), `of ${U.int(m.workdays || 0)} working days`)}
         ${kpi('t-amber', 'clock', 'Late', `${U.int(m.late || 0)}<small> days</small>`, `${U.int(m.late_hours || 0)} hours late in total`)}
@@ -817,7 +817,7 @@ const Att = {
             <td class="ap-c r" ${k}>${r && r.hours != null ? Number(r.hours).toFixed(2) : ''}</td><td class="ap-c r ${r && r.late_h ? 'late' : ''}" ${k}>${r && r.late_h ? r.late_h + ' h' : ''}</td><td class="ap-c r ${r && r.early_h ? 'early' : ''}" ${k}>${r && r.early_h ? r.early_h + ' h' : ''}</td>
             <td class="ap-c txt" ${k}>${r ? chip((ST_LABEL[r.status] || [r.status])[0], (ST_LABEL[r.status] || [0, 't-slate'])[1]) : ''}</td>
             <td class="ap-c txt small ap-rem" ${k}>${esc([off ? d.off_reason : '', r && r.leave ? `${r.leave.label}${r.leave.reason ? ': ' + r.leave.reason : ''}${r.leave.cert && r.leave.cert !== 'none' ? ' (' + CERT_TXT[r.leave.cert] + ')' : ''}` : '', r && r.corrected ? 'Changed: ' + r.note : ''].filter(Boolean).join(' · '))}</td></tr>`; }).join('')}
-      </tbody><tfoot><tr><th class="ap-dc">Total</th><td colspan="2" class="ap-c">${U.int(m.present || 0)} present · ${U.int(m.leave || 0)} leave · ${U.int(m.absent || 0)} absent · ${U.int(m.off || 0)} off</td><td class="ap-c r"><b>${Number(m.hours || 0).toFixed(2)}</b></td><td class="ap-c r"><b>${U.int(m.late_hours || 0)} h</b></td><td class="ap-c r"><b>${U.int(m.early_hours || 0)} h</b></td><td colspan="2" class="ap-c">${U.int(m.late || 0)} late days · ${U.int(m.early || 0)} early days</td></tr></tfoot></table></div></div>`;
+      </tbody><tfoot><tr><th class="ap-dc">Total</th><td colspan="2" class="ap-c">${U.int(m.present || 0)} present · ${U.int(m.leave || 0)} leave · ${U.int(m.absent || 0)} absent · ${U.int(m.off || 0)} off</td><td class="ap-c r"><b>${Number(m.hours || 0).toFixed(2)}</b></td><td class="ap-c r"><b>${U.int(m.late_hours || 0)} h</b></td><td class="ap-c r"><b>${U.int(m.early_hours || 0)} h</b></td><td colspan="2" class="ap-c">${U.int(m.late || 0)} late days · ${U.int(m.early || 0)} early days</td></tr></tfoot></table></div></div>`);
   },
   click(e) {
     const r = e.target.closest('[data-r]');
@@ -894,10 +894,10 @@ const Att = {
       foot: `<button class="btn" data-close>Cancel</button><span class="spacer"></span><button class="btn btn-ghost" id="atClear">${tab === 'leave' ? 'Remove leave' : 'Remove attendance'}</button><button class="btn btn-primary" id="atSave">${icon('check')}${tab === 'leave' ? (lv ? 'Save leave' : 'Mark leave') : 'Save'}</button>`,
       onOpen: m => {
         let cur2 = tab;
-        const foot = () => { $('#atSave', m).innerHTML = `${icon('check')}${cur2 === 'leave' ? (lv ? 'Save leave' : 'Mark leave') : 'Save'}`; $('#atClear', m).textContent = cur2 === 'leave' ? 'Remove leave' : 'Remove attendance'; $('#atClear', m).hidden = cur2 === 'leave' && !lv; };
+        const foot = () => { $('#atSave', m).innerHTML = PCRAed.mark(`${icon('check')}${cur2 === 'leave' ? (lv ? 'Save leave' : 'Mark leave') : 'Save'}`); $('#atClear', m).textContent = cur2 === 'leave' ? 'Remove leave' : 'Remove attendance'; $('#atClear', m).hidden = cur2 === 'leave' && !lv; };
         const calc = () => { const i = $('[name=in]', m).value, o = $('[name=out]', m).value, lh = i ? Att.lateH(i.slice(11), date) : 0, eh = o && o.slice(0, 10) === date ? Att.earlyH(o.slice(11), date) : 0;
           const hrs = i && o ? (new Date(o) - new Date(i)) / 3600000 : null;
-          $('#atCalc', m).innerHTML = `${hrs != null ? `<span>${hrs > 0 ? hrs.toFixed(2) + ' h worked' : '<b class="ap-bad">check-out before check-in</b>'}</span>` : ''}${lh ? `<span class="ap-warn">${lh} h late</span>` : i ? '<span>on time</span>' : ''}${eh ? `<span class="ap-warn">${eh} h early</span>` : ''}`; };
+          $('#atCalc', m).innerHTML = PCRAed.mark(`${hrs != null ? `<span>${hrs > 0 ? hrs.toFixed(2) + ' h worked' : '<b class="ap-bad">check-out before check-in</b>'}</span>` : ''}${lh ? `<span class="ap-warn">${lh} h late</span>` : i ? '<span>on time</span>' : ''}${eh ? `<span class="ap-warn">${eh} h early</span>` : ''}`); };
         const lvInfo = () => { const k = $('[name=lv_kind]', m).value, t = tOf(k), f = $('[name=lv_from]', m).value, to = $('[name=lv_to]', m).value;
           $('#lvCert', m).hidden = !(t.cert || k === 'sick' || ($('[name=lv_cert]', m).value !== 'none'));
           $('[name=lv_to]', m).min = f;
@@ -1019,7 +1019,7 @@ const Att = {
   print(models) {
     const w = window.open('', '_blank'); if (!w) return Toast.warn('Allow pop-ups to print.');
     const wide = Math.max(...models.map(m => m.cols)) > 12;
-    w.document.write(`<!DOCTYPE html><html><head><title>${esc(models[0].title)}</title><style>
+    w.document.write(PCRAed.mark(`<!DOCTYPE html><html><head><title>${esc(models[0].title)}</title><style>${PCRAed.CSS}
       @page{size:${wide ? 'A3' : 'A4'} landscape;margin:9mm}body{font-family:Arial,sans-serif;color:#0f172a;font-size:${wide ? 8 : 9.5}px;margin:0}
       h1{font-size:16px;margin:0}.sub{color:#475569;margin:2px 0 8px;font-size:11px}.hd{display:flex;gap:12px;align-items:center;border-bottom:2px solid #cc1414;padding-bottom:6px;margin-bottom:8px}.hd img{height:46px;width:46px;object-fit:contain}
       table{border-collapse:collapse;width:100%;page-break-inside:auto}th,td{border:1px solid #cbd5e1;padding:2px 4px;text-align:center;white-space:nowrap}thead th{background:#e2e8f0}
@@ -1031,7 +1031,7 @@ const Att = {
         <tbody>${m.body.map(r => `<tr class="${r.off ? 'off' : ''}">${r.cells.map((c, ci) => Att.cellHtml(c, ci === 0 && !m.person ? 'th' : 'td')).join('')}</tr>`).join('')}</tbody>
         ${m.foot.length ? `<tfoot>${m.foot.map(r => `<tr>${r.map(c => Att.cellHtml(c)).join('')}</tr>`).join('')}</tfoot>` : ''}</table>
         <div class="lg">${esc(Hours.rule(Att.monthDays()))} · (+1h) late, (-1h) early · OFF = paid day off · printed ${esc(when(new Date().toISOString()))} by ${esc(S.me.username || '')}</div></div>`).join('')}
-      <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`);
+      <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`));
     w.document.close();
   },
   async pdf(models, name) {
@@ -1106,33 +1106,33 @@ const Pay = {
   async render(el, parts) {
     if (parts && parts[0] && /^\d{4}-\d{2}$/.test(parts[0])) Pay.month = parts[0];
     Pay.month = Pay.month || monthISO();
-    el.innerHTML = `<div class="card ap-bar"><label class="field"><span>Payroll month</span><input class="input input-sm" type="month" id="pyMonth" value="${Pay.month}"></label><span class="spacer"></span><div id="pyActs" class="btn-group"></div></div><div id="pyBody">${Skel ? Skel.panel(4) : ''}</div>`;
+    el.innerHTML = PCRAed.mark(`<div class="card ap-bar"><label class="field"><span>Payroll month</span><input class="input input-sm" type="month" id="pyMonth" value="${Pay.month}"></label><span class="spacer"></span><div id="pyActs" class="btn-group"></div></div><div id="pyBody">${Skel ? Skel.panel(4) : ''}</div>`);
     $('#pyMonth', el).onchange = e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { Pay.month = e.target.value; Pay.load(el); } };
     await Pay.load(el);
   },
   async load(el) {
     const run = Pay.run = await API.call('ap_payroll_get', { p_month: `${Pay.month}-01` });
     const draft = !run || run.status === 'draft', box = $('#pyBody', el);
-    $('#pyActs', el).innerHTML = `${draft ? `<button class="btn btn-sm" data-p="prep">${icon('users')}${run ? 'Add / refresh employees' : 'Prepare payroll'}</button>` : ''}
+    $('#pyActs', el).innerHTML = PCRAed.mark(`${draft ? `<button class="btn btn-sm" data-p="prep">${icon('users')}${run ? 'Add / refresh employees' : 'Prepare payroll'}</button>` : ''}
       ${run && draft && run.count ? `<button class="btn btn-sm" data-p="recalc" title="Work out the pay for days off and the late / early / absent / unpaid-leave deductions again from the attendance">${icon('refresh')}Recalculate overtime &amp; deductions</button>` : ''}
       ${run && run.count ? `<button class="btn btn-sm" data-p="dedrep">${icon('doc')}Deduction details</button>` : ''}
       ${run && run.count ? `<button class="btn btn-sm btn-primary" data-p="review">${icon('xls')}Bank report (SIF)</button>` : ''}
       ${run && draft && run.count ? `<button class="btn btn-sm" data-p="final">${icon('lock')}Finalize</button>` : ''}
-      ${run && draft ? `<button class="btn btn-sm btn-ghost ap-bad" data-p="delete" title="Delete this draft payroll">${icon('trash')}Delete draft</button>` : ''}`;
-    if (!run) box.innerHTML = `<div class="card empty-state ap-mt"><h3>No payroll for ${monLabel(Pay.month)} yet</h3><p>Prepare it: every active employee gets a line from their salary structure and their attendance for the month. You can edit every value before you finalize.</p><button class="btn btn-primary" data-p="prep">${icon('users')}Prepare payroll</button></div>`;
+      ${run && draft ? `<button class="btn btn-sm btn-ghost ap-bad" data-p="delete" title="Delete this draft payroll">${icon('trash')}Delete draft</button>` : ''}`);
+    if (!run) box.innerHTML = PCRAed.mark(`<div class="card empty-state ap-mt"><h3>No payroll for ${monLabel(Pay.month)} yet</h3><p>Prepare it: every active employee gets a line from their salary structure and their attendance for the month. You can edit every value before you finalize.</p><button class="btn btn-primary" data-p="prep">${icon('users')}Prepare payroll</button></div>`);
     else {
       const lines = run.lines || [];
-      box.innerHTML = `<div class="kpis ap-kpis ap-mt">
+      box.innerHTML = PCRAed.mark(`<div class="kpis ap-kpis ap-mt">
           ${kpi(run.status === 'finalized' ? 't-green' : 't-amber', run.status === 'finalized' ? 'lock' : 'edit', 'Status', run.status === 'finalized' ? 'Finalized' : 'Draft', run.status === 'finalized' ? `${when(run.finalized_at)} · ${esc(run.finalized_by || '')}` : 'editable')}
           ${kpi('t-indigo', 'users', 'Employees', U.int(lines.length), monLabel(Pay.month))}
-          ${kpi('t-teal', 'wallet', 'Net salary (to the bank)', `<small>AED</small>${money(run.line_total)}`, `gross ${money(run.gross_total ?? run.line_total)}${Number(run.ot_total) ? ` (overtime ${money(run.ot_total)})` : ''} · deductions ${money(run.ded_total || 0)}`)}
-          ${kpi('t-rose', 'clock', 'Deductions', `<small>AED</small>${money(run.ded_total || 0)}`, `${lines.filter(l => Number(l.deduction) > 0).length} employee(s) · late / early / absent / unpaid leave`)}
+          ${kpi('t-teal', 'wallet', 'Net salary (to the bank)', `<small>${PCRAed.SYM}</small>${money(run.line_total)}`, `gross AED ${money(run.gross_total ?? run.line_total)}${Number(run.ot_total) ? ` (overtime AED ${money(run.ot_total)})` : ''} · deductions AED ${money(run.ded_total || 0)}`)}
+          ${kpi('t-rose', 'clock', 'Deductions', `<small>${PCRAed.SYM}</small>${money(run.ded_total || 0)}`, `${lines.filter(l => Number(l.deduction) > 0).length} employee(s) · late / early / absent / unpaid leave`)}
           ${kpi('t-sky', 'download', 'SIF downloads', U.int(run.export_count || 0), run.exported_at ? when(run.exported_at) : 'not downloaded yet')}</div>
         ${run.status === 'finalized' ? `<div class="notice ap-mb">${icon('lock')}<span>Finalized — these values are frozen (salary changes made later do not touch them). The SIF can be downloaded again at any time.</span></div>` : `<div class="notice amber ap-mb">${icon('info')}<span>Draft: deductions are worked out from the attendance — late check-in / early check-out per hour (total salary ÷ days ÷ 10), absent and unpaid-leave days per day (total salary ÷ days). Click a line to see or change its deductions. Hours worked on a Sunday or public holiday are added as overtime (hours × rate per hour); other agreed overtime is entered on the line. Finalize when it is right.</span></div>
         ${lines.some(l => (l.ded_meta || {}).pending_out) ? `<div class="notice amber ap-mb">${icon('alert')}<span>Some check-outs outside the office are still waiting for approval — the deductions use the recorded times. Approve or reject them in Attendance, then press “Recalculate deductions”.</span></div>` : ''}
         ${draft && lines.some(l => l.ded_meta && l.ded_meta.counted_to && l.ded_meta.counted_to < l.pay_end) ? `<div class="notice ap-mb">${icon('info')}<span>The attendance was counted up to ${dmy(lines.find(l => l.ded_meta && l.ded_meta.counted_to).ded_meta.counted_to)}. Press “Recalculate deductions” after the month ends so the last days are included.</span></div>` : ''}
         ${draft && lines.some(l => !l.ded_meta || !l.ded_meta.calc_at) ? `<div class="notice ap-mb">${icon('info')}<span>${lines.filter(l => !l.ded_meta || !l.ded_meta.calc_at).length} line(s) were prepared before automatic deductions — press “Recalculate deductions” to work them out.</span></div>` : ''}`}
-        <div class="card"><div class="card-body"><div id="pyTable"></div></div></div>`;
+        <div class="card"><div class="card-body"><div id="pyTable"></div></div></div>`);
       const t = new DataTable($('#pyTable', box), { title: `Payroll ${monLabel(Pay.month)}`, exportName: `payroll_${Pay.month}`, rowKey: l => l.id, pageSize: 100, search: true, canExport: true, sort: { key: 'name', dir: 'asc' },
         exportExtra: `<hr><button data-p="review">${icon('xls')}Bank report — SIF (.xls)</button><button data-p="dedxls">${icon('xls')}Deduction details (.xlsx)</button>`,
         columns: [{ key: 'emp_uid', label: 'Employee Unique ID', html: l => `<span class="mono small">${esc(l.emp_uid)}</span>` },
@@ -1144,7 +1144,7 @@ const Pay = {
           { key: 'variable', label: 'Variable', align: 'right', numeric: true, sum: true, get: l => Number(l.variable), html: l => `<span class="mono">${money(l.variable)}</span>` },
           { key: 'total', label: 'Gross', align: 'right', numeric: true, sum: true, get: l => Number(l.total), html: l => `<span class="mono">${money(l.total)}</span>` },
           { key: 'deduction', label: 'Deductions', align: 'right', numeric: true, sum: true, get: l => Number(l.deduction || 0), html: l => Number(l.deduction) ? `<b class="mono ap-bad">−${money(l.deduction)}</b><span class="cell-sub">${esc(Pay.dedShort(l))}</span>` : '<span class="muted">0</span>' },
-          { key: 'net', label: 'Net (to the bank)', align: 'right', numeric: true, sum: true, get: l => Number(l.net ?? l.total), html: l => `<b class="mono">${money(l.net ?? l.total)}</b>` }],
+          { key: 'net', label: 'Net (to the bank)', align: 'right', numeric: true, sum: true, get: l => Number(l.net ?? l.total), html: l => `<b class="mono">AED ${money(l.net ?? l.total)}</b>` }],
         onRowClick: l => Pay.deductions(l, el, draft), emptyText: 'No lines.' });
       t.setRows(lines);
     }
@@ -1154,7 +1154,7 @@ const Pay = {
         if (b.dataset.p === 'prep') {
           const act = S.staff.filter(s => s.active);
           const v = await ask(`Prepare payroll · ${monLabel(Pay.month)}`, `<p class="muted small">Every chosen employee gets a line from the salary structure valid at the month end, with the month's attendance. Employees without a salary structure are skipped (listed after).</p>
-            <div class="ap-checks">${act.map(s => `<label class="ap-chk"><input type="checkbox" name="s_${s.id}" checked>${esc(s.name)} <small class="muted">${s.salary ? 'AED ' + money(s.salary.total) : 'no salary'}</small></label>`).join('')}</div>
+            <div class="ap-checks">${act.map(s => `<label class="ap-chk"><input type="checkbox" name="s_${s.id}" checked>${esc(s.name)} <small class="muted">${s.salary ? PCRAed.amt(money(s.salary.total)) : 'no salary'}</small></label>`).join('')}</div>
             ${run ? '<label class="ap-chk ap-mt"><input type="checkbox" name="refresh">Refresh lines already in the draft from the salary structures (your edits on them are replaced)</label>' : ''}`, run ? 'Add / refresh' : 'Prepare', '');
           if (!v) return;
           const ids = Object.keys(v).filter(k => /^s_\d+$/.test(k) && v[k]).map(k => Number(k.slice(2)));
@@ -1176,7 +1176,7 @@ const Pay = {
           Toast.ok('Deductions worked out again', `AED ${money(before)} → AED ${money(r.ded_total)} · deductions added by hand were kept`); return Pay.load(el);
         }
         if (b.dataset.p === 'delete') {
-          const v = await ask(`Delete the draft payroll · ${monLabel(Pay.month)}?`, `<p>This deletes the draft and its ${U.plural(Pay.run.count || 0, 'line')} (AED ${money(Pay.run.line_total)}). Salary structures, staff and attendance are not touched. A copy is kept in the log.</p>
+          const v = await ask(`Delete the draft payroll · ${monLabel(Pay.month)}?`, `<p>This deletes the draft and its ${U.plural(Pay.run.count || 0, 'line')} (${PCRAed.amt(money(Pay.run.line_total))}). Salary structures, staff and attendance are not touched. A copy is kept in the log.</p>
             ${field('reason', 'Reason *', '', { ph: 'e.g. made for a test' })}`, 'Delete draft', '');
           if (!v) return;
           await API.call('ap_payroll_delete', { p_run: Pay.run.id, p_reason: v.reason }); Toast.ok('Draft payroll deleted', monLabel(Pay.month)); return Pay.load(el);
@@ -1200,20 +1200,20 @@ const Pay = {
     const rowHtml = (d, i) => `<tr data-i="${i}">
         <td>${d.key === 'manual' && draft ? `<input class="input input-sm" data-f="label" value="${esc(d.label)}" placeholder="e.g. traffic fine">` : `<b>${esc(d.label)}</b>`}
           ${d.key !== 'manual' ? `<span class="cell-sub">${esc(Pay.dedDays(d))}</span>` : ''}</td>
-        <td class="r mono">${d.key !== 'manual' ? `${d.qty} ${d.unit === 'hour' ? 'h' : d.qty === 1 ? 'day' : 'days'} × ${money(d.rate)}` : '—'}</td>
-        <td class="r">${draft ? `<input class="input input-sm mono r" data-f="amount" type="number" step="0.01" min="0" value="${esc(Number(d.amount).toFixed(2))}" style="width:110px">` : `<b class="mono">${money(d.amount)}</b>`}
+        <td class="r mono">${d.key !== 'manual' ? `${d.qty} ${d.unit === 'hour' ? 'h' : d.qty === 1 ? 'day' : 'days'} × AED ${money(d.rate)}` : '—'}</td>
+        <td class="r">${draft ? `<input class="input input-sm mono r" data-f="amount" type="number" step="0.01" min="0" value="${esc(Number(d.amount).toFixed(2))}" style="width:110px">` : `<b class="mono">AED ${money(d.amount)}</b>`}
           ${d.key !== 'manual' && d.qty && Math.abs(Number(d.amount) - Math.round(d.qty * d.rate * 100) / 100) > 0.004 ? '<span class="cell-sub ap-warn">changed</span>' : ''}</td>
         <td>${draft ? `<input class="input input-sm" data-f="note" value="${esc(d.note || '')}" placeholder="note">` : esc(d.note || '')}</td>
         <td>${draft ? `<button class="icon-btn sm ghost" data-del="${i}" title="Remove">${icon('x')}</button>` : ''}</td></tr>`;
     const body = () => {
       const tot = items.reduce((t, d) => t + (Number(d.amount) || 0), 0);
-      return `<div class="ap-ded-sum"><span>Gross <b class="mono">AED ${money(gross)}</b></span><span>Deductions <b class="mono ap-bad">AED ${money(tot)}</b></span><span>Net to the bank <b class="mono">AED ${money(gross - tot)}</b></span></div>
-        ${ot || (otm.open || []).length ? `<div class="ap-otbox"><h4>${icon('clock')}Worked on days off<span class="spacer"></span><b class="mono">+ AED ${money(ot)}</b></h4>${(otm.days || []).map(q => `<div><span>${dmy(q.date)} · ${esc(q.reason || 'day off')}</span><span class="mono">${esc(q.in)} – ${esc(q.out)}</span><span class="mono">${q.hours} h × ${money(otm.hourly)}</span><b class="mono">${money(q.amount)}</b></div>`).join('')}${(otm.open || []).map(q => `<div class="open"><span>${dmy(q.date)} · ${esc(q.reason || 'day off')}</span><span class="mono">${esc(q.in || '')}</span><span class="ap-warn">${esc(q.why)} — not paid yet</span><b>—</b></div>`).join('')}${otm.edited ? `<p class="small ap-warn">The amount was changed by hand${otm.edited_by ? ' by ' + esc(otm.edited_by) : ''}${otm.auto != null ? ` (worked out: ${money(otm.auto)})` : ''}.</p>` : ''}</div>` : ''}
-        <p class="small muted">Per day = ${money(base)} ÷ ${days} days = <b>AED ${money(daily)}</b> · per hour = ÷ 10 = <b>AED ${money(hourly)}</b>${meta.counted_to ? ` · attendance counted up to ${dmy(meta.counted_to)}` : ''}${meta.edited ? ` · <span class="ap-warn">changed by hand${meta.edited_by ? ' by ' + esc(meta.edited_by) : ''}</span>` : ''}</p>
+      return `<div class="ap-ded-sum"><span>Gross <b class="mono">${PCRAed.amt(money(gross))}</b></span><span>Deductions <b class="mono ap-bad">${PCRAed.amt(money(tot))}</b></span><span>Net to the bank <b class="mono">${PCRAed.amt(money(gross - tot))}</b></span></div>
+        ${ot || (otm.open || []).length ? `<div class="ap-otbox"><h4>${icon('clock')}Worked on days off<span class="spacer"></span><b class="mono">+ ${PCRAed.amt(money(ot))}</b></h4>${(otm.days || []).map(q => `<div><span>${dmy(q.date)} · ${esc(q.reason || 'day off')}</span><span class="mono">${esc(q.in)} – ${esc(q.out)}</span><span class="mono">${q.hours} h × AED ${money(otm.hourly)}</span><b class="mono">AED ${money(q.amount)}</b></div>`).join('')}${(otm.open || []).map(q => `<div class="open"><span>${dmy(q.date)} · ${esc(q.reason || 'day off')}</span><span class="mono">${esc(q.in || '')}</span><span class="ap-warn">${esc(q.why)} — not paid yet</span><b>—</b></div>`).join('')}${otm.edited ? `<p class="small ap-warn">The amount was changed by hand${otm.edited_by ? ' by ' + esc(otm.edited_by) : ''}${otm.auto != null ? ` (worked out: AED ${money(otm.auto)})` : ''}.</p>` : ''}</div>` : ''}
+        <p class="small muted">Per day = AED ${money(base)} ÷ ${days} days = <b>${PCRAed.amt(money(daily))}</b> · per hour = ÷ 10 = <b>${PCRAed.amt(money(hourly))}</b>${meta.counted_to ? ` · attendance counted up to ${dmy(meta.counted_to)}` : ''}${meta.edited ? ` · <span class="ap-warn">changed by hand${meta.edited_by ? ' by ' + esc(meta.edited_by) : ''}</span>` : ''}</p>
         ${meta.pending_out ? `<div class="notice amber ap-mb">${icon('alert')}<span>${meta.pending_out} check-out(s) outside the office wait for approval (⚠) — the recorded time is used.</span></div>` : ''}
         ${meta.incomplete ? `<div class="notice ap-mb">${icon('info')}<span>${meta.incomplete} day(s) without a check-out (or check-in) — not deducted; correct them in Attendance if needed.</span></div>` : ''}
         ${meta.absent_before_start ? `<div class="notice ap-mb">${icon('info')}<span>${meta.absent_before_start} working day(s) before attendance recording started (${dmy(meta.att_start)}) are not counted as absent.</span></div>` : ''}
-        <table class="ap-mini ap-dedt"><thead><tr><th>Deduction</th><th class="r">Worked out</th><th class="r">Amount (AED)</th><th>Note</th><th></th></tr></thead>
+        <table class="ap-mini ap-dedt"><thead><tr><th>Deduction</th><th class="r">Worked out</th><th class="r">Amount (${PCRAed.SYM})</th><th>Note</th><th></th></tr></thead>
           <tbody>${items.length ? items.map(rowHtml).join('') : `<tr><td colspan="5" class="muted">No deductions — no late, early, absent or unpaid-leave days${meta.calc_at ? '' : ' (not worked out yet: press “Work out again”)'}.</td></tr>`}</tbody>
           <tfoot><tr><td colspan="2"><b>Total deductions</b></td><td class="r"><b class="mono ap-bad">${money(tot)}</b></td><td colspan="2"></td></tr></tfoot></table>
         ${draft ? `<button class="btn btn-sm ap-mt" data-add>${icon('plus')}Add a deduction</button>` : ''}
@@ -1224,10 +1224,10 @@ const Pay = {
       foot: draft ? `<button class="btn" data-close>Cancel</button><button class="btn" id="dedRecalc" title="Late / early / absent / unpaid leave from the attendance again (lines added by hand are kept)">${icon('refresh')}Work out again</button><button class="btn" id="dedSalary">${icon('edit')}Salary &amp; bank details</button><span class="spacer"></span><button class="btn btn-primary" id="dedSave">${icon('check')}Save deductions</button>`
         : `<span class="spacer"></span><button class="btn" data-close>Close</button>`,
       onOpen: m => {
-        const box = $('#dedBox', m), redraw = () => { const n = ($('#dedNote', m) || {}).value; box.innerHTML = body(); if (n && $('#dedNote', m)) $('#dedNote', m).value = n; };
+        const box = $('#dedBox', m), redraw = () => { const n = ($('#dedNote', m) || {}).value; box.innerHTML = PCRAed.mark(body()); if (n && $('#dedNote', m)) $('#dedNote', m).value = n; };
         bindM(m, 'input', e => { const tr = e.target.closest('tr[data-i]'), f = e.target.dataset.f; if (!tr || !f) return; const d = items[+tr.dataset.i]; d[f] = f === 'amount' ? e.target.value : e.target.value;
-          const tot = items.reduce((t, x) => t + (Number(x.amount) || 0), 0); const sum = $('.ap-ded-sum', m); if (sum) sum.innerHTML = `<span>Gross <b class="mono">AED ${money(gross)}</b></span><span>Deductions <b class="mono ap-bad">AED ${money(tot)}</b></span><span>Net to the bank <b class="mono">AED ${money(gross - tot)}</b></span>`;
-          const ft = $('tfoot .ap-bad', m); if (ft) ft.textContent = money(tot); });
+          const tot = items.reduce((t, x) => t + (Number(x.amount) || 0), 0); const sum = $('.ap-ded-sum', m); if (sum) sum.innerHTML = PCRAed.mark(`<span>Gross <b class="mono">${PCRAed.amt(money(gross))}</b></span><span>Deductions <b class="mono ap-bad">${PCRAed.amt(money(tot))}</b></span><span>Net to the bank <b class="mono">${PCRAed.amt(money(gross - tot))}</b></span>`);
+          const ft = $('tfoot .ap-bad', m); if (ft) PCRAed.put(ft, 'AED ' + money(tot)); });
         bindM(m, 'click', async e => {
           if (e.target.closest('[data-add]')) { items.push({ key: 'manual', label: '', amount: 0, note: '' }); redraw(); const ins = $$('[data-f="label"]', m); if (ins.length) ins[ins.length - 1].focus(); return; }
           const del = e.target.closest('[data-del]'); if (del) { items.splice(+del.dataset.del, 1); redraw(); return; }
@@ -1254,8 +1254,8 @@ const Pay = {
   // all deductions of the month, per employee, with the days behind them
   async dedReport(el) {
     const run = Pay.run, L = (run.lines || []).slice().sort((a, b) => a.name.localeCompare(b.name));
-    const rows = L.map(l => `<tr><td><b>${esc(l.name)}</b><span class="cell-sub mono">${esc(l.emp_uid)}</span></td><td class="r mono">${money(l.total)}${Number(l.ot_pay) ? `<span class="cell-sub">incl. overtime ${money(l.ot_pay)}</span>` : ''}</td>
-        <td>${(l.deductions || []).filter(d => Number(d.amount) || d.key !== 'manual').map(d => `<div class="ap-dedline"><span>${esc(d.label)}${d.key !== 'manual' ? ` · ${d.qty} ${d.unit === 'hour' ? 'h' : 'd'} × ${money(d.rate)}` : ''}${d.note ? ` · <i>${esc(d.note)}</i>` : ''}</span><b class="mono">${money(d.amount)}</b>
+    const rows = L.map(l => `<tr><td><b>${esc(l.name)}</b><span class="cell-sub mono">${esc(l.emp_uid)}</span></td><td class="r mono">${money(l.total)}${Number(l.ot_pay) ? `<span class="cell-sub">incl. overtime AED ${money(l.ot_pay)}</span>` : ''}</td>
+        <td>${(l.deductions || []).filter(d => Number(d.amount) || d.key !== 'manual').map(d => `<div class="ap-dedline"><span>${esc(d.label)}${d.key !== 'manual' ? ` · ${d.qty} ${d.unit === 'hour' ? 'h' : 'd'} × AED ${money(d.rate)}` : ''}${d.note ? ` · <i>${esc(d.note)}</i>` : ''}</span><b class="mono">AED ${money(d.amount)}</b>
           ${d.key !== 'manual' ? `<small class="muted">${esc(Pay.dedDays(d))}</small>` : ''}</div>`).join('') || '<span class="muted">none</span>'}</td>
         <td class="r mono ap-bad">${Number(l.deduction) ? money(l.deduction) : '0.00'}</td><td class="r mono"><b>${money(l.net ?? l.total)}</b></td></tr>`).join('');
     Modal.open({ title: `Deduction details · ${monLabel(Pay.month)}`, sub: `${U.plural(L.length, 'employee')} · per hour = total salary ÷ days ÷ 10 · per day = total salary ÷ days`, size: 'xl',
@@ -1265,8 +1265,8 @@ const Pay = {
       onOpen: m => {
         $('#drXls', m).onclick = () => Pay.dedExcel();
         $('#drPrint', m).onclick = () => { const w = window.open('', '_blank'); if (!w) return Toast.warn('Allow pop-ups to print.');
-          w.document.write(`<!DOCTYPE html><html><head><title>Deductions ${monLabel(Pay.month)}</title><style>body{font:12px Arial,sans-serif;margin:18px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:5px 7px;vertical-align:top;text-align:left}.r{text-align:right}.ap-dedline{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px}.ap-dedline small{flex-basis:100%;color:#666}.cell-sub{display:block;color:#666;font-size:10px}h2{margin:0 0 4px}</style></head><body>
-            <h2>Premium Car Rentals · Salary deductions · ${esc(monLabel(Pay.month))}</h2><p>Per hour = total salary ÷ days ÷ 10 · per day = total salary ÷ days · ${run.status === 'finalized' ? 'Finalized' : 'Draft'}</p>${$('.ap-dedrep', m).outerHTML}</body></html>`);
+          w.document.write(PCRAed.mark(`<!DOCTYPE html><html><head><title>Deductions ${monLabel(Pay.month)}</title><style>${PCRAed.CSS}body{font:12px Arial,sans-serif;margin:18px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:5px 7px;vertical-align:top;text-align:left}.r{text-align:right}.ap-dedline{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px}.ap-dedline small{flex-basis:100%;color:#666}.cell-sub{display:block;color:#666;font-size:10px}h2{margin:0 0 4px}</style></head><body>
+            <h2>Premium Car Rentals · Salary deductions · ${esc(monLabel(Pay.month))}</h2><p>Per hour = total salary ÷ days ÷ 10 · per day = total salary ÷ days · ${run.status === 'finalized' ? 'Finalized' : 'Draft'}</p>${$('.ap-dedrep', m).outerHTML}</body></html>`));
           w.document.close(); w.focus(); setTimeout(() => w.print(), 300); };
       } });
   },
@@ -1332,7 +1332,7 @@ const Pay = {
       body: `<div class="ap-rv-scr">${['mol_company_no', 'routing_code', 'file_date', 'file_time', 'salary_month', 'currency'].map(k => `<span><small>${esc({ mol_company_no: 'MOL company', routing_code: 'Routing bank code', file_date: 'File date', file_time: 'File time', salary_month: 'Salary month', currency: 'Currency' }[k])}</small><b class="mono">${esc(scr[k])}</b></span>`).join('')}</div>
         <div class="ap-rv-wrap"><table class="ap-rv"><thead><tr><th>Record</th><th>Employee Unique ID</th><th>Employee Name</th><th>Routing Code</th><th>Account with Agent</th><th>Pay start</th><th>Pay end</th><th>Days</th><th>Fixed</th><th>Variable</th><th>Leave days</th>${ALLOW.map(k => `<th>${esc(COMP.find(c => c[0] === k)[1].replace(' Allowance', '').replace('Leave Encashment', 'Leave enc.'))}</th>`).join('')}<th class="ap-rv-x">Gross</th><th class="ap-rv-x">Deductions</th><th>Net</th></tr></thead>
         <tbody>${L.map(l => `<tr data-row="${l.id}"><td>${esc(l.record_type)}</td><td class="mono">${esc(l.emp_uid)}</td><td>${inp(l, 'name', 190)}</td><td>${inp(l, 'routing_code', 92)}</td><td>${inp(l, 'account', 200)}</td><td class="mono">${PCRSif.dU(l.pay_start)}</td><td class="mono">${PCRSif.dU(l.pay_end)}</td><td class="mono">${esc(l.days_in_period)}</td><td>${fv(l, 'fixed')}</td><td>${fv(l, 'variable')}</td><td class="mono">${esc(l.days_on_leave || 0)}</td>${ALLOW.map(k => `<td>${fv(l, k)}</td>`).join('')}<td class="mono ap-rv-x">${money(l.total)}</td><td class="mono ap-rv-x ap-bad">${Number(l.deduction) ? '−' + money(l.deduction) : '0.00'}</td><td class="mono"><b>${money(l._p.net)}</b></td></tr>`).join('')}</tbody></table></div>
-        <div class="ap-rv-foot"><span>EDR count <b>${L.length}</b></span><span>Total salary <b class="mono" id="rvTot">AED ${money(tot())}</b></span><span class="muted small">The file is the bank's own template. Deductions come off the Income Fixed Component (then the allowances if larger), so Fixed + Variable = net. Variable = sum of the 7 allowances · Medical Allowance and Leave Encashment are left empty when 0. Grey columns are for checking only.</span></div>`,
+        <div class="ap-rv-foot"><span>EDR count <b>${L.length}</b></span><span>Total salary <b class="mono" id="rvTot">${PCRAed.amt(money(tot()))}</b></span><span class="muted small">The file is the bank's own template. Deductions come off the Income Fixed Component (then the allowances if larger), so Fixed + Variable = net. Variable = sum of the 7 allowances · Medical Allowance and Leave Encashment are left empty when 0. Grey columns are for checking only.</span></div>`,
       foot: `<button class="btn" data-close>Cancel</button><span class="spacer"></span><label class="ap-chk"><input type="checkbox" id="rvOk">I have checked every employee, account and amount</label><button class="btn btn-primary" id="rvGo" disabled>${icon('xls')}Confirm &amp; download .xls</button>`,
       onOpen: m => {
         const changed = new Map();
@@ -1365,7 +1365,7 @@ const Pay = {
       columns: [{ key: 'period', label: 'Month', html: r => `<b>${monLabel(String(r.period).slice(0, 7))}</b>` },
         { key: 'status', label: 'Status', html: r => r.status === 'finalized' ? chip('finalized', 't-green') : chip('draft', 't-amber') },
         { key: 'count', label: 'Employees', align: 'right', numeric: true },
-        { key: 'line_total', label: 'Total salary', align: 'right', numeric: true, html: r => `<b class="mono">${money(r.line_total)}</b>` },
+        { key: 'line_total', label: 'Total salary', align: 'right', numeric: true, html: r => `<b class="mono">AED ${money(r.line_total)}</b>` },
         { key: 'finalized_at', label: 'Finalized', html: r => r.finalized_at ? `${when(r.finalized_at)}<span class="cell-sub">${esc(r.finalized_by || '')}</span>` : '—' },
         { key: 'exported_at', label: 'SIF downloaded', html: r => r.exported_at ? `${when(r.exported_at)}<span class="cell-sub">${r.export_count}×</span>` : '—' }],
       onRowClick: r => { Pay.month = String(r.period).slice(0, 7); location.hash = '#/payroll/' + Pay.month; }, emptyText: 'No payroll yet.' });
@@ -1380,13 +1380,13 @@ const Bills = {
   async render(el) {
     const list = S.bills = await API.call('ap_bill_list');
     const open = list.filter(b => b.status === 'review');
-    el.innerHTML = `<div class="card ap-drop" id="duDrop" tabindex="0">
+    el.innerHTML = PCRAed.mark(`<div class="card ap-drop" id="duDrop" tabindex="0">
         <input type="file" id="duFile" accept="application/pdf,.pdf" hidden>
         <div class="ap-drop-in">${icon('upload')}<div><b>Import du PDF bill</b><span>Drop the monthly du bill here, or <a href="#" id="duBrowse">browse</a>. Every page is read (text; OCR for scanned pages), every mobile number is matched to an employee.</span></div></div>
         <div id="duProg" hidden></div></div>
-      ${open.length ? `<div class="card ap-mt"><div class="card-head"><h3>${icon('alert')}Waiting for review</h3></div><div class="card-body">${open.map(b => `<a class="ap-billrow" href="#/bill/${b.id}"><b>${esc(b.file_name)}</b><span>${dmy(b.period_from)} – ${dmy(b.period_to)} · bill ${esc(b.bill_no)}</span><span>${U.int(b.unmatched)} unmatched · AED ${money(b.totals && b.totals.this_month)}</span>${chip('review', 't-amber')}</a>`).join('')}</div></div>` : ''}
+      ${open.length ? `<div class="card ap-mt"><div class="card-head"><h3>${icon('alert')}Waiting for review</h3></div><div class="card-body">${open.map(b => `<a class="ap-billrow" href="#/bill/${b.id}"><b>${esc(b.file_name)}</b><span>${dmy(b.period_from)} – ${dmy(b.period_to)} · bill ${esc(b.bill_no)}</span><span>${U.int(b.unmatched)} unmatched · ${PCRAed.amt(money(b.totals && b.totals.this_month))}</span>${chip('review', 't-amber')}</a>`).join('')}</div></div>` : ''}
       <div id="duPreview"></div>
-      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}Recent imports</h3><span class="spacer"></span><a class="btn btn-xs btn-ghost" href="#/bill-history">All</a></div><div class="card-body">${list.slice(0, 5).map(b => `<a class="ap-billrow" href="#/bill/${b.id}"><b>${esc(b.file_name)}</b><span>${dmy(b.period_from)} – ${dmy(b.period_to)} · ${U.int(b.pages)} pages</span><span>AED ${money(b.totals && b.totals.this_month)}</span>${b.status === 'finalized' ? chip('finalized', 't-green') : chip('review', 't-amber')}</a>`).join('') || '<p class="muted">No bill imported yet.</p>'}</div></div>`;
+      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}Recent imports</h3><span class="spacer"></span><a class="btn btn-xs btn-ghost" href="#/bill-history">All</a></div><div class="card-body">${list.slice(0, 5).map(b => `<a class="ap-billrow" href="#/bill/${b.id}"><b>${esc(b.file_name)}</b><span>${dmy(b.period_from)} – ${dmy(b.period_to)} · ${U.int(b.pages)} pages</span><span>${PCRAed.amt(money(b.totals && b.totals.this_month))}</span>${b.status === 'finalized' ? chip('finalized', 't-green') : chip('review', 't-amber')}</a>`).join('') || '<p class="muted">No bill imported yet.</p>'}</div></div>`);
     const drop = $('#duDrop', el), inp = $('#duFile', el);
     $('#duBrowse', el).onclick = e => { e.preventDefault(); inp.click(); };
     drop.addEventListener('click', e => { if (!e.target.closest('a,button,input') && !Bills.working) inp.click(); });
@@ -1400,8 +1400,8 @@ const Bills = {
     if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return Toast.warn('Choose the du bill PDF.');
     Bills.working = true;
     const pr = $('#duProg', el); pr.hidden = false;
-    const show = (stage, n, tot, extra = '') => { pr.innerHTML = `<div class="ap-prog"><div class="ap-prog-h"><b>${esc(file.name)}</b><span class="muted">${(file.size / 1048576).toFixed(2)} MB</span><span class="spacer"></span><span>${esc(stage)}</span></div>
-      <div class="ap-prog-bar"><i style="width:${tot ? Math.round(n / tot * 100) : 5}%"></i></div><small class="muted">${tot ? `page ${n} of ${tot} pages detected` : ''} ${extra}</small></div>`; };
+    const show = (stage, n, tot, extra = '') => { pr.innerHTML = PCRAed.mark(`<div class="ap-prog"><div class="ap-prog-h"><b>${esc(file.name)}</b><span class="muted">${(file.size / 1048576).toFixed(2)} MB</span><span class="spacer"></span><span>${esc(stage)}</span></div>
+      <div class="ap-prog-bar"><i style="width:${tot ? Math.round(n / tot * 100) : 5}%"></i></div><small class="muted">${tot ? `page ${n} of ${tot} pages detected` : ''} ${extra}</small></div>`); };
     show('Opening…', 0, 0);
     try {
       const res = await PCRDuBill.read(file, { pdfjs, nontaxable_codes: S.settings.du_nontaxable_codes, onProgress: p => show(p.stage === 'ocr' ? 'OCR (scanned page)…' : 'Reading text…', p.page, p.pages) });
@@ -1409,28 +1409,28 @@ const Bills = {
       const dup = await API.call('ap_bill_check', { p_sha: res.sha256, p_account: res.meta.account_no || '', p_bill_no: res.meta.bill_no || '' });
       Bills.working = false; pr.hidden = true;
       Bills.preview(res, dup, el);
-    } catch (e) { Bills.working = false; pr.innerHTML = `<div class="notice rose">${icon('alert')}<span>Could not read <b>${esc(file.name)}</b>: ${esc(e.message)}</span></div>`; }
+    } catch (e) { Bills.working = false; pr.innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>Could not read <b>${esc(file.name)}</b>: ${esc(e.message)}</span></div>`); }
   },
   preview(res, dup, el) {
     const box = $('#duPreview', el), t = res.totals;
     const staffByKey = new Map(S.staff.filter(s => s.mobile_key).map(s => [s.mobile_key, s]));
     const keyOf = n => { const d = String(n).replace(/\D/g, ''); return /^05\d{8}$/.test(d) ? '971' + d.slice(1) : d; };
     const bad = res.checks.filter(c => !c.ok);
-    box.innerHTML = `<div class="card ap-mt"><div class="card-head"><h3>${icon('doc')}${esc(res.file_name)}</h3><span class="spacer"></span>${res.ok ? chip('all checks passed', 't-green') : chip(bad.length + ' check(s) failed', 't-rose')}</div><div class="card-body">
+    box.innerHTML = PCRAed.mark(`<div class="card ap-mt"><div class="card-head"><h3>${icon('doc')}${esc(res.file_name)}</h3><span class="spacer"></span>${res.ok ? chip('all checks passed', 't-green') : chip(bad.length + ' check(s) failed', 't-rose')}</div><div class="card-body">
       ${dup.duplicate ? `<div class="notice rose ap-mb">${icon('alert')}<span>${dup.same_file ? 'This exact PDF' : `Bill ${esc(dup.bill_no)}`} was already imported on ${when(dup.imported_at)} (${esc(dup.file_name)}). <a href="#/bill/${dup.id}">Open it</a>. It cannot be imported twice.</span></div>` : ''}
       <div class="ap-facts">
         <span><small>Account</small><b class="mono">${esc(res.meta.account_no || '—')}</b></span><span><small>Bill number</small><b class="mono">${esc(res.meta.bill_no || '—')}</b></span>
         <span><small>Bill period</small><b>${dmy(res.meta.period_from)} – ${dmy(res.meta.period_to)}</b></span><span><small>Issued / due</small><b>${dmy(res.meta.issue_date)} · ${dmy(res.meta.due_date)}</b></span>
         <span><small>Pages detected</small><b>${res.pages}</b></span><span><small>Pages read</small><b>${res.page_results.filter(p => p.status === 'ok').length} / ${res.pages}</b></span>
         <span><small>Mobile numbers</small><b>${res.lines.length}</b></span><span><small>Matched to staff</small><b>${res.lines.filter(l => staffByKey.has(keyOf(l.service_no))).length}</b></span>
-        <span><small>Charges before VAT</small><b class="mono">${money(t.charges_ex_vat)}</b></span><span><small>VAT 5%</small><b class="mono">${money(t.vat)}</b></span>
-        <span><small>This month's charges</small><b class="mono">AED ${money(t.this_month)}</b></span><span><small>Previous balance (company)</small><b class="mono">${money(t.previous_remaining)}</b></span></div>
-      <h4 class="ap-h4">Checks</h4><ul class="ap-checklist">${res.checks.map(c => `<li class="${c.ok ? 'ok' : 'bad'}">${c.ok ? icon('check') : icon('alert')}<span>${esc(c.label)}${c.value != null && c.expected != null ? ` <span class="mono muted">${money(c.value)} vs ${money(c.expected)}</span>` : ''}${c.detail ? ` <span class="muted">${esc(c.detail)}</span>` : ''}</span></li>`).join('')}</ul>
+        <span><small>Charges before VAT</small><b class="mono">AED ${money(t.charges_ex_vat)}</b></span><span><small>VAT 5%</small><b class="mono">AED ${money(t.vat)}</b></span>
+        <span><small>This month's charges</small><b class="mono">${PCRAed.amt(money(t.this_month))}</b></span><span><small>Previous balance (company)</small><b class="mono">AED ${money(t.previous_remaining)}</b></span></div>
+      <h4 class="ap-h4">Checks</h4><ul class="ap-checklist">${res.checks.map(c => `<li class="${c.ok ? 'ok' : 'bad'}">${c.ok ? icon('check') : icon('alert')}<span>${esc(c.label)}${c.value != null && c.expected != null ? ` <span class="mono muted">AED ${money(c.value)} vs AED ${money(c.expected)}</span>` : ''}${c.detail ? ` <span class="muted">${esc(c.detail)}</span>` : ''}</span></li>`).join('')}</ul>
       <h4 class="ap-h4">Numbers found</h4><div class="ap-rv-wrap"><table class="ap-mini"><thead><tr><th>Mobile</th><th>Name on bill</th><th>Employee (by number)</th><th class="r">Subtotal</th><th class="r">VAT</th><th class="r">Total</th><th>Pages</th></tr></thead><tbody>
         ${res.lines.map(l => { const s = staffByKey.get(keyOf(l.service_no)); return `<tr><td class="mono">${esc(l.service_no)}</td><td class="small">${esc(l.bill_user)}</td><td>${s ? `<b>${esc(s.name)}</b> <span class="mono small muted">${esc(s.emp_uid)}</span>` : chip('unmatched', 't-rose plain')}</td><td class="r mono">${money(l.subtotal)}</td><td class="r mono">${money(l.vat)}</td><td class="r mono"><b>${money(l.total)}</b></td><td class="small">${l.pages.join(', ')}</td></tr>`; }).join('')}
         <tr class="ap-tot"><td colspan="3">Total</td><td class="r mono">${money(res.lines.reduce((a, l) => a + l.subtotal, 0))}</td><td class="r mono">${money(res.lines.reduce((a, l) => a + l.vat, 0))}</td><td class="r mono">${money(res.lines.reduce((a, l) => a + l.total, 0))}</td><td></td></tr></tbody></table></div>
       <div class="btn-group ap-mt"><button class="btn btn-primary" id="duSave" ${dup.duplicate ? 'disabled' : ''}>${icon('check')}Save import → review &amp; allocate</button><button class="btn" id="duCancel">Discard</button></div>
-      <p class="muted small">Saving keeps the original PDF and these results. Nothing is final until you review the allocation and finalize the bill.</p></div></div>`;
+      <p class="muted small">Saving keeps the original PDF and these results. Nothing is final until you review the allocation and finalize the bill.</p></div></div>`);
     $('#duCancel', box).onclick = () => { box.innerHTML = ''; };
     $('#duSave', box).onclick = async e => {
       const btn = e.target.closest('button'); busy(btn, true, 'Saving…');
@@ -1446,25 +1446,25 @@ const Bills = {
   },
   async review(el, parts) {
     const id = Number(parts[0]); if (!id) { location.hash = '#/bills'; return; }
-    el.innerHTML = Skel ? Skel.panel(5) : '';
+    el.innerHTML = PCRAed.mark(Skel ? Skel.panel(5) : '');
     const b = await API.call('ap_bill_get', { p_id: id }), t = b.totals || {}, fin = b.status === 'finalized';
     const bad = (b.checks || []).filter(c => !c.ok), badPages = (b.page_results || []).filter(p => !['ok', 'reviewed'].includes(p.status));
     const diff = r2(Number(t.this_month || 0) - Number(b.lines_total || 0)), recon = Math.abs(diff) < 0.005 && !bad.length && !badPages.length;
     const lineDue = l => r2(Number(l.total) - Number(l.paid) - Number(l.waived));
     const staffOpts = l => `<option value="">— unassigned —</option><option value="company" ${l.match === 'company' ? 'selected' : ''}>Company line (not recovered)</option>${S.staff.map(s => `<option value="${s.id}" ${l.staff_id === s.id ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (inactive)'}${s.mobile ? ' · ' + esc(s.mobile) : ''}</option>`).join('')}`;
-    el.innerHTML = `<div class="ap-bill-head"><a class="btn btn-sm btn-ghost" href="#/bills">← Mobile bills</a><h2>${esc(b.file_name)}</h2>${fin ? chip('finalized', 't-green') : chip('review', 't-amber')}<span class="spacer"></span><button class="btn btn-sm" data-b="csv">${icon('csv')}Employee-wise report</button><button class="btn btn-sm" data-b="pdf">${icon('pdf')}Original PDF</button>${!fin ? `<button class="btn btn-sm btn-primary" data-b="final">${icon('lock')}Finalize allocation</button>` : ''}</div>
+    el.innerHTML = PCRAed.mark(`<div class="ap-bill-head"><a class="btn btn-sm btn-ghost" href="#/bills">← Mobile bills</a><h2>${esc(b.file_name)}</h2>${fin ? chip('finalized', 't-green') : chip('review', 't-amber')}<span class="spacer"></span><button class="btn btn-sm" data-b="csv">${icon('csv')}Employee-wise report</button><button class="btn btn-sm" data-b="pdf">${icon('pdf')}Original PDF</button>${!fin ? `<button class="btn btn-sm btn-primary" data-b="final">${icon('lock')}Finalize allocation</button>` : ''}</div>
       <div class="kpis ap-kpis ap-k8">
         ${kpi('t-slate', 'doc', 'PDF pages', U.int(b.pages), `${(b.page_results || []).filter(p => ['ok', 'reviewed'].includes(p.status)).length} read · ${badPages.length} to check`)}
         ${kpi('t-sky', 'phone', 'Mobile numbers', U.int(b.line_count), `${dmy(b.period_from)} – ${dmy(b.period_to)}`)}
         ${kpi('t-green', 'users', 'Employees matched', U.int(b.matched), 'numbers allocated to staff')}
         ${kpi('t-rose', 'alert', 'Unmatched numbers', U.int(b.unmatched), 'assign or mark company line')}
-        ${kpi('t-indigo', 'receipt', 'Total of the bill', `<small>AED</small>${money(t.this_month)}`, `this month · total due ${money(t.total_due)}`)}
-        ${kpi('t-teal', 'coins', 'Charges identified', `<small>AED</small>${money(b.lines_total)}`, `before VAT ${money(t.charges_ex_vat)} · VAT ${money(t.vat)}`)}
-        ${kpi('t-green', 'wallet', 'Allocated to employees', `<small>AED</small>${money(b.allocated)}`, `company lines ${money(b.company)}`)}
-        ${kpi(Number(b.unassigned) > 0.005 ? 't-amber' : 't-slate', 'alert', 'Requiring review', `<small>AED</small>${money(b.unassigned)}`, 'not allocated yet')}
+        ${kpi('t-indigo', 'receipt', 'Total of the bill', `<small>${PCRAed.SYM}</small>${money(t.this_month)}`, `this month · total due AED ${money(t.total_due)}`)}
+        ${kpi('t-teal', 'coins', 'Charges identified', `<small>${PCRAed.SYM}</small>${money(b.lines_total)}`, `before VAT AED ${money(t.charges_ex_vat)} · VAT AED ${money(t.vat)}`)}
+        ${kpi('t-green', 'wallet', 'Allocated to employees', `<small>${PCRAed.SYM}</small>${money(b.allocated)}`, `company lines AED ${money(b.company)}`)}
+        ${kpi(Number(b.unassigned) > 0.005 ? 't-amber' : 't-slate', 'alert', 'Requiring review', `<small>${PCRAed.SYM}</small>${money(b.unassigned)}`, 'not allocated yet')}
       </div>
-      <div class="notice ${recon ? '' : 'rose'} ap-mb">${icon(recon ? 'check' : 'alert')}<span>${recon ? `Reconciled: the ${b.line_count} numbers add up exactly to this month's charges (AED ${money(t.this_month)}) — VAT ${money(t.vat)}, non-taxable ${money(t.nontaxable)}. The previous balance of AED ${money(t.previous_remaining)} is the company's account with du, not employee charges.`
-        : `Does not reconcile: ${diff ? `difference AED ${money(diff)} between the numbers and this month's charges; ` : ''}${bad.length ? bad.map(c => esc(c.label)).join('; ') : ''}${badPages.length ? ` · ${badPages.length} page(s) not read: ${badPages.map(p => 'p.' + p.page).join(', ')}` : ''}. Finalizing needs a written reason.`}</span></div>
+      <div class="notice ${recon ? '' : 'rose'} ap-mb">${icon(recon ? 'check' : 'alert')}<span>${recon ? `Reconciled: the ${b.line_count} numbers add up exactly to this month's charges (${PCRAed.amt(money(t.this_month))}) — VAT AED ${money(t.vat)}, non-taxable AED ${money(t.nontaxable)}. The previous balance of ${PCRAed.amt(money(t.previous_remaining))} is the company's account with du, not employee charges.`
+        : `Does not reconcile: ${diff ? `difference ${PCRAed.amt(money(diff))} between the numbers and this month's charges; ` : ''}${bad.length ? bad.map(c => esc(c.label)).join('; ') : ''}${badPages.length ? ` · ${badPages.length} page(s) not read: ${badPages.map(p => 'p.' + p.page).join(', ')}` : ''}. Finalizing needs a written reason.`}</span></div>
       <div class="card"><div class="card-head"><h3>${icon('users')}Employee-wise mobile charges · ${dmy(b.period_from)} – ${dmy(b.period_to)}</h3><span class="spacer"></span>${['auto', 'manual', 'none', 'review', 'company'].map(k => chip(MATCH[k][0], MATCH[k][1] + ' plain')).join(' ')}</div><div class="card-body"><div class="ap-rv-wrap"><table class="ap-mini ap-billtab"><thead><tr>
         <th>Employee Unique ID</th><th>Employee</th><th>Mobile</th><th class="r">Subscription</th><th class="r">Usage</th><th class="r">Additional</th><th class="r">Discounts / adj.</th><th class="r">VAT</th><th class="r">Total</th><th>Status</th><th>Pages</th>${fin ? '<th class="r">Open</th>' : '<th>Assign</th>'}</tr></thead><tbody>
         ${b.lines.map(l => `<tr class="${l.staff_id ? 'ap-due' : ''}" data-line="${l.id}"><td class="mono small">${esc(l.emp_uid || '—')}</td><td>${l.staff_name ? `<b>${esc(l.staff_name)}</b>` : '<span class="muted">—</span>'}<span class="cell-sub">on bill: ${esc(l.bill_user)}</span></td>
@@ -1475,10 +1475,10 @@ const Bills = {
           ${fin ? `<td class="r mono">${l.staff_id ? money(lineDue(l)) : '—'}</td>` : `<td><select class="select input-sm" data-assign="${l.id}">${staffOpts(l)}</select></td>`}</tr>`).join('')}
         <tr class="ap-tot"><td colspan="3">Total · ${b.line_count} numbers</td><td class="r mono">${money(b.lines.reduce((a, l) => a + Number(l.monthly), 0))}</td><td class="r mono">${money(b.lines.reduce((a, l) => a + Number(l.national) + Number(l.international) + Number(l.roaming), 0))}</td><td class="r mono">${money(b.lines.reduce((a, l) => a + Number(l.additional) + Number(l.commitment), 0))}</td><td class="r mono">${money(b.lines.reduce((a, l) => a + Number(l.discounts) + Number(l.credits), 0))}</td><td class="r mono">${money(b.lines.reduce((a, l) => a + Number(l.vat), 0))}</td><td class="r mono"><b>${money(b.lines_total)}</b></td><td colspan="3">bill: <b class="mono">${money(t.this_month)}</b></td></tr></tbody></table></div></div></div>
       <div class="ap-grid2 ap-mt">
-        <div class="card"><div class="card-head"><h3>${icon('check')}Checks</h3></div><div class="card-body"><ul class="ap-checklist">${(b.checks || []).map(c => `<li class="${c.ok ? 'ok' : 'bad'}">${c.ok ? icon('check') : icon('alert')}<span>${esc(c.label)}${c.value != null && c.expected != null ? ` <span class="mono muted">${money(c.value)} vs ${money(c.expected)}</span>` : ''}${c.detail ? ` <span class="muted">${esc(c.detail)}</span>` : ''}</span></li>`).join('')}</ul></div></div>
+        <div class="card"><div class="card-head"><h3>${icon('check')}Checks</h3></div><div class="card-body"><ul class="ap-checklist">${(b.checks || []).map(c => `<li class="${c.ok ? 'ok' : 'bad'}">${c.ok ? icon('check') : icon('alert')}<span>${esc(c.label)}${c.value != null && c.expected != null ? ` <span class="mono muted">AED ${money(c.value)} vs AED ${money(c.expected)}</span>` : ''}${c.detail ? ` <span class="muted">${esc(c.detail)}</span>` : ''}</span></li>`).join('')}</ul></div></div>
         <div class="card"><div class="card-head"><h3>${icon('doc')}Pages (${b.pages})</h3></div><div class="card-body"><div class="ap-pages">${(b.page_results || []).map(p => `<span class="ap-pg ${p.status}" title="${esc(`Page ${p.page}: ${p.kind}${p.service ? ' · ' + p.service : ''}${p.note ? ' · ' + p.note : ''}`)}" ${!['ok', 'reviewed'].includes(p.status) && !fin ? `data-pgrev="${p.page}"` : ''}>${p.page}</span>`).join('')}</div>
           <p class="small muted ap-mt">${Object.entries(PG).map(([k, v]) => `${chip(v[0], v[1] + ' plain')} ${(b.page_results || []).filter(p => p.status === k).length}`).join(' ')}</p>${badPages.length && !fin ? '<p class="small">Click a red / amber page to mark it as checked by hand.</p>' : ''}</div></div></div>
-      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}History</h3></div><div class="card-body"><div class="ap-timeline">${(b.history || []).map(h => `<div><b>${esc(h.summary)}</b><small>${when(h.at)} · ${esc(h.username || '')}</small></div>`).join('')}</div></div></div>`;
+      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}History</h3></div><div class="card-body"><div class="ap-timeline">${(b.history || []).map(h => `<div><b>${esc(h.summary)}</b><small>${when(h.at)} · ${esc(h.username || '')}</small></div>`).join('')}</div></div></div>`);
     el.onchange = async e => {
       const s = e.target.closest('[data-assign]'); if (!s) return;
       try { await API.call('ap_bill_assign', { p_line: Number(s.dataset.assign), p_staff: /^\d+$/.test(s.value) ? Number(s.value) : null, p_company: s.value === 'company', p_note: '' }); Toast.ok('Allocation saved'); await App.loadBase(); Bills.review(el, parts); }
@@ -1512,7 +1512,7 @@ const Bills = {
   detail(l, b) {
     const groups = { plan: 'Plan monthly fees', usage: 'Usage & one-time fees', nontaxable: 'Non-taxable items (no VAT)' };
     Modal.open({ title: `${esc(l.service_no)} · ${esc(l.staff_name || l.bill_user)}`, sub: `${esc(l.rate_plan)} · pages ${l.pages.join(', ')}`, size: 'wide',
-      body: `<table class="ap-mini"><thead><tr><th>Charge (as on the bill)</th><th>Page</th><th class="r">AED</th></tr></thead><tbody>
+      body: `<table class="ap-mini"><thead><tr><th>Charge (as on the bill)</th><th>Page</th><th class="r">${PCRAed.SYM}</th></tr></thead><tbody>
         ${['plan', 'usage', 'nontaxable'].map(g => { const it = (l.detail || []).filter(x => x.group === g); return it.length ? `<tr class="ap-grp"><td colspan="3">${groups[g]}</td></tr>` + it.map(x => `<tr><td>${esc(x.label)}</td><td class="small">${x.page || ''}</td><td class="r mono">${money(x.amount)}</td></tr>`).join('') : ''; }).join('')}
         <tr class="ap-tot"><td colspan="2">Subtotal (before VAT) — same as the services table</td><td class="r mono">${money(l.subtotal)}</td></tr>
         <tr><td colspan="2">of which non-taxable</td><td class="r mono">${money(l.nontaxable)}</td></tr>
@@ -1530,8 +1530,8 @@ const Bills = {
         { key: 'bill_no', label: 'Bill / account', html: b => `<span class="mono">${esc(b.bill_no)}</span><span class="cell-sub mono">${esc(b.account_no)}</span>` },
         { key: 'file_name', label: 'PDF', html: b => `${esc(b.file_name)}<span class="cell-sub">${U.int(b.pages)} pages · ${(b.file_size / 1048576).toFixed(2)} MB</span>` },
         { key: 'imported_at', label: 'Imported', html: b => `${when(b.imported_at)}<span class="cell-sub">${esc(b.imported_by || '')}</span>` },
-        { key: 'total', label: 'Bill total', align: 'right', numeric: true, get: b => Number((b.totals || {}).this_month || 0), html: b => `<span class="mono">${money((b.totals || {}).this_month)}</span>` },
-        { key: 'allocated', label: 'Allocated', align: 'right', numeric: true, html: b => `<span class="mono">${money(b.allocated)}</span><span class="cell-sub">${b.matched} of ${b.line_count} numbers</span>` },
+        { key: 'total', label: 'Bill total', align: 'right', numeric: true, get: b => Number((b.totals || {}).this_month || 0), html: b => `<span class="mono">AED ${money((b.totals || {}).this_month)}</span>` },
+        { key: 'allocated', label: 'Allocated', align: 'right', numeric: true, html: b => `<span class="mono">AED ${money(b.allocated)}</span><span class="cell-sub">${b.matched} of ${b.line_count} numbers</span>` },
         { key: 'status', label: 'Status', html: b => b.status === 'finalized' ? chip('finalized', 't-green') + `<span class="cell-sub">${when(b.finalized_at)}</span>` : chip('review', 't-amber') }],
       onRowClick: b => { location.hash = '#/bill/' + b.id; }, emptyText: 'No bill imported yet.' });
     t.setRows(list);
@@ -1547,19 +1547,19 @@ const BillPay = {
     const st = l => { const done = r2(Number(l.paid) + Number(l.waived)); if (l.bill_status !== 'finalized') return null; if (done >= Number(l.total) - 0.005) return Number(l.waived) > 0 && Number(l.paid) < 0.005 ? 'waived' : 'paid'; return done > 0.005 ? 'partial' : 'pending'; };
     const L = d.lines.map(l => Object.assign(l, { pst: st(l), due: r2(Number(l.total) - Number(l.paid) - Number(l.waived)) }));
     const F = { open: ['Open', l => l.pst === 'pending' || l.pst === 'partial'], paid: ['Settled', l => l.pst === 'paid' || l.pst === 'waived'], review: ['Bill under review', l => !l.pst], all: ['All', () => true] };
-    el.innerHTML = `<div class="notice ap-mb">${icon('info')}<span>What employees pay back for the charges on their own number. This is separate from paying du (the company's bill).</span></div>
-      <div class="filter-chips ap-mb">${Object.entries(F).map(([k, [lbl, fn]]) => `<button class="fchip ${BillPay.f === k ? 'active' : ''}" data-bf="${k}">${lbl}<i>${U.int(L.filter(fn).length)}</i></button>`).join('')}<span class="spacer"></span><span class="small">Open: <b class="mono">AED ${money(L.filter(F.open[1]).reduce((a, l) => a + l.due, 0))}</b></span></div>
+    el.innerHTML = PCRAed.mark(`<div class="notice ap-mb">${icon('info')}<span>What employees pay back for the charges on their own number. This is separate from paying du (the company's bill).</span></div>
+      <div class="filter-chips ap-mb">${Object.entries(F).map(([k, [lbl, fn]]) => `<button class="fchip ${BillPay.f === k ? 'active' : ''}" data-bf="${k}">${lbl}<i>${U.int(L.filter(fn).length)}</i></button>`).join('')}<span class="spacer"></span><span class="small">Open: <b class="mono">${PCRAed.amt(money(L.filter(F.open[1]).reduce((a, l) => a + l.due, 0)))}</b></span></div>
       <div class="card"><div class="card-body"><div id="bpTable"></div></div></div>
       <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}Payment history</h3></div><div class="card-body"><table class="ap-mini"><thead><tr><th>Date</th><th>Employee</th><th>Number · bill</th><th>Kind</th><th class="r">Amount</th><th>Reference</th><th>Recorded</th><th></th></tr></thead><tbody>
-        ${d.payments.map(p => `<tr class="${p.status === 'reversed' ? 'ap-void' : ''}"><td class="mono">${dmy(p.paid_at)}</td><td>${esc(p.name || '')}</td><td class="small mono">${esc(p.service_no)} · ${esc(p.bill_no)}</td><td>${p.kind === 'waiver' ? chip('waiver', 't-slate') : chip('payment', 't-green')}${p.status === 'reversed' ? chip('reversed', 't-rose') : ''}</td><td class="r mono">${money(p.amount)}</td><td class="small">${esc(p.reference)}${p.note ? '<br><span class="muted">' + esc(p.note) + '</span>' : ''}${p.reverse_reason ? '<br><span class="ap-bad">' + esc(p.reverse_reason) + '</span>' : ''}</td><td class="small">${esc(p.created_by || '')}<br>${when(p.created_at)}</td><td>${p.status === 'posted' ? `<button class="btn btn-xs ghost" data-rev="${p.id}">Reverse</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No payments yet.</td></tr>'}</tbody></table></div></div>`;
+        ${d.payments.map(p => `<tr class="${p.status === 'reversed' ? 'ap-void' : ''}"><td class="mono">${dmy(p.paid_at)}</td><td>${esc(p.name || '')}</td><td class="small mono">${esc(p.service_no)} · ${esc(p.bill_no)}</td><td>${p.kind === 'waiver' ? chip('waiver', 't-slate') : chip('payment', 't-green')}${p.status === 'reversed' ? chip('reversed', 't-rose') : ''}</td><td class="r mono">${money(p.amount)}</td><td class="small">${esc(p.reference)}${p.note ? '<br><span class="muted">' + esc(p.note) + '</span>' : ''}${p.reverse_reason ? '<br><span class="ap-bad">' + esc(p.reverse_reason) + '</span>' : ''}</td><td class="small">${esc(p.created_by || '')}<br>${when(p.created_at)}</td><td>${p.status === 'posted' ? `<button class="btn btn-xs ghost" data-rev="${p.id}">Reverse</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No payments yet.</td></tr>'}</tbody></table></div></div>`);
     const t = new DataTable($('#bpTable', el), { title: 'Employee mobile bill payments', exportName: 'mobile_bill_recovery', rowKey: l => l.id, pageSize: 100, search: true, canExport: true, sort: { key: 'period_to', dir: 'desc' },
       columns: [{ key: 'emp_uid', label: 'Employee Unique ID', html: l => `<span class="mono small">${esc(l.emp_uid)}</span>` },
         { key: 'staff_name', label: 'Employee', html: l => `<b>${esc(l.staff_name)}</b>` },
         { key: 'service_no', label: 'Mobile', html: l => `<span class="mono">${esc(l.service_no)}</span>` },
         { key: 'period_to', label: 'Bill period', html: l => `${dmy(l.period_from)} – ${dmy(l.period_to)}<span class="cell-sub mono">bill ${esc(l.bill_no)}</span>`, get: l => l.period_to },
-        { key: 'total', label: 'Amount', align: 'right', numeric: true, sum: true, get: l => Number(l.total), html: l => `<span class="mono">${money(l.total)}</span>` },
-        { key: 'paid', label: 'Paid', align: 'right', numeric: true, sum: true, get: l => Number(l.paid), html: l => `<span class="mono">${money(l.paid)}</span>${Number(l.waived) ? `<span class="cell-sub">waived ${money(l.waived)}</span>` : ''}` },
-        { key: 'due', label: 'Remaining', align: 'right', numeric: true, sum: true, html: l => l.due > 0.005 ? `<b class="mono ap-bad">${money(l.due)}</b>` : `<span class="mono muted">0.00</span>` },
+        { key: 'total', label: 'Amount', align: 'right', numeric: true, sum: true, get: l => Number(l.total), html: l => `<span class="mono">AED ${money(l.total)}</span>` },
+        { key: 'paid', label: 'Paid', align: 'right', numeric: true, sum: true, get: l => Number(l.paid), html: l => `<span class="mono">AED ${money(l.paid)}</span>${Number(l.waived) ? `<span class="cell-sub">waived AED ${money(l.waived)}</span>` : ''}` },
+        { key: 'due', label: 'Remaining', align: 'right', numeric: true, sum: true, html: l => l.due > 0.005 ? `<b class="mono ap-bad">AED ${money(l.due)}</b>` : `<span class="mono muted">0.00</span>` },
         { key: 'pst', label: 'Status', get: l => l.pst ? PST[l.pst][0] : 'Bill under review', html: l => l.pst ? chip(PST[l.pst][0], PST[l.pst][1]) : chip('bill under review', 't-slate plain') },
         { key: 'act', label: '', html: l => l.pst && l.due > 0.005 ? `<button class="btn btn-xs btn-primary" data-pay="${l.id}">Record</button>` : '' }],
       emptyText: 'Nothing here.' });
@@ -1568,7 +1568,7 @@ const BillPay = {
       const f = e.target.closest('[data-bf]'); if (f) { BillPay.f = f.dataset.bf; return BillPay.render(el); }
       const p = e.target.closest('[data-pay]');
       if (p) { const l = L.find(x => String(x.id) === p.dataset.pay);
-        const v = await ask(`Record · ${esc(l.staff_name)}`, `<p class="muted small">${esc(l.service_no)} · bill ${dmy(l.period_from)} – ${dmy(l.period_to)} · AED ${money(l.total)} · remaining <b>${money(l.due)}</b></p><div class="form-grid ap-form">
+        const v = await ask(`Record · ${esc(l.staff_name)}`, `<p class="muted small">${esc(l.service_no)} · bill ${dmy(l.period_from)} – ${dmy(l.period_to)} · ${PCRAed.amt(money(l.total))} · remaining <b>AED ${money(l.due)}</b></p><div class="form-grid ap-form">
           <label class="field"><span>Kind</span><select class="select" name="kind"><option value="payment">Payment (employee paid)</option><option value="waiver">Waived / adjusted</option></select></label>
           ${field('amount', 'Amount (AED) *', l.due.toFixed(2), { type: 'number', mono: true, attrs: 'step="0.01" min="0.01"' })}${field('paid_at', 'Date', todayISO(), { type: 'date' })}
           ${field('reference', 'Reference', '', { ph: 'receipt / salary deduction' })}${field('note', 'Notes', '', { cls: 'span2' })}</div>`, 'Record');
@@ -1589,7 +1589,7 @@ const Cal = {
   y: null, D: null, el: null, sel: null, kind: 'public_holiday',
   async render(el, parts) {
     Cal.el = el; Cal.y = /^\d{4}$/.test((parts && parts[0]) || '') ? +parts[0] : Cal.y || +todayISO().slice(0, 4); Cal.sel = null;
-    if (!Cal.D || Cal.D.year !== Cal.y) el.innerHTML = Att.tabs('calendar') + Skel.panel(8);
+    if (!Cal.D || Cal.D.year !== Cal.y) el.innerHTML = PCRAed.mark(Att.tabs('calendar') + Skel.panel(8));
     Cal.D = await API.call('ap_year_calendar', { p_year: Cal.y }); Cal.draw();
   },
   // following days with the same name and type are one entry
@@ -1600,14 +1600,14 @@ const Cal = {
       return `<div class="cal-m"><h4><a href="#/attendance/summary/${key}" title="Open the summary of this month">${MONTHS[m]}</a>${hn ? `<small>${U.plural(hn, 'day')} off</small>` : ''}</h4><div class="cal-g">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<i>${x}</i>`).join('')}${'<span></span>'.repeat(lead)}${Array.from({ length: n }, (_, i) => { const iso = `${key}-${pad(i + 1)}`, h = by[iso], w = wk[iso], dow = (lead + i) % 7 + 1, off = !wd.includes(dow);
         return `<button type="button" data-cd="${iso}" class="${h ? 'k-' + h.kind : off ? 'wo' : ''} ${iso === D.today ? 'now' : ''}" title="${esc(`${WD[dow]} ${dmy(iso)}${h ? ` · ${h.reason} (${offKind(h.kind)})` : off ? ' · weekly day off' : ''}${w ? ` · worked: ${w.names}` : ''}`)}">${i + 1}${w ? `<em>${w.n}</em>` : ''}</button>`; }).join('')}</div></div>`; };
     const g = Cal.groups();
-    Cal.el.innerHTML = `${Att.tabs('calendar')}
+    Cal.el.innerHTML = PCRAed.mark(`${Att.tabs('calendar')}
       <div class="card ap-bar ap-attbar"><div class="btn-group"><a class="btn btn-sm" href="#/calendar/${Cal.y - 1}" title="Year before">‹</a><b class="cal-y">${Cal.y}</b><a class="btn btn-sm" href="#/calendar/${Cal.y + 1}" title="Next year">›</a></div>
         <div class="cal-lg">${OFF_KINDS.map(([k, l]) => `<span><i class="k-${k}"></i>${{ government: 'Government', company: 'Company', eid: 'Eid' }[k] || l}</span>`).join('')}<span><i class="wo"></i>Weekly off</span><span><i class="wk">2</i>worked that day</span></div>
         <button class="btn btn-sm" data-cal="fixed" title="New Year (1 January) and National Day (2–3 December): the same dates every year">${icon('plus')}Add fixed holidays</button><button class="btn btn-sm btn-primary" data-cal="add">${icon('plus')}Day off</button></div>
       <div class="cal-w ap-mt"><div class="cal-year">${Array.from({ length: 12 }, (_, m) => mon(m)).join('')}</div>
         <div class="card cal-side"><div class="card-head"><h3>${icon('calendar')}Days off ${Cal.y}</h3><span class="spacer"></span><small class="muted">${U.plural(D.days.length, 'day')}</small></div><div class="card-body">
           ${g.length ? g.map((h, i) => `<div class="cal-it ${h.to < D.today ? 'past' : ''}"><i class="k-${h.kind}"></i><span class="grow"><b>${esc(h.reason)}</b><small>${dmy(h.from).slice(0, 5)}${h.n > 1 ? ' – ' + dmy(h.to).slice(0, 5) : ''} · ${WD[(new Date(h.from + 'T00:00:00Z').getUTCDay() + 6) % 7 + 1]} · ${U.plural(h.n, 'day')} · ${offKind(h.kind)}</small></span><button class="icon-btn sm ghost" data-cal-ed="${i}" title="Change">${icon('edit')}</button><button class="icon-btn sm ghost" data-cal-rm="${i}" title="Make working days again">${icon('trash')}</button></div>`).join('') : '<p class="muted">Nothing marked for this year yet. Click a day in the calendar, or drag over several days.</p>'}
-          <p class="small muted ap-mt">Click a day, or drag over several days, to mark them. A marked day is a paid day off for everybody; whoever works that day is paid the hours worked as overtime.</p></div></div></div>`;
+          <p class="small muted ap-mt">Click a day, or drag over several days, to mark them. A marked day is a paid day off for everybody; whoever works that day is paid the hours worked as overtime.</p></div></div></div>`);
     const yr = $('.cal-year', Cal.el); let a = null, b = null;
     const at = e => { const x = e.target.closest('[data-cd]'); return x && x.dataset.cd; }, paint = () => { const [f, t] = a && b ? (a < b ? [a, b] : [b, a]) : ['', '']; $$('[data-cd]', yr).forEach(x => x.classList.toggle('sel', !!f && x.dataset.cd >= f && x.dataset.cd <= t)); };
     yr.onpointerdown = e => { const d = at(e); if (!d || e.button) return; a = b = d; paint(); };
@@ -1691,10 +1691,10 @@ const Hours = {
       dr.addEventListener('click', e => Hours.click(e)); dr.addEventListener('input', e => { if (e.target.closest('.hr-form')) { Hours.dirty = true; Hours.live(e.target); } });
     }
     Hours.back = document.activeElement; Hours.tab = tab || Hours.tab || 'regular'; Hours.edit = null; Hours.dirty = false;
-    dr.innerHTML = `<div class="dr-head"><button class="icon-btn ghost close" data-h="close" title="Close" aria-label="Close">${icon('x')}</button><div class="dr-id"><span class="avatar hr-av">${icon('clock')}</span><div style="min-width:0"><h2>Office timings</h2><p>&nbsp;</p></div></div></div><div class="dr-body">${Skel ? Skel.panel(4) : ''}</div>`;
+    dr.innerHTML = PCRAed.mark(`<div class="dr-head"><button class="icon-btn ghost close" data-h="close" title="Close" aria-label="Close">${icon('x')}</button><div class="dr-id"><span class="avatar hr-av">${icon('clock')}</span><div style="min-width:0"><h2>Office timings</h2><p>&nbsp;</p></div></div></div><div class="dr-body">${Skel ? Skel.panel(4) : ''}</div>`);
     sc.hidden = false; requestAnimationFrame(() => { dr.classList.add('open'); dr.focus({ preventScroll: true }); });
     try { Hours.D = await API.call('ap_hours_list'); Hours.draw(); }
-    catch (e) { $('.dr-body', dr).innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${/could not find|does not exist|schema cache/i.test(e.message) ? 'Run <b>migrations/SQL_094.sql</b> in Supabase first.' : esc(e.message)}</p></div>`; }
+    catch (e) { $('.dr-body', dr).innerHTML = PCRAed.mark(`<div class="card empty-state"><h3>Could not load</h3><p>${/could not find|does not exist|schema cache/i.test(e.message) ? 'Run <b>migrations/SQL_094.sql</b> in Supabase first.' : esc(e.message)}</p></div>`); }
   },
   async leave() { if (Hours.dirty && !(await Modal.confirm('Close without saving?', 'The changed timing is not saved yet.', 'Close', true))) return; Hours.dirty = false; $('#hrSide').classList.remove('open'); $('#hrScrim').hidden = true; if (Hours.back && Hours.back.isConnected) Hours.back.focus(); if (/settings\/hours/.test(location.hash)) history.replaceState(null, '', '#/settings'); },
 
@@ -1726,11 +1726,11 @@ const Hours = {
     if (e && e.id) form = Hours.form({ ...all.find(h => h.id === e.id), cancel: true });
     else if (per && e) { const last = D.periods[0], r = Hours.ramadan(D.today), free = r && !D.periods.some(p => p.from <= r.to && p.to >= r.from) ? r : { name: '', from: '', to: '' }; form = Hours.form({ kind: 'period', start: cur.start, end: last ? last.end : '16:00', late_min: cur.late_min, early_min: cur.early_min, step: cur.step, ...free, cancel: true }); if (free.from) form = form.replace('<div class="hr-live"', '<p class="hr-note">Expected dates of Ramadan. Change them when the first and last day are announced.</p><div class="hr-live"'); }
     else if (!per) form = Hours.form({ ...cur, id: null, from: '', kind: 'regular' });
-    dr.innerHTML = `<div class="dr-head"><button class="icon-btn ghost close" data-h="close" title="Close" aria-label="Close">${icon('x')}</button><div class="dr-id"><span class="avatar hr-av">${icon('clock')}</span><div style="min-width:0"><h2>Office timings</h2><p>Today ${chip(n.name || 'Normal hours', n.name ? 't-violet' : 't-green')}<span><b>${h12(n.start)} – ${h12(n.end)}</b> · late after ${h12(n.late_after)} · early out before ${h12(n.early_before)}</span></p></div></div></div>
+    dr.innerHTML = PCRAed.mark(`<div class="dr-head"><button class="icon-btn ghost close" data-h="close" title="Close" aria-label="Close">${icon('x')}</button><div class="dr-id"><span class="avatar hr-av">${icon('clock')}</span><div style="min-width:0"><h2>Office timings</h2><p>Today ${chip(n.name || 'Normal hours', n.name ? 't-violet' : 't-green')}<span><b>${h12(n.start)} – ${h12(n.end)}</b> · late after ${h12(n.late_after)} · early out before ${h12(n.early_before)}</span></p></div></div></div>
       <div class="dr-tabs" role="tablist"><button type="button" role="tab" aria-selected="${!per}" class="${per ? '' : 'on'}" data-t="regular">Normal hours</button><button type="button" role="tab" aria-selected="${per}" class="${per ? 'on' : ''}" data-t="periods">Ramadan &amp; other periods${D.periods.length ? `<i>${D.periods.length}</i>` : ''}</button></div>
       <div class="dr-body">${per && !e ? `<button type="button" class="btn hr-add" data-h="add">${icon('plus')}Add a period</button>` : ''}${form}
         ${per ? (D.periods.length ? `<div class="card hr-list">${D.periods.map(Hours.line).join('')}</div>` : e ? '' : '<div class="card empty-state hr-e"><h3>No special periods</h3><p>Add Ramadan or any other days with their own hours. They start and end by themselves.</p></div>')
-      : `<div class="card hr-list"><h4>Normal hours by date</h4>${D.regular.map(Hours.line).join('')}</div>`}</div>`;
+      : `<div class="card hr-list"><h4>Normal hours by date</h4>${D.regular.map(Hours.line).join('')}</div>`}</div>`);
     Hours.live();
   },
   read() { const f = $('#hrSide .hr-form'); if (!f) return null; const v = vals(f); return { ...v, kind: f.dataset.kind }; },
@@ -1739,11 +1739,11 @@ const Hours = {
     if (t && t.name === 'from' && v.kind === 'period' && v.from && (!v.to || v.to < v.from)) { $('[name=to]', f).min = v.from; }
     $$('[data-end]', f).forEach(b => b.classList.toggle('active', b.dataset.end === v.end));
     const s = ok ? HH.min(v.start) : 0, e = ok ? HH.min(v.end) : 0, la = s + (+v.late_min || 0), eb = e - (+v.early_min || 0), st = +v.step || 60;
-    if (!ok || e <= s || eb <= la) { box.innerHTML = `<p class="hr-bad">${icon('alert')}${!ok ? 'Enter the opening and closing time.' : e <= s ? 'The closing time must be after the opening time.' : 'The minutes are too many for these hours.'}</p>`; return; }
+    if (!ok || e <= s || eb <= la) { box.innerHTML = PCRAed.mark(`<p class="hr-bad">${icon('alert')}${!ok ? 'Enter the opening and closing time.' : e <= s ? 'The closing time must be after the opening time.' : 'The minutes are too many for these hours.'}</p>`); return; }
     const w = x => ((x - s) / (e - s) * 100).toFixed(2), at = m => h12(HH.str(m)), late = at(la), early = at(eb);
-    box.innerHTML = `<div class="hr-bar" aria-hidden="true"><i class="a" style="width:${w(la)}%"></i><i class="b" style="left:${w(la)}%;right:${(100 - w(eb)).toFixed(2)}%"></i><i class="c" style="left:${w(eb)}%"></i></div><div class="hr-ends" aria-hidden="true"><span>${h12(v.start)}</span><span>${h12(v.end)}</span></div>
+    box.innerHTML = PCRAed.mark(`<div class="hr-bar" aria-hidden="true"><i class="a" style="width:${w(la)}%"></i><i class="b" style="left:${w(la)}%;right:${(100 - w(eb)).toFixed(2)}%"></i><i class="c" style="left:${w(eb)}%"></i></div><div class="hr-ends" aria-hidden="true"><span>${h12(v.start)}</span><span>${h12(v.end)}</span></div>
       <div class="hr-r"><span><b>In by ${late}</b> on time</span><span><b>${at(la + 1)} – ${at(la + st)}</b> 1 h late</span><span><b>${at(la + st + 1)}</b> on 2 h …</span></div>
-      <div class="hr-r e"><span><b>Out from ${early}</b> full day</span><span><b>${at(eb - st)} – ${at(eb - 1)}</b> 1 h early</span><span><b>before ${at(eb - st)}</b> 2 h …</span></div>`;
+      <div class="hr-r e"><span><b>Out from ${early}</b> full day</span><span><b>${at(eb - st)} – ${at(eb - 1)}</b> 1 h early</span><span><b>before ${at(eb - st)}</b> 2 h …</span></div>`);
   },
   async click(e) {
     const q = s => e.target.closest(s); let b;
@@ -1770,7 +1770,7 @@ const Hours = {
     Toast.ok(title, [eff && `All employees on these days: ${eff}.`, eff && Hours.pay(r.payroll, r.from, r.to)].filter(Boolean).join(' '));
     const [D, s] = await Promise.all([API.call('ap_hours_list'), API.call('ap_settings_get')]); Hours.D = D; S.settings = s; if (Att.G) Att.G.settings = s;
     if ($('#hrSide').classList.contains('open')) Hours.draw();
-    if (S.view === 'settings') { const c = $('#stHours'); if (c) c.innerHTML = Hours.card(); } else App.route();
+    if (S.view === 'settings') { const c = $('#stHours'); if (c) c.innerHTML = PCRAed.mark(Hours.card()); } else App.route();
   },
   /** the short line on the settings page */
   card() { const h = Hours.of(todayISO(), S.settings), l = (S.settings.office_hours || []).filter(x => x.kind === 'period' && x.to >= todayISO()).sort((a, b) => a.from.localeCompare(b.from)).filter(x => x.from > todayISO());
@@ -1786,7 +1786,7 @@ const Settings = {
   async render(el, parts) {
     const s = S.settings = await API.call('ap_settings_get'); if (parts && parts[0] === 'hours') Hours.open(parts[1]);
     const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    el.innerHTML = `<div class="card"><div class="card-head"><h3>${icon('gear')}Attendance</h3></div><div class="card-body"><div class="form-grid ap-form">
+    el.innerHTML = PCRAed.mark(`<div class="card"><div class="card-head"><h3>${icon('gear')}Attendance</h3></div><div class="card-body"><div class="form-grid ap-form">
         ${field('office_name', 'Office', s.office_name, { cls: 'span2' })}
         ${field('office_lat', 'Office latitude', s.office_lat, { type: 'number', mono: true, attrs: 'step="0.000001"' })}${field('office_lng', 'Office longitude', s.office_lng, { type: 'number', mono: true, attrs: 'step="0.000001"' })}
         ${field('radius_m', 'Allowed radius (m)', s.radius_m, { type: 'number', attrs: 'min="50" max="100" step="1"', hint: 'Between 50 and 100 m (default 75)' })}
@@ -1807,8 +1807,8 @@ const Settings = {
       <div class="card ap-mt"><div class="card-head"><h3>${icon('shield')}How the location check works</h3></div><div class="card-body small ap-howto">
         <p>The phone's browser reports its GPS position and how accurate it is. The <b>database</b> (not the phone) checks the distance to the office, the accuracy (±${esc(s.max_accuracy_m)} m or better) and how old the reading is, and uses its own clock for the time. Refused attempts are kept with the reason.</p>
         <p><b>Limits of browser location:</b> a phone with developer tools or a "fake GPS" app can report a false position — no web page can fully prevent that. Protection here: only approved phones (a random device key, approved by you), fresh high-accuracy readings, server time, a log of every attempt with coordinates and accuracy, and a rate limit. Look at the refused-attempts list and unusual distances in the monthly sheet.</p></div></div>
-      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}Activity log</h3><span class="spacer"></span>${PCR.Shell.logsBtn('payroll')}</div><div class="card-body"><div id="logTable"></div></div></div>`;
-    $('#ltAdd', el).onclick = () => { $('#ltBody', el).insertAdjacentHTML('beforeend', Settings.ltRow({ key: '', label: '', short: '', paid: true, cert: false, active: true })); $('#ltBody tr:last-child [data-lt="label"]', el).focus(); };
+      <div class="card ap-mt"><div class="card-head"><h3>${icon('history')}Activity log</h3><span class="spacer"></span>${PCR.Shell.logsBtn('payroll')}</div><div class="card-body"><div id="logTable"></div></div></div>`);
+    $('#ltAdd', el).onclick = () => { $('#ltBody', el).insertAdjacentHTML('beforeend', PCRAed.mark(Settings.ltRow({ key: '', label: '', short: '', paid: true, cert: false, active: true }))); $('#ltBody tr:last-child [data-lt="label"]', el).focus(); };
     $('#stSaveSet', el).onclick = async e => {
       const btn = e.target.closest('button'), v = vals(el);
       Object.keys(v).filter(k => k.startsWith('lt_')).forEach(k => delete v[k]);

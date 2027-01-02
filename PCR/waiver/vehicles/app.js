@@ -481,7 +481,7 @@ const R = {
   },
   plate(v) { return `<span class="plate"><i>${U.esc(v.plate_code || '')}</i>${U.esc(v.plate_no || '—')}</span>`; },
   vehicle(v) { return `<div class="cell-main">${U.esc(V.name(v))}${v.model_year ? ` <span class="muted">${v.model_year}</span>` : ''}</div><span class="cell-sub mono">${U.esc(v.chassis_no)}</span>`; },
-  money(n) { return n == null || n === '' ? '<span class="muted">—</span>' : `<span class="amt">${U.money(n)}</span>`; },
+  money(n) { return n == null || n === '' ? '<span class="muted">—</span>' : `<span class="amt">AED ${U.money(n)}</span>`; },
   ago(ts) {
     if (!ts) return '';
     const s = (Date.now() - new Date(ts).getTime()) / 1000;
@@ -554,7 +554,7 @@ const App = {
         return this.toLogin();
       }
       this.hideBoot(); $('#app').hidden = false;
-      $('#views').innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('database')}</div><h3>The Vehicles Center could not be opened</h3><p>${U.esc(e.message)}</p><button class="btn btn-primary" onclick="location.reload()">${icon('refresh')}Try again</button></div>`;
+      $('#views').innerHTML = PCRAed.mark(`<div class="card empty-state"><div class="dz-ico">${icon('database')}</div><h3>The Vehicles Center could not be opened</h3><p>${U.esc(e.message)}</p><button class="btn btn-primary" onclick="location.reload()">${icon('refresh')}Try again</button></div>`);
       return;
     }
     await this.enter();
@@ -636,9 +636,9 @@ const App = {
     const inp = $('#gsInput'), box = $('#gsResults');
     let idx = 0, results = [];
     const draw = () => {
-      box.innerHTML = results.length ? results.map((v, i) => `<div class="gs-item ${i === idx ? 'active' : ''}" data-id="${v.id}">
+      box.innerHTML = PCRAed.mark(results.length ? results.map((v, i) => `<div class="gs-item ${i === idx ? 'active' : ''}" data-id="${v.id}">
           <span class="avatar vc-av">${icon('car')}</span><div style="min-width:0"><b>${U.esc(v.plate)} · ${U.esc(V.title(v))}</b><small class="mono">${U.esc(v.chassis_no)}${v.salik_tag_id ? ' · Salik ' + U.esc(v.salik_tag_id) : ''}</small></div>
-          <span class="stage">${R.vstatus(v, true)}</span></div>`).join('') : '<div class="gs-empty">No matching vehicle</div>';
+          <span class="stage">${R.vstatus(v, true)}</span></div>`).join('') : '<div class="gs-empty">No matching vehicle</div>');
     };
     inp.addEventListener('input', U.debounce(() => {
       const q = inp.value.trim().toLowerCase();
@@ -721,9 +721,9 @@ Views.dashboard = {
   build(el) {
     const all = State.vehicles, act = V.active(), g = gen();
     if (!all.length) {
-      el.innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('car')}</div><h3>No vehicles yet</h3>
+      el.innerHTML = PCRAed.mark(`<div class="card empty-state"><div class="dz-ico">${icon('car')}</div><h3>No vehicles yet</h3>
         <p>Import the RTA <b>Report Of Vehicles</b> file (my-vehicles.xls) to load the whole fleet in one go, or add vehicles one by one.</p>
-        <div class="btn-group">${can('vc.import', 'import') || can('vc.fleet', 'add') ? `${can('vc.import', 'import') ? `<a class="btn btn-primary" href="#/import">${icon('upload')}Import vehicles</a>` : ''}${can('vc.fleet', 'add') ? `<button class="btn" id="dbAdd">${icon('plus')}Add a vehicle</button>` : ''}` : '<span class="muted">Ask an editor to import the fleet.</span>'}</div></div>`;
+        <div class="btn-group">${can('vc.import', 'import') || can('vc.fleet', 'add') ? `${can('vc.import', 'import') ? `<a class="btn btn-primary" href="#/import">${icon('upload')}Import vehicles</a>` : ''}${can('vc.fleet', 'add') ? `<button class="btn" id="dbAdd">${icon('plus')}Add a vehicle</button>` : ''}` : '<span class="muted">Ask an editor to import the fleet.</span>'}</div></div>`);
       const a = $('#dbAdd', el); if (a) a.addEventListener('click', () => Forms.vehicle(null));
       return;
     }
@@ -736,7 +736,7 @@ Views.dashboard = {
     const noSalik = act.filter(v => !v.salik_tag_id).length, noRate = act.filter(v => !v.rate_daily).length, svc = act.filter(v => v.service_due).length;
     const hour = new Date().getHours();
     const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       <div class="hero vc-hero">
         <div class="grow"><h2>${greet}, ${U.esc((State.user.full_name || State.user.username).split(' ')[0])}</h2>
           <p>${U.int(act.length)} vehicles in the active fleet · ${U.int(by('available'))} available · ${U.int(by('rented'))} rented (${util}% utilisation) · ${U.int(expired.length + due.length)} registrations need attention.</p></div>
@@ -767,7 +767,7 @@ Views.dashboard = {
         <div class="card"><div class="card-head"><div><h3>Registration expiries</h3><p>Active fleet · next 6 months</p></div></div><div class="card-body"><div class="vc-bars" id="dbReg"></div></div></div>
         <div class="card"><div class="card-head"><div><h3>Fleet by model</h3><p>Active vehicles · top 10</p></div></div><div class="card-body"><div class="vc-hbars" id="dbModels"></div></div></div>
         <div class="card"><div class="card-head"><div><h3>Recent activity</h3><p>Latest changes</p></div><span class="spacer"></span><a class="btn btn-xs" href="#/activity">All</a></div><div class="card-body"><div class="vc-feed" id="dbFeed"><div class="skeleton" style="height:120px"></div></div></div></div>
-      </div>`;
+      </div>`);
     el.querySelectorAll('[data-href]').forEach(c => c.addEventListener('click', () => { if (c.dataset.chip) State.ui.fleet.chip = c.dataset.chip; if (c.dataset.regchip) State.ui.reg.chip = c.dataset.regchip; location.hash = c.dataset.href; if (State.built.fleet && c.dataset.href === '#/fleet') Views.fleet.update($('#view-fleet')); }));
     const wo = $('#dbWo', el); if (wo) wo.addEventListener('click', () => WO.edit(null));
     this.stack(el); this.attn(el, expired, due, finesV, woOpen); this.regBars(el, act); this.models(el, act); this.feed(el);
@@ -779,16 +779,16 @@ Views.dashboard = {
   stack(el) {
     const all = State.vehicles, tot = all.length || 1;
     const rows = Object.keys(STATUS).map(s => ({ s, n: all.filter(v => v.status === s).length })).filter(x => x.n);
-    $('#dbStack', el).innerHTML = rows.map(x => `<span class="t-${STATUS[x.s].tone}" style="flex:${x.n}" title="${STATUS[x.s].label}: ${x.n}" data-st="${x.s}"></span>`).join('');
-    $('#dbLegend', el).innerHTML = rows.map(x => `<button class="vc-leg t-${STATUS[x.s].tone}" data-st="${x.s}"><i></i>${STATUS[x.s].label}<b>${U.int(x.n)}</b><small>${Math.round(x.n / tot * 100)}%</small></button>`).join('');
+    $('#dbStack', el).innerHTML = PCRAed.mark(rows.map(x => `<span class="t-${STATUS[x.s].tone}" style="flex:${x.n}" title="${STATUS[x.s].label}: ${x.n}" data-st="${x.s}"></span>`).join(''));
+    $('#dbLegend', el).innerHTML = PCRAed.mark(rows.map(x => `<button class="vc-leg t-${STATUS[x.s].tone}" data-st="${x.s}"><i></i>${STATUS[x.s].label}<b>${U.int(x.n)}</b><small>${Math.round(x.n / tot * 100)}%</small></button>`).join(''));
     const act = V.active(), yrs = {};
     act.forEach(v => { const y = v.model_year || '—'; yrs[y] = (yrs[y] || 0) + 1; });
     const ys = Object.entries(yrs).sort((a, b) => String(b[0]).localeCompare(String(a[0]))), ymax = Math.max(1, ...ys.map(x => x[1]));
-    $('#dbYears', el).innerHTML = ys.map(([y, n]) => `<div class="vc-year"><b>${n}</b><span style="height:${Math.max(4, n / ymax * 100)}%"></span><small>${y}</small></div>`).join('');
+    $('#dbYears', el).innerHTML = PCRAed.mark(ys.map(([y, n]) => `<div class="vc-year"><b>${n}</b><span style="height:${Math.max(4, n / ymax * 100)}%"></span><small>${y}</small></div>`).join(''));
     const ins = {}; act.forEach(v => { const k = v.insurance_company || 'Not recorded'; ins[k] = (ins[k] || 0) + 1; });
     const fin = {}; act.forEach(v => { if (v.mortgaged_by) fin[v.mortgaged_by] = (fin[v.mortgaged_by] || 0) + 1; });
-    $('#dbIns', el).innerHTML = Object.entries(ins).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="vc-leg t-teal"><i></i>${U.esc(U.titleCase(k))}<b>${n}</b></div>`).join('') +
-      Object.entries(fin).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="vc-leg t-violet" data-fin="1"><i></i>Mortgaged · ${U.esc(U.titleCase(k))}<b>${n}</b></div>`).join('');
+    $('#dbIns', el).innerHTML = PCRAed.mark(Object.entries(ins).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="vc-leg t-teal"><i></i>${U.esc(U.titleCase(k))}<b>${n}</b></div>`).join('') +
+      Object.entries(fin).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="vc-leg t-violet" data-fin="1"><i></i>Mortgaged · ${U.esc(U.titleCase(k))}<b>${n}</b></div>`).join(''));
     $$('[data-fin]', el).forEach(b => b.addEventListener('click', () => { State.ui.reg.chip = 'mortgaged'; location.hash = '#/registrations'; }));
     $$('[data-st]', el).forEach(b => b.addEventListener('click', () => { State.ui.fleet.chip = b.dataset.st; location.hash = '#/fleet'; if (State.built.fleet) Views.fleet.update($('#view-fleet')); }));
   },
@@ -805,7 +805,7 @@ Views.dashboard = {
       ['slate', 'shield', 'Mortgaged vehicles', 'Financed through a bank / dealer', act.filter(v => v.mortgaged_by).length, () => { State.ui.reg.chip = 'mortgaged'; location.hash = '#/registrations'; }]
     ];
     const box = $('#dbAttn', el);
-    box.innerHTML = items.map(([t, ic, l, h, n], i) => `<div class="attn-item t-${t}" data-i="${i}" style="${n ? '' : 'opacity:.5'}"><span class="ico">${icon(ic)}</span><div class="grow"><b>${l}</b><small>${U.esc(h)}</small></div><span class="count">${U.int(n)}</span></div>`).join('');
+    box.innerHTML = PCRAed.mark(items.map(([t, ic, l, h, n], i) => `<div class="attn-item t-${t}" data-i="${i}" style="${n ? '' : 'opacity:.5'}"><span class="ico">${icon(ic)}</span><div class="grow"><b>${l}</b><small>${U.esc(h)}</small></div><span class="count">${U.int(n)}</span></div>`).join(''));
     $$('[data-i]', box).forEach(a => a.addEventListener('click', () => { items[+a.dataset.i][5](); if (State.view && State.built[State.view] && Views[State.view].update) Views[State.view].update($('#view-' + State.view)); }));
   },
   regBars(el, act) {
@@ -814,14 +814,14 @@ Views.dashboard = {
     const expired = act.filter(v => v.reg_state === 'expired').length;
     const rows = [{ k: 'expired', l: 'Expired', n: expired, tone: 'rose' }].concat(months.map(m => ({ k: m, l: U.monthLabel(m), n: act.filter(v => U.monthKey(v.reg_expiry_date) === m).length, tone: m === months[0] ? 'amber' : 'indigo' })));
     const max = Math.max(1, ...rows.map(r => r.n));
-    $('#dbReg', el).innerHTML = rows.map(r => `<div class="vc-bar t-${r.tone}" title="${r.l}: ${r.n}"><b>${r.n || ''}</b><span style="height:${Math.max(2, r.n / max * 100)}%"></span><small>${r.l}</small></div>`).join('');
+    $('#dbReg', el).innerHTML = PCRAed.mark(rows.map(r => `<div class="vc-bar t-${r.tone}" title="${r.l}: ${r.n}"><b>${r.n || ''}</b><span style="height:${Math.max(2, r.n / max * 100)}%"></span><small>${r.l}</small></div>`).join(''));
   },
   models(el, act) {
     const g = {};
     act.forEach(v => { const k = V.name(v); (g[k] = g[k] || { n: 0, r: 0 }); g[k].n++; if (v.status === 'rented') g[k].r++; });
     const rows = Object.entries(g).sort((a, b) => b[1].n - a[1].n).slice(0, 10);
     const max = Math.max(1, ...rows.map(r => r[1].n));
-    $('#dbModels', el).innerHTML = rows.map(([k, x]) => `<div class="vc-hbar" data-model="${U.esc(k)}" title="${x.r} of ${x.n} rented"><span class="lbl">${U.esc(k)}</span><span class="bar"><i style="width:${x.n / max * 100}%"></i><i class="r" style="width:${x.r / max * 100}%"></i></span><b>${x.n}</b></div>`).join('');
+    $('#dbModels', el).innerHTML = PCRAed.mark(rows.map(([k, x]) => `<div class="vc-hbar" data-model="${U.esc(k)}" title="${x.r} of ${x.n} rented"><span class="lbl">${U.esc(k)}</span><span class="bar"><i style="width:${x.n / max * 100}%"></i><i class="r" style="width:${x.r / max * 100}%"></i></span><b>${x.n}</b></div>`).join(''));
     $$('[data-model]', el).forEach(b => b.addEventListener('click', () => { State.ui.fleet.chip = 'active'; State.ui.fleet.q = b.dataset.model; location.hash = '#/fleet'; if (State.built.fleet) Views.fleet.update($('#view-fleet')); }));
   },
   async feed(el) {
@@ -829,8 +829,8 @@ Views.dashboard = {
       const pre = State.feedP; State.feedP = null;
       const ev = await (pre || API.call('vc_recent_events', { p_limit: 12 }));
       const box = $('#dbFeed', el); if (!box) return;
-      box.innerHTML = ev.length ? ev.map(e => `<a class="vc-feed-item" href="#" data-open-vehicle="${e.vehicle_id}"><span class="dot t-${Hist.tone(e.kind)}"></span><div><b>${U.esc([e.plate_code, e.plate_no].filter(Boolean).join(' ') || '—')}</b> <span class="muted">${U.esc([e.make, e.model].filter(Boolean).join(' '))}</span><small>${U.esc(e.summary || '')}</small></div><time>${R.ago(e.at)}</time></a>`).join('') : '<p class="muted small">No changes yet.</p>';
-    } catch (e) { const box = $('#dbFeed', el); if (box) box.innerHTML = `<p class="muted small">${U.esc(e.message)}</p>`; }
+      box.innerHTML = PCRAed.mark(ev.length ? ev.map(e => `<a class="vc-feed-item" href="#" data-open-vehicle="${e.vehicle_id}"><span class="dot t-${Hist.tone(e.kind)}"></span><div><b>${U.esc([e.plate_code, e.plate_no].filter(Boolean).join(' ') || '—')}</b> <span class="muted">${U.esc([e.make, e.model].filter(Boolean).join(' '))}</span><small>${U.esc(e.summary || '')}</small></div><time>${R.ago(e.at)}</time></a>`).join('') : '<p class="muted small">No changes yet.</p>');
+    } catch (e) { const box = $('#dbFeed', el); if (box) box.innerHTML = PCRAed.mark(`<p class="muted small">${U.esc(e.message)}</p>`); }
   }
 };
 
@@ -854,7 +854,7 @@ const FleetCols = {
   odo: { key: 'odometer', label: 'Odometer', align: 'right', numeric: true, html: v => v.odometer ? `<span class="amt">${U.int(v.odometer)}</span>` : '<span class="muted">—</span>', hidden: true },
   service: { key: 'svc', label: 'Service', get: v => v.active ? PCR.Service.text(v.svc) : '', sortGet: v => !v.active || v.svc.left == null ? 9e9 : v.svc.left,
     html: v => !v.active ? '<span class="muted">—</span>' : `${PCR.Service.chip(v.svc)}${v.svc.left != null ? `<span class="cell-sub">${v.svc.left < 0 ? U.int(-v.svc.left) + ' km over' : U.int(v.svc.left) + ' km left'}</span>` : ''}` },
-  fines: { key: 'fines_amount', label: 'Fines', align: 'right', type: 'num', numeric: true, sum: true, html: v => +v.fines_amount ? `<span class="amt" style="color:var(--rose)">${U.money(v.fines_amount)}</span><span class="cell-sub">${v.fines_count} fine${v.fines_count === 1 ? '' : 's'}</span>` : '<span class="muted">—</span>' },
+  fines: { key: 'fines_amount', label: 'Fines', align: 'right', type: 'num', numeric: true, sum: true, html: v => +v.fines_amount ? `<span class="amt" style="color:var(--rose)">AED ${U.money(v.fines_amount)}</span><span class="cell-sub">${v.fines_count} fine${v.fines_count === 1 ? '' : 's'}</span>` : '<span class="muted">—</span>' },
   location: { key: 'location', label: 'Location', hidden: true },
   mortgage: { key: 'mortgaged_by', label: 'Mortgaged by', hidden: true },
   insurance: { key: 'insurance_company', label: 'Insurance', hidden: true },
@@ -876,7 +876,7 @@ Views.fleet = {
     return c;
   },
   build(el) {
-    el.innerHTML = `<div class="filter-chips" id="flChips"></div>
+    el.innerHTML = PCRAed.mark(`<div class="filter-chips" id="flChips"></div>
       <div class="filters">
         <label>${icon('filter')}Filter</label>
         <select class="select input-sm" id="flMake"><option value="">Any make / model</option></select>
@@ -884,7 +884,7 @@ Views.fleet = {
         <select class="select input-sm" id="flCard"><option value="">Card: any</option><option value="with">With card</option><option value="without">Without card</option><option value="old">Card older than the registration</option></select>
         <select class="select input-sm" id="flExtra"><option value="">More: any</option><option value="nosalik">No Salik tag</option><option value="norate">No daily rate</option><option value="fines">Has traffic fines</option><option value="mortgaged">Mortgaged</option><option value="wo">Has open work order</option></select>
         <select class="select input-sm" id="flLoc"><option value="">Any location</option></select>
-      </div><div id="flTable"></div>`;
+      </div><div id="flTable"></div>`);
     $('#flChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.fleet.chip = c.dataset.chip; this.update(el); } });
     [['#flMake', 'make'], ['#flReg', 'reg'], ['#flCard', 'card'], ['#flExtra', 'extra'], ['#flLoc', 'loc']].forEach(([s, k]) => $(s, el).addEventListener('change', e => { State.ui.fleet[k] = e.target.value; this.update(el); }));
     const C = FleetCols;
@@ -929,11 +929,11 @@ Views.fleet = {
   },
   update(el) {
     const f = State.ui.fleet;
-    $('#flChips', el).innerHTML = this.chips().map(([k, l, n, t]) => `<button class="fchip ${f.chip === k ? 'active' : ''}" data-chip="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('');
+    $('#flChips', el).innerHTML = PCRAed.mark(this.chips().map(([k, l, n, t]) => `<button class="fchip ${f.chip === k ? 'active' : ''}" data-chip="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join(''));
     const models = [...new Set(State.vehicles.map(V.name))].sort();
-    const ms = $('#flMake', el); ms.innerHTML = '<option value="">Any make / model</option>' + models.map(m => `<option ${m === f.make ? 'selected' : ''}>${U.esc(m)}</option>`).join('');
+    const ms = $('#flMake', el); ms.innerHTML = PCRAed.mark('<option value="">Any make / model</option>' + models.map(m => `<option ${m === f.make ? 'selected' : ''}>${U.esc(m)}</option>`).join(''));
     const locs = [...new Set(State.vehicles.map(v => v.location).filter(Boolean))].sort();
-    const ls = $('#flLoc', el); ls.innerHTML = '<option value="">Any location</option>' + locs.map(m => `<option ${m === f.loc ? 'selected' : ''}>${U.esc(m)}</option>`).join(''); ls.hidden = !locs.length;
+    const ls = $('#flLoc', el); ls.innerHTML = PCRAed.mark('<option value="">Any location</option>' + locs.map(m => `<option ${m === f.loc ? 'selected' : ''}>${U.esc(m)}</option>`).join('')); ls.hidden = !locs.length;
     $('#flReg', el).value = f.reg || ''; $('#flExtra', el).value = f.extra || ''; $('#flCard', el).value = f.card || '';
     const t = State.tables.fleet;
     if (f.q) { const s = t.el.querySelector('.dt-search input'); s.value = f.q; t.q = f.q.toLowerCase(); f.q = ''; }
@@ -1056,8 +1056,8 @@ const Side = {
     } else { const fresh = dr.cloneNode(false); dr.replaceWith(fresh); dr = fresh; }   // a clean panel each time: no listeners of the one before
     Side.dirty = false; Side._onClose = onClose || null;
     dr.classList.toggle('wide', !!wide); dr.setAttribute('role', 'dialog'); dr.setAttribute('aria-label', String(title).replace(/<[^>]+>/g, ''));
-    dr.innerHTML = `<div class="dr-head"><button class="icon-btn ghost close" data-close title="Close">${icon('x')}</button><div class="dr-id"><span class="avatar vc-av ${tone ? 't-' + tone : ''}">${icon(ico)}</span><div style="min-width:0"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div></div>${chips ? `<div class="dr-chips">${chips}</div>` : ''}</div>
-      ${tabs ? `<div class="dr-tabs">${tabs.map(([k, l, n]) => `<button type="button" data-side="${k}">${l}${n ? `<i>${n}</i>` : ''}</button>`).join('')}</div>` : ''}<div class="dr-body">${body}</div>${foot ? `<div class="vc-foot">${foot}</div>` : ''}`;
+    dr.innerHTML = PCRAed.mark(`<div class="dr-head"><button class="icon-btn ghost close" data-close title="Close">${icon('x')}</button><div class="dr-id"><span class="avatar vc-av ${tone ? 't-' + tone : ''}">${icon(ico)}</span><div style="min-width:0"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div></div>${chips ? `<div class="dr-chips">${chips}</div>` : ''}</div>
+      ${tabs ? `<div class="dr-tabs">${tabs.map(([k, l, n]) => `<button type="button" data-side="${k}">${l}${n ? `<i>${n}</i>` : ''}</button>`).join('')}</div>` : ''}<div class="dr-body">${body}</div>${foot ? `<div class="vc-foot">${foot}</div>` : ''}`);
     sc.hidden = false; requestAnimationFrame(() => dr.classList.add('open'));
     dr.addEventListener('click', e => { if (e.target.closest('[data-close]')) return Side.leave(); const t = e.target.closest('[data-side]'); if (t) Side.tab(t.dataset.side); });
     dr.addEventListener('input', () => { Side.dirty = true; });
@@ -1104,12 +1104,12 @@ const Drawer = {
     const d = $('#drawer'), wos = (State.wos || []).filter(w => w.vehicle_id === v.id);
     const tabs = [['overview', 'Overview'], ['registration', 'Registration'], ['rates', 'Rates'], ['salik', 'Salik'], ['service', 'Service'], ...(can('vc.deals') ? [['deals', 'Purchase & sale']] : []), ['workorders', 'Work orders', wos.length], ['details', 'All details'], ['history', 'History', this.events ? this.events.length : '']];
     const st = STATUS[v.status] || { tone: 'slate', icon: 'car' };
-    d.innerHTML = `
+    d.innerHTML = PCRAed.mark(`
       <div class="dr-head">
         <button class="icon-btn ghost close" id="drClose">${icon('x')}</button>
         <div class="dr-id"><span class="avatar vc-av t-${st.tone}">${icon('car')}</span>
           <div><h2>${U.esc(V.title(v))}</h2><p>${R.plate(v)}<span class="mono">${U.esc(v.chassis_no)}</span>${v.fleet_no ? `<span class="tag">Fleet ${U.esc(v.fleet_no)}</span>` : ''}</p></div></div>
-        <div class="dr-chips">${R.vstatus(v)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.active && v.svc.state !== 'ok' ? PCR.Service.chip(v.svc, true).replace('chip sm', 'chip') : ''}</div>
+        <div class="dr-chips">${R.vstatus(v)}${this.regChip(v)}${+v.fines_amount ? `<span class="chip t-orange">Fines AED ${U.money(v.fines_amount)}</span>` : ''}${v.mortgaged_by ? `<span class="chip t-slate">Mortgaged</span>` : ''}${v.wo_open ? `<span class="chip t-amber">${v.wo_open} open work order${v.wo_open > 1 ? 's' : ''}</span>` : ''}${v.active && v.svc.state !== 'ok' ? PCR.Service.chip(v.svc, true).replace('chip sm', 'chip') : ''}</div>
         <div class="dr-actions">
           ${can('ra.reservations', 'add') ? ((v.status_db || v.status) === 'available' && v.salik_tag_id
             ? `<a class="btn btn-sm btn-primary" id="drReserve" href="../rentals/#/reservations/new/vehicle/${v.id}" title="Open a new reservation with this vehicle chosen">${icon('calendar')}Create reservation</a>`
@@ -1124,7 +1124,7 @@ const Drawer = {
         </div>
       </div>
       <div class="dr-tabs">${tabs.map(([id, l, n]) => `<button class="${this.tab === id ? 'on' : ''}" data-tab="${id}">${l}${n !== undefined && n !== '' ? `<i>${n}</i>` : ''}</button>`).join('')}</div>
-      <div class="dr-body">${this['tab_' + this.tab](v, wos)}</div>`;
+      <div class="dr-body">${this['tab_' + this.tab](v, wos)}</div>`);
     $('#drClose').addEventListener('click', () => this.close());
     $$('.dr-tabs button', d).forEach(b => b.addEventListener('click', () => { this.tab = b.dataset.tab; this.render(); }));
     if (canEdit()) {
@@ -1160,11 +1160,11 @@ const Drawer = {
     const last = (this.events || []).slice(0, 4);
     return `
       <div class="money-grid">
-        <div class="money"><small>Daily rate</small><b>${v.rate_daily != null ? U.money(v.rate_daily) : '—'}</b></div>
-        <div class="money"><small>Weekly rate</small><b>${v.rate_weekly != null ? U.money(v.rate_weekly) : '—'}</b>${packNote('week', v)}</div>
-        <div class="money"><small>Monthly rate</small><b>${v.rate_monthly != null ? U.money(v.rate_monthly) : '—'}</b>${packNote('month', v)}</div>
-        <div class="money ${+v.fines_amount ? 'hl' : ''}"><small>Traffic fines (${v.fines_count || 0})</small><b>${U.money(v.fines_amount || 0)}</b></div>
-        <div class="money"><small>Work-order cost</small><b>${U.money(v.wo_cost || 0)}</b></div>
+        <div class="money"><small>Daily rate</small><b>${v.rate_daily != null ? PCRAed.amt(U.money(v.rate_daily)) : '—'}</b></div>
+        <div class="money"><small>Weekly rate</small><b>${v.rate_weekly != null ? PCRAed.amt(U.money(v.rate_weekly)) : '—'}</b>${packNote('week', v)}</div>
+        <div class="money"><small>Monthly rate</small><b>${v.rate_monthly != null ? PCRAed.amt(U.money(v.rate_monthly)) : '—'}</b>${packNote('month', v)}</div>
+        <div class="money ${+v.fines_amount ? 'hl' : ''}"><small>Traffic fines (${v.fines_count || 0})</small><b>AED ${U.money(v.fines_amount || 0)}</b></div>
+        <div class="money"><small>Work-order cost</small><b>${PCRAed.amt(U.money(v.wo_cost || 0))}</b></div>
         <div class="money"><small>Odometer</small><b>${v.odometer ? U.int(v.odometer) + ' km' : '—'}</b></div>
       </div>
       ${v.active && !v.salik_tag_id ? `<div class="notice rose">${icon('tag')}<span><b>Salik Tag Missing</b> — This vehicle cannot be assigned to a rental until its Salik tag number is added.</span>${can('vc.salik', 'edit') ? '<button class="btn btn-xs btn-primary" data-gosalik>Add the tag</button>' : ''}</div>` : ''}
@@ -1275,10 +1275,10 @@ const Drawer = {
     const k = (tone, ic, label, val, sub) => `<div class="vh-k t-${tone}"><span>${icon(ic)}</span><div><small>${label}</small><b>${val}</b><em>${sub}</em></div></div>`;
     return `<div class="vh-ks">
         ${k('sky', 'key', 'Rentals', U.int(rent.length), `${U.int(days)} rental days`)}
-        ${k('green', 'receipt', 'Invoiced', 'AED ' + m(rev), 'rent & charges')}
-        ${k('violet', 'wrench', 'Service & repairs', U.int(wos.length), 'AED ' + m(woCost))}
-        ${k('orange', 'alert', 'Traffic fines', U.int(h.fines.count), 'AED ' + m(h.fines.total))}
-        ${k('indigo', 'tag', 'Salik trips', U.int(h.salik.count), 'AED ' + m(h.salik.total))}
+        ${k('green', 'receipt', 'Invoiced', PCRAed.amt(m(rev)), 'rent & charges')}
+        ${k('violet', 'wrench', 'Service & repairs', U.int(wos.length), PCRAed.amt(m(woCost)))}
+        ${k('orange', 'alert', 'Traffic fines', U.int(h.fines.count), PCRAed.amt(m(h.fines.total)))}
+        ${k('indigo', 'tag', 'Salik trips', U.int(h.salik.count), PCRAed.amt(m(h.salik.total)))}
       </div>
       ${h.rentals_visible === false ? '' : `<div class="panel"><h4>${icon('key')}Rentals <span class="muted">(${rent.length})</span>${res.length ? `<span class="spacer"></span><span class="chip sm t-amber">${res.length} reservation${res.length === 1 ? '' : 's'} coming</span>` : ''}</h4>
         ${rent.length || res.length ? `<div class="vh-tw"><table class="tbl vh-t"><thead><tr><th>Contract</th><th>Customer</th><th>From</th><th>To</th><th class="r">Days</th><th class="r">Km</th><th class="r">Invoiced</th></tr></thead><tbody>
@@ -1292,21 +1292,21 @@ const Drawer = {
           ${wos.map(w => `<tr class="click" data-wo="${w.id}"><td><b class="mono">${U.esc(w.no || '')}</b><span class="cell-sub">${U.esc(w.title || '')}${w.vendor ? ' · ' + U.esc(w.vendor) : ''}</span></td><td>${U.esc(WT[w.type] || w.type || '')}</td>
             <td><span class="chip sm t-${w.status === 'completed' ? 'green' : w.status === 'cancelled' ? 'slate' : 'amber'}">${U.esc(w.status || '')}</span></td><td class="nowrap">${dt(w.opened_on)}</td><td class="nowrap">${dt(w.completed_on)}</td>
             <td class="r mono">${w.odometer ? U.int(w.odometer) : '—'}</td><td class="r mono">${m(w.total)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No service or maintenance recorded yet.</p>'}</div>
-      ${h.fines.count ? `<div class="panel"><h4>${icon('alert')}Traffic fines <span class="muted">(${U.int(h.fines.count)} · AED ${m(h.fines.total)})</span></h4><div class="vh-tw"><table class="tbl vh-t"><thead><tr><th>When</th><th>Offence</th><th>Rental / customer</th><th>Status</th><th class="r">AED</th></tr></thead><tbody>
+      ${h.fines.count ? `<div class="panel"><h4>${icon('alert')}Traffic fines <span class="muted">(${U.int(h.fines.count)} · ${PCRAed.amt(m(h.fines.total))})</span></h4><div class="vh-tw"><table class="tbl vh-t"><thead><tr><th>When</th><th>Offence</th><th>Rental / customer</th><th>Status</th><th class="r">${PCRAed.SYM}</th></tr></thead><tbody>
           ${h.fines.latest.map(f => `<tr><td class="nowrap">${dt(f.at)}</td><td class="small">${U.esc(f.offense || '')}</td><td>${U.esc(f.agreement_no || '—')}<span class="cell-sub">${U.esc(f.customer || '')}</span></td><td>${U.esc(f.status || '')}</td><td class="r mono">${m(f.total)}</td></tr>`).join('')}</tbody></table></div>
           ${h.fines.count > h.fines.latest.length ? `<p class="muted small">Latest ${h.fines.latest.length} shown — all in Traffic Fines.</p>` : ''}</div>` : ''}
-      ${h.salik.count ? `<p class="muted small vh-salik">${icon('tag')}Salik: ${U.int(h.salik.count)} trips · AED ${m(h.salik.total)} · last ${U.fmtTS(h.salik.last_at)} — details in <a href="../traffic/#/salik" target="_blank" rel="noopener">Salik Trips</a>.</p>` : ''}`;
+      ${h.salik.count ? `<p class="muted small vh-salik">${icon('tag')}<span>Salik: ${U.int(h.salik.count)} trips · ${PCRAed.amt(m(h.salik.total))} · last ${U.fmtTS(h.salik.last_at)} — details in <a href="../traffic/#/salik" target="_blank" rel="noopener">Salik Trips</a>.</span></p>` : ''}`;
   },
   async loadHist(id, fresh) {
     this.hist = this.hist || new Map();
     const box = () => $('#vhBox');
     const hit = this.hist.get(id);
-    if (hit && !fresh && Date.now() - hit.at < 60000) { const b = box(); if (b) b.innerHTML = this.histHtml(hit.h); this.bindHist(); return; }
+    if (hit && !fresh && Date.now() - hit.at < 60000) { const b = box(); if (b) b.innerHTML = PCRAed.mark(this.histHtml(hit.h)); this.bindHist(); return; }
     try {
       const h = await API.call('vc_vehicle_history', { p_id: id });
       this.hist.set(id, { at: Date.now(), h });
-      if (this.id === id && box()) { box().innerHTML = this.histHtml(h); this.bindHist(); }
-    } catch (e) { const b = box(); if (b) b.innerHTML = `<div class="notice amber">${icon('alert')}<span>Rentals / service history not available: ${U.esc(e.message)}${/vc_vehicle_history|function/i.test(e.message) ? ' — run migrations/SQL_067.sql' : ''}</span></div>`; }
+      if (this.id === id && box()) { box().innerHTML = PCRAed.mark(this.histHtml(h)); this.bindHist(); }
+    } catch (e) { const b = box(); if (b) b.innerHTML = PCRAed.mark(`<div class="notice amber">${icon('alert')}<span>Rentals / service history not available: ${U.esc(e.message)}${/vc_vehicle_history|function/i.test(e.message) ? ' — run migrations/SQL_067.sql' : ''}</span></div>`); }
   },
   bindHist() {
     const b = $('#vhBox'); if (!b) return;
@@ -1337,7 +1337,7 @@ const Drawer = {
     let ftag = v.reg_remark_tag || '';
     $$('[data-ftag]', d).forEach(b => b.addEventListener('click', () => {
       ftag = ftag === b.dataset.ftag ? '' : b.dataset.ftag;
-      $$('[data-ftag]', d).forEach(x => { const on = x.dataset.ftag === ftag; x.classList.toggle('on', on); x.innerHTML = (on ? icon('check') : '') + REMARKS[x.dataset.ftag].label; });
+      $$('[data-ftag]', d).forEach(x => { const on = x.dataset.ftag === ftag; x.classList.toggle('on', on); x.innerHTML = PCRAed.mark((on ? icon('check') : '') + REMARKS[x.dataset.ftag].label); });
     }));
     const frs = $('#frSave', d);
     if (frs) frs.addEventListener('click', () => {
@@ -1456,7 +1456,7 @@ const Forms = {
           let ok = 0; const fail = [];
           for (const v of rows) {
             if (v.status === pick && !note && !loc) { ok++; continue; }
-            try { await saveVehicle(v.id, patchOf(v), true); ok++; b.innerHTML = `${icon('refresh')}${ok} / ${rows.length}`; }
+            try { await saveVehicle(v.id, patchOf(v), true); ok++; b.innerHTML = PCRAed.mark(`${icon('refresh')}${ok} / ${rows.length}`); }
             catch (e) { fail.push(`${v.plate}: ${e.message}`); }
           }
           Side.close();
@@ -1484,7 +1484,7 @@ const WO = {
   },
   mini(list) {
     if (!list.length) return '<p class="muted small">No work orders yet.</p>';
-    return `<div class="mini-list">${list.map(w => `<div class="mini-item click" data-wo="${w.id}"><span class="mono small">${U.esc(w.wo_no)}</span><div class="grow"><b>${U.esc(w.title)}</b><small class="muted"> · ${WO_TYPES[w.wo_type] || w.wo_type} · ${U.fmtDate(w.opened_on)}${w.vendor ? ' · ' + U.esc(w.vendor) : ''}</small></div>${R.wo(w.status)}<span class="amt small">${U.money(w.total)}</span></div>`).join('')}</div>`;
+    return `<div class="mini-list">${list.map(w => `<div class="mini-item click" data-wo="${w.id}"><span class="mono small">${U.esc(w.wo_no)}</span><div class="grow"><b>${U.esc(w.title)}</b><small class="muted"> · ${WO_TYPES[w.wo_type] || w.wo_type} · ${U.fmtDate(w.opened_on)}${w.vendor ? ' · ' + U.esc(w.vendor) : ''}</small></div>${R.wo(w.status)}<span class="amt small">AED ${U.money(w.total)}</span></div>`).join('')}</div>`;
   },
   replace(w) {
     WO.enrich(w);
@@ -1508,7 +1508,7 @@ const WO = {
     const seg = (a, b) => `<button type="button" data-h="${a}" class="${(d.handling || 'company') === a ? 'on' : ''}" ${dis}>${b}</button>`;
     let ackSecond = '', other = null;
     const hd = act ? '' : w.status === 'completed'
-      ? `<div class="notice green mt-0">${icon('check')}<span><b>Completed</b> ${U.fmtDT(w.completed_at) || U.fmtDate(w.completed_on)}${w.completed_km ? ` at <b>${U.int(w.completed_km)} km</b>` : ''}${w.completed_by ? ' · by ' + U.esc(w.completed_by) : ''} · cost ${g.currency} <b>${U.money(w.total)}</b>${w.advanced ? ` · next service at <b>${U.int(w.next_due_km)} km</b>` : ''}${w.completion_notes ? `<br>${U.esc(w.completion_notes)}` : ''}</span></div>`
+      ? `<div class="notice green mt-0">${icon('check')}<span><b>Completed</b> ${U.fmtDT(w.completed_at) || U.fmtDate(w.completed_on)}${w.completed_km ? ` at <b>${U.int(w.completed_km)} km</b>` : ''}${w.completed_by ? ' · by ' + U.esc(w.completed_by) : ''} · cost ${g.currency} <b>AED ${U.money(w.total)}</b>${w.advanced ? ` · next service at <b>${U.int(w.next_due_km)} km</b>` : ''}${w.completion_notes ? `<br>${U.esc(w.completion_notes)}` : ''}</span></div>`
       : `<div class="notice mt-0">${icon('x')}<span><b>Cancelled</b> ${w.cancelled_at ? U.fmtTS(w.cancelled_at) : ''}${w.cancelled_by ? ' · by ' + U.esc(w.cancelled_by) : ''}${w.cancel_reason ? ' — ' + U.esc(w.cancel_reason) : ''}</span></div>`;
     const n = (w && w.items || []).length, plate = v ? `<span class="plate"><i>${U.esc(v.plate_code || '')}</i>${U.esc(v.plate_no || '')}</span>${U.esc(V.title(v))}` : 'Choose the vehicle';
     const inp = (id2, l, val, x = '') => `<label class="field"><span>${l}</span><input class="input" id="${id2}" value="${U.esc(val == null ? '' : val)}" ${x} ${dis}></label>`;
@@ -1556,24 +1556,24 @@ const WO = {
           return State.vehicles.find(x => vOpt(x) === t) || State.vehicles.find(x => x.active && (x.chassis_no === t.toUpperCase() || x.plate.replace(/\s/g, '').toLowerCase() === t.replace(/\s/g, '').toLowerCase())); };
         // the car's service status and its customer, live with the odometer typed
         const info = () => {
-          if (!w) { v = findV() || null; $('#woSub', m).innerHTML = v ? `<span class="plate"><i>${U.esc(v.plate_code || '')}</i>${U.esc(v.plate_no || '')}</span>${U.esc(V.title(v))}` : 'Choose the vehicle'; }
+          if (!w) { v = findV() || null; $('#woSub', m).innerHTML = PCRAed.mark(v ? `<span class="plate"><i>${U.esc(v.plate_code || '')}</i>${U.esc(v.plate_no || '')}</span>${U.esc(V.title(v))}` : 'Choose the vehicle'); }
           const box = $('#woInfo', m); if (!v) { box.innerHTML = ''; return; }
           const km = +$('#woOdo', m).value || v.odometer, s = act ? S.calc(km, v.next_service_km, g.service_alert_km) : null, h = w ? null : M && M.holder(v);
           other = w ? null : State.wos.find(x => x.vehicle_id === v.id && x.active);
           const who = w ? (w.customer_name ? { name: w.customer_name, ref: w.contract_ref, mobile: w.customer_mobile, email: w.customer_email, state: 'ok' } : null) : h && h.state !== 'none' ? h : null;
-          box.innerHTML = `<div class="wo-info"><div>${icon('gauge')}<span><b>${s ? S.text(s) : 'At opening'}</b><small>${v.last_service_km || (w && w.last_service_km) ? `Last service ${U.int((w || v).last_service_km || v.last_service_km)} km` : 'No service recorded'}${(w ? w.next_service_km : v.next_service_km) ? ` · next at ${U.int(w ? w.next_service_km : v.next_service_km)} km` : ''}</small></span>${s ? S.chip(s) : ''}</div>
+          box.innerHTML = PCRAed.mark(`<div class="wo-info"><div>${icon('gauge')}<span><b>${s ? S.text(s) : 'At opening'}</b><small>${v.last_service_km || (w && w.last_service_km) ? `Last service ${U.int((w || v).last_service_km || v.last_service_km)} km` : 'No service recorded'}${(w ? w.next_service_km : v.next_service_km) ? ` · next at ${U.int(w ? w.next_service_km : v.next_service_km)} km` : ''}</small></span>${s ? S.chip(s) : ''}</div>
             <div>${icon('user')}<span><b>${who ? U.esc(who.name) : 'No customer has the car'}</b><small>${who ? [who.ref ? 'CNo ' + U.esc(String(who.ref).replace(/^CNo-?/i, '')) : '', who.mobile ? '+' + U.esc(who.mobile) : '', U.esc(who.email || '')].filter(Boolean).join(' · ') : 'Nobody to inform'}</small></span>${who && who.state !== 'ok' && who.state !== 'old' ? '<span class="chip sm t-amber">To check</span>' : ''}</div></div>
-            ${other ? `<div class="notice amber">${icon('alert')}<span><b>${U.esc(other.wo_no)}</b> (${U.esc(other.title)}) is already open for this car. Use it — or give the reason for a second order.<br><button type="button" class="btn btn-xs mt-sm" data-other="${other.id}">Open ${U.esc(other.wo_no)}</button></span><label class="field grow"><span>Reason for a second order</span><input class="input input-sm" id="woSecond" value="${U.esc(ackSecond)}"></label></div>` : ''}`;
+            ${other ? `<div class="notice amber">${icon('alert')}<span><b>${U.esc(other.wo_no)}</b> (${U.esc(other.title)}) is already open for this car. Use it — or give the reason for a second order.<br><button type="button" class="btn btn-xs mt-sm" data-other="${other.id}">Open ${U.esc(other.wo_no)}</button></span><label class="field grow"><span>Reason for a second order</span><input class="input input-sm" id="woSecond" value="${U.esc(ackSecond)}"></label></div>` : ''}`);
         };
         const recalc = () => {
           let p = 0, l = 0, o = 0;
           $$('#woItems tr', m).forEach(tr => {
             const q = +$('.wi-qty', tr).value || 0, pr = +$('.wi-price', tr).value || 0, a = Math.round(q * pr * 100) / 100;
-            $('.wi-amt', tr).textContent = U.money(a);
+            PCRAed.put($('.wi-amt', tr), 'AED ' + U.money(a));
             const k = $('.wi-kind', tr).value; if (k === 'labour') l += a; else if (k === 'other') o += a; else p += a;
           });
           const disc = +$('#woDisc', m).value || 0, vat = +$('#woVat', m).value || 0, sub = Math.max(0, p + l + o - disc), va = Math.round(sub * vat) / 100;
-          $('#woTotals', m).innerHTML = `<span>Parts <b>${U.money(p)}</b></span><span>Labour <b>${U.money(l)}</b></span>${o ? `<span>Other <b>${U.money(o)}</b></span>` : ''}${disc ? `<span>Discount <b>−${U.money(disc)}</b></span>` : ''}<span>VAT ${vat}% <b>${U.money(va)}</b></span><span class="tot">Total ${g.currency} <b>${U.money(sub + va)}</b></span>`;
+          $('#woTotals', m).innerHTML = PCRAed.mark(`<span>Parts <b>AED ${U.money(p)}</b></span><span>Labour <b>AED ${U.money(l)}</b></span>${o ? `<span>Other <b>AED ${U.money(o)}</b></span>` : ''}${disc ? `<span>Discount <b>AED −${U.money(disc)}</b></span>` : ''}<span>VAT ${vat}% <b>AED ${U.money(va)}</b></span><span class="tot">Total ${g.currency} <b>AED ${U.money(sub + va)}</b></span>`);
         };
         const paintH = () => { $$('#woHandle [data-h]', m).forEach(b => b.classList.toggle('on', b.dataset.h === handling)); const own = handling === 'customer'; $('#woReplBox', m).hidden = own; $('#woReplNote', m).hidden = own || !$('#woRepl', m).checked; };
         const autoTitle = () => { const t = $('#woTitle', m); if (!w && (!t.value.trim() || t.dataset.auto === t.value)) { t.value = t.dataset.auto = $('#woType', m).value === 'other' ? '' : WO_TYPES[$('#woType', m).value]; } };
@@ -1582,7 +1582,7 @@ const WO = {
           if (e.target.id === 'woVehicle') { const x = findV(); if (x) $('#woOdo', m).value = x.odometer || ''; info(); } });
         m.addEventListener('click', e => { const x = e.target.closest('.wi-del'); if (x) { x.closest('tr').remove(); recalc(); } const h = e.target.closest('[data-h]'); if (h && !ro) { handling = h.dataset.h; paintH(); }
           const o = e.target.closest('[data-other]'); if (o) { Side.close(); WO.edit(+o.dataset.other); } });
-        const add = $('#woAdd', m); if (add) add.addEventListener('click', () => { $('#woItems', m).insertAdjacentHTML('beforeend', this.itemRow({ kind: 'part', qty: 1 })); recalc(); const r = $$('#woItems tr', m).pop(); $('.wi-desc', r).focus(); });
+        const add = $('#woAdd', m); if (add) add.addEventListener('click', () => { $('#woItems', m).insertAdjacentHTML('beforeend', PCRAed.mark(this.itemRow({ kind: 'part', qty: 1 }))); recalc(); const r = $$('#woItems tr', m).pop(); $('.wi-desc', r).focus(); });
         recalc(); info(); paintH(); autoTitle();
         if (w && M) M.woMessages(w, $('#woMsgs', m), $('#woHist', m));
         const on = (q, f) => { const b = $(q, m); if (b) b.addEventListener('click', f); };
@@ -1644,14 +1644,14 @@ const WO = {
 
 Views.workorders = {
   build(el) {
-    el.innerHTML = `<div class="section-head"><div><h2>Work orders</h2><p>Service, repairs and maintenance · click a row to open, edit or print</p></div><span class="spacer"></span>
+    el.innerHTML = PCRAed.mark(`<div class="section-head"><div><h2>Work orders</h2><p>Service, repairs and maintenance · click a row to open, edit or print</p></div><span class="spacer"></span>
         ${can('vc.workorders', 'add') ? `<button class="btn btn-primary btn-sm" id="woNew">${icon('plus')}New work order</button>` : ''}</div>
       <div class="filter-chips" id="woChips"></div>
       <div class="filters"><label>${icon('filter')}Filter</label>
         <select class="select input-sm" id="woFType"><option value="">Any type</option>${Object.entries(WO_TYPES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
         <label>${icon('calendar')}Opened</label><input class="input input-sm" type="date" id="woFrom"><span class="muted">→</span><input class="input input-sm" type="date" id="woTo">
         <select class="select input-sm" id="woFVendor"><option value="">Any vendor</option></select></div>
-      <div id="woTable"></div>`;
+      <div id="woTable"></div>`);
     const n = $('#woNew', el); if (n) n.addEventListener('click', () => WO.edit(null));
     $('#woChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.wo.chip = c.dataset.chip; this.update(el); } });
     ['#woFType', '#woFrom', '#woTo', '#woFVendor'].forEach(s => $(s, el).addEventListener('change', () => this.update(el)));
@@ -1676,7 +1676,7 @@ Views.workorders = {
         { key: 'parts_total', label: 'Parts', type: 'num', align: 'right', numeric: true, sum: true, hidden: true },
         { key: 'labour_total', label: 'Labour', type: 'num', align: 'right', numeric: true, sum: true, hidden: true },
         { key: 'vat_amount', label: 'VAT', type: 'num', align: 'right', numeric: true, sum: true, hidden: true },
-        { key: 'total', label: 'Total', type: 'num', align: 'right', numeric: true, sum: true, html: w => `<span class="amt">${U.money(w.total)}</span>` },
+        { key: 'total', label: 'Total', type: 'num', align: 'right', numeric: true, sum: true, html: w => `<span class="amt">AED ${U.money(w.total)}</span>` },
         { key: 'invoice_ref', label: 'Invoice', hidden: true },
         { key: 'act', label: '', sortable: false, export: false, html: w => `<button class="icon-btn sm ghost" data-print="${w.id}" title="Print / PDF">${icon('print')}</button>${w.active && can('vc.workorders', 'edit') ? `<button class="btn btn-xs" data-done="${w.id}" title="Mileage, date and cost — closes the order">${icon('check')}Complete</button>` : ''}` }
       ],
@@ -1687,9 +1687,9 @@ Views.workorders = {
   update(el) {
     const ws = State.wos || [], c = State.ui.wo.chip || 'active';
     const chips = [['active', 'Open (all)', ws.filter(w => w.active).length, 'indigo']].concat(Object.entries(WO_STATUS).map(([k, s]) => [k, s.label, ws.filter(w => w.status === k).length, s.tone]), [['overdue', 'Past due', ws.filter(w => w.overdue).length, 'rose'], ['all', 'All', ws.length, 'slate']]);
-    $('#woChips', el).innerHTML = chips.map(([k, l, n, t]) => `<button class="fchip ${c === k ? 'active' : ''}" data-chip="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('');
+    $('#woChips', el).innerHTML = PCRAed.mark(chips.map(([k, l, n, t]) => `<button class="fchip ${c === k ? 'active' : ''}" data-chip="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join(''));
     const vs = $('#woFVendor', el), cur = vs.value;
-    vs.innerHTML = '<option value="">Any vendor</option>' + [...new Set(ws.map(w => w.vendor).filter(Boolean))].sort().map(x => `<option ${x === cur ? 'selected' : ''}>${U.esc(x)}</option>`).join('');
+    vs.innerHTML = PCRAed.mark('<option value="">Any vendor</option>' + [...new Set(ws.map(w => w.vendor).filter(Boolean))].sort().map(x => `<option ${x === cur ? 'selected' : ''}>${U.esc(x)}</option>`).join(''));
     const ty = $('#woFType', el).value, from = $('#woFrom', el).value, to = $('#woTo', el).value, ven = vs.value;
     let rows = ws;
     if (c === 'active') rows = rows.filter(w => w.active); else if (c === 'overdue') rows = rows.filter(w => w.overdue); else if (c !== 'all') rows = rows.filter(w => w.status === c);
@@ -1717,7 +1717,7 @@ async function bulkUpdate(rows, label) {
 }
 /** inline input inside a table cell; saves on change */
 function inlineInput(v, k, type, w) {
-  if (!canField(k)) return v[k] == null || v[k] === '' ? '<span class="muted">—</span>' : (type === 'number' ? `<span class="amt">${U.money(v[k])}</span>` : `<span class="mono small">${U.esc(v[k])}</span>`);
+  if (!canField(k)) return v[k] == null || v[k] === '' ? '<span class="muted">—</span>' : (type === 'number' ? `<span class="amt">AED ${U.money(v[k])}</span>` : `<span class="mono small">${U.esc(v[k])}</span>`);
   return `<input class="input input-sm vc-inline${type === 'number' ? ' right' : ' mono'}" type="${type}" ${type === 'number' ? 'step="0.01" min="0"' : ''} data-inline="${k}" data-id="${v.id}" value="${U.esc(v[k] == null ? '' : v[k])}" style="width:${w || 110}px">`;
 }
 function bindInline(el) {
@@ -1742,7 +1742,7 @@ const Pop = {
     this.close();
     const el = document.createElement('div');
     el.className = 'vc-pop';
-    el.innerHTML = html;
+    el.innerHTML = PCRAed.mark(html);
     document.body.appendChild(el);
     const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
     let left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
@@ -1821,7 +1821,7 @@ const Reg = {
       <div class="pop-row"><small class="muted">Ctrl+Enter to save</small><span class="spacer"></span>
         ${(v.reg_remark_tag || v.reg_remark) ? '<button type="button" class="btn btn-xs" data-clear>Clear</button>' : ''}<button type="button" class="btn btn-xs btn-primary" data-save>${icon('check')}Save</button></div>`, el => {
       const ta = el.querySelector('textarea');
-      const paint = () => el.querySelectorAll('[data-tag]').forEach(b => { const on = b.dataset.tag === tag; b.classList.toggle('on', on); b.innerHTML = (on ? icon('check') : '') + REMARKS[b.dataset.tag].label; });
+      const paint = () => el.querySelectorAll('[data-tag]').forEach(b => { const on = b.dataset.tag === tag; b.classList.toggle('on', on); b.innerHTML = PCRAed.mark((on ? icon('check') : '') + REMARKS[b.dataset.tag].label); });
       el.querySelectorAll('[data-tag]').forEach(b => b.addEventListener('click', () => { tag = tag === b.dataset.tag ? '' : b.dataset.tag; paint(); }));
       const go = async () => {
         const data = { tag, remark: ta.value.trim() };
@@ -1869,10 +1869,10 @@ Views.summary = {
         { key: 'chassis_no', label: 'Chassis', html: r => r.chassis_no ? `<span class="mono small">${U.esc(r.chassis_no)}</span>` : '<span class="muted">—</span>' },
         { key: 'status', label: 'Current status', get: r => (STATUS[r.status] ? STATUS[r.status].label : r.status) + (r.rental ? ' · ' + r.rental.agreement_no : ''), html: r => `${R.status(r.status, true)}${r.rental ? `<span class="cell-sub">${U.esc(r.rental.agreement_no)} · ${U.esc(r.rental.customer || '')}</span>` : ''}` },
         { key: 'fines', label: 'Fines', align: 'right', numeric: true, html: r => r.fines ? `<b>${U.int(r.fines)}</b>` : '<span class="muted">0</span>' },
-        { key: 'amount', label: 'Amount', align: 'right', type: 'num', numeric: true, sum: true, html: r => +r.amount ? `<span class="amt">${U.money(r.amount)}</span>` : '<span class="muted">—</span>' },
+        { key: 'amount', label: 'Amount', align: 'right', type: 'num', numeric: true, sum: true, html: r => +r.amount ? `<span class="amt">AED ${U.money(r.amount)}</span>` : '<span class="muted">—</span>' },
         { key: 'nonpayable', label: 'Non-payable', align: 'right', numeric: true, html: r => r.nonpayable ? `<span class="chip sm t-violet">${r.nonpayable}</span>` : '<span class="muted">0</span>' },
         { key: 'no_contract', label: 'No contract', align: 'right', numeric: true, html: r => r.no_contract ? `<span class="chip sm t-amber" title="${r.no_contract_unpaid} unpaid">${r.no_contract}</span>` : '<span class="muted">0</span>' },
-        { key: 'unpaid', label: 'Unpaid', align: 'right', numeric: true, html: r => r.unpaid ? `<b style="color:var(--rose)">${U.int(r.unpaid)}</b><span class="cell-sub">AED ${U.money(r.unpaid_amount)}</span>` : '<span class="muted">0</span>' },
+        { key: 'unpaid', label: 'Unpaid', align: 'right', numeric: true, html: r => r.unpaid ? `<b style="color:var(--rose)">${U.int(r.unpaid)}</b><span class="cell-sub">${PCRAed.amt(U.money(r.unpaid_amount))}</span>` : '<span class="muted">0</span>' },
         { key: 'unpaid_amount', label: 'Unpaid amount', type: 'num', hidden: true },
         { key: 'salik_unpaid', label: 'Salik unpaid', hidden: true, align: 'right', numeric: true, html: r => r.salik_unpaid ? U.int(r.salik_unpaid) : '<span class="muted">0</span>' }],
       onRowClick: r => Drawer.open(r.id), emptyText: 'No vehicle matches.'
@@ -1880,9 +1880,9 @@ Views.summary = {
     $('#vsChips', el).addEventListener('click', e => { const c = e.target.closest('[data-vs]'); if (!c) return; this.f = c.dataset.vs; this.paint(el); });
   },
   async update(el) {
-    if (!this.rows) $('#vsKpis', el).innerHTML = '<div class="card kpi"><div class="skeleton" style="height:46px"></div></div>'.repeat(5);
+    if (!this.rows) $('#vsKpis', el).innerHTML = PCRAed.mark('<div class="card kpi"><div class="skeleton" style="height:46px"></div></div>'.repeat(5));
     try { const r = await API.call('vc_fines_summary', {}); this.rows = r.rows || []; this.at = r.at; }
-    catch (e) { $('#vsKpis', el).innerHTML = `<div class="card empty-state" style="grid-column:1/-1"><h3>Could not load</h3><p>${U.esc(/Could not find|does not exist|schema cache/i.test(e.message) ? 'Run migrations/SQL_052.sql in Supabase, then reload.' : e.message)}</p></div>`; return; }
+    catch (e) { $('#vsKpis', el).innerHTML = PCRAed.mark(`<div class="card empty-state" style="grid-column:1/-1"><h3>Could not load</h3><p>${U.esc(/Could not find|does not exist|schema cache/i.test(e.message) ? 'Run migrations/SQL_052.sql in Supabase, then reload.' : e.message)}</p></div>`); return; }
     const by = new Map(State.vehicles.map(v => [v.id, v]));
     this.rows = this.rows.map((x, i) => { const base = by.get(x.id) || V.enrich(Object.assign({}, x, { reg_expiry_date: x.reg_expiry })), { status, ...rest } = x;
       return Object.assign({}, base, rest, { status: base.status || status, reg_expiry_date: x.reg_expiry, sr: i + 1 }); });
@@ -1893,13 +1893,13 @@ Views.summary = {
     const R0 = this.rows || [], sum = k => R0.reduce((t, x) => t + Number(x[k] || 0), 0), soon = x => x.reg_expiry && (new Date(x.reg_expiry) - new Date()) / 864e5 <= gen().reg_alert_days;
     const F = { all: ['All vehicles', () => true], fines: ['With fines', x => x.fines > 0], unpaid: ['Unpaid', x => x.unpaid > 0], nocon: ['No contract', x => x.no_contract > 0], np: ['Non-payable', x => x.nonpayable > 0], reg: [`Registration ≤ ${gen().reg_alert_days} days`, x => soon(x) && x.fines > 0] };
     if (!F[this.f]) this.f = 'fines';
-    $('#vsKpis', el).innerHTML = [
+    $('#vsKpis', el).innerHTML = PCRAed.mark([
       Views.dashboard.kpi('t-orange', 'receipt', 'Total fines', U.int(sum('fines')), `${U.plural(R0.filter(x => x.fines).length, 'vehicle')}`),
-      Views.dashboard.kpi('t-rose', 'coins', 'Amount', `<small>AED</small>${U.compact(sum('amount'))}`, `unpaid AED ${U.money(sum('unpaid_amount'))}`),
+      Views.dashboard.kpi('t-rose', 'coins', 'Amount', `<small>${PCRAed.SYM}</small>${U.compact(sum('amount'))}`, `unpaid AED ${U.money(sum('unpaid_amount'))}`),
       Views.dashboard.kpi('t-violet', 'alert', 'Non-payable', U.int(sum('nonpayable')), 'black points to transfer'),
       Views.dashboard.kpi('t-amber', 'users', 'No contract', U.int(sum('no_contract')), `${U.int(sum('no_contract_unpaid'))} unpaid · not matched to a rental`),
-      Views.dashboard.kpi('t-sky', 'clock', 'Unpaid fines', U.int(sum('unpaid')), `${U.plural(R0.filter(x => x.unpaid).length, 'vehicle')}`)].join('');
-    $('#vsChips', el).innerHTML = Object.entries(F).map(([k, [l, fn]]) => `<button class="fchip ${this.f === k ? 'active' : ''}" data-vs="${k}">${l}<i>${U.int(R0.filter(fn).length)}</i></button>`).join('');
+      Views.dashboard.kpi('t-sky', 'clock', 'Unpaid fines', U.int(sum('unpaid')), `${U.plural(R0.filter(x => x.unpaid).length, 'vehicle')}`)].join(''));
+    $('#vsChips', el).innerHTML = PCRAed.mark(Object.entries(F).map(([k, [l, fn]]) => `<button class="fchip ${this.f === k ? 'active' : ''}" data-vs="${k}">${l}<i>${U.int(R0.filter(fn).length)}</i></button>`).join(''));
     this.t.setRows(R0.filter(F[this.f][1]).map((x, i) => Object.assign(x, { sr: i + 1 })));   // SR follows the list shown (registration expiry, soonest first)
   }
 };
@@ -2107,14 +2107,14 @@ const Ins = {
         $('#insGo', m).addEventListener('click', async () => {
           const btn = $('#insGo', m), to = $('#insTo', m).value.trim(), cc = $('#insCc', m).value.trim(), subject = $('#insSub', m).value.trim() || this.subject();
           if (!to) { Toast.warn('Enter the To address'); $('#insTo', m).focus(); return; }
-          btn.disabled = true; btn.innerHTML = `<span class="spinner sm"></span>Attaching ${U.plural(list.length - noCard.length, 'card')}…`;
+          btn.disabled = true; btn.innerHTML = PCRAed.mark(`<span class="spinner sm"></span>Attaching ${U.plural(list.length - noCard.length, 'card')}…`);
           try {
             const files = [];
             for (const v of list) if (v.card) { const { bytes } = await Cards.build(v.card.id); files.push({ name: Cards.fileName(v.card, v), mime: 'application/pdf', bytes }); }
             await this.send({ to, cc, subject, list, files });
             try { localStorage.setItem(this.KEY, JSON.stringify({ to, cc })); } catch (e) { /* private mode */ }
             Modal.close();
-          } catch (e) { Toast.err('The e-mail could not be prepared', e.message); btn.disabled = false; btn.innerHTML = `${icon('mail')}Prepare the e-mail`; }
+          } catch (e) { Toast.err('The e-mail could not be prepared', e.message); btn.disabled = false; btn.innerHTML = PCRAed.mark(`${icon('mail')}Prepare the e-mail`); }
         });
       }
     });
@@ -2136,10 +2136,10 @@ const Ins = {
 
 Views.registrations = {
   build(el) {
-    el.innerHTML = `<div class="notice" style="margin-bottom:12px">${icon('info')}<span><b>Renewing registrations:</b> after renewing at RTA, upload the <b>Report Of Vehicles</b> and the <b>registration cards PDF</b> in <a href="#/import">Import &amp; update</a>. Renewed cars leave this list, and their passing &amp; remarks are cleared (kept in the vehicle history), so they start fresh for the next renewal.</span></div>
+    el.innerHTML = PCRAed.mark(`<div class="notice" style="margin-bottom:12px">${icon('info')}<span><b>Renewing registrations:</b> after renewing at RTA, upload the <b>Report Of Vehicles</b> and the <b>registration cards PDF</b> in <a href="#/import">Import &amp; update</a>. Renewed cars leave this list, and their passing &amp; remarks are cleared (kept in the vehicle history), so they start fresh for the next renewal.</span></div>
       <div class="rg-bar"><div class="filter-chips" id="rgChips"></div><div class="rg-month" id="rgMonth"></div></div>
       <div class="rr-info" id="rgRentInfo"></div>
-      <div id="rgTable"></div>`;
+      <div id="rgTable"></div>`);
     $('#rgChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.reg.chip = c.dataset.chip; State.ui.reg.month = null; this.update(el); } });
     $('#rgMonth', el).addEventListener('click', e => {
       const b = e.target.closest('[data-mstep],[data-mset]'); if (!b) return;
@@ -2193,18 +2193,18 @@ Views.registrations = {
       ['nocard', 'No card', act.filter(v => !v.card).length, 'slate'],
       ['fines', 'With fines', act.filter(v => +v.fines_amount > 0).length, 'orange'],
       ['mortgaged', 'Mortgaged', act.filter(v => v.mortgaged_by).length, 'violet'], ['all', 'Active fleet', act.length, 'indigo']];
-    $('#rgChips', el).innerHTML = chipsHtml(chips, month ? null : c);
+    $('#rgChips', el).innerHTML = PCRAed.mark(chipsHtml(chips, month ? null : c));
     const fi = RegRent.file, ri = $('#rgRentInfo', el);
-    if (ri) ri.innerHTML = !RegRent.loaded ? '' : RegRent.missingSql ? `${icon('alert')}<span>Run <b>migrations/SQL_077.sql</b> in Supabase to see who has each car (Caryaati rentals file).</span>`
+    if (ri) ri.innerHTML = PCRAed.mark(!RegRent.loaded ? '' : RegRent.missingSql ? `${icon('alert')}<span>Run <b>migrations/SQL_077.sql</b> in Supabase to see who has each car (Caryaati rentals file).</span>`
       : fi ? (() => { const all = State.vehicles.filter(v => RegRent.raw(v)), used = all.filter(v => RegRent.of(v)), ren = all.length - used.length, unk = RegRent.rows.filter(x => !x.vehicle_id).length;
           return `${icon('car')}<span><b>Rentals file:</b> ${U.esc(fi.name || '')} · ${U.int(fi.rows)} cars · uploaded ${U.esc(U.fmtTS(fi.at))}${fi.by ? ' by ' + U.esc(fi.by) : ''} · <b>${U.int(used.length)}</b> expired or due within ${RegRent.DAYS} days in PRS (customer shown, can be notified)${ren ? ` · ${U.int(ren)} already renewed in PRS — ignored` : ''}${unk ? ` · ${U.int(unk)} not in the fleet register` : ''}.</span>`; })()
-      : `${icon('car')}<span>Upload the <b>Caryaati rentals file</b> (Upload rentals) to see the customer or status of each car, and to tell customers about the renewal.</span>`;
+      : `${icon('car')}<span>Upload the <b>Caryaati rentals file</b> (Upload rentals) to see the customer or status of each car, and to tell customers about the renewal.</span>`);
     // month picker: ‹ [This month ▾] ›
     const now = Reg.monthKey(new Date()), mk = month || now;
     const count = key => act.filter(v => Reg.inMonth(v, key)).length;
     const list = [-2, -1, 0, 1, 2, 3, 4, 5].map(n => Reg.shiftMonth(now, n));
     $('#rgMonth', el).classList.toggle('on', !!month);
-    $('#rgMonth', el).innerHTML = `<button type="button" class="icon-btn rg-step" data-mstep="-1" title="Previous month">${icon('chevron')}</button>
+    $('#rgMonth', el).innerHTML = PCRAed.mark(`<button type="button" class="icon-btn rg-step" data-mstep="-1" title="Previous month">${icon('chevron')}</button>
       <div class="dd" data-dd><button type="button" class="btn btn-sm rg-mbtn" title="Registrations expiring in a month">${icon('calendar')}<span>${month ? (Reg.relLabel(mk) ? `${Reg.relLabel(mk)} · ` : '') + Reg.monthLabel(mk) : 'This month'}</span><i>${U.int(count(mk))}</i>${icon('chevron', 'chev')}</button>
         <div class="dd-menu rg-mmenu">
           <button type="button" data-mset="this">${icon('calendar')}This month<small>${U.int(count(now))}</small></button>
@@ -2213,7 +2213,7 @@ Views.registrations = {
           <div class="dd-sep"></div>
           ${list.map(k => `<button type="button" data-mset="${k}" class="${month === k ? 'on' : ''}"><span class="mm">${Reg.monthLabel(k)}</span><small>${U.int(count(k))}</small></button>`).join('')}
         </div></div>
-      <button type="button" class="icon-btn rg-step next" data-mstep="1" title="Next month">${icon('chevron')}</button>`;
+      <button type="button" class="icon-btn rg-step next" data-mstep="1" title="Next month">${icon('chevron')}</button>`);
     let rows = act, title;
     if (month) { rows = act.filter(v => Reg.inMonth(v, month)); title = 'Expiring in ' + Reg.monthLabel(month); }
     else {
@@ -2236,10 +2236,10 @@ Views.registrations = {
 /* ------------------------------ Salik ------------------------------ */
 Views.salik = {
   build(el) {
-    el.innerHTML = `<div class="section-head"><div><h2>Salik tags</h2><p>Type a tag ID in the row and press Enter. One tag per vehicle. <b>No tag = no new rental.</b></p></div><span class="spacer"></span>
+    el.innerHTML = PCRAed.mark(`<div class="section-head"><div><h2>Salik tags</h2><p>Type a tag ID in the row and press Enter. One tag per vehicle. <b>No tag = no new rental.</b></p></div><span class="spacer"></span>
         ${can('vc.reports', 'view') ? `<button class="btn btn-sm" id="skRep">${icon('pdf')}Compliance report</button>` : ''}
         ${can('vc.salik', 'import') ? `<label class="btn btn-sm btn-primary" title="Salik “Vehicle and Tag List” Excel">${icon('upload')}Upload Salik list<input type="file" id="skFile" accept=".xls,.xlsx,.csv" hidden></label><button class="btn btn-sm" id="skPaste">${icon('list')}Paste a list</button>` : ''}</div>
-      <div id="skSum" class="rx-sum"></div><div class="filter-chips" id="skChips"></div><div id="skTable"></div>`;
+      <div id="skSum" class="rx-sum"></div><div class="filter-chips" id="skChips"></div><div id="skTable"></div>`);
     const rp = $('#skRep', el); if (rp) rp.addEventListener('click', () => this.report());
     $('#skChips', el).addEventListener('click', e => { const c = e.target.closest('[data-chip]'); if (c) { State.ui.salik.chip = c.dataset.chip; this.update(el); } });
     const p = $('#skPaste', el); if (p) p.addEventListener('click', () => this.paste());
@@ -2258,10 +2258,10 @@ Views.salik = {
   update(el) {
     const all = State.vehicles, act = V.active(), c = State.ui.salik.chip || 'all';
     const no = act.filter(v => !v.salik_tag_id), free = no.filter(v => (v.status_db || v.status) === 'available'), box = (l, n, t, x) => `<div class="rx-n ${t ? 't-' + t : ''}"><small>${l}</small><b>${U.int(n)}</b>${x ? `<span>${x}</span>` : ''}</div>`;
-    $('#skSum', el).innerHTML = box('Active vehicles', act.length) + box('With a Salik tag', act.length - no.length, 'green', act.length ? Math.floor((act.length - no.length) / act.length * 100) + '%' : '') + box('Salik tag missing', no.length, no.length ? 'rose' : 'green') + box('Available, but blocked from rental', free.length, free.length ? 'amber' : 'green') + box('On rental without a tag', no.filter(v => v.status === 'rented').length, '', 'the rental goes on as it is');
+    $('#skSum', el).innerHTML = PCRAed.mark(box('Active vehicles', act.length) + box('With a Salik tag', act.length - no.length, 'green', act.length ? Math.floor((act.length - no.length) / act.length * 100) + '%' : '') + box('Salik tag missing', no.length, no.length ? 'rose' : 'green') + box('Available, but blocked from rental', free.length, free.length ? 'amber' : 'green') + box('On rental without a tag', no.filter(v => v.status === 'rented').length, '', 'the rental goes on as it is'));
     const chips = [['all', 'Active fleet', act.length, 'indigo'], ['missing', 'No tag', act.filter(v => !v.salik_tag_id).length, 'amber'], ['has', 'Tagged', act.filter(v => v.salik_tag_id).length, 'green'],
       ['off', 'Off-fleet with a tag', all.filter(v => !v.active && v.salik_tag_id).length, 'rose']];
-    $('#skChips', el).innerHTML = chipsHtml(chips, c);
+    $('#skChips', el).innerHTML = PCRAed.mark(chipsHtml(chips, c));
     const rows = c === 'missing' ? act.filter(v => !v.salik_tag_id) : c === 'has' ? act.filter(v => v.salik_tag_id) : c === 'off' ? all.filter(v => !v.active && v.salik_tag_id) : act;
     State.tables.salik.setRows(rows);
   },
@@ -2289,7 +2289,7 @@ Views.salik = {
             const v = State.vehicles.find(x => x.chassis_no === k) || State.vehicles.find(x => x.plate.replace(/\s+/g, '').toUpperCase() === k || (x.plate_no && String(x.plate_no) === k && State.vehicles.filter(y => String(y.plate_no) === k).length === 1));
             if (v && tag) rows.push({ chassis_no: v.chassis_no, salik_tag_id: tag, _l: `${v.plate} → ${tag}` }); else bad.push(l);
           });
-          $('#skPrev', m).innerHTML = `${U.plural(rows.length, 'vehicle')} matched${bad.length ? ` · <span style="color:var(--rose)">${bad.length} not matched: ${U.esc(bad.slice(0, 4).join(' | '))}${bad.length > 4 ? '…' : ''}</span>` : ''}`;
+          $('#skPrev', m).innerHTML = PCRAed.mark(`${U.plural(rows.length, 'vehicle')} matched${bad.length ? ` · <span style="color:var(--rose)">${bad.length} not matched: ${U.esc(bad.slice(0, 4).join(' | '))}${bad.length > 4 ? '…' : ''}</span>` : ''}`);
           $('#skGo', m).disabled = !rows.length;
         };
         $('#skText', m).addEventListener('input', U.debounce(parse, 150));
@@ -2319,14 +2319,14 @@ const packOf = (kind, val, day, other) => {
 const packNote = (kind, v) => {
   const val = v[kind === 'week' ? 'rate_weekly' : 'rate_monthly'], p = packOf(kind, val, v.rate_daily, v[kind === 'week' ? 'rate_monthly' : 'rate_weekly']);
   if (p === null) return ''; if (p === undefined) return '<span class="vc-pack bad" title="Enter the daily rate too. Until then this rate is not used.">not clear: add the daily rate</span>';
-  return `<span class="vc-pack${p !== +val ? ' day' : ''}" title="${p !== +val ? 'Typed per day' : 'Typed for the whole ' + kind} · this amount is charged for ${RATE_N[kind]} days">= ${U.money(p)} a ${kind}</span>`;
+  return `<span class="vc-pack${p !== +val ? ' day' : ''}" title="${p !== +val ? 'Typed per day' : 'Typed for the whole ' + kind} · this amount is charged for ${RATE_N[kind]} days">= AED ${U.money(p)} a ${kind}</span>`;
 };
 Views.rates = {
   build(el) {
-    el.innerHTML = `<div class="section-head"><div><h2>Rental rates</h2><p>Set daily, weekly and monthly rates once per model — or fine-tune single vehicles.</p></div><span class="spacer"></span>
+    el.innerHTML = PCRAed.mark(`<div class="section-head"><div><h2>Rental rates</h2><p>Set daily, weekly and monthly rates once per model — or fine-tune single vehicles.</p></div><span class="spacer"></span>
         ${can('vc.settings', 'edit') ? `<button class="btn btn-sm" id="rtMean">${icon('gear')}How weekly and monthly rates are typed</button>` : ''}
         <div class="tpl-tabs" id="rtMode"><button data-mode="models">${icon('layers')}By model</button><button data-mode="vehicles">${icon('car')}Per vehicle</button></div></div>
-      <div id="rtModels"></div><div id="rtVehicles"></div>`;
+      <div id="rtModels"></div><div id="rtVehicles"></div>`);
     if ($('#rtMean', el)) $('#rtMean', el).onclick = () => this.meaning(el);
     $('#rtMode', el).addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) { State.ui.rates.mode = b.dataset.mode; this.update(el); } });
     State.tables.rates = new DataTable($('#rtVehicles', el), {
@@ -2346,7 +2346,7 @@ Views.rates = {
   /** how the typed weekly / monthly value is read; the same for reservations and the website */
   meaning(el) {
     const c = Object.assign({ week: 'auto', month: 'auto' }, State.settings.rates || {}), row = (k, n) => `<label class="field"><span>${k === 'week' ? 'Weekly' : 'Monthly'} rate</span><select class="select" id="rm_${k}">${[['auto', `Automatic: up to twice the daily rate = price per day, higher = the whole ${k}`], ['total', `Always the price of the whole ${k} (${n} days)`], ['day', `Always a price per day in a ${k === 'week' ? 'weekly' : 'monthly'} rental (× ${n})`]].map(o => `<option value="${o[0]}" ${c[k] === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label>`;
-    Modal.open({ title: 'How weekly and monthly rates are typed', sub: 'Reservations and the website use the same amount', size: 'narrow', body: `<div class="grid" style="gap:12px">${row('week', 7)}${row('month', 30)}<p class="muted small">Example: daily 108, weekly 90. 90 is below twice the daily rate, so it is a price per day: 7 days = AED 630. The typed values are not changed, and reservations already made keep their price.</p></div>`, foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rmOk">${icon('check')}Save</button>`,
+    Modal.open({ title: 'How weekly and monthly rates are typed', sub: 'Reservations and the website use the same amount', size: 'narrow', body: `<div class="grid" style="gap:12px">${row('week', 7)}${row('month', 30)}<p class="muted small">Example: daily 108, weekly 90. 90 is below twice the daily rate, so it is a price per day: 7 days = ${PCRAed.amt('630')}. The typed values are not changed, and reservations already made keep their price.</p></div>`, foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rmOk">${icon('check')}Save</button>`,
       onOpen: m => { $('#rmOk', m).onclick = async () => { try { State.settings = await API.call('vc_save_settings', { p_key: 'rates', p_value: { week: $('#rm_week', m).value, month: $('#rm_month', m).value } }); Modal.close(); Toast.ok('Saved', 'Used for new reservations and on the website.'); this.update(el); } catch (e) { Toast.err('Not saved', e.message); } }; } });
   },
   groups() {
@@ -2368,7 +2368,7 @@ Views.rates = {
     if (mode === 'vehicles') return State.tables.rates.setRows(V.active());
     const groups = this.groups(); const ro = !can('vc.rates', 'edit');
     this._groups = groups; const pk = (l, k) => [...new Set(l.map(v => packNote(k, v)).filter(Boolean))].slice(0, 2).join('');
-    $('#rtModels', el).innerHTML = `<div class="card dt"><div class="dt-scroll"><table class="tbl vc-rates"><thead><tr><th>Model</th><th class="right">Vehicles</th><th class="right">Rented</th>
+    $('#rtModels', el).innerHTML = PCRAed.mark(`<div class="card dt"><div class="dt-scroll"><table class="tbl vc-rates"><thead><tr><th>Model</th><th class="right">Vehicles</th><th class="right">Rented</th>
         <th class="right">Daily</th><th class="right">Weekly</th><th class="right">Monthly</th><th class="right" title="AED + VAT, charged after an accident. Empty = standard (AED 1,500)">Ins. excess</th>${ro ? '' : '<th style="width:96px"></th>'}</tr></thead><tbody>
       ${groups.map((g, i) => { const d = this.range(g.list, 'rate_daily'), w = this.range(g.list, 'rate_weekly'), mo = this.range(g.list, 'rate_monthly'), ie = this.range(g.list, 'insurance_excess'); return `<tr data-g="${i}">
         <td><div class="cell-main">${U.esc(g.name)}</div><span class="cell-sub">${g.year || 'year not set'}</span></td><td class="right">${g.list.length}</td><td class="right">${g.list.filter(v => v.status === 'rented').length}</td>
@@ -2378,7 +2378,7 @@ Views.rates = {
         <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="rate_monthly" value="${mo.val}" placeholder="${mo.val === '' ? 'monthly' : ''}" style="width:106px"><span class="cell-sub">${mo.txt}</span>${pk(g.list, 'month')}</td>
         <td class="right"><input class="input input-sm right" type="number" step="0.01" min="0" data-r="insurance_excess" value="${ie.val}" placeholder="${ie.val === '' ? '1500' : ''}" style="width:96px"><span class="cell-sub">${ie.txt.includes('not set') ? 'standard 1,500' : ie.txt}</span></td>
         <td><button class="btn btn-xs btn-primary" data-apply>${icon('check')}Apply to ${g.list.length}</button></td>`}</tr>`; }).join('') || `<tr><td colspan="8"><div class="dt-empty">${icon('car')}<b>No active vehicles</b></div></td></tr>`}
-      </tbody></table></div></div>`;
+      </tbody></table></div></div>`);
   },
   async apply(tr) {
     const g = this._groups[+tr.dataset.g]; if (!g) return;
@@ -2503,7 +2503,7 @@ const Salik = {
 Views.import = {
   plan: null,
   build(el) {
-    el.innerHTML = `<div id="imRta"></div>
+    el.innerHTML = PCRAed.mark(`<div id="imRta"></div>
       <div class="grid g-12">
         <div class="card"><div class="card-head"><div><h3>Upload a file</h3><p>The type is detected automatically</p></div></div>
           <div class="card-body">
@@ -2523,7 +2523,7 @@ Views.import = {
               ${canEdit() ? `<div class="btn-group"><label class="btn btn-xs">${icon('upload')}Upload colour list<input type="file" id="imColors" accept=".xls,.xlsx,.csv" hidden></label></div>` : ''}</div></div>
             <div class="mini-item"><span class="kpi-ico t-amber">${icon('history')}</span><div class="grow"><b>Every change is recorded</b><small>Each vehicle’s History tab shows what changed, from which file and by whom.</small></div></div>
           </div></div>
-      </div>`;
+      </div>`);
     $('#imAll', el).addEventListener('click', () => Csv.download(State.vehicles, 'vehicles_all'));
     $('#imActive', el).addEventListener('click', () => Csv.download(V.active(), 'vehicles_active'));
     $('#imBlank', el).addEventListener('click', () => Csv.download([], 'vehicles_template'));
@@ -2550,7 +2550,7 @@ Views.import = {
       if (!(can('vc.registrations', 'import') || can('vc.import', 'import'))) throw new Error('You do not have permission to import registration cards.');
       const src = []; for (const f of pdfs) src.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
       return await this.readCardsMany(src);
-    } catch (e) { box.innerHTML = `<div class="notice rose">${icon('alert')}<span>The cards could not be read: ${U.esc(e.message)}</span></div>`; this.plan = null; }
+    } catch (e) { box.innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>The cards could not be read: ${U.esc(e.message)}</span></div>`); this.plan = null; }
   },
   async read(file) {
     const box = $('#imPlan');
@@ -2579,14 +2579,14 @@ Views.import = {
         this.plan = this.planCsv(p, file.name);
       }
       this.show();
-    } catch (e) { box.innerHTML = `<div class="notice rose">${icon('alert')}<span><b>${U.esc(file.name)}</b> could not be read: ${U.esc(e.message)}</span></div>`; this.plan = null; }
+    } catch (e) { box.innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span><b>${U.esc(file.name)}</b> could not be read: ${U.esc(e.message)}</span></div>`); this.plan = null; }
   },
   /* ---------- (v78) vehicle colours: only the colour, matched by chassis number ---------- */
   async readColors(file, aoa) {
     const box = $('#imPlan');
     const rows = Colors.parse(aoa);
     if (!rows.length) throw new Error('No rows with a “Chassis” and a “Color” column were found.');
-    box.innerHTML = `<div class="notice">${icon('refresh')}<span>Checking <b>${U.esc(file)}</b> against the fleet…</span></div>`;
+    box.innerHTML = PCRAed.mark(`<div class="notice">${icon('refresh')}<span>Checking <b>${U.esc(file)}</b> against the fleet…</span></div>`);
     const res = [];
     for (let i = 0; i < rows.length; i += 200) res.push(...((await API.call('vc_colors_import', { p_rows: rows.slice(i, i + 200), p_apply: false, p_file: file })).rows || []));
     const L = { change: [], same: [], notfleet: [], blank: [] }; res.forEach(r => (L[r.state] || L.notfleet).push(r));
@@ -2598,14 +2598,14 @@ Views.import = {
     const tabs = [['change', 'Colour will change', L.change.length, 'teal'], ['same', 'Same colour', L.same.length, 'slate'], ['notfleet', 'Not in the fleet (skipped)', L.notfleet.length, 'violet'], ['blank', 'No colour in the file (skipped)', L.blank.length, 'orange']];
     const list = L[p.tab] || [];
     const differs = L.change.concat(L.same).filter(r => r.plate_differs).length;
-    box.innerHTML = `<div class="vc-plan">
+    box.innerHTML = PCRAed.mark(`<div class="vc-plan">
       <div class="vc-plan-head">${icon('car')}<div class="grow"><b>${U.esc(p.file)}</b><small>Vehicle colours · ${U.plural(p.rows.length, 'row')} · matched by chassis number · only the colour is changed${differs ? ` · <span style="color:var(--amber)">${differs} with a different plate in the file (colour still by chassis)</span>` : ''}</small></div><button class="icon-btn ghost" id="imClear" title="Close">${icon('x')}</button></div>
       <div class="filter-chips mt-sm" id="imTabs">${tabs.map(([k, l, n, t]) => `<button class="fchip ${p.tab === k ? 'active' : ''}" data-tab="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('')}</div>
       <div class="vc-plan-list"><table class="tbl"><thead><tr><th>Plate</th><th>Chassis No</th><th>Now</th><th>From the file</th></tr></thead><tbody>
         ${list.slice(0, 500).map(r => `<tr><td>${U.esc(r.vehicle_plate || r.plate || '—')}${r.plate_differs ? `<span class="cell-sub" style="color:var(--amber)">file: ${U.esc(r.plate)}</span>` : ''}</td><td class="mono small">${U.esc(r.chassis)}</td><td>${U.esc(r.old || '—')}</td><td><b>${U.esc(r.color || '—')}</b></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nothing here.</td></tr>'}
       </tbody></table></div>
       <div class="vc-plan-foot"><span class="muted small"><b>${L.change.length}</b> colour${L.change.length === 1 ? '' : 's'} to update · nothing else changes · no vehicle added or deleted</span><span class="spacer"></span>
-        <button class="btn btn-primary" id="imGo" ${L.change.length ? '' : 'disabled'}>${icon('check')}Update ${U.int(L.change.length)} colour${L.change.length === 1 ? '' : 's'}</button></div></div>`;
+        <button class="btn btn-primary" id="imGo" ${L.change.length ? '' : 'disabled'}>${icon('check')}Update ${U.int(L.change.length)} colour${L.change.length === 1 ? '' : 's'}</button></div></div>`);
     $('#imClear').addEventListener('click', () => { this.plan = null; box.innerHTML = ''; });
     $('#imTabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { p.tab = b.dataset.tab; this.showColors(); } });
     $('#imGo').addEventListener('click', () => this.applyColors());
@@ -2618,16 +2618,16 @@ Views.import = {
     const tot = { updated: 0, agreements: 0 };
     try {
       for (let i = 0; i < rows.length; i += 100) {
-        btn.innerHTML = `${icon('refresh')}Saving ${Math.min(i + 100, rows.length)} / ${rows.length}…`;
+        btn.innerHTML = PCRAed.mark(`${icon('refresh')}Saving ${Math.min(i + 100, rows.length)} / ${rows.length}…`);
         const r = await API.call('vc_colors_import', { p_rows: rows.slice(i, i + 100), p_apply: true, p_file: p.file });
         tot.updated += r.updated; tot.agreements += r.agreements;
       }
       await App.load(false);
       this.plan = null;
       const box = $('#imPlan');
-      if (box) box.innerHTML = `<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} applied.</b> ${tot.updated} vehicle colour${tot.updated === 1 ? '' : 's'} updated${tot.agreements ? ` · colour filled in on ${tot.agreements} rental agreement${tot.agreements === 1 ? '' : 's'}` : ''}. Nothing else changed.</span></div>`;
+      if (box) box.innerHTML = PCRAed.mark(`<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} applied.</b> ${tot.updated} vehicle colour${tot.updated === 1 ? '' : 's'} updated${tot.agreements ? ` · colour filled in on ${tot.agreements} rental agreement${tot.agreements === 1 ? '' : 's'}` : ''}. Nothing else changed.</span></div>`);
       Toast.ok('Colours updated', `${tot.updated} vehicles`);
-    } catch (e) { Toast.err('Stopped', e.message); btn.disabled = false; btn.innerHTML = `${icon('check')}Try again`; }
+    } catch (e) { Toast.err('Stopped', e.message); btn.disabled = false; btn.innerHTML = PCRAed.mark(`${icon('check')}Try again`); }
   },
   /* ---------- registration cards PDF ---------- */
   async readCards(file, buf) { return this.readCardsMany([{ name: file.name, bytes: buf }]); },
@@ -2636,7 +2636,7 @@ Views.import = {
     await Libs.load('pdflib');
     const pages = [];
     for (let i = 0; i < src.length; i++) {
-      box.innerHTML = `<div class="notice">${icon('refresh')}<span>Reading <b>${U.esc(src[i].name)}</b>${src.length > 1 ? ` (${i + 1} of ${src.length})` : ''}…</span></div>`;
+      box.innerHTML = PCRAed.mark(`<div class="notice">${icon('refresh')}<span>Reading <b>${U.esc(src[i].name)}</b>${src.length > 1 ? ` (${i + 1} of ${src.length})` : ''}…</span></div>`);
       try { (await Cards.readPdf(src[i].bytes)).forEach(pg => { pg.src = i; pg.fileName = src[i].name; pages.push(pg); }); }
       catch (e) { pages.push({ src: i, fileName: src[i].name, page_no: 1, ok: false, error: `The file could not be opened: ${e.message}`, fields: {} }); }
     }
@@ -2681,7 +2681,7 @@ Views.import = {
         <td>${U.fmtDate(f.insurance_expiry) || '—'}${f.policy_no ? `<span class="cell-sub mono">${U.esc(f.policy_no)}</span>` : ''}</td>
         <td class="small">${U.esc([f.color, f.model_year, f.vehicle_class].filter(Boolean).join(' · '))}${pg.error ? `<span class="cell-sub" style="color:var(--rose)">${U.esc(pg.error)}</span>` : ''}</td></tr>`;
     });
-    box.innerHTML = `<div class="vc-plan">
+    box.innerHTML = PCRAed.mark(`<div class="vc-plan">
       <div class="vc-plan-head">${icon('file-check')}<div class="grow"><b>${U.esc(p.file)}</b><small>RTA registration cards · ${p.sources && p.sources.length > 1 ? `${p.sources.length} PDF files · ` : ''}${U.plural(p.pages.length, 'page')} (one card per page)</small></div><button class="icon-btn ghost" id="imClear" title="Close">${icon('x')}</button></div>
       <label class="check mt-sm"><input type="checkbox" id="imRegExp" ${p.regExpiry ? 'checked' : ''}><span></span>Renew the registration expiry from the card when the card's date is later</label>
       <label class="check"><input type="checkbox" id="imIns" ${p.insurance ? 'checked' : ''}><span></span>Update insurance expiry &amp; policy number from the card when the card's date is later</label>
@@ -2690,7 +2690,7 @@ Views.import = {
         <table class="tbl"><thead><tr><th>Page</th><th>Plate</th><th>Vehicle</th><th>Chassis No</th><th>Registration expiry</th><th>Insurance</th><th>Card details</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="7" class="muted">Nothing here</td></tr>'}</tbody></table></div>
       <div class="vc-plan-foot"><span class="muted small">Each card is saved on its vehicle as its own PDF page, exactly as issued, compressed to about 3 KB (the card background and font are stored once for all cards). ${p.regExpiry && L.renew.length ? `<b>${L.renew.length}</b> registration${L.renew.length === 1 ? '' : 's'} renewed (passing &amp; remarks cleared).` : ''}</span><span class="spacer"></span>
         <button class="btn btn-primary" id="imGo" ${n ? '' : 'disabled'}>${icon('check')}Save ${U.int(n)} card${n === 1 ? '' : 's'}</button></div>
-    </div>`;
+    </div>`);
     $('#imClear').addEventListener('click', () => { this.plan = null; box.innerHTML = ''; });
     $('#imTabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { p.tab = b.dataset.tab; this.show(); } });
     $('#imRegExp').addEventListener('change', e => { p.regExpiry = e.target.checked; this.show(); });
@@ -2717,7 +2717,7 @@ Views.import = {
       };
       for (let i = 0; i < todo.length; i++) {
         const { p: pg, v } = todo[i];
-        btn.innerHTML = `${icon('refresh')}Saving ${i + 1} / ${todo.length}…`;
+        btn.innerHTML = PCRAed.mark(`${icon('refresh')}Saving ${i + 1} / ${todo.length}…`);
         const fileName = sources[pg.src || 0].name;
         if (batchFile !== null && batchFile !== fileName) await flush();
         batchFile = fileName;
@@ -2739,11 +2739,11 @@ Views.import = {
       await App.load(false);
       this.plan = null;
       const box = $('#imPlan');
-      if (box) box.innerHTML = `<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} saved.</b> ${tot.added} card${tot.added === 1 ? '' : 's'} added${tot.already ? ` · ${tot.already} already stored` : ''} · ${tot.renewed} registration${tot.renewed === 1 ? '' : 's'} renewed${tot.insurance ? ` · ${tot.insurance} insurance updated` : ''} · storage used ${Cards.kb(tot.stored + tot.shared)} instead of ${Cards.kb(tot.original)}${tot.skipped ? ` · <b style="color:var(--rose)">${tot.skipped} skipped</b>: ${U.esc(tot.errors.slice(0, 3).map(e => 'page ' + e.page + ' — ' + e.error).join(' | '))}` : ''}</span></div>`;
+      if (box) box.innerHTML = PCRAed.mark(`<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} saved.</b> ${tot.added} card${tot.added === 1 ? '' : 's'} added${tot.already ? ` · ${tot.already} already stored` : ''} · ${tot.renewed} registration${tot.renewed === 1 ? '' : 's'} renewed${tot.insurance ? ` · ${tot.insurance} insurance updated` : ''} · storage used ${Cards.kb(tot.stored + tot.shared)} instead of ${Cards.kb(tot.original)}${tot.skipped ? ` · <b style="color:var(--rose)">${tot.skipped} skipped</b>: ${U.esc(tot.errors.slice(0, 3).map(e => 'page ' + e.page + ' — ' + e.error).join(' | '))}` : ''}</span></div>`);
       Toast.ok('Registration cards saved', `${tot.added} added · ${tot.renewed} renewed`);
     } catch (e) {
       Toast.err('Saving stopped', /vc_save_reg_cards|vc_card_assets_missing|schema cache/i.test(e.message) ? 'Run migrations/SQL_011.sql in Supabase first.' : e.message);
-      btn.disabled = false; btn.innerHTML = `${icon('check')}Try again`;
+      btn.disabled = false; btn.innerHTML = PCRAed.mark(`${icon('check')}Try again`);
     }
   },
   planSalik(p, file) {
@@ -2804,14 +2804,14 @@ Views.import = {
       : [['changed', 'Will be updated', L.changed.length, 'teal'], ['new', 'New vehicles', L.new.length, 'green'], ['same', 'Unchanged', L.same.length, 'slate']];
     if (p.errors.length) tabs.push(['errors', 'Rows with problems', p.errors.length, 'rose']);
     const send = this.toSend();
-    box.innerHTML = `<div class="vc-plan">
+    box.innerHTML = PCRAed.mark(`<div class="vc-plan">
       <div class="vc-plan-head">${icon('csv')}<div class="grow"><b>${U.esc(p.file)}</b><small>${p.mode === 'salik' ? `Salik vehicle &amp; tag list${p.account ? ' · account ' + U.esc(p.account) : ''}` : 'Quick-update file'} · ${U.plural(p.mode === 'salik' ? p.rows.length : L.new.length + L.changed.length + L.same.length, 'vehicle')} in the file${p.dupes ? ` · ${p.dupes} duplicate rows ignored` : ''}${p.unknown && p.unknown.length ? ` · ignored columns: ${U.esc(p.unknown.join(', '))}` : ''}</small></div><button class="icon-btn ghost" id="imClear" title="Close">${icon('x')}</button></div>
 
       <div class="filter-chips mt-sm" id="imTabs">${tabs.map(([k, l, n, t]) => `<button class="fchip ${p.tab === k ? 'active' : ''}" data-tab="${k}"><span class="dot t-${t}" style="background:var(--t)"></span>${l}<i>${U.int(n)}</i></button>`).join('')}</div>
       <div class="vc-plan-list">${this.list(p)}</div>
       <div class="vc-plan-foot"><span class="muted small">${send.add ? `<b>${send.add}</b> to add` : 'Nothing to add'} · ${send.upd ? `<b>${send.upd}</b> to update` : 'nothing to update'} · no vehicle is deleted</span><span class="spacer"></span>
         <button class="btn btn-primary" id="imGo" ${send.rows.length ? '' : 'disabled'}>${icon('check')}Apply ${U.int(send.rows.length)} change${send.rows.length === 1 ? '' : 's'}</button></div>
-    </div>`;
+    </div>`);
     $('#imClear').addEventListener('click', () => { this.plan = null; box.innerHTML = ''; });
     $('#imTabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { p.tab = b.dataset.tab; this.show(); } });
 
@@ -2834,7 +2834,7 @@ Views.import = {
     const pl = r => `<span class="plate"><i>${U.esc(r.plate_code || '')}</i>${U.esc(r.plate_no || '—')}</span>`;
     const nm = r => U.esc([r.make, r.model].filter(Boolean).join(' ') + (r.model_year ? ' ' + r.model_year : ''));
     if (k === 'errors') return tbl(['Row', 'Problem'], p.errors.map(e => `<tr><td>${e.row || ''}</td><td>${U.esc(e.error)}</td></tr>`));
-    if (k === 'new') return tbl(['Plate', 'Vehicle', 'Chassis No', 'Registration expiry', 'Fines'], L.new.map(({ r }) => `<tr><td>${pl(r)}</td><td>${nm(r)}</td><td class="mono small">${U.esc(r.chassis_no)}</td><td>${U.fmtDate(r.reg_expiry_date) || '—'}</td><td class="right">${r.fines_amount ? U.money(r.fines_amount) : '—'}</td></tr>`));
+    if (k === 'new') return tbl(['Plate', 'Vehicle', 'Chassis No', 'Registration expiry', 'Fines'], L.new.map(({ r }) => `<tr><td>${pl(r)}</td><td>${nm(r)}</td><td class="mono small">${U.esc(r.chassis_no)}</td><td>${U.fmtDate(r.reg_expiry_date) || '—'}</td><td class="right">${r.fines_amount ? 'AED ' + U.money(r.fines_amount) : '—'}</td></tr>`));
     if (k === 'same') return tbl(['Plate', 'Vehicle', 'Chassis No'], L.same.map(({ v }) => `<tr><td>${pl(v)}</td><td>${U.esc(V.title(v))}</td><td class="mono small">${U.esc(v.chassis_no)}</td></tr>`));
     if (p.mode === 'salik') {
       const tag = x => `<span class="mono small">${U.esc(x || '—')}</span>`;
@@ -2865,16 +2865,16 @@ Views.import = {
     const tot = { added: 0, updated: 0, unchanged: 0, skipped: 0, errors: [] };
     try {
       for (let i = 0; i < s.rows.length; i += 150) {
-        btn.innerHTML = `${icon('refresh')}Saving ${Math.min(i + 150, s.rows.length)} / ${s.rows.length}…`;
+        btn.innerHTML = PCRAed.mark(`${icon('refresh')}Saving ${Math.min(i + 150, s.rows.length)} / ${s.rows.length}…`);
         const r = await API.call('vc_import', { p_rows: s.rows.slice(i, i + 150), p_mode: p.mode === 'salik' ? 'csv' : p.mode, p_file: p.file, p_opts: { fines: !!p.fines, label: p.mode === 'salik' ? 'Salik list' : 'CSV update' } });
         ['added', 'updated', 'unchanged', 'skipped'].forEach(k => { tot[k] += r[k]; }); tot.errors = tot.errors.concat(r.errors || []);
       }
       await App.load(false);
       this.plan = null;
       const box = $('#imPlan');
-      if (box) box.innerHTML = `<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} applied.</b> ${tot.added} added · ${tot.updated} updated · ${tot.unchanged} unchanged${tot.skipped ? ` · <b style="color:var(--rose)">${tot.skipped} skipped</b>: ${U.esc(tot.errors.slice(0, 3).map(e => (e.chassis ? e.chassis + ' — ' : '') + e.error).join(' | '))}` : ''}</span></div>`;
+      if (box) box.innerHTML = PCRAed.mark(`<div class="notice green">${icon('check')}<span><b>${U.esc(p.file)} applied.</b> ${tot.added} added · ${tot.updated} updated · ${tot.unchanged} unchanged${tot.skipped ? ` · <b style="color:var(--rose)">${tot.skipped} skipped</b>: ${U.esc(tot.errors.slice(0, 3).map(e => (e.chassis ? e.chassis + ' — ' : '') + e.error).join(' | '))}` : ''}</span></div>`);
       Toast.ok('Import complete', `${tot.added} added · ${tot.updated} updated`);
-    } catch (e) { Toast.err('Import stopped', e.message); btn.disabled = false; btn.innerHTML = `${icon('check')}Try again`; }
+    } catch (e) { Toast.err('Import stopped', e.message); btn.disabled = false; btn.innerHTML = PCRAed.mark(`${icon('check')}Try again`); }
   }
 };
 
@@ -3034,7 +3034,7 @@ Views.reports = {
       Object.keys(STATUS).filter(s => State.vehicles.some(v => v.status === s)).map(s => [`status:${s}`, `${STATUS[s].label} (${State.vehicles.filter(v => v.status === s).length})`]),
       [['reg_attention', 'Registration expired / due'], ['fines', 'With traffic fines']]);
     const y = new Date().getFullYear();
-    el.innerHTML = `<div class="grid g-2 vc-reports">
+    el.innerHTML = PCRAed.mark(`<div class="grid g-2 vc-reports">
       <div class="card"><div class="card-head"><div><h3>${icon('car')} Fleet list</h3><p>All cars, or only one status — as Excel or PDF</p></div></div><div class="card-body grid" style="gap:12px">
         <div class="form-grid" style="grid-template-columns:1fr 1fr">
           <label class="field"><span>Vehicles</span><select class="select" id="rpScope">${scopes.map(([k, l]) => `<option value="${k}">${U.esc(l)}</option>`).join('')}</select></label>
@@ -3048,7 +3048,7 @@ Views.reports = {
       <div class="card"><div class="card-head"><div><h3>${icon('wrench')} Maintenance cost</h3><p>Work-order cost per vehicle for a period (cancelled excluded)</p></div></div><div class="card-body grid" style="gap:12px">
         <div class="form-grid" style="grid-template-columns:1fr 1fr"><label class="field"><span>From</span><input class="input" type="date" id="rpFrom" value="${y}-01-01"></label><label class="field"><span>To</span><input class="input" type="date" id="rpTo" value="${U.todayISO()}"></label></div>
         <div class="btn-group"><button class="btn btn-primary btn-sm" data-rp="wo:xlsx">${icon('xls')}Excel</button><button class="btn btn-sm" data-rp="wo:pdf">${icon('pdf')}PDF</button></div></div></div>
-    </div>`;
+    </div>`);
     el.addEventListener('click', async e => {
       const b = e.target.closest('[data-rp]'); if (!b) return;
       const [what, fmt] = b.dataset.rp.split(':');
@@ -3074,17 +3074,17 @@ Views.reports = {
    ===================================================================== */
 Views.activity = {
   build(el) {
-    el.innerHTML = `<div class="log-bar">${PCR.Shell.logsBtn('vehicles')}</div><div class="filter-chips" id="acChips"></div><div id="acTable"><div class="skeleton" style="height:200px"></div></div>`;
+    el.innerHTML = PCRAed.mark(`<div class="log-bar">${PCR.Shell.logsBtn('vehicles')}</div><div class="filter-chips" id="acChips"></div><div id="acTable"><div class="skeleton" style="height:200px"></div></div>`);
     const lg = $('[data-logs]', el); if (lg) lg.addEventListener('click', () => PCR.Shell.logs(['vehicles'], () => this.load(el)));
     this.load(el);
   },
   async load(el) {
     try { State.events = await API.call('vc_recent_events', { p_limit: 500 }); }
-    catch (e) { $('#acTable', el).innerHTML = `<div class="notice rose">${icon('alert')}<span>${U.esc(e.message)}</span></div>`; return; }
+    catch (e) { $('#acTable', el).innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>${U.esc(e.message)}</span></div>`); return; }
     this.kind = this.kind || 'all';
     const draw = () => {
       const ev = State.events || [], kinds = [...new Set(ev.map(e => e.kind))];
-      $('#acChips', el).innerHTML = chipsHtml([['all', 'Everything', ev.length, 'indigo']].concat(kinds.map(k => [k, Hist.label(k), ev.filter(e => e.kind === k).length, Hist.tone(k)])), this.kind);
+      $('#acChips', el).innerHTML = PCRAed.mark(chipsHtml([['all', 'Everything', ev.length, 'indigo']].concat(kinds.map(k => [k, Hist.label(k), ev.filter(e => e.kind === k).length, Hist.tone(k)])), this.kind));
       this.table.setRows(this.kind === 'all' ? ev : ev.filter(e => e.kind === this.kind));
     };
     $('#acTable', el).innerHTML = '';
@@ -3107,7 +3107,7 @@ Views.settings = {
   build(el) {
     const g = gen(), w = Object.assign({ terms: '', show_prices: true, company_name: 'Premium Car Rentals', company_address: '', company_phone: '', company_trn: '' }, State.settings.work_order || {});
     const ro = !can('vc.settings', 'edit') ? 'disabled' : '';
-    el.innerHTML = `<div class="grid g-2">
+    el.innerHTML = PCRAed.mark(`<div class="grid g-2">
       <div class="card"><div class="card-head"><div><h3>Alerts &amp; defaults</h3><p>Used by the dashboard, badges and work orders</p></div></div><div class="card-body grid" style="gap:14px">
         <div class="form-grid" style="grid-template-columns:1fr 1fr">
           <label class="field"><span>Registration alert (days before expiry)</span><input class="input" type="number" min="1" id="sgReg" value="${g.reg_alert_days}" ${ro}></label>
@@ -3139,7 +3139,7 @@ Views.settings = {
       <div class="card"><div class="card-head"><div><h3>Users &amp; access</h3><p>One sign-in for every module</p></div></div><div class="card-body grid" style="gap:12px">
         <p class="muted">Each user gets <b>No access</b>, <b>View</b> or <b>Edit</b> for the Vehicles Center. View = see everything and download reports. Edit = add vehicles, import files, change status, rates, Salik tags and work orders. Deleting vehicles or work orders is for administrators only.</p>
         ${isAdmin() ? `<div><a class="btn btn-primary btn-sm" href="${ROOT}users/#/users">${icon('users')}Manage users</a></div>` : `<div><a class="btn btn-sm" href="${ROOT}users/#/me">${icon('user')}My account &amp; access</a></div>`}</div></div>
-    </div>`;
+    </div>`);
     const s1 = $('#sgSave1', el);
     if (s1) s1.addEventListener('click', () => this.save('general', Object.assign({}, State.settings.general || {}, { reg_alert_days: +$('#sgReg', el).value || 30, service_alert_km: +$('#sgSvc', el).value || 0, first_service_km: $('#sgFirst', el).value === '' ? 10000 : Math.max(0, Math.round(+$('#sgFirst', el).value)), vat_rate: +$('#sgVat', el).value || 0, currency: $('#sgCur', el).value.trim() || 'AED', passing_free_renewals: $('#sgPass', el).value === '' ? 2 : Math.max(0, Math.round(+$('#sgPass', el).value)), passing_every_year_brands: $('#sgPassBrands', el).value.split(',').map(x => x.trim().toUpperCase()).filter(Boolean).join(', ') })));
     const s2 = $('#sgSave2', el);

@@ -221,7 +221,7 @@ async function load(force) {
 }
 function invalidate() { ST.rows = null; }
 async function route(el, force) {
-  if (!ST.rows || force) el.innerHTML = A().skeleton();
+  if (!ST.rows || force) el.innerHTML = PCRAed.mark(A().skeleton());
   await load(force);
   render(el);
 }
@@ -262,9 +262,9 @@ function render(el) {
   const fee = l => money(l.reduce((t, r) => t + Number(r.report_fee || 0), 0));
   const f = ST.f, edit = !!ST.can.edit;
   const ems = [...new Set(rows.map(emirateOf).filter(Boolean))];
-  el.innerHTML = `
+  el.innerHTML = PCRAed.mark(`
     <div class="kpis tr-kpis tr-np-kpis">
-      ${kp('t-rose', 'alert', 'Outstanding', active.length, `AED ${fee(active)} · listed at Dubai Police`, 'outstanding')}
+      ${kp('t-rose', 'alert', 'Outstanding', active.length, `${PCRAed.amt(fee(active))} · listed at Dubai Police`, 'outstanding')}
       ${kp('t-amber', 'clock', 'Pending transfers', pending.length, 'black points not transferred yet', 'pending')}
       ${kp('t-green', 'check', 'Transfers done', done.length, 'waiting for the renter to pay', 'done')}
       ${kp('t-blue', 'mail', 'Awaiting follow-up', due.length, 'notice / reminder due now', 'due')}
@@ -283,13 +283,13 @@ function render(el) {
       ${Object.values(f).some(Boolean) ? '<button class="btn btn-sm ghost" data-clear>Clear filters</button>' : ''}
     </div>
     <p class="tr-hint">Ticket Status <b>No</b> in the Dubai Police report: the fine cannot be paid by the company — it and its black points go to the renter's traffic file. Not charged by PRS. A fine shown as <b>Yes</b> in a later report moves to Fines (payable); a fine missing from a complete report is marked <b>Paid to Dubai Police</b>. Contact only renters marked <span class="chip sm t-green">Matched</span>.${ST.nowPayable ? ` ${ST.nowPayable} former non-payable fine(s) are payable now (see “All”).` : ''}</p>
-    <div id="npTable"></div>`;
+    <div id="npTable"></div>`);
   const cols = [
     { key: 'fine_at', label: 'Date & time', html: r => `<span class="mono">${dmyhm(r.fine_at) || esc(r.fine_when)}</span>`, get: r => r.fine_at || '' },
     { key: 'ticket_no', label: 'Fine No.', html: r => `<b class="mono">${esc(r.ticket_no)}</b><span class="tr-sub">${esc(r.source)}</span>` },
     { key: 'plate', label: 'Plate', html: r => `<span class="tr-plate">${esc(r.plate_code)} ${esc(r.plate_no)}</span><span class="tr-sub">${esc(r.vehicle || r.plate_category || '')}</span>`, get: r => `${r.plate_code} ${r.plate_no}` },
     { key: 'reg_expiry', label: 'Registration', html: r => regCell(r.reg_expiry), get: r => r.reg_expiry || '9999-12-31' },
-    { key: 'offense', label: 'Violation', html: r => `<span class="tr-clip" title="${esc(r.offense)}">${esc(r.offense)}</span><span class="tr-sub">AED ${money(r.report_fee)}</span>` },
+    { key: 'offense', label: 'Violation', html: r => `<span class="tr-clip" title="${esc(r.offense)}">${esc(r.offense)}</span><span class="tr-sub">${PCRAed.amt(money(r.report_fee))}</span>` },
     { key: 'customer_name', label: 'Renter · contact', html: r => `<span class="tr-name">${esc(r.customer_name || '—')}</span><span class="tr-sub">${esc([r.mobile, r.email].filter(Boolean).join(' · ') || 'no contact details')}</span>`, get: r => r.customer_name || '' },
     { key: 'contract_no', label: 'Rental', html: r => `<span class="mono">${esc(r.agreement_no || (r.contract_no ? 'CN ' + r.contract_no : '—'))}</span><span class="tr-sub"><span class="chip sm ${STATE[r.state][1]}" title="${esc(STATE[r.state][2])}">${STATE[r.state][0]}</span></span>`, get: r => r.agreement_no || r.contract_no || '' },
     { key: 'bp_status', label: 'Transfer', html: r => `<span class="chip ${BP[r.bp_status][1]}">${BP[r.bp_status][0]}</span>${r.dp_state === 'cleared' ? '<span class="tr-sub tr-dp">Paid to Dubai Police</span>' : ''}${r.category === 'payable' ? '<span class="tr-sub tr-dp">Now payable (Yes)</span>' : ''}`, get: r => BP[r.bp_status][0] },
@@ -314,7 +314,7 @@ function render(el) {
   el.oninput = e => { const x = e.target.closest('[data-f="q"]'); if (!x) return; clearTimeout(tm); tm = setTimeout(() => { f.q = x.value; t.setRows(filtered()); }, 200); };
   el.onchange = async e => {
     const x = e.target.closest('[data-f]'); if (x && x.dataset.f !== 'q') { f[x.dataset.f] = x.value; render(el); return; }
-    if (e.target.matches('[data-scope]')) { ST.scope = e.target.value; el.innerHTML = A().skeleton(); await load(true); render(el); }
+    if (e.target.matches('[data-scope]')) { ST.scope = e.target.value; el.innerHTML = PCRAed.mark(A().skeleton()); await load(true); render(el); }
   };
 }
 const rerender = () => { const el = $('#view-np'); if (el && A().S.view === 'fines-np') render(el); };
@@ -428,7 +428,7 @@ function msgOpen(r, channel) {
     foot: `<span class="muted small">${channel === 'email' ? 'Opens in Outlook (or downloads) with the ticket attached — nothing is sent by itself.' : 'Opens WhatsApp with the text ready.'}</span><span class="spacer"></span><button class="btn" data-close>Close</button><button class="btn btn-primary" id="npMsgGo" ${ok ? '' : 'disabled'}>${channel === 'email' ? icon('mail') + 'Prepare e-mail' : 'Open WhatsApp'}</button>`,
     onOpen: m => {
       const body = $('.m-body', m);
-      body.addEventListener('change', e => { if (e.target.name === 'npMsg') $('#npMsgPrev', m).innerHTML = preview(e.target.value); });
+      body.addEventListener('change', e => { if (e.target.name === 'npMsg') $('#npMsgPrev', m).innerHTML = PCRAed.mark(preview(e.target.value)); });
       $('#npMsgGo', m).onclick = async () => { const key = $('input[name="npMsg"]:checked', m).value; $('#npMsgGo', m).disabled = true; Modal.close(); await npSendOne(r, channel, key, stepOf(key)); };
     } });
 }
@@ -604,8 +604,8 @@ async function sendOpen(nums) {
       const sentTxt = r => r.sent_at ? `<span class="tr-dp">sent ${dmy(r.sent_at)}${r.sent_how === 'manual' ? ' (marked)' : r.sent_how === 'whatsapp' ? ' (WhatsApp)' : ''}</span>` : '<span class="tr-due">not sent</span>';
       const rowHtml = (g, i) => { const f = g[0], np = g.filter(r => r.category === 'nonpayable'), unsent = g.filter(r => !r.sent_at);
         return `<div class="np-sd" data-g="${i}"><div class="np-sd-m"><b>${esc(String(f.customer).replace(/\s+/g, ' ').trim())}</b>
-          <small>CN ${esc(f.contract_no || '—')} · ${g.length} unpaid fine${g.length === 1 ? '' : 's'} · <b>AED ${money(cyTotal(g))}</b> · ${okMail(f.email) ? esc(f.email) : '<span class="tr-due">no e-mail in the Caryaati report</span>'} · ${esc(f.mobile || 'no mobile')}</small>
-          <ul class="np-sd-f">${g.map(r => `<li><b>${esc(r.fine_no)}</b> · ${esc(r.inv_no || 'no invoice no.')} · AED ${money(r.total)} · ${unpaid(r) ? 'UnPaid' : `<span class="tr-dp">${esc(r.cy_status)}</span>`} · ${sentTxt(r)}${r.id ? '' : ' · <span class="muted">no ticket (not in the Dubai Police import)</span>'}</li>`).join('')}</ul>
+          <small>CN ${esc(f.contract_no || '—')} · ${g.length} unpaid fine${g.length === 1 ? '' : 's'} · <b>${PCRAed.amt(money(cyTotal(g)))}</b> · ${okMail(f.email) ? esc(f.email) : '<span class="tr-due">no e-mail in the Caryaati report</span>'} · ${esc(f.mobile || 'no mobile')}</small>
+          <ul class="np-sd-f">${g.map(r => `<li><b>${esc(r.fine_no)}</b> · ${esc(r.inv_no || 'no invoice no.')} · ${PCRAed.amt(money(r.total))} · ${unpaid(r) ? 'UnPaid' : `<span class="tr-dp">${esc(r.cy_status)}</span>`} · ${sentTxt(r)}${r.id ? '' : ' · <span class="muted">no ticket (not in the Dubai Police import)</span>'}</li>`).join('')}</ul>
           ${np.length ? `<small class="tr-due">Ticket Status No (black points) for ${np.map(r => esc(r.fine_no)).join(', ')} — use Non-Payable Fines for those.</small>` : ''}<small class="np-sd-st"></small></div>
           <div class="np-sd-b"><button class="btn btn-sm btn-primary" data-sd="email" ${okMail(f.email) ? '' : 'disabled'}>${icon('mail')}E-mail${g.length > 1 ? ' all ' + g.length : ''}</button><button class="btn btn-sm" data-sd="whatsapp" ${waNumber(f.mobile) ? '' : 'disabled'}>WhatsApp</button>
             ${unsent.length ? `<button class="btn btn-sm ghost" data-sd="mark">Mark as sent</button>` : `<button class="btn btn-sm ghost" data-sd="unmark">Mark as not sent</button>`}</div></div>`; };
@@ -617,12 +617,12 @@ async function sendOpen(nums) {
           const rows = (r.rows || []);
           groups = cyGroups(rows.filter(x => x.category !== 'nonpayable' || want.length));
           const nUnsent = rows.filter(x => !x.sent_at).length;
-          $('#sdInfo', m).innerHTML = (want.length ? `<b>${rows.filter(x => x.asked).length}</b> of ${want.length} fine number(s) found for <b>${groups.length}</b> customer(s) — with all their other unpaid fines.${(r.missing || []).length ? ` <span class="tr-due">Not in the Caryaati fines report (${r.missing.length}): ${r.missing.map(esc).join(', ')} — import it first.</span>` : ''}`
-            : `<b>${groups.length}</b> customer(s) with unpaid fines not sent yet (${nUnsent} fine${nUnsent === 1 ? '' : 's'} not sent).`) + ' Each e-mail includes <b>all unpaid fines</b> of that customer and contract, also ones sent before.';
-          rowsEl.innerHTML = groups.map(rowHtml).join('') || '<p class="muted">Nothing to send.</p>';
+          $('#sdInfo', m).innerHTML = PCRAed.mark((want.length ? `<b>${rows.filter(x => x.asked).length}</b> of ${want.length} fine number(s) found for <b>${groups.length}</b> customer(s) — with all their other unpaid fines.${(r.missing || []).length ? ` <span class="tr-due">Not in the Caryaati fines report (${r.missing.length}): ${r.missing.map(esc).join(', ')} — import it first.</span>` : ''}`
+            : `<b>${groups.length}</b> customer(s) with unpaid fines not sent yet (${nUnsent} fine${nUnsent === 1 ? '' : 's'} not sent).`) + ' Each e-mail includes <b>all unpaid fines</b> of that customer and contract, also ones sent before.');
+          rowsEl.innerHTML = PCRAed.mark(groups.map(rowHtml).join('') || '<p class="muted">Nothing to send.</p>');
           const allG = groups.filter(g => okMail(g[0].email) && g.some(x => !x.sent_at));
           $('#sdAll', m).hidden = !allG.length; $('#sdAll', m).textContent = `E-mail all not sent (${allG.length})`;
-        } catch (e) { rowsEl.innerHTML = ''; $('#sdInfo', m).innerHTML = `<span class="tr-due">${esc(e.message)}</span>`; }
+        } catch (e) { rowsEl.innerHTML = ''; $('#sdInfo', m).innerHTML = PCRAed.mark(`<span class="tr-due">${esc(e.message)}</span>`); }
       };
       const run = async (i, ch) => {
         const el = $(`[data-g="${i}"]`, m), st = $('.np-sd-st', el), g = groups[i].filter(r => r.category !== 'nonpayable');
@@ -630,7 +630,7 @@ async function sendOpen(nums) {
         if (ch === 'mark' || ch === 'unmark') {
           try { await API.call('tr_cy_mark_sent', { p_fines: groups[i].map(r => r.fine_no), p_sent: ch === 'mark', p_how: 'manual' });
             groups[i].forEach(r => { r.sent_at = ch === 'mark' ? new Date().toISOString() : null; r.sent_how = ch === 'mark' ? 'manual' : ''; });
-            el.outerHTML = rowHtml(groups[i], i); } catch (e) { st.innerHTML = `<span class="tr-due">${esc(e.message)}</span>`; }
+            el.outerHTML = rowHtml(groups[i], i); } catch (e) { st.innerHTML = PCRAed.mark(`<span class="tr-due">${esc(e.message)}</span>`); }
           return;
         }
         $$('button', el).forEach(b => { b.disabled = true; }); st.textContent = 'Preparing…';
@@ -638,12 +638,12 @@ async function sendOpen(nums) {
           const r = await cySend(g, ch, 0);
           await API.call('tr_cy_mark_sent', { p_fines: g.map(x => x.fine_no), p_sent: true, p_how: ch });
           g.forEach(x => { x.sent_at = new Date().toISOString(); x.sent_how = ch; });
-          const nw = document.createElement('div'); nw.innerHTML = rowHtml(groups[i], i); el.replaceWith(nw.firstElementChild);
-          st.innerHTML = ch === 'whatsapp' ? '<span class="tr-dp">WhatsApp opened with the message ready — press send there.</span>'
-            : `<span class="tr-dp">${r.opened ? `Opened in Outlook with ${r.files} attachment(s) — review and press Send.` : `E-mail draft downloaded (${r.files} attachment(s)) — open the .eml file in Outlook.`}</span>${r.noTk.length ? `<br><span class="tr-due">No ticket picture for ${r.noTk.join(', ')} (not in the Dubai Police import).</span>` : ''}`;
+          const nw = document.createElement('div'); nw.innerHTML = PCRAed.mark(rowHtml(groups[i], i)); el.replaceWith(nw.firstElementChild);
+          st.innerHTML = PCRAed.mark(ch === 'whatsapp' ? '<span class="tr-dp">WhatsApp opened with the message ready — press send there.</span>'
+            : `<span class="tr-dp">${r.opened ? `Opened in Outlook with ${r.files} attachment(s) — review and press Send.` : `E-mail draft downloaded (${r.files} attachment(s)) — open the .eml file in Outlook.`}</span>${r.noTk.length ? `<br><span class="tr-due">No ticket picture for ${r.noTk.join(', ')} (not in the Dubai Police import).</span>` : ''}`);
           g.forEach(x => { if (ch === 'email') x.emailed_at = new Date().toISOString(); x.followups = (x.followups || []).concat([{ step: 0, channel: ch, kind: 'scheduled', status: 'prepared' }]); });
-          const st2 = $(`[data-g="${i}"] .np-sd-st`, m); if (st2) st2.innerHTML = st.innerHTML;
-        } catch (e) { st.innerHTML = `<span class="tr-due">${esc(e.message)}</span>`; $$('button', el).forEach(b => { b.disabled = false; }); }
+          const st2 = $(`[data-g="${i}"] .np-sd-st`, m); if (st2) st2.innerHTML = PCRAed.mark(st.innerHTML);
+        } catch (e) { st.innerHTML = PCRAed.mark(`<span class="tr-due">${esc(e.message)}</span>`); $$('button', el).forEach(b => { b.disabled = false; }); }
       };
       body.onclick = e => { const b = e.target.closest('[data-sd]'); if (b) run(Number(b.closest('[data-g]').dataset.g), b.dataset.sd); };
       $('#sdShow', m).onclick = show;
@@ -706,7 +706,7 @@ function panel(r) {
       ${r.category === 'payable' ? `<div class="tr-okbox">Ticket Status is <b>Yes</b> now (since ${dmyhm(r.category_changed_at)}): this fine is payable and follows the normal fines workflow. Black points follow-ups have stopped. <a href="#/fines" data-open-fine>Open in Fines</a></div>` : ''}
       ${r.dp_state === 'cleared' ? `<div class="tr-okbox">Paid to Dubai Police — not in the complete report of ${dmyhm(r.dp_cleared_at)}. Reminders stopped.</div>` : ''}
       ${r.invoice_no && r.category === 'nonpayable' ? `<div class="tr-warn">Invoiced (${esc(r.invoice_no)}) before it was known as non-payable — check the invoice.</div>` : ''}
-      <div class="money-grid tr-money"><div class="money"><small>Fine (authority)</small><b>${money(r.report_fee)}</b></div><div class="money"><small>Charged by PRS</small><b>0.00</b></div><div class="money hl"><small>Follow-up</small><b style="font-size:13px">${esc(fuText(n))}</b></div></div>
+      <div class="money-grid tr-money"><div class="money"><small>Fine (authority)</small><b>${PCRAed.amt(money(r.report_fee))}</b></div><div class="money"><small>Charged by PRS</small><b>0.00</b></div><div class="money hl"><small>Follow-up</small><b style="font-size:13px">${esc(fuText(n))}</b></div></div>
 
       <div class="panel"><h4>${icon('people')}Renter &amp; rental</h4>
         <p class="tr-note ${r.state === 'ok' ? '' : 'warn'}"><b>${st[0]}</b> — ${esc(st[2])}${info.customer_basis ? ` · customer: ${esc(info.customer_basis)}` : ''}</p>
@@ -766,7 +766,7 @@ function panel(r) {
       if (a === 'find') {
         const q = $('#npQ', dr).value.trim(); const list = await API.call('tr_np_customer_search', { p_q: q });
         info.candidates = list.map(c => ({ id: c.id, name: c.name, mobile: c.mobile, email: c.email }));
-        $('#npFound', dr).innerHTML = list.length ? `<div class="tr-cands">${list.map(c => `<button class="tr-cand" data-link="${c.id}"><b>#${c.id}</b> ${esc(c.name)}<small>${esc(c.mobile || '')} ${esc(c.email || '')}${c.nationality ? ' · ' + esc(c.nationality) : ''}${c.dl_last4 ? ' · licence …' + esc(c.dl_last4) : ''}${c.archived ? ' · archived' : ''}</small></button>`).join('')}</div>` : '<p class="tr-note warn">No customer found.</p>';
+        $('#npFound', dr).innerHTML = PCRAed.mark(list.length ? `<div class="tr-cands">${list.map(c => `<button class="tr-cand" data-link="${c.id}"><b>#${c.id}</b> ${esc(c.name)}<small>${esc(c.mobile || '')} ${esc(c.email || '')}${c.nationality ? ' · ' + esc(c.nationality) : ''}${c.dl_last4 ? ' · licence …' + esc(c.dl_last4) : ''}${c.archived ? ' · archived' : ''}</small></button>`).join('')}</div>` : '<p class="tr-note warn">No customer found.</p>');
         return;
       }
       if (a === 'verify') {
@@ -866,7 +866,7 @@ async function form(r) {
       <datalist id="npNat">${[...new Set(Object.values(T.COUNTRY_AR))].map(v => `<option value="${v}">`).join('')}</datalist>`,
     foot: `<button class="btn" data-close>Close</button><span class="spacer"></span><button class="btn" id="npFSave">Save details</button><button class="btn" id="npFPrev">Preview</button><button class="btn btn-primary" id="npFDl">⬇ Download PDF</button>`,
     onOpen: m => {
-      const fEl = $('#npFines', m); fEl.innerHTML = finesHtml();
+      const fEl = $('#npFines', m); fEl.innerHTML = PCRAed.mark(finesHtml());
       const read = () => {
         const d = {}; $$('[data-fk]', m).forEach(i => { d[i.dataset.fk] = i.value.trim(); });
         $$('[data-ftype]', m).forEach(i => { const f = [r, ...same].find(x => String(x.id) === i.dataset.ftype); if (f) f._type = i.value.trim(); });
@@ -876,12 +876,12 @@ async function form(r) {
       const show = () => {
         const d = read(), c = T.check(kind, d);
         $$('.np-f', m).forEach(l => { const i = $('[data-fk]', l); const req = (fields.find(f => f[0] === i.dataset.fk) || [])[2] !== false; l.classList.toggle('miss', req && !String(i.value || '').trim()); });
-        $('#npCheck', m).innerHTML = c.ok && state === 'ok' ? '<div class="tr-okbox">Everything is filled in and the fine time is inside the rental period.</div>'
-          : `<div class="tr-warn">${[...c.missing.map(x => 'Missing: ' + x.label), ...c.errors].map(esc).join('<br>') || esc(STATE[state][2])}</div>`;
+        $('#npCheck', m).innerHTML = PCRAed.mark(c.ok && state === 'ok' ? '<div class="tr-okbox">Everything is filled in and the fine time is inside the rental period.</div>'
+          : `<div class="tr-warn">${[...c.missing.map(x => 'Missing: ' + x.label), ...c.errors].map(esc).join('<br>') || esc(STATE[state][2])}</div>`);
         return { d, c };
       };
       $$('[data-ar]', m).forEach(b => b.onclick = e => { e.preventDefault(); const v = nameArPrefill(r.customer.name); $('[data-fk="renter_name"]', m).value = v[0]; show(); });
-      fEl.onchange = e => { const cb = e.target.closest('[data-fine]'); if (!cb) return; const id = Number(cb.dataset.fine); picked = cb.checked ? [...new Set([...picked, id])] : picked.filter(x => x !== id); if (picked.length > max) { cb.checked = false; picked = picked.filter(x => x !== id); Toast.warn(`This form holds ${max} fines.`); } fEl.innerHTML = finesHtml(); show(); };
+      fEl.onchange = e => { const cb = e.target.closest('[data-fine]'); if (!cb) return; const id = Number(cb.dataset.fine); picked = cb.checked ? [...new Set([...picked, id])] : picked.filter(x => x !== id); if (picked.length > max) { cb.checked = false; picked = picked.filter(x => x !== id); Toast.warn(`This form holds ${max} fines.`); } fEl.innerHTML = PCRAed.mark(finesHtml()); show(); };
       const body = $('.m-body', m); body.addEventListener('input', () => show()); body.addEventListener('change', () => show());   // the form's own body (the modal frame is shared)
       show();
       const save = async quiet => {
@@ -904,7 +904,7 @@ async function form(r) {
         return T.fill(kind, d, { jsPDF: J, PDFLib: global.PDFLib, blank, fontReg, fontBold });
       };
       $('#npFSave', m).onclick = async () => { try { await save(); } catch (e) { Toast.err(e.message); } };
-      $('#npFPrev', m).onclick = async () => { try { const b = await build(); const url = URL.createObjectURL(new Blob([b], { type: 'application/pdf' })); $('#npPrev', m).innerHTML = `<iframe class="np-pdf" src="${url}#toolbar=0&view=FitH" title="Preview"></iframe>`; } catch (e) { Toast.err(e.message); } };
+      $('#npFPrev', m).onclick = async () => { try { const b = await build(); const url = URL.createObjectURL(new Blob([b], { type: 'application/pdf' })); $('#npPrev', m).innerHTML = PCRAed.mark(`<iframe class="np-pdf" src="${url}#toolbar=0&view=FitH" title="Preview"></iframe>`); } catch (e) { Toast.err(e.message); } };
       $('#npFDl', m).onclick = async () => { try { const b = await build(); const ids = fines().map(f => f.ticket_no); A().saveBlob(new Blob([b], { type: 'application/pdf' }), `${kind === 'ad' ? 'Abu Dhabi' : 'Sharjah'} transfer form ${ids.join(', ').slice(0, 60)} ${A().safe(r.customer_name)}.pdf`);
         Toast.ok('Form downloaded', 'Check it, sign and stamp it, then submit it to the police.'); } catch (e) { Toast.err(e.message); } };
     } });

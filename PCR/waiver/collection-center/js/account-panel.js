@@ -106,7 +106,7 @@ export function createAccountPanel(app) {
     document.getElementById('userChipAvatar').outerHTML = `<span id="userChipAvatar">${avatarHtml(user.name, user.avatar, 'ua-sm')}</span>`;
     document.getElementById('userChipName').textContent = user.name;
     document.getElementById('userChipRole').textContent = isOwner() ? 'Administrator' : (Object.values(permissions || {}).includes('edit') ? 'Editor' : 'Viewer');
-    menu.innerHTML = `
+    menu.innerHTML = PCRAed.mark(`
       <div class="um-head">${avatarHtml(user.name, user.avatar, 'ua-md')}<div><strong>${escapeHtml(user.name)}</strong><small>${escapeHtml(accessSummary(permissions, user.role, user.dw_role, user.vc_access))}</small></div></div>
       <button type="button" role="menuitem" data-open="home">${ICONS.gear}<span>Settings</span></button>
       <button type="button" role="menuitem" data-open="profile">${ICONS.user}<span>Name &amp; photo</span></button>
@@ -115,7 +115,7 @@ export function createAccountPanel(app) {
       <button type="button" role="menuitem" data-open="users">${ICONS.users}<span>Users &amp; access</span></button>
       <button type="button" role="menuitem" data-open="company">${ICONS.building}<span>Company &amp; messages</span></button>` : ''}
       <div class="um-sep"></div>
-      <button type="button" role="menuitem" data-action="signout" class="um-danger">${ICONS.out}<span>Sign out</span></button>`;
+      <button type="button" role="menuitem" data-action="signout" class="um-danger">${ICONS.out}<span>Sign out</span></button>`);
   }
 
   function openMenu() {
@@ -160,7 +160,7 @@ export function createAccountPanel(app) {
 
   function setHeader() {
     const header = HEADERS[view]();
-    iconNode.innerHTML = header.icon;
+    iconNode.innerHTML = PCRAed.mark(header.icon);
     titleNode.textContent = header.title;
     subtitleNode.textContent = header.subtitle;
   }
@@ -227,7 +227,7 @@ export function createAccountPanel(app) {
 
   function renderHome() {
     const types = app.getPaymentTypes();
-    body.innerHTML = `
+    body.innerHTML = PCRAed.mark(`
       <div class="ap-profile-card">
         ${avatarHtml(user.name, user.avatar, 'ua-lg')}
         <div class="ap-profile-text"><strong>${escapeHtml(user.name)}</strong><small>${escapeHtml(accessSummary(permissions, user.role, user.dw_role, user.vc_access))}</small></div>
@@ -250,13 +250,13 @@ export function createAccountPanel(app) {
         ${linkRow(SHARED.users, ICONS.users, 'Users &amp; access', 'One user list for every module · detailed permissions')}
         ${navRow('prs', ICONS.gear, 'PRS Collection &amp; Refund Integration', app.prs.summary())}
       </div>` : ''}
-      <div class="ap-signout"><button class="sp-btn" type="button" data-action="signout">${ICONS.out} Sign out</button></div>`;
+      <div class="ap-signout"><button class="sp-btn" type="button" data-action="signout">${ICONS.out} Sign out</button></div>`);
   }
 
   function renderCompany() {
     const company = app.getCompany();
     const field = (name, label, value, attrs = '', help = '') => `<div class="sp-field"><label for="co_${name}">${label}</label><input id="co_${name}" name="${name}" type="text" value="${escapeHtml(value || '')}" ${attrs}>${help ? `<p class="sp-help">${help}</p>` : ''}</div>`;
-    body.innerHTML = `
+    body.innerHTML = PCRAed.mark(`
       ${back()}
       ${app.companyManaged() ? '' : '<p class="ap-note ap-note-warn">Run migrations/SQL_006.sql to share these details with every user. Until then they are kept on this computer only.</p>'}
       <form class="sp-form" data-form="company" novalidate>
@@ -271,12 +271,12 @@ export function createAccountPanel(app) {
         ${field('refund_days', 'Refund arrival time', company.refund_days, 'maxlength="60"', 'Told to customers, e.g. “5–10 working days”.')}
         ${field('trn', 'Tax registration number (TRN)', company.trn, 'maxlength="30"', 'Optional: printed on PDF reports.')}
         <div class="ap-two">
-          ${field('match_tolerance', 'Small difference limit (AED)', company.match_tolerance, 'maxlength="6" inputmode="decimal"', 'Card / link amounts that differ by up to this (fils) are matched and shown in yellow.')}
+          ${field('match_tolerance', `Small difference limit (${PCRAed.SYM})`, company.match_tolerance, 'maxlength="6" inputmode="decimal"', 'Card / link amounts that differ by up to this (fils) are matched and shown in yellow.')}
           ${field('link_payout_day', 'Payment-link payout day', company.link_payout_day, 'maxlength="12"', 'Weekday the link provider pays the previous week (Mon–Sun).')}
         </div>
         ${message()}
         <div class="sp-actions"><button class="sp-btn sp-btn-primary" type="submit">Save</button><button class="sp-btn" type="button" data-go="home">Cancel</button></div>
-      </form>`;
+      </form>`);
   }
 
   async function saveCompany() {
@@ -294,7 +294,7 @@ export function createAccountPanel(app) {
 
   function renderProfile() {
     const shownAvatar = pendingAvatar === undefined ? user.avatar : pendingAvatar;
-    body.innerHTML = `
+    body.innerHTML = PCRAed.mark(`
       ${back()}
       <form class="sp-form" data-form="profile" novalidate>
         <div class="ap-avatar-edit">
@@ -308,11 +308,11 @@ export function createAccountPanel(app) {
         <div class="sp-field"><label for="apName">Display name</label><input id="apName" name="name" type="text" maxlength="60" value="${escapeHtml(user.name)}" autocomplete="name" required></div>
         ${message()}
         <div class="sp-actions"><button class="sp-btn sp-btn-primary" type="submit">Save</button><button class="sp-btn" type="button" data-go="home">Cancel</button></div>
-      </form>`;
+      </form>`);
   }
 
   function renderPassword() {
-    body.innerHTML = `
+    body.innerHTML = PCRAed.mark(`
       ${back()}
       <form class="sp-form" data-form="password" novalidate>
         <p class="sp-help">The same password signs you in to the Collection Center and the Deposit Waiver Control Center. At least 8 characters. Your other devices are signed out.</p>
@@ -321,13 +321,13 @@ export function createAccountPanel(app) {
         <div class="sp-field"><label for="apConfirm">Confirm new password</label><input id="apConfirm" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></div>
         ${message()}
         <div class="sp-actions"><button class="sp-btn sp-btn-primary" type="submit">Change password</button><button class="sp-btn" type="button" data-go="home">Cancel</button></div>
-      </form>`;
+      </form>`);
   }
 
   function renderTypes() {
     const types = app.getPaymentTypes();
     const managed = app.paymentTypesManaged();
-    body.innerHTML = `
+    body.innerHTML = PCRAed.mark(`
       ${back()}
       ${managed ? '' : '<p class="ap-note ap-note-warn">Run migrations/SQL_006.sql to add and manage payment types. Until then only Cash and Bank are available.</p>'}
       <p class="sp-help">Tick where each type can be chosen. Unticking only hides it from the list; rows that already use it keep it. Only types that <strong>count as cash</strong> change Available Cash.</p>
@@ -351,16 +351,16 @@ export function createAccountPanel(app) {
         <input type="text" maxlength="30" placeholder="New type, e.g. Cheque" aria-label="New payment type" ${managed ? '' : 'disabled'}>
         <button class="sp-btn sp-btn-primary" type="submit" ${managed ? '' : 'disabled'}>Add</button>
       </form>
-      ${message()}`;
+      ${message()}`);
   }
 
   async function renderUsers() {
-    body.innerHTML = `
+    body.innerHTML = PCRAed.mark(`
       ${back()}
       <div class="sp-toolbar"><span class="sp-section-label">USERS</span><button class="sp-btn sp-btn-small" type="button" data-action="new-user">+ New user</button></div>
       <div class="ap-owner-row">${avatarHtml(user.name, user.avatar, 'ua-md')}<div class="sp-item-text"><strong>${escapeHtml(user.name)} <span class="sp-chip sp-chip-blue">You · Administrator</span></strong><small>Full access to everything</small></div></div>
       <div class="sp-list" data-role="users">${users ? '' : '<p class="muted sp-empty">Loading users…</p>'}</div>
-      ${message()}`;
+      ${message()}`);
     if (users) { paintUsers(); return; }
     try {
       const result = await app.callAccess('list_keys');
@@ -378,7 +378,7 @@ export function createAccountPanel(app) {
       list.innerHTML = '<p class="muted sp-empty">No other users yet. Select “+ New user” to create a sign-in for someone.</p>';
       return;
     }
-    list.innerHTML = users.map(item => {
+    list.innerHTML = PCRAed.mark(users.map(item => {
       const name = item.name || item.label || 'User';
       const perms = item.permissions || { cash_vault: item.can_write ? 'edit' : 'view', expenses: item.can_write ? 'edit' : 'view', received: item.can_write ? 'edit' : 'view' };
       return `<div class="sp-item${item.is_active ? '' : ' ap-inactive'}">
@@ -388,7 +388,7 @@ export function createAccountPanel(app) {
           <span class="sp-chevron">›</span>
         </button>
       </div>`;
-    }).join('');
+    }).join(''));
   }
 
   function startUserForm(item) {
@@ -405,7 +405,7 @@ export function createAccountPanel(app) {
     const form = editing;
     const perms = form.permissions;
     const importAllowed = perms.expenses === 'edit';
-    body.innerHTML = `
+    body.innerHTML = PCRAed.mark(`
       ${back('users', 'Users')}
       <form class="sp-form" data-form="user" novalidate>
         ${form.mode === 'edit' ? `<div class="ap-profile-card ap-profile-card-flat">${avatarHtml(form.name, form.avatar, 'ua-md')}<div class="ap-profile-text"><strong>${escapeHtml(form.name)}</strong><small>${form.is_active ? 'Active' : 'Disabled: cannot sign in'}</small></div></div>` : ''}
@@ -456,17 +456,17 @@ export function createAccountPanel(app) {
           <div><strong>Delete this user</strong><small>Removes the sign-in permanently. Entries they created are kept.</small></div>
           <button class="sp-btn ap-btn-danger" type="button" data-action="delete-user">Delete</button>
         </div>` : ''}
-      </form>`;
+      </form>`);
   }
 
   function renderCrop() {
-    body.innerHTML = `
+    body.innerHTML = PCRAed.mark(`
       ${back('profile', 'Name & photo')}
       <div class="ap-crop-wrap">
         <div class="ap-crop" data-role="crop"><canvas width="560" height="560"></canvas><div class="ap-crop-mask" aria-hidden="true"></div></div>
         <div class="ap-zoom"><span aria-hidden="true">−</span><input type="range" min="1" max="4" step="0.01" value="1" aria-label="Zoom" data-role="zoom"><span aria-hidden="true">+</span></div>
         <div class="sp-actions ap-center"><button class="sp-btn sp-btn-primary" type="button" data-action="use-photo">Use this photo</button><button class="sp-btn" type="button" data-go="profile">Cancel</button></div>
-      </div>`;
+      </div>`);
   }
 
   // ---- Photo cropper --------------------------------------------------------------

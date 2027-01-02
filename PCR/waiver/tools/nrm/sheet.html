@@ -6,14 +6,14 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Rental Agreement | عقد إيجار</title>
 <!-- The NRM rental agreement itself (one A4 page). Opened inside Tools Box › NRM Contracts (tools/nrm.js), which gives it the data. -->
-<link rel="stylesheet" href="sheet.css?v=145">
+<link rel="stylesheet" href="sheet.css?v=146">
 </head>
 <body>
 <div id="sheets">
 <!-- ======================= PAGE 1 ======================= -->
 <section class="page">
  <div class="hd">
-  <div class="brand"><img class="brand-logo" src="../../assets/brand/pcr/pcr_logo.png?v=145" alt="Company logo"><div class="co">PREMIUM CAR RENTALS<small>Vehicle Rental Agreement</small></div></div>
+  <div class="brand"><img class="brand-logo" src="../../assets/brand/pcr/pcr_logo.png?v=146" alt="Company logo"><div class="co">PREMIUM CAR RENTALS<small>Vehicle Rental Agreement</small></div></div>
   <div class="ttl"><span>عقد إيجار سيارة</span><span>Rental Agreement</span></div>
   <div class="cn">Contract No.<input id="cno" inputmode="numeric"><button id="saveCnoBtn" type="button" class="noprint">Save</button></div>
  </div>
@@ -79,7 +79,7 @@
      <tr><td class="lab">Deposit <i lang="ar">إيداع الضمان</i></td><td></td><td class="num"><input id="dep" inputmode="decimal"></td></tr>
      <tr class="excl"><td class="lab">Excess Insurance <i lang="ar">التأمين الزائد</i></td><td style="font-size:6pt;color:#777;text-align:center">not in total</td><td class="num"><input id="exc" inputmode="decimal"></td></tr>
      <tr><td class="lab">Deposit Waiver <i lang="ar">التنازل عن الودائع</i></td><td></td><td class="num"><input id="waiv" inputmode="decimal"></td></tr>
-     <tr class="tot"><td colspan="2">TOTAL (AED) <span lang="ar" style="float:right">الإجمالي</span></td><td class="num" id="total">0.00</td></tr>
+     <tr class="tot"><td colspan="2">TOTAL (<aed-sym>AED</aed-sym>) <span lang="ar" style="float:right">الإجمالي</span></td><td class="num" id="total">0.00</td></tr>
     </table>
     <div class="rplan noprint">Rate plan:
      <select id="plan"><option value="auto">Auto (by days)</option><option value="D">Daily</option><option value="W">Weekly</option><option value="M">Monthly</option></select>
@@ -118,6 +118,6 @@
   </div>
  </div>
 </section></div>
-<script src="sheet.js?v=145"></script>
+<script src="../../website/site/aed.js?v=146"></script><script src="sheet.js?v=146"></script>
 </body>
 </html>

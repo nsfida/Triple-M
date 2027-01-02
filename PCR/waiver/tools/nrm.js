@@ -23,14 +23,14 @@ const errCard = e => `<div class="card empty-state"><h3>${missing(e) ? 'One data
 /* ------------------------------ the page ------------------------------ */
 async function render(el, user) {
   S.el = el; S.user = user; S.form = S.saved = null; S.view = '';
-  el.innerHTML = `<div class="nr-wrap">
+  el.innerHTML = PCRAed.mark(`<div class="nr-wrap">
     <div class="nr-bar card"><div class="nr-tabs" role="tablist">${can('add') ? `<a href="#/nrm" data-nv="form" role="tab">${icon('doc')}Contract Form</a>` : ''}<a href="#/nrm/records" data-nv="records" role="tab">${icon('archive')}Existing Contracts</a></div>
       <span class="spacer"></span><span class="nr-state" id="nrState"></span><div class="nr-acts" id="nrActs"></div></div>
     <div id="nrNote"></div>
-    <section data-ns="form" hidden><div class="nr-frame" id="nrForm"></div></section><section data-ns="records" hidden><div id="nrList"></div></section><section data-ns="contract" hidden><div class="nr-frame" id="nrSaved"></div></section></div>`;
+    <section data-ns="form" hidden><div class="nr-frame" id="nrForm"></div></section><section data-ns="records" hidden><div id="nrList"></div></section><section data-ns="contract" hidden><div class="nr-frame" id="nrSaved"></div></section></div>`);
   el.onclick = click; pageRule();
-  const box = $('#nrForm', el); if (can('add')) box.innerHTML = `<div class="nr-sk">${Skel.panel(6)}</div>`;
-  try { S.D = await API.call('nrm_start'); } catch (e) { $('.nr-wrap', el).innerHTML = errCard(e); return; }
+  const box = $('#nrForm', el); if (can('add')) box.innerHTML = PCRAed.mark(`<div class="nr-sk">${Skel.panel(6)}</div>`);
+  try { S.D = await API.call('nrm_start'); } catch (e) { $('.nr-wrap', el).innerHTML = PCRAed.mark(errCard(e)); return; }
   if (!box.isConnected) return;
   $('#nrState', el).textContent = `${U.plural(S.D.drivers.length, 'driver')} · ${U.plural(S.D.vehicles.length, 'vehicle')}`;
   note(); route();
@@ -47,14 +47,14 @@ function route() {
 window.addEventListener('hashchange', route);
 function actions() {
   const b = (id, ic, t, c = '') => `<button class="btn btn-sm ${c}" data-n="${id}">${icon(ic)}${t}</button>`, print = b('print', 'print', 'Print / Save PDF', 'btn-primary');
-  $('#nrActs', S.el).innerHTML = S.view === 'form' ? print + b('new', 'plus', 'New contract') + (can('edit') ? b('savedriver', 'check', 'Save driver') + b('drivers', 'users', 'Drivers') : '')
-    : S.view === 'contract' ? `<a class="btn btn-sm" href="#/nrm/records">${icon('arrow-right')}<span>All contracts</span></a>` + print : b('refresh', 'refresh', 'Refresh') + (admin() && S.D.old !== 'none' ? b('old', 'database', 'Old NRM tool') : '');
+  $('#nrActs', S.el).innerHTML = PCRAed.mark(S.view === 'form' ? print + b('new', 'plus', 'New contract') + (can('edit') ? b('savedriver', 'check', 'Save driver') + b('drivers', 'users', 'Drivers') : '')
+    : S.view === 'contract' ? `<a class="btn btn-sm" href="#/nrm/records">${icon('arrow-right')}<span>All contracts</span></a>` + print : b('refresh', 'refresh', 'Refresh') + (admin() && S.D.old !== 'none' ? b('old', 'database', 'Old NRM tool') : ''));
 }
 // the contracts of the separate tool are still there: say it until they are brought over (or there are none)
 function note() {
   const n = $('#nrNote', S.el); if (!n) return;
-  n.innerHTML = S.D.old !== 'open' ? '' : `<div class="notice amber nr-old">${icon('alert')}<span class="grow"><b>The saved contracts of the separate NRM tool are not in PRS yet.</b> ${admin() ? 'Bring them over first, so the contract numbers go on from there.' : 'Check the contract number before you save, and ask an administrator to bring them over.'}</span>
-    ${admin() ? `<button class="btn btn-sm btn-primary" data-n="old">${icon('download')}Bring them over</button><button class="btn btn-sm ghost" data-n="oldskip">There are none</button>` : ''}</div>`;
+  n.innerHTML = PCRAed.mark(S.D.old !== 'open' ? '' : `<div class="notice amber nr-old">${icon('alert')}<span class="grow"><b>The saved contracts of the separate NRM tool are not in PRS yet.</b> ${admin() ? 'Bring them over first, so the contract numbers go on from there.' : 'Check the contract number before you save, and ask an administrator to bring them over.'}</span>
+    ${admin() ? `<button class="btn btn-sm btn-primary" data-n="old">${icon('download')}Bring them over</button><button class="btn btn-sm ghost" data-n="oldskip">There are none</button>` : ''}</div>`);
 }
 
 /* ------------------------------ the agreement in its frame ------------------------------ */
@@ -78,16 +78,16 @@ async function openForm() {
     const { f, api } = await sheet(box, 'Rental agreement'); S.form = { f, api };
     const keep = S.draft; if (!keep) S.mine = null;
     api.form({ drivers: S.D.drivers, vehicles: S.D.vehicles, no: nextNo(S.D), draft: keep }, { signature, save, print: () => print(), height: sized(f), input: () => { S.draft = api.draft(); } });
-  } catch (e) { box.innerHTML = errCard(e); } finally { S.opening = false; }
+  } catch (e) { box.innerHTML = PCRAed.mark(errCard(e)); } finally { S.opening = false; }
 }
 async function openSaved(id) {
   if (S.saved && S.id === id) return S.saved.api.fit(); S.id = id; S.saved = null;
-  const box = $('#nrSaved', S.el); box.innerHTML = `<div class="nr-sk">${Skel.panel(6)}</div>`;
+  const box = $('#nrSaved', S.el); box.innerHTML = PCRAed.mark(`<div class="nr-sk">${Skel.panel(6)}</div>`);
   try {
     const r = await API.call('nrm_get', { p_id: id }); if (S.id !== id) return;
     const { f, api } = await sheet(box, `Saved contract ${r.contract_no}`); api.saved(r, { height: sized(f), print: () => print() }); S.saved = { f, api, no: r.contract_no };
-    f.insertAdjacentHTML('beforebegin', `<p class="nr-savedh"><b>Saved contract · CNo. ${esc(r.contract_no)}</b><span>${esc(r.saved_by ? `Saved by ${r.saved_by}` : r.source === 'old' ? 'Made in the separate NRM tool' : 'Saved')} · ${U.esc(U.fmtTS(r.updated_at))} · only to look at and print</span></p>`);
-  } catch (e) { if (S.id === id) { box.innerHTML = errCard(e); S.id = null; } }
+    f.insertAdjacentHTML('beforebegin', PCRAed.mark(`<p class="nr-savedh"><b>Saved contract · CNo. ${esc(r.contract_no)}</b><span>${esc(r.saved_by ? `Saved by ${r.saved_by}` : r.source === 'old' ? 'Made in the separate NRM tool' : 'Saved')} · ${U.esc(U.fmtTS(r.updated_at))} · only to look at and print</span></p>`));
+  } catch (e) { if (S.id === id) { box.innerHTML = PCRAed.mark(errCard(e)); S.id = null; } }
 }
 
 /* ------------------------------ print ------------------------------ */
@@ -145,24 +145,24 @@ const Drv = {
       dr.addEventListener('input', e => { if (e.target.id === 'nrDq') { Drv.q = e.target.value; Drv.list(); } else if (e.target.name) Drv.dirty = true; });
       dr.addEventListener('change', e => { if (e.target.id === 'nrSignFile') Drv.file(e.target); }); dr.addEventListener('focusout', e => { if (e.target.dataset && e.target.dataset.dmy) e.target.value = dmyFix(e.target.value); });
     }
-    dr.innerHTML = `<div class="dr-head"><button class="icon-btn ghost close" data-d="close" title="Close" aria-label="Close">${icon('x')}</button><div class="dr-id"><span class="avatar">${icon('users')}</span><div style="min-width:0"><h2>Drivers</h2><p>Details and signatures for the NRM contract</p></div></div></div>
+    dr.innerHTML = PCRAed.mark(`<div class="dr-head"><button class="icon-btn ghost close" data-d="close" title="Close" aria-label="Close">${icon('x')}</button><div class="dr-id"><span class="avatar">${icon('users')}</span><div style="min-width:0"><h2>Drivers</h2><p>Details and signatures for the NRM contract</p></div></div></div>
       <div class="nr-dl"><div class="nr-dlist"><div class="nr-dq">${icon('search')}<input type="search" id="nrDq" placeholder="Name, mobile or licence…" autocomplete="off"></div><button class="btn btn-sm" type="button" data-d="new">${icon('plus')}New driver</button><div id="nrDl" class="nr-ditems"></div></div><form id="nrDf" class="nr-dform" autocomplete="off" novalidate></form></div>
-      <div class="dr-foot nr-dfoot"><button class="btn" type="button" data-d="use">${icon('arrow-right')}Use in the contract</button><span class="spacer"></span><button class="btn" type="button" data-d="close">Close</button><button class="btn btn-primary" type="button" data-d="save">${icon('check')}Save driver</button></div>`;
+      <div class="dr-foot nr-dfoot"><button class="btn" type="button" data-d="use">${icon('arrow-right')}Use in the contract</button><span class="spacer"></span><button class="btn" type="button" data-d="close">Close</button><button class="btn btn-primary" type="button" data-d="save">${icon('check')}Save driver</button></div>`);
     Drv.q = ''; Drv.show(d || null); sc.hidden = false; requestAnimationFrame(() => { dr.classList.add('open'); });
   },
   list() {
     const t = Drv.q.trim().toUpperCase(), l = S.D.drivers.filter(d => !t || `${d.name} ${d.mobile || ''} ${d.license || ''}`.toUpperCase().includes(t)).sort((a, b) => a.name.localeCompare(b.name));
-    $('#nrDl').innerHTML = l.map(d => `<button type="button" data-drv="${d.id}" class="${Drv.cur && Drv.cur.id === d.id ? 'on' : ''}"><b>${esc(d.name)}</b><small>${esc([d.mobile, d.license && 'Licence ' + d.license].filter(Boolean).join(' · '))}</small></button>`).join('') || '<p class="muted small">No drivers found.</p>';
+    $('#nrDl').innerHTML = PCRAed.mark(l.map(d => `<button type="button" data-drv="${d.id}" class="${Drv.cur && Drv.cur.id === d.id ? 'on' : ''}"><b>${esc(d.name)}</b><small>${esc([d.mobile, d.license && 'Licence ' + d.license].filter(Boolean).join(' · '))}</small></button>`).join('') || '<p class="muted small">No drivers found.</p>');
   },
   show(d) {
     Drv.cur = d; Drv.sign = ''; Drv.dirty = false; const v = k => esc((d && d[k]) || ''), use = $('[data-d="use"]', $('#nrSide')); use.hidden = !d || S.view !== 'form';
-    $('#nrDf').innerHTML = `<div class="nr-g">${F.map(([k, l, dt]) => `<label class="field ${k === 'name' ? 'full' : ''}"><span>${l}</span><input class="input" name="${k}" value="${v(k)}" ${dt ? 'data-dmy="1" placeholder="dd-mm-yyyy" inputmode="numeric"' : ''}></label>`).join('')}
+    $('#nrDf').innerHTML = PCRAed.mark(`<div class="nr-g">${F.map(([k, l, dt]) => `<label class="field ${k === 'name' ? 'full' : ''}"><span>${l}</span><input class="input" name="${k}" value="${v(k)}" ${dt ? 'data-dmy="1" placeholder="dd-mm-yyyy" inputmode="numeric"' : ''}></label>`).join('')}
         <label class="field full"><span>Address</span><textarea class="input" name="address" rows="2">${v('address')}</textarea></label></div>
       <div class="nr-sign"><div class="nr-signp" id="nrSignP">${d && d.sign ? '<span class="skeleton"></span>' : '<small class="muted">No signature yet</small>'}</div><div><b>Signature</b><small class="muted">Printed on the contract. PNG with a clear or white background is best. Saved contracts keep the signature they were made with.</small>
-        <label class="btn btn-sm">${icon('upload')}${d && d.sign ? 'Change signature' : 'Add signature'}<input type="file" id="nrSignFile" accept="image/png,image/jpeg" hidden></label></div></div>`;
+        <label class="btn btn-sm">${icon('upload')}${d && d.sign ? 'Change signature' : 'Add signature'}<input type="file" id="nrSignFile" accept="image/png,image/jpeg" hidden></label></div></div>`);
     Drv.list(); if (d && d.sign) signature(d).then(src => { if (Drv.cur === d && !Drv.sign) Drv.pic(src); }).catch(() => { if (Drv.cur === d) Drv.pic(null); });
   },
-  pic(src) { const p = $('#nrSignP'); if (p) p.innerHTML = src ? `<img src="${src}" alt="Signature">` : '<small class="muted">Could not load the signature</small>'; },
+  pic(src) { const p = $('#nrSignP'); if (p) p.innerHTML = PCRAed.mark(src ? `<img src="${src}" alt="Signature">` : '<small class="muted">Could not load the signature</small>'); },
   file(inp) {
     const f = inp.files && inp.files[0]; if (!f) return; if (!/^image\/(png|jpeg)$/.test(f.type)) return Toast.err('Choose a PNG or JPG picture.');
     const img = new Image(), url = URL.createObjectURL(f);
@@ -196,8 +196,8 @@ async function saveDriver() {
 /* ------------------------------ existing contracts ------------------------------ */
 async function records(again) {
   const box = $('#nrList', S.el); if (S.list && !again && box.childElementCount) return;
-  if (!S.list) box.innerHTML = `<div class="card">${Skel.table(8)}</div>`;
-  try { S.list = await API.call('nrm_list'); } catch (e) { box.innerHTML = errCard(e); return; }
+  if (!S.list) box.innerHTML = PCRAed.mark(`<div class="card">${Skel.table(8)}</div>`);
+  try { S.list = await API.call('nrm_list'); } catch (e) { box.innerHTML = PCRAed.mark(errCard(e)); return; }
   if (!box.isConnected) return; box.innerHTML = '<div></div>';
   const link = (r, t) => `<a href="#/nrm/contract/${r.id}">${t}</a>`;
   const T = new DataTable(box.firstElementChild, { title: 'NRM contracts', exportName: 'nrm-contracts', canExport: false, rowKey: r => r.id, pageSize: 25, psKey: 'nrm_ps', sort: { key: 'no', dir: 'desc' }, totals: false,

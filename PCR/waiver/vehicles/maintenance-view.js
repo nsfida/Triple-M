@@ -16,9 +16,9 @@ Views.maintenance = {
   build(el) {
     this.el = el;
     const tabs = [['cars', 'car', 'Vehicles'], ['reports', 'chart', 'Reports']].concat(can('vc.maintenance', 'import') ? [['import', 'upload', 'Import']] : [], can('vc.settings', 'edit') ? [['texts', 'mail', 'Message texts']] : []);
-    el.innerHTML = `<div class="mt-top"><div class="tpl-tabs" id="mtTabs">${tabs.map(([k, i, l]) => `<button data-t="${k}">${icon(i)}${l}</button>`).join('')}</div><span class="spacer"></span>
+    el.innerHTML = PCRAed.mark(`<div class="mt-top"><div class="tpl-tabs" id="mtTabs">${tabs.map(([k, i, l]) => `<button data-t="${k}">${icon(i)}${l}</button>`).join('')}</div><span class="spacer"></span>
         ${can('vc.maintenance', 'import') ? `<button class="btn btn-sm" id="mtImp">${icon('upload')}Import Vehicle &amp; Customer Data</button>` : ''}${can('vc.workorders', 'add') ? `<button class="btn btn-sm btn-primary" id="mtNew">${icon('plus')}New work order</button>` : ''}</div>
-      <div id="mt-cars"></div><div id="mt-reports" hidden></div><div id="mt-import" hidden></div><div id="mt-texts" hidden></div>`;
+      <div id="mt-cars"></div><div id="mt-reports" hidden></div><div id="mt-import" hidden></div><div id="mt-texts" hidden></div>`);
     $('#mtTabs', el).onclick = e => { const b = e.target.closest('[data-t]'); if (b) { ui().tab = b.dataset.t; this.update(el); } };
     const i = $('#mtImp', el), n = $('#mtNew', el); if (i) i.onclick = () => { ui().tab = 'import'; this.update(el); }; if (n) n.onclick = () => WO.edit(null);
     this.cars($('#mt-cars', el)); this.made = {};
@@ -32,12 +32,12 @@ Views.maintenance = {
   },
   /* ----- vehicles ----- */
   cars(box) {
-    box.innerHTML = `<div id="mtErr"></div><div class="mt-kpis" id="mtKpis"></div><div class="filter-chips" id="mtChips"></div>
+    box.innerHTML = PCRAed.mark(`<div id="mtErr"></div><div class="mt-kpis" id="mtKpis"></div><div class="filter-chips" id="mtChips"></div>
       <div class="filters"><label>${icon('filter')}Filter</label><select class="select input-sm" id="mfMake"></select>
         <select class="select input-sm" id="mfStatus"><option value="">Vehicle status: any</option>${Object.entries(STATUS).filter(([, s]) => s.active).map(([k, s]) => `<option value="${k}">${s.label}</option>`).join('')}</select>
         <select class="select input-sm" id="mfFollow"><option value="">Follow-up: any</option>${Object.entries(FOLLOW).map(([k, f]) => `<option value="${k}">${f[0]}</option>`).join('')}</select>
         <select class="select input-sm" id="mfAge"><option value="">Mileage: any age</option><option value="14">Older than 14 days</option><option value="30">Older than 30 days</option><option value="60">Older than 60 days</option><option value="none">No mileage</option></select>
-        <button class="btn btn-xs ghost" id="mfClear" hidden>${icon('x')}Clear</button></div><div id="mtTable"></div>`;
+        <button class="btn btn-xs ghost" id="mfClear" hidden>${icon('x')}Clear</button></div><div id="mtTable"></div>`);
     const u = ui();
     [['#mfMake', 'make'], ['#mfStatus', 'status'], ['#mfFollow', 'follow'], ['#mfAge', 'age']].forEach(([q, k]) => { $(q, box).onchange = e => { u[k] = e.target.value; this.paintCars(box); }; });
     $('#mfClear', box).onclick = () => { Object.assign(u, { make: '', status: '', follow: '', age: '', chip: 'all' }); this.paintCars(box); };
@@ -73,13 +73,13 @@ Views.maintenance = {
   },
   paintCars(box) {
     const u = ui(), a = V.active(), wos = State.wos || [], cs = this.chips(), N = k => (cs.find(c => c[0] === k) || [0, 0, 0])[2], done = wos.filter(w => w.status === 'completed');
-    $('#mtErr', box).innerHTML = M.err ? `<div class="notice rose">${icon('alert')}<span>${esc(M.err)}</span></div>` : '';
+    $('#mtErr', box).innerHTML = PCRAed.mark(M.err ? `<div class="notice rose">${icon('alert')}<span>${esc(M.err)}</span></div>` : '');
     const k = (t, l, v, sub, at) => `<button type="button" class="mt-kpi t-${t} ${at.includes('data-chip="' + u.chip + '"') && u.chip !== 'all' ? 'on' : ''}" ${at}><small>${l}</small><b>${v}</b><em>${sub}</em></button>`;
-    $('#mtKpis', box).innerHTML = k('indigo', 'Active vehicles', U.int(a.length), `${N('setup')} no schedule`, 'data-chip="all"') + k('rose', 'Overdue', U.int(N('over')), 'past due', 'data-chip="over"') + k('orange', 'Due now', U.int(N('due')), '0 km left', 'data-chip="due"') + k('amber', 'Due soon', U.int(N('soon')), `≤ ${U.int(gen().service_alert_km)} km`, 'data-chip="soon"')
+    $('#mtKpis', box).innerHTML = PCRAed.mark(k('indigo', 'Active vehicles', U.int(a.length), `${N('setup')} no schedule`, 'data-chip="all"') + k('rose', 'Overdue', U.int(N('over')), 'past due', 'data-chip="over"') + k('orange', 'Due now', U.int(N('due')), '0 km left', 'data-chip="due"') + k('amber', 'Due soon', U.int(N('soon')), `≤ ${U.int(gen().service_alert_km)} km`, 'data-chip="soon"')
       + k('sky', 'Open orders', U.int(wos.filter(w => w.status === 'open').length), 'not started', 'data-go="open"') + k('blue', 'In progress', U.int(wos.filter(w => w.status === 'in_progress' || w.status === 'waiting_parts').length), 'at the workshop', 'data-go="active"')
-      + k('violet', 'Awaiting mileage', U.int(N('awaiting')), 'customer asked', 'data-chip="awaiting"') + k('teal', 'Messages sent', U.int(M.sent), 'confirmed', 'data-go="rep" data-r="follow"') + k('green', 'Services done', U.int(done.length), 'in PRS', 'data-go="rep" data-r="history"') + k('slate', 'Total cost', U.compact ? U.compact(U.sum(done, w => +w.total)) : U.money(U.sum(done, w => +w.total)), `${gen().currency} spent`, 'data-go="rep" data-r="cost"');
-    $('#mtChips', box).innerHTML = chipsHtml(cs, u.chip);
-    $('#mfMake', box).innerHTML = '<option value="">Any make / model</option>' + [...new Set(a.map(V.name))].sort().map(x => `<option ${x === u.make ? 'selected' : ''}>${esc(x)}</option>`).join('');
+      + k('violet', 'Awaiting mileage', U.int(N('awaiting')), 'customer asked', 'data-chip="awaiting"') + k('teal', 'Messages sent', U.int(M.sent), 'confirmed', 'data-go="rep" data-r="follow"') + k('green', 'Services done', U.int(done.length), 'in PRS', 'data-go="rep" data-r="history"') + k('slate', 'Total cost', U.compact ? U.compact(U.sum(done, w => +w.total)) : U.money(U.sum(done, w => +w.total)), `${gen().currency} spent`, 'data-go="rep" data-r="cost"'));
+    $('#mtChips', box).innerHTML = PCRAed.mark(chipsHtml(cs, u.chip));
+    $('#mfMake', box).innerHTML = PCRAed.mark('<option value="">Any make / model</option>' + [...new Set(a.map(V.name))].sort().map(x => `<option ${x === u.make ? 'selected' : ''}>${esc(x)}</option>`).join(''));
     [['#mfStatus', 'status'], ['#mfFollow', 'follow'], ['#mfAge', 'age']].forEach(([q, x]) => { $(q, box).value = u[x]; }); $('#mfClear', box).hidden = !(u.make || u.status || u.follow || u.age || u.chip !== 'all');
     const F = { all: () => true, exp: v => { const d = M.fcDays(M.fc(v)); return d != null && d <= 14 && !Service.isDue(v.svc); }, attention: v => Service.isDue(v.svc), first: v => M.isFirst(v), badnum: v => M.badNum(v), orders: v => M.wo(v), awaiting: v => M.row(v).follow === 'awaiting', check: v => ['conflict', 'review', 'stale'].includes(M.holder(v).state) }[u.chip] || (v => v.svc.state === u.chip);
     let rows = a.filter(F); if (u.make) rows = rows.filter(v => V.name(v) === u.make); if (u.status) rows = rows.filter(v => V.is(v, u.status)); if (u.follow) rows = rows.filter(v => (M.row(v).follow || 'none') === u.follow);
@@ -96,14 +96,14 @@ const Rep = {
   LIST: { status: 'Vehicle status', due: 'Due & overdue', history: 'Service history', orders: 'Work orders', cost: 'Expenditure', follow: 'Customer follow-up' },
   build(box) {
     const wos = State.wos || [], s = (id, k, first, o) => `<select class="select input-sm" id="${id}" data-f="${k}"><option value="">${first}</option>${o.map(([a, b]) => `<option value="${esc(a)}">${esc(b)}</option>`).join('')}</select>`;
-    box.innerHTML = `<div class="filter-chips" id="rpTabs">${Object.entries(this.LIST).map(([k, l]) => `<button class="fchip" data-r="${k}">${l}</button>`).join('')}</div>
+    box.innerHTML = PCRAed.mark(`<div class="filter-chips" id="rpTabs">${Object.entries(this.LIST).map(([k, l]) => `<button class="fchip" data-r="${k}">${l}</button>`).join('')}</div>
       <div class="filters" id="rpF"><label>${icon('filter')}Filter</label><input class="input input-sm" type="search" data-f="q" placeholder="Plate, model or customer" style="width:190px">
         <span data-on="history orders cost follow"><label>${icon('calendar')}</label><input class="input input-sm" type="date" data-f="from" title="From"><span class="muted">→</span><input class="input input-sm" type="date" data-f="to" title="To"></span>
         <span data-on="status due">${s('rfSvc', 'svc', 'Service: any', Object.entries(Service.META).map(([k, m]) => [k, m[0]]))}</span><span data-on="status due follow">${s('rfSt', 'st', 'Vehicle status: any', Object.entries(STATUS).filter(([, x]) => x.active).map(([k, x]) => [k, x.label]))}</span>
         <span data-on="history orders cost">${s('rfType', 'type', 'Any type', Object.entries(WO_TYPES))}${s('rfVen', 'vendor', 'Any workshop', [...new Set(wos.map(w => w.vendor).filter(Boolean))].sort().map(x => [x, x]))}</span>
         <span data-on="orders">${s('rfWs', 'ws', 'Order status: any', Object.entries(WO_STATUS).map(([k, x]) => [k, x.label]))}</span>
         <span data-on="cost"><select class="select input-sm" data-f="by"><option value="vehicle">By vehicle</option><option value="type">By service type</option><option value="vendor">By workshop</option><option value="month">By month</option><option value="date">By date</option><option value="order">By work order</option></select></span></div>
-      <div id="rpSum" class="mt-sum"></div><div id="rpT"></div>`;
+      <div id="rpSum" class="mt-sum"></div><div id="rpT"></div>`);
     $('#rpTabs', box).onclick = e => { const b = e.target.closest('[data-r]'); if (b) { this.cur = b.dataset.r; this.update(box); } };
     const ch = e => { const k = e.target.dataset.f; if (!k) return; this.f[k] = e.target.value; clearTimeout(this._t); this._t = setTimeout(() => this.update(box, true), e.type === 'input' ? 200 : 0); };
     $('#rpF', box).oninput = ch; this.update(box);
@@ -149,7 +149,7 @@ const Rep = {
   },
   async update(box) {
     const k = this.cur; $$('#rpTabs [data-r]', box).forEach(b => b.classList.toggle('active', b.dataset.r === k)); $$('[data-on]', box).forEach(x => { x.hidden = !x.dataset.on.split(' ').includes(k); });
-    if ((k === 'history' && !M.hist) || k === 'follow') { if (!this.msgs || k === 'history') $('#rpT', box).innerHTML = Skel ? Skel.table(6) : ''; try { await this.need(k); } catch (e) { $('#rpT', box).innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`; return; } if (this.cur !== k) return; }
+    if ((k === 'history' && !M.hist) || k === 'follow') { if (!this.msgs || k === 'history') $('#rpT', box).innerHTML = PCRAed.mark(Skel ? Skel.table(6) : ''); try { await this.need(k); } catch (e) { $('#rpT', box).innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`); return; } if (this.cur !== k) return; }
     const d = this.data(), f = this.f, id = k + (k === 'cost' ? f.by : '');
     const per = !$('[data-on="history orders cost follow"]', box).hidden && (f.from || f.to) ? `${f.from ? U.fmtDate(f.from) : 'start'} – ${f.to ? U.fmtDate(f.to) : 'today'} · ` : '';
     $('#rpSum', box).textContent = per + d.sum;
@@ -176,9 +176,9 @@ const Imp = {
   CAT, m: null, c: null, files: {},
   build(box) {
     this.box = box;
-    box.innerHTML = `<div class="grid g-2 mt-impg"><label class="dropzone" id="imz"><input type="file" id="imf" multiple accept=".xls,.xlsx,.csv,.txt"><div class="dz-ico">${icon('upload')}</div><h3>Drop the Caryaati files here</h3><p>Maintenance Services Report and / or ContractDetails — together or one by one</p></label>
+    box.innerHTML = PCRAed.mark(`<div class="grid g-2 mt-impg"><label class="dropzone" id="imz"><input type="file" id="imf" multiple accept=".xls,.xlsx,.csv,.txt"><div class="dz-ico">${icon('upload')}</div><h3>Drop the Caryaati files here</h3><p>Maintenance Services Report and / or ContractDetails — together or one by one</p></label>
         <div class="mt-rules"><b>What happens</b><span>${icon('eye')}First a preview. Nothing is saved until you press Apply.</span><span>${icon('car')}Cars are matched by their plate; model and year must agree. No car is ever added.</span><span>${icon('shield')}Newer PRS data is never replaced. Rentals, reservations, customers and vehicle status are not changed.</span><span>${icon('refresh')}The same file can be uploaded again without double records.</span></div></div>
-      <div class="mt" data-si-strip="contracts"></div><div id="imBusy"></div><div id="imP"></div><div id="imLog"></div>`;
+      <div class="mt" data-si-strip="contracts"></div><div id="imBusy"></div><div id="imP"></div><div id="imLog"></div>`);
     if (global.PCR.Shared) global.PCR.Shared.strip($('[data-si-strip]', box), ['contracts']);
     const z = $('#imz', box), f = $('#imf', box); f.onchange = () => { const l = [...f.files]; f.value = ''; if (l.length) this.take(l); };
     ['dragover', 'dragleave', 'drop'].forEach(t => z.addEventListener(t, e => { e.preventDefault(); z.classList.toggle('over', t === 'dragover'); if (t === 'drop' && e.dataTransfer.files.length) this.take([...e.dataTransfer.files]); }));
@@ -199,8 +199,8 @@ const Imp = {
     const r = await API.call('vc_alloc_import', { p_rows: this.crows.map(x => (code.has(x.plate) ? { ...x, expect: code.get(x.plate) } : x)), p_meta: meta, p_apply: true });
     return { rows: this.files.c.n, check: (by.review || 0) > 0, text: `${U.plural(r.saved, 'car')} updated · ${U.int(r.ended)} returned · ${same}${by.review ? ` · ${U.int(by.review)} to check` : ''}` };
   },
-  log() { const l = M.imports; $('#imLog', this.box).innerHTML = l.length ? `<div class="panel mt"><h4>${icon('history')}Imports</h4><div class="mt-tbl"><table class="tbl"><tbody>${l.map(i => `<tr><td class="nowrap">${U.fmtTS(i.at)}</td><td><b>${i.kind === 'customers' ? 'Customers of the cars' : 'Maintenance report'}</b><span class="cell-sub">${esc(i.file || '')}${i.as_of ? ` · data of ${U.fmtDate(i.as_of)}` : ''}</span></td><td class="small">${i.kind === 'customers' ? `${i.counts.saved || 0} saved · ${i.counts.ended || 0} ended` : `${i.counts.updated || 0} cars · ${i.counts.history || 0} past services`}</td><td class="muted small">${esc(i.by || '')}</td></tr>`).join('')}</tbody></table></div></div>` : ''; },
-  busy(t) { $('#imBusy', this.box).innerHTML = t ? `<div class="notice mt-busy">${icon('refresh')}<span>${esc(t)}</span></div>` : ''; },
+  log() { const l = M.imports; $('#imLog', this.box).innerHTML = PCRAed.mark(l.length ? `<div class="panel mt"><h4>${icon('history')}Imports</h4><div class="mt-tbl"><table class="tbl"><tbody>${l.map(i => `<tr><td class="nowrap">${U.fmtTS(i.at)}</td><td><b>${i.kind === 'customers' ? 'Customers of the cars' : 'Maintenance report'}</b><span class="cell-sub">${esc(i.file || '')}${i.as_of ? ` · data of ${U.fmtDate(i.as_of)}` : ''}</span></td><td class="small">${i.kind === 'customers' ? `${i.counts.saved || 0} saved · ${i.counts.ended || 0} ended` : `${i.counts.updated || 0} cars · ${i.counts.history || 0} past services`}</td><td class="muted small">${esc(i.by || '')}</td></tr>`).join('')}</tbody></table></div></div>` : ''); },
+  busy(t) { $('#imBusy', this.box).innerHTML = PCRAed.mark(t ? `<div class="notice mt-busy">${icon('refresh')}<span>${esc(t)}</span></div>` : ''); },
   /* ----- reading ----- */
   clean: x => { let s = String(x == null ? '' : x); for (let i = 0; i < 3 && /&(amp|lt|gt|quot|#39);/.test(s); i++) s = s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); return s.replace(/\u00a0/g, ' ').trim(); },
   num: x => { const s = String(x == null ? '' : x).replace(/[, ]/g, ''); return /^\d+(\.\d+)?$/.test(s) && +s > 0 ? Math.round(+s) : null; },
@@ -289,13 +289,13 @@ const Imp = {
     this.tab = tab; const p = $('#imP', this.box), T = [this.m && ['m', 'Maintenance data', this.m], this.c && ['c', 'Customers of the cars', this.c]].filter(Boolean), d = tab === 'm' ? this.m : this.c, CO = tab === 'm' ? MCODE : CCODE;
     const cs = [['all', 'All', d.rows.length, 'indigo']].concat(Object.keys(CO).filter(k => d.counts[k]).map(k => [k, CO[k][0], d.counts[k], CO[k][1]])); this.chip = 'all';
     const meta = this.meta(tab), old = tab === 'c' && d.last_as_of && meta.as_of < d.last_as_of, n = this.count();
-    p.innerHTML = `<div class="card mt-imp"><div class="mt-imh"><div class="tpl-tabs">${T.map(([k, l, x]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}${x.done ? ' ' + icon('check') : ''}</button>`).join('')}</div><span class="spacer"></span><small class="muted">${esc(meta.file)} · data of ${U.fmtDate(meta.as_of)}</small></div>
+    p.innerHTML = PCRAed.mark(`<div class="card mt-imp"><div class="mt-imh"><div class="tpl-tabs">${T.map(([k, l, x]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}${x.done ? ' ' + icon('check') : ''}</button>`).join('')}</div><span class="spacer"></span><small class="muted">${esc(meta.file)} · data of ${U.fmtDate(meta.as_of)}</small></div>
       ${old ? `<label class="notice rose"><input type="checkbox" id="imOld" ${this.older ? 'checked' : ''}><span>This file is <b>older</b> than the last one imported (${U.fmtDate(d.last_as_of)}). Newer data would be lost — tick only if you are sure.</span></label>` : ''}
       <div class="filter-chips" id="imC">${chipsHtml(cs, 'all')}</div><div id="imT"></div>${tab === 'c' && this.files.c ? '<div id="imS" class="mt-ims"></div>' : ''}
-      <div class="mt-imf"><span id="imN" class="muted"></span><span class="spacer"></span><button class="btn" id="imX">Discard</button><button class="btn btn-primary" id="imGo" ${d.done ? 'disabled' : ''}>${icon('check')}<span></span></button></div></div>`;
+      <div class="mt-imf"><span id="imN" class="muted"></span><span class="spacer"></span><button class="btn" id="imX">Discard</button><button class="btn btn-primary" id="imGo" ${d.done ? 'disabled' : ''}>${icon('check')}<span></span></button></div></div>`);
     $('.tpl-tabs', p).onclick = e => { const b = e.target.closest('[data-t]'); if (b) this.show(b.dataset.t); };
     const o = $('#imOld', p); if (o) o.onchange = () => { this.older = o.checked; this.foot(); };
-    $('#imC', p).onclick = e => { const b = e.target.closest('[data-chip]'); if (b) { this.chip = b.dataset.chip; $('#imC', p).innerHTML = chipsHtml(cs, this.chip); this.fillT(); } };
+    $('#imC', p).onclick = e => { const b = e.target.closest('[data-chip]'); if (b) { this.chip = b.dataset.chip; $('#imC', p).innerHTML = PCRAed.mark(chipsHtml(cs, this.chip)); this.fillT(); } };
     // v125: the ContractDetails file is used by two more sections
     const cf = this.files.c && this.files.c.src, iS = $('#imS', p); if (iS && cf && global.PCR.Shared) { if (!this.sh || this.sh.file !== cf) { this.shEl = document.createElement('div'); this.sh = global.PCR.Shared.box(this.shEl, { kind: 'contracts', file: cf, from: 'vc' }); } iS.appendChild(this.shEl); }
     $('#imX', p).onclick = () => { this.files = {}; this.m = this.c = null; this.older = false; p.innerHTML = ''; };
@@ -340,10 +340,10 @@ const Imp = {
 /* ------------------------------ message texts ------------------------------ */
 const Texts = {
   build(box) {
-    box.innerHTML = `<div class="card"><div class="card-head"><div><h3>Message texts</h3><p>Used for WhatsApp and e-mail. The greeting, contract details and signature are added by themselves. *stars* = bold.</p></div></div><div class="card-body">
+    box.innerHTML = PCRAed.mark(`<div class="card"><div class="card-head"><div><h3>Message texts</h3><p>Used for WhatsApp and e-mail. The greeting, contract details and signature are added by themselves. *stars* = bold.</p></div></div><div class="card-body">
       <div class="mt-fields">${['vehicle', 'plate', 'km', 'next', 'left', 'date', 'workshop', 'contact', 'order', 'contract'].map(x => `<code>{${x}}</code>`).join('')}<small class="muted">A line whose field is empty is left out.</small></div>
       <div class="grid g-2">${Object.keys(WORDS).map(k => { const w = M.words(k); return `<div class="panel" data-w="${k}"><h4>${KIND[k]}</h4><label class="field"><span>E-mail subject</span><input class="input" data-s value="${esc(w.subj)}"></label><label class="field mt-sm"><span>Text</span><textarea class="input" rows="7" data-b>${esc(w.body)}</textarea></label></div>`; }).join('')}</div>
-      <div class="btn-group mt"><button class="btn btn-primary btn-sm" id="twS">${icon('check')}Save the texts</button><button class="btn btn-sm" id="twR">Put the standard texts back</button></div></div></div>`;
+      <div class="btn-group mt"><button class="btn btn-primary btn-sm" id="twS">${icon('check')}Save the texts</button><button class="btn btn-sm" id="twR">Put the standard texts back</button></div></div></div>`);
     $('#twS', box).onclick = async () => { const o = {}; for (const p of $$('[data-w]', box)) { const k = p.dataset.w, s = $('[data-s]', p).value.trim(), b = $('[data-b]', p).value.trim(); if (!s || !b) return Toast.warn(`${KIND[k]}: subject and text are needed`);
         const bad = ((s + b).match(/\{(\w*)\}/g) || []).find(x => !['{vehicle}', '{plate}', '{km}', '{next}', '{left}', '{date}', '{workshop}', '{contact}', '{order}', '{contract}', '{customer}'].includes(x)); if (bad) return Toast.warn(`${KIND[k]}: unknown field ${bad}`); if (s !== WORDS[k].subj || b !== WORDS[k].body) o[k] = { subj: s, body: b }; }
       try { State.settings = await API.call('vc_save_settings', { p_key: 'maint_messages', p_value: o }); Toast.ok('Texts saved'); } catch (e) { Toast.err('Not saved', e.message); } };

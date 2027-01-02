@@ -128,16 +128,16 @@ export function createRefundMessenger(app) {
 
   function render() {
     const brand = refund.card_brand || cardBrand(refund.card_number);
-    body.innerHTML = `
+    body.innerHTML = PCRAed.mark(`
       <div class="rm-summary">
-        <div class="rm-amount"><span>${escapeHtml(REFUND_KIND_LABEL[/REV/i.test(refund.txn_type) ? 'reversal' : 'refund'])}</span><strong>AED ${money(Math.round(Number(refund.amount) * 100))}</strong><small>${escapeHtml(brand)} ****${escapeHtml(refund.card_last4 || '')}</small></div>
+        <div class="rm-amount"><span>${escapeHtml(REFUND_KIND_LABEL[/REV/i.test(refund.txn_type) ? 'reversal' : 'refund'])}</span><strong>${PCRAed.amt(money(Math.round(Number(refund.amount) * 100)))}</strong><small>${escapeHtml(brand)} ****${escapeHtml(refund.card_last4 || '')}</small></div>
         <dl class="rm-facts">
           <div><dt>Refund date</dt><dd>${escapeHtml(dmy(refund.refund_date))}</dd></div>
           <div><dt>Original payment</dt><dd>${escapeHtml(dmy(refund.original_date)) || '—'}</dd></div>
           <div><dt>ARN</dt><dd class="mono">${escapeHtml(refund.arn || '—')}</dd></div>
           <div><dt>Auth code</dt><dd class="mono">${escapeHtml(refund.auth_code || '—')}</dd></div>
-          <div><dt>Fee returned</dt><dd>${money(Math.round(Number(refund.fee_returned || 0) * 100))}</dd></div>
-          <div><dt>Net effect</dt><dd>${money(Math.round(Number(refund.net_amount || 0) * 100))}</dd></div>
+          <div><dt>Fee returned</dt><dd>AED ${money(Math.round(Number(refund.fee_returned || 0) * 100))}</dd></div>
+          <div><dt>Net effect</dt><dd>AED ${money(Math.round(Number(refund.net_amount || 0) * 100))}</dd></div>
         </dl>
         <div class="rm-status">${statusHtml()}</div>
       </div>
@@ -156,13 +156,13 @@ export function createRefundMessenger(app) {
       <div class="sp-field"><label for="rmText">Message <button type="button" class="sp-btn-link rm-reset" data-action="reset">Reset text</button></label>
         <textarea id="rmText" rows="${channel === 'email' ? 18 : 13}" spellcheck="true">${escapeHtml(channel === 'email' ? draft.body : draft.whatsapp)}</textarea></div>
       <p class="sp-help">${channel === 'email' ? 'Opens your email app with this message ready to send.' : 'Opens WhatsApp (app or web) with this message for the number above.'} The message can be edited first. Company details come from Settings → Company &amp; messages.</p>
-      <p class="sp-message" data-role="message" role="status" aria-live="polite"></p>`;
+      <p class="sp-message" data-role="message" role="status" aria-live="polite"></p>`);
     const phoneInput = body.querySelector('#rmPhone'); if (phoneInput && window.PCR?.Contact) window.PCR.Contact.attach(phoneInput, { passive: true, name: refund.customer_name });
-    footer.innerHTML = `
+    footer.innerHTML = PCRAed.mark(`
       <button class="sp-btn" type="button" data-action="copy">Copy message</button>
       ${channel === 'email'
         ? '<button class="sp-btn sp-btn-primary" type="button" data-action="send-email">✉ Open email</button>'
-        : '<button class="sp-btn sp-btn-primary rm-wa" type="button" data-action="send-whatsapp">Open WhatsApp</button>'}`;
+        : '<button class="sp-btn sp-btn-primary rm-wa" type="button" data-action="send-whatsapp">Open WhatsApp</button>'}`);
   }
 
   function say(text, ok = false) {
@@ -262,7 +262,7 @@ export function createRefundMessenger(app) {
       regenerate();
       render();
       document.getElementById('refundMessageTitle').textContent = `Notify ${titleCase(record.customer_name) || 'customer'}`;
-      document.getElementById('refundMessageSub').textContent = `Refund AED ${money(Math.round(Number(record.amount) * 100))} · ${dmy(record.refund_date)}`;
+      PCRAed.put(document.getElementById('refundMessageSub'), `Refund AED ${money(Math.round(Number(record.amount) * 100))} · ${dmy(record.refund_date)}`);
       if (!panel.open) panel.showModal();
     }
   };
@@ -387,7 +387,7 @@ export function createRefundsImport(app, { section, footer }) {
           <strong>${escapeHtml(brand)} ****${escapeHtml(txn.last4)} <span class="rf-kind ${txn.refundKind}">${REFUND_KIND_LABEL[txn.refundKind] || 'Refund'}</span></strong>
           <small>Original payment ${escapeHtml(dmy(txn.date))} · ARN <span class="mono">${escapeHtml(txn.arn)}</span> · auth ${escapeHtml(txn.auth)}</small>
         </div>
-        <div class="rf-amount"><strong>${money(-txn.cents)}</strong><small>fee back ${money(-txn.feeCents)} · net ${money(txn.netCents)}</small></div>
+        <div class="rf-amount"><strong>AED ${money(-txn.cents)}</strong><small>fee back AED ${money(-txn.feeCents)} · net AED ${money(txn.netCents)}</small></div>
       </div>
       ${item.status === 'imported' ? `<p class="rf-note">Already posted${item.stored?.customer_name ? ` for ${escapeHtml(item.stored.customer_name)}` : ''}.${item.stored ? ' <button type="button" class="sp-btn-link" data-role="notify">Notify customer</button>' : ''}</p>` : `
       <div class="rf-fields">
@@ -398,10 +398,10 @@ export function createRefundsImport(app, { section, footer }) {
         <label class="rf-col"><span>Expenses column</span><select data-field="column">${columnOptions(item.column)}</select></label>
       </div>
       <p class="rf-match ${best || item.via ? 'found' : 'none'}">${item.via ? `Customer found: <strong>${escapeHtml(item.customer_name || '—')}</strong>${item.contract_no ? ` (CN ${escapeHtml(item.contract_no)})` : ''} — ${escapeHtml(item.via)}.` : best
-        ? `Matched to the card payment of <strong>${escapeHtml(best.name || '—')}</strong>${best.contract ? ` (CN ${escapeHtml(best.contract)})` : ''} on ${escapeHtml(dmy(best.date))}, AED ${money(best.cents)}${best.gap ? ` · ${best.gap} day${best.gap === 1 ? '' : 's'} from the original date` : ' · same day'}${best.covers ? '' : ' · ⚠ payment smaller than the refund'}.`
+        ? `Matched to the card payment of <strong>${escapeHtml(best.name || '—')}</strong>${best.contract ? ` (CN ${escapeHtml(best.contract)})` : ''} on ${escapeHtml(dmy(best.date))}, ${PCRAed.amt(money(best.cents))}${best.gap ? ` · ${best.gap} day${best.gap === 1 ? '' : 's'} from the original date` : ' · same day'}${best.covers ? '' : ' · ⚠ payment smaller than the refund'}.`
         : `No earlier card payment ending ${escapeHtml(txn.last4)} found in Received: enter the customer.`}
         ${item.guess.payments.length > 1 ? `<button type="button" class="sp-btn-link" data-role="other-matches">Other matches (${item.guess.payments.length - 1})</button>` : ''}</p>
-      ${item.showOthers ? `<div class="rf-others">${item.guess.payments.map((payment, i) => `<button type="button" class="rf-pick" data-role="pick" data-pick="${i}">${escapeHtml(dmy(payment.date))} · ${escapeHtml(payment.name || '—')}${payment.contract ? ` · CN ${escapeHtml(payment.contract)}` : ''} · AED ${money(payment.cents)}</button>`).join('')}</div>` : ''}`}
+      ${item.showOthers ? `<div class="rf-others">${item.guess.payments.map((payment, i) => `<button type="button" class="rf-pick" data-role="pick" data-pick="${i}">${escapeHtml(dmy(payment.date))} · ${escapeHtml(payment.name || '—')}${payment.contract ? ` · CN ${escapeHtml(payment.contract)}` : ''} · ${PCRAed.amt(money(payment.cents))}</button>`).join('')}</div>` : ''}`}
     </div>`;
   }
 
@@ -411,9 +411,9 @@ export function createRefundsImport(app, { section, footer }) {
     const fees = items.reduce((sum, item) => sum - item.txn.feeCents, 0);
     const net = items.reduce((sum, item) => sum + item.txn.netCents, 0);
     if (phase === 'done') { renderDone(); return; }
-    section.innerHTML = `
+    section.innerHTML = PCRAed.mark(`
       <div class="rf-head">
-        <div><span>${bank.kind === 'link' ? 'Refunds in the payment-link report' : 'Card refunds in the bank report'}</span><strong>AED ${money(total)}</strong><small>${items.length} refund${items.length === 1 ? '' : 's'} · report ${escapeHtml(dmy(bank.date))} · fees returned ${money(fees)} · net effect ${money(net)}</small></div>
+        <div><span>${bank.kind === 'link' ? 'Refunds in the payment-link report' : 'Card refunds in the bank report'}</span><strong>${PCRAed.amt(money(total))}</strong><small>${items.length} refund${items.length === 1 ? '' : 's'} · report ${escapeHtml(dmy(bank.date))} · fees returned AED ${money(fees)} · net effect AED ${money(net)}</small></div>
       </div>
       ${priorManaged ? '' : '<p class="ap-note ap-note-warn">Run migrations/SQL_006.sql to keep a record of refunds (prevents posting twice, shows them in Reports and remembers customer emails). Expenses entries still work without it.</p>'}
       <div class="sp-toolbar ap-tight"><span class="sp-section-label">POST TO EXPENSES AS</span></div>
@@ -423,22 +423,22 @@ export function createRefundsImport(app, { section, footer }) {
       </div>
       <p class="ri-hint">Each refund becomes one Expenses row dated ${escapeHtml(dmy(bank.date))} (the ${bank.kind === 'link' ? 'payment-link' : 'bank'} report): Supplier “${bank.kind === 'link' ? 'Link' : 'Card'} refund ****1234 · CN …”, Name = customer, Inv# = “RF &lt;auth code&gt;”, amount = the <b>net taken by the bank</b> (the refund less the charges the bank gave back). New refunds are added automatically as “Network”.</p>
       <div class="sp-toolbar ap-tight"><span class="sp-section-label">REFUNDS · ${items.length}</span></div>
-      <div class="rf-list">${items.map(itemHtml).join('') || '<p class="ri-empty">No refunds in this report.</p>'}</div>`;
+      <div class="rf-list">${items.map(itemHtml).join('') || '<p class="ri-empty">No refunds in this report.</p>'}</div>`);
     renderFooter();
   }
 
   function renderDone() {
-    section.innerHTML = `
+    section.innerHTML = PCRAed.mark(`
       <div class="cl-done"><strong>✓ ${items.filter(item => item.added).length} refund${items.filter(item => item.added).length === 1 ? '' : 's'} posted to Expenses</strong><small>Saving automatically · type ${escapeHtml(type)}. Now tell the customers:</small></div>
       <div class="rf-list">${items.filter(item => item.record || item.stored).map(item => {
         const record = item.record || item.stored;
         const told = [record.emailed_at && 'Emailed', record.whatsapp_at && 'WhatsApp'].filter(Boolean).join(' · ');
         return `<div class="rf-item done" data-index="${items.indexOf(item)}"><div class="rf-top">
           <div class="rf-main"><strong>${escapeHtml(record.customer_name || 'Customer not set')}</strong><small>${escapeHtml(record.card_brand)} ****${escapeHtml(record.card_last4)}${record.contract_no ? ` · CN ${escapeHtml(record.contract_no)}` : ''}${record.customer_email ? ` · ${escapeHtml(record.customer_email)}` : ''}${record.customer_phone ? ` · ${escapeHtml(record.customer_phone)}` : ''}</small></div>
-          <div class="rf-amount"><strong>${money(Math.round(Number(record.amount) * 100))}</strong><small class="${told ? 'rf-told' : 'rf-untold'}">${told || 'Not told yet'}</small></div>
+          <div class="rf-amount"><strong>AED ${money(Math.round(Number(record.amount) * 100))}</strong><small class="${told ? 'rf-told' : 'rf-untold'}">${told || 'Not told yet'}</small></div>
           <button type="button" class="sp-btn sp-btn-small" data-role="notify">Notify</button>
         </div></div>`;
-      }).join('')}</div>`;
+      }).join('')}</div>`);
     renderFooter();
   }
 
@@ -454,12 +454,12 @@ export function createRefundsImport(app, { section, footer }) {
     }
     const chosen = ticked();
     const total = chosen.reduce((sum, item) => sum - item.txn.cents, 0);
-    summary.textContent = bank ? `${chosen.length} of ${items.length} refunds · AED ${money(total)}` : '';
+    PCRAed.put(summary, bank ? `${chosen.length} of ${items.length} refunds · AED ${money(total)}` : '');
     const problem = !app.canPost() ? 'Your access does not include adding Expenses.'
       : !type ? 'Choose the payment type.'
         : app.isCashType(type) ? `“${type}” counts as cash: card refunds normally use a non-cash type (e.g. Card).` : '';
     message.textContent = busy ? 'Posting…' : problem;
-    actions.innerHTML = `<button class="sp-btn sp-btn-primary" type="button" data-action="post" ${busy || !chosen.length || !type || !app.canPost() ? 'disabled' : ''}>Post ${chosen.length} refund${chosen.length === 1 ? '' : 's'} to Expenses</button>`;
+    actions.innerHTML = PCRAed.mark(`<button class="sp-btn sp-btn-primary" type="button" data-action="post" ${busy || !chosen.length || !type || !app.canPost() ? 'disabled' : ''}>Post ${chosen.length} refund${chosen.length === 1 ? '' : 's'} to Expenses</button>`);
   }
 
   async function post(auto = false) {

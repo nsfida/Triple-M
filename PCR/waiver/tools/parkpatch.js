@@ -119,14 +119,14 @@ function download() {
 
 /* ------------------------------ the page ------------------------------ */
 function shell() {
-  S.el.innerHTML = `<div class="tb-wrap pp">
+  S.el.innerHTML = PCRAed.mark(`<div class="tb-wrap pp">
     <div class="tb-intro">${icon('download')}<div><b>Parking for the Salik section of Caryaati</b><small>Makes the same Excel file as the Trips Report of Salik (ExportTrips.xls), with parking trips only. Nothing in PRS is changed.</small></div></div>
     <div class="card pp-c"><div class="pp-seg" role="group" aria-label="Where the parking comes from"><button type="button" data-src="prs">${icon('grid')}From PRS</button><button type="button" data-src="file">${icon('upload')}From an Excel file</button></div>
       <div data-prs><div class="pp-q">${Q.map(([k, l]) => `<button type="button" data-q="${k}">${l}</button>`).join('')}
           <span class="pp-own"><input class="input input-sm" type="date" id="ppFrom" aria-label="First day"><i>to</i><input class="input input-sm" type="date" id="ppTo" aria-label="Last day"></span></div>
         <label class="pp-imp" id="ppImp" hidden><span>Import</span><select class="select input-sm" id="ppSel"></select></label></div>
       <label class="pp-drop" data-file hidden><input type="file" id="ppFile" accept=".xlsx,.xls,.xlsm" hidden>${icon('upload')}<span><b id="ppFn">Choose or drop the parking Excel</b><small>The list copied from the Salik website (Non-Toll Transactions). It is only read here, not stored in PRS.</small></span></label></div>
-    <div id="ppOut"></div></div>`;
+    <div id="ppOut"></div></div>`);
   S.el.onclick = e => {
     const b = e.target.closest('button'); if (!b || !S.el.contains(b)) return; const d = b.dataset;
     if (d.src && d.src !== S.src) { S.src = d.src; S.seq++; S.busy = false; S.rows = null; S.left = []; S.err = ''; S.file = ''; $('#ppFile', S.el).value = ''; if (d.src === 'prs') load(); else paint(); return; }
@@ -149,22 +149,22 @@ function paint() {
   $('[data-prs]', el).hidden = !prs; $('[data-file]', el).hidden = prs; $('#ppFn', el).textContent = S.file || 'Choose or drop the parking Excel';
   const f = $('#ppFrom', el), t = $('#ppTo', el); if (f.value !== S.from) f.value = S.from; if (t.value !== S.to) t.value = S.to; $('.pp-own', el).classList.toggle('on', S.q === 'own');
   const im = $('#ppImp', el); im.hidden = S.q !== 'last' || !S.imports.length;
-  if (!im.hidden) $('#ppSel', el).innerHTML = S.imports.map((x, i) => `<option value="${x.id}" ${S.imp === x.id || (!S.imp && !i) ? 'selected' : ''}>${esc(when(x.at))}: ${one(x.n, 'new parking trip')}${i ? '' : ' (newest)'}</option>`).join('');
+  if (!im.hidden) $('#ppSel', el).innerHTML = PCRAed.mark(S.imports.map((x, i) => `<option value="${x.id}" ${S.imp === x.id || (!S.imp && !i) ? 'selected' : ''}>${esc(when(x.at))}: ${one(x.n, 'new parking trip')}${i ? '' : ' (newest)'}</option>`).join(''));
   const out = $('#ppOut', el);
-  if (S.busy) { out.innerHTML = `<div class="card pp-c">${Skel ? Skel.table(6) : 'Loading…'}</div>`; return; }
-  if (S.err) { out.innerHTML = `<div class="card empty-state pp-c"><h3>That did not work</h3><p>${esc(S.err)}</p><button type="button" class="btn" data-again>${prs ? 'Try again' : 'Choose another file'}</button></div>`; return; }
+  if (S.busy) { out.innerHTML = PCRAed.mark(`<div class="card pp-c">${Skel ? Skel.table(6) : 'Loading…'}</div>`); return; }
+  if (S.err) { out.innerHTML = PCRAed.mark(`<div class="card empty-state pp-c"><h3>That did not work</h3><p>${esc(S.err)}</p><button type="button" class="btn" data-again>${prs ? 'Try again' : 'Choose another file'}</button></div>`); return; }
   if (!S.rows) { out.innerHTML = ''; return; }
-  if (!S.rows.length) { out.innerHTML = `<div class="card empty-state pp-c"><h3>No parking trips</h3><p>${S.q === 'last' ? 'No parking was imported in PRS yet. Press Run in Salik Trips first.' : 'PRS has no parking in this period. Choose another one, or run the robot in Salik Trips.'}</p></div>`; return; }
+  if (!S.rows.length) { out.innerHTML = PCRAed.mark(`<div class="card empty-state pp-c"><h3>No parking trips</h3><p>${S.q === 'last' ? 'No parking was imported in PRS yet. Press Run in Salik Trips first.' : 'PRS has no parking in this period. Choose another one, or run the robot in Salik Trips.'}</p></div>`); return; }
   const R = S.rows, [a, z] = period(), sum = r2(R.reduce((n, r) => n + r.amount, 0)), vat = r2(R.reduce((n, r) => n + vatOf(r), 0)), noTag = R.filter(r => !/^\d+$/.test(r.tag)).length, noPl = R.filter(r => !r.number).length, shown = R.slice(0, 200);
   const warn = [noTag ? `${one(noTag, 'trip')} without a tag number` : '', noPl ? `${one(noPl, 'trip')} without a plate` : '', S.left.length ? `${one(S.left.length, 'trip')} left out (no date or transaction ID)` : '', S.account ? '' : 'no Salik account number known for the head of the report'].filter(Boolean);
-  out.innerHTML = `<div class="card pp-c"><div class="pp-sum"><div><b>${one(R.length, 'parking trip')}</b><small>${dmy(a)}${a === z ? '' : ' to ' + dmy(z)}, ${one(new Set(R.map(r => r.code + r.number)).size, 'car')}</small></div>
-        <dl><div><dt>Amount</dt><dd>${money(sum)}</dd></div><div><dt>VAT 5%</dt><dd>${money(vat)}</dd></div><div><dt>Total AED</dt><dd>${money(sum + vat)}</dd></div></dl>
+  out.innerHTML = PCRAed.mark(`<div class="card pp-c"><div class="pp-sum"><div><b>${one(R.length, 'parking trip')}</b><small>${dmy(a)}${a === z ? '' : ' to ' + dmy(z)}, ${one(new Set(R.map(r => r.code + r.number)).size, 'car')}</small></div>
+        <dl><div><dt>Amount</dt><dd>AED ${money(sum)}</dd></div><div><dt>VAT 5%</dt><dd>AED ${money(vat)}</dd></div><div><dt>Total</dt><dd>AED ${money(sum + vat)}</dd></div></dl>
         <button type="button" class="btn btn-primary" id="ppDl">${icon('download')}Download for Caryaati</button></div>
       <label class="pp-vat"><span class="switch"><input type="checkbox" id="ppVat" ${S.vat ? 'checked' : ''}><i></i></span><span><b>Fill in 5% VAT and the total like Salik does for toll trips</b><small>Off: VAT 0.00, and the total is the amount Salik deducted.</small></span></label>
       ${warn.length ? `<div class="notice amber pp-w">${icon('alert')}<span>${esc(warn.join(', '))}. Please check before the upload.</span></div>` : ''}
       <div class="pp-t"><table><thead><tr><th>Transaction ID</th><th>Trip date</th><th>Trip time</th><th>Post date</th><th>Toll gate</th><th>Direction</th><th>Tag number</th><th>Plate</th><th class="r">Amount</th><th class="r">VAT</th><th class="r">Total</th></tr></thead><tbody>
-        ${shown.map(r => `<tr><td class="mono">${esc(r.id)}</td><td>${dmy(r.date)}</td><td>${t12(r.time)}</td><td>${dmy(r.post)}</td><td>${esc(r.gate)}</td><td>${esc(r.direction)}</td><td class="mono">${esc(r.tag) || '<em>missing</em>'}</td><td class="nowrap">${esc(`${r.code} ${r.number}`.trim()) || '<em>missing</em>'}</td><td class="r">${money(r.amount)}</td><td class="r">${money(vatOf(r))}</td><td class="r"><b>${money(r.amount + vatOf(r))}</b></td></tr>`).join('')}</tbody></table></div>
-      ${R.length > shown.length ? `<small class="muted">The newest ${shown.length} are shown. All ${R.length.toLocaleString('en-US')} are in the file.</small>` : ''}</div>`;
+        ${shown.map(r => `<tr><td class="mono">${esc(r.id)}</td><td>${dmy(r.date)}</td><td>${t12(r.time)}</td><td>${dmy(r.post)}</td><td>${esc(r.gate)}</td><td>${esc(r.direction)}</td><td class="mono">${esc(r.tag) || '<em>missing</em>'}</td><td class="nowrap">${esc(`${r.code} ${r.number}`.trim()) || '<em>missing</em>'}</td><td class="r">AED ${money(r.amount)}</td><td class="r">AED ${money(vatOf(r))}</td><td class="r"><b>AED ${money(r.amount + vatOf(r))}</b></td></tr>`).join('')}</tbody></table></div>
+      ${R.length > shown.length ? `<small class="muted">The newest ${shown.length} are shown. All ${R.length.toLocaleString('en-US')} are in the file.</small>` : ''}</div>`);
 }
 const t12 = s => { const h = +s.slice(0, 2); return `${p2(h % 12 || 12)}:${s.slice(3, 5)} ${h < 12 ? 'AM' : 'PM'}`; };
 async function render(host, user) {

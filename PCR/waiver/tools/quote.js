@@ -41,14 +41,14 @@ function render(el, user) {
   S.el = el; S.user = user;
   const P = window.PCR.Perms;
   S.canAdd = !!(P && P.can(user, 'ra.reservations', 'add')); S.canEdit = !!(P && P.can(user, 'ra.reservations', 'edit'));
-  el.innerHTML = `<div class="qt-wrap">
+  el.innerHTML = PCRAed.mark(`<div class="qt-wrap">
     <div class="qt-head card">
       <div class="qt-hi">${icon('doc')}<div><b>Quotations</b><small>A price offer in a minute: vehicle, rate, days, free days, deposit or waiver — then the PDF to send</small></div></div>
       <div class="qt-tools"><div class="qt-search">${icon('search')}<input type="search" id="qtQ" placeholder="Search number, customer, mobile, vehicle…" autocomplete="off"></div>
         ${S.canAdd ? `<button class="btn btn-primary" id="qtNew">${icon('plus')}New quotation</button>` : ''}</div>
     </div>
     <div id="qtList" class="qt-list"></div>
-  </div>`;
+  </div>`);
   el.onclick = onClick;
   $('#qtQ', el).addEventListener('input', e => { clearTimeout(S.t); S.t = setTimeout(() => { S.q = e.target.value.trim(); load(); }, 250); });
   load();
@@ -56,25 +56,25 @@ function render(el, user) {
 
 async function load() {
   const box = $('#qtList', S.el); if (!box) return;
-  if (!S.list) box.innerHTML = `<div class="card qt-sk">${[0, 1, 2, 3].map(() => '<div class="qt-row"><span class="sk sk-ic"></span><span class="grow"><span class="sk sk-l"></span><span class="sk sk-s"></span></span><span class="sk sk-a"></span></div>').join('')}</div>`;
+  if (!S.list) box.innerHTML = PCRAed.mark(`<div class="card qt-sk">${[0, 1, 2, 3].map(() => '<div class="qt-row"><span class="sk sk-ic"></span><span class="grow"><span class="sk sk-l"></span><span class="sk sk-s"></span></span><span class="sk sk-a"></span></div>').join('')}</div>`);
   try { S.list = await API.call('ra_quote_list', { p_q: S.q }) || []; }
-  catch (e) { box.innerHTML = `<div class="card empty-state"><h3>Could not load the quotations</h3><p>${esc(e.message)}</p></div>`; return; }
+  catch (e) { box.innerHTML = PCRAed.mark(`<div class="card empty-state"><h3>Could not load the quotations</h3><p>${esc(e.message)}</p></div>`); return; }
   paint();
 }
 
 function paint() {
   const box = $('#qtList', S.el); if (!box) return;
   const L = S.list || [];
-  if (!L.length) { box.innerHTML = `<div class="card empty-state qt-empty">${icon('doc')}<h3>${S.q ? 'Nothing found' : 'No quotations yet'}</h3><p>${S.q ? 'Try another word.' : 'Make the first one — it takes a minute.'}</p>${!S.q && S.canAdd ? `<button class="btn btn-primary" data-qnew>${icon('plus')}New quotation</button>` : ''}</div>`; return; }
+  if (!L.length) { box.innerHTML = PCRAed.mark(`<div class="card empty-state qt-empty">${icon('doc')}<h3>${S.q ? 'Nothing found' : 'No quotations yet'}</h3><p>${S.q ? 'Try another word.' : 'Make the first one — it takes a minute.'}</p>${!S.q && S.canAdd ? `<button class="btn btn-primary" data-qnew>${icon('plus')}New quotation</button>` : ''}</div>`); return; }
   const exp = q => q.valid_until && q.valid_until < today();
-  box.innerHTML = `<div class="card qt-card"><div class="qt-cols"><span>Quotation</span><span>Customer</span><span>Vehicle &amp; period</span><span class="r">Total</span><span></span></div>
+  box.innerHTML = PCRAed.mark(`<div class="card qt-card"><div class="qt-cols"><span>Quotation</span><span>Customer</span><span>Vehicle &amp; period</span><span class="r">Total</span><span></span></div>
     ${L.map(q => `<div class="qt-row" data-qid="${q.id}">
       <span class="qt-no"><b class="mono">${esc(q.quote_no)}</b><small>${dmy(q.quote_date)} · ${exp(q) ? '<em class="qt-exp">expired</em>' : `valid to ${dmy(q.valid_until)}`}</small></span>
       <span class="qt-cu"><b>${esc(q.customer_name)}</b><small>${esc([q.customer_mobile, q.customer_email].filter(Boolean).join(' · ') || '—')}</small></span>
-      <span class="qt-veh"><b>${esc(q.vehicle)}</b><small>${q.days} day${q.days === 1 ? '' : 's'} × AED ${money(q.rate)} / ${q.rate_basis}${q.free_days ? ` · <i class="qt-free">+ ${q.free_days} free</i>` : ''}</small></span>
-      <span class="qt-tot r"><b>AED ${money(q.total)}</b><small>${Number(q.deposit) ? `deposit ${money(q.deposit)}` : ''}${Number(q.deposit) && Number(q.waiver) ? ' · ' : ''}${Number(q.waiver) ? `waiver ${money(q.waiver)}` : ''}</small></span>
+      <span class="qt-veh"><b>${esc(q.vehicle)}</b><small>${q.days} day${q.days === 1 ? '' : 's'} × ${PCRAed.amt(money(q.rate))} / ${q.rate_basis}${q.free_days ? ` · <i class="qt-free">+ ${q.free_days} free</i>` : ''}</small></span>
+      <span class="qt-tot r"><b>${PCRAed.amt(money(q.total))}</b><small>${Number(q.deposit) ? `deposit AED ${money(q.deposit)}` : ''}${Number(q.deposit) && Number(q.waiver) ? ' · ' : ''}${Number(q.waiver) ? `waiver AED ${money(q.waiver)}` : ''}</small></span>
       <span class="qt-act"><button class="btn btn-xs" data-qpdf="${q.id}">${icon('pdf')}PDF</button>${S.canEdit ? `<button class="icon-btn sm ghost" data-qedit="${q.id}" title="Edit">${icon('edit')}</button><button class="icon-btn sm ghost qt-del" data-qdel="${q.id}" title="Delete">${icon('trash')}</button>` : ''}</span>
-    </div>`).join('')}</div>`;
+    </div>`).join('')}</div>`);
 }
 
 async function onClick(e) {
@@ -86,7 +86,7 @@ async function onClick(e) {
     if (b.dataset.qpdf) return showPdf(find(b.dataset.qpdf));
     if (b.dataset.qdel) {
       const q = find(b.dataset.qdel);
-      if (!(await Modal.confirm(`Delete ${esc(q.quote_no)}?`, `The quotation for <b>${esc(q.customer_name)}</b> (${esc(q.vehicle)}, AED ${money(q.total)}) is removed from the list.`, 'Delete', true))) return;
+      if (!(await Modal.confirm(`Delete ${esc(q.quote_no)}?`, `The quotation for <b>${esc(q.customer_name)}</b> (${esc(q.vehicle)}, ${PCRAed.amt(money(q.total))}) is removed from the list.`, 'Delete', true))) return;
       await API.call('ra_quote_delete', { p_id: q.id }); Toast.ok(`${q.quote_no} deleted`); return load();
     }
   } catch (err) { Toast.err(err.message); }
@@ -95,7 +95,7 @@ async function onClick(e) {
 function editor(q) {
   const f = q ? JSON.parse(JSON.stringify(q)) : { customer_name: '', customer_mobile: '', customer_email: '', customer_type: 'both', vehicle: '', rate_basis: 'day', rate: '', days: 1, free_days: 0, deposit: 1000, waiver: 0, km_limit: '', extras: [], notes: '', valid_until: plusDays(today(), 7) };
   f.extras = (f.extras || []).map(x => ({ label: x.label, amount: Number(x.amount), vat: x.vat !== false }));
-  const fld = (label, html, cls = '') => `<label class="field ${cls}"><span>${label}</span>${html}</label>`;
+  const fld = (label, html, cls = '') => `<label class="field ${cls}"><span>${PCRAed.mark(label)}</span>${html}</label>`;
   const inp = (n, v, attr = '') => `<input class="input" name="${n}" value="${esc(v == null ? '' : v)}" ${attr}>`;
   Modal.open({ title: q ? `Edit ${esc(q.quote_no)}` : 'New quotation', sub: 'The vehicle is typed by hand — name and model', size: 'wide',
     body: `<div class="qt-form">
@@ -126,13 +126,13 @@ function editor(q) {
         f.customer_type = (m.querySelector('[name="customer_type"]:checked') || {}).value || 'both';
         ['rate', 'deposit', 'waiver'].forEach(k => { f[k] = nm(k).value === '' ? '' : Number(nm(k).value); });
         f.days = Math.max(1, Math.floor(Number(nm('days').value) || 1)); f.free_days = Math.max(0, Math.min(90, Math.floor(Number(nm('free_days').value) || 0))); };
-      const paintEx = () => { $('#qtEx', m).innerHTML = f.extras.map((x, i) => `<div class="qt-exr"><input class="input input-sm" data-xl="${i}" value="${esc(x.label)}" placeholder="Description"><input class="input input-sm mono" type="number" step="0.01" data-xa="${i}" value="${x.amount || ''}" placeholder="AED"><label class="ra-chk"><input type="checkbox" data-xv="${i}" ${x.vat !== false ? 'checked' : ''}>VAT</label><button type="button" class="icon-btn sm ghost" data-xr="${i}" title="Remove">${icon('x')}</button></div>`).join(''); };
+      const paintEx = () => { $('#qtEx', m).innerHTML = PCRAed.mark(f.extras.map((x, i) => `<div class="qt-exr"><input class="input input-sm" data-xl="${i}" value="${esc(x.label)}" placeholder="Description"><input class="input input-sm mono" type="number" step="0.01" data-xa="${i}" value="${x.amount || ''}" placeholder="AED"><label class="ra-chk"><input type="checkbox" data-xv="${i}" ${x.vat !== false ? 'checked' : ''}>VAT</label><button type="button" class="icon-btn sm ghost" data-xr="${i}" title="Remove">${icon('x')}</button></div>`).join('')); };
       const sum = () => { read(); const c = calc(f);
-        $('#qtSum', m).innerHTML = `<div class="qt-sumg"><div><small>Rent · ${f.days} day${f.days === 1 ? '' : 's'}${f.rate_basis !== 'day' && f.rate ? ` (AED ${money(c.perDay)}/day)` : ''}</small><b>${money(c.rent)}</b></div>
-          ${f.free_days ? `<div class="free"><small>Free days</small><b>+ ${f.free_days} · AED 0</b></div>` : ''}${c.exAmt ? `<div><small>Extras</small><b>${money(c.exAmt)}</b></div>` : ''}
-          <div><small>VAT 5%</small><b>${money(c.vat)}</b></div><div class="tot"><small>Total</small><b>AED ${money(c.total)}</b></div>
-          ${Number(f.deposit) ? `<div><small>Deposit (refundable)</small><b>${money(f.deposit)}</b></div>` : ''}${Number(f.waiver) ? `<div><small>or deposit waiver</small><b>${money(f.waiver)}</b></div>` : ''}</div>
-          ${f.free_days ? `<small class="muted">${f.days} paid + ${f.free_days} free = ${f.days + f.free_days} days in all</small>` : ''}`; };
+        $('#qtSum', m).innerHTML = PCRAed.mark(`<div class="qt-sumg"><div><small>Rent · ${f.days} day${f.days === 1 ? '' : 's'}${f.rate_basis !== 'day' && f.rate ? ` (${PCRAed.amt(money(c.perDay))}/day)` : ''}</small><b>AED ${money(c.rent)}</b></div>
+          ${f.free_days ? `<div class="free"><small>Free days</small><b>+ ${f.free_days} · ${PCRAed.amt('0')}</b></div>` : ''}${c.exAmt ? `<div><small>Extras</small><b>AED ${money(c.exAmt)}</b></div>` : ''}
+          <div><small>VAT 5%</small><b>AED ${money(c.vat)}</b></div><div class="tot"><small>Total</small><b>${PCRAed.amt(money(c.total))}</b></div>
+          ${Number(f.deposit) ? `<div><small>Deposit (refundable)</small><b>AED ${money(f.deposit)}</b></div>` : ''}${Number(f.waiver) ? `<div><small>or deposit waiver</small><b>AED ${money(f.waiver)}</b></div>` : ''}</div>
+          ${f.free_days ? `<small class="muted">${f.days} paid + ${f.free_days} free = ${f.days + f.free_days} days in all</small>` : ''}`); };
       m.addEventListener('input', e => { const t = e.target;
         if (t.dataset.xl != null) f.extras[+t.dataset.xl].label = t.value; if (t.dataset.xa != null) f.extras[+t.dataset.xa].amount = Number(t.value || 0); sum(); });
       m.addEventListener('change', e => { const t = e.target; if (t.dataset.xv != null) f.extras[+t.dataset.xv].vat = t.checked; sum(); });
@@ -172,10 +172,10 @@ async function showPdf(q) {
     const doc = D.quotationPdf(J, q, { logo });
     const blob = doc.output('blob'), url = URL.createObjectURL(blob), name = `${q.quote_no} ${q.customer_name}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ');
     const box = $('#qtPdf'); if (!box) return;
-    box.innerHTML = `<iframe title="Quotation ${esc(q.quote_no)}" src="${url}#toolbar=0&view=FitH"></iframe>`;
+    box.innerHTML = PCRAed.mark(`<iframe title="Quotation ${esc(q.quote_no)}" src="${url}#toolbar=0&view=FitH"></iframe>`);
     const dl = $('#qtDl'); dl.disabled = false;
     dl.onclick = () => { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
-  } catch (e) { const box = $('#qtPdf'); if (box) box.innerHTML = `<div class="qt-err">Could not make the PDF: ${esc(e.message)}</div>`; }
+  } catch (e) { const box = $('#qtPdf'); if (box) box.innerHTML = PCRAed.mark(`<div class="qt-err">Could not make the PDF: ${esc(e.message)}</div>`); }
 }
 
 window.PCRQuote = { render, calc };

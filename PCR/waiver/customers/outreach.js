@@ -369,7 +369,7 @@ async function compose(c, preset = {}) {
 /* ------------------------------ profile card ------------------------------ */
 async function profile(el, c) {
   const head = $('.cu-head-act', el);
-  if (head && !$('[data-co-msg]', head)) { const b = document.createElement('button'); b.className = 'btn'; b.dataset.coMsg = '1'; b.innerHTML = `${icon('send')}Message`; b.onclick = e => { e.preventDefault(); compose(S.byId.get(c.id) || c, { after: () => M.App.refreshView() }); }; head.prepend(b); }
+  if (head && !$('[data-co-msg]', head)) { const b = document.createElement('button'); b.className = 'btn'; b.dataset.coMsg = '1'; b.innerHTML = PCRAed.mark(`${icon('send')}Message`); b.onclick = e => { e.preventDefault(); compose(S.byId.get(c.id) || c, { after: () => M.App.refreshView() }); }; head.prepend(b); }
   const main = $('.cu-prof-main', el); if (!main) return;
   const box = document.createElement('div'); box.className = 'card co-card'; box.innerHTML = '<div class="card-body"><div class="skeleton" style="height:44px"></div></div>'; main.prepend(box);
   // this customer only (cu_rental_stat, SQL_040), its messages and the documents it sent — all at once
@@ -380,17 +380,17 @@ async function profile(el, c) {
   if (!box.isConnected) return;
   const x = x0 || { n: 0 }, row = S.byId.get(c.id) || c, issues = docIssues(row, 60);
   if (O.stats && x0) O.stats.set(c.id, x0);
-  box.innerHTML = `<div class="card-head"><h3>${icon('car')}Rentals &amp; messages</h3><span class="spacer"></span>${x.active ? `<span class="chip t-green">Active rental · ${esc(x.ref || '')}${x.until ? ' · until ' + fmtD(x.until) : ''}</span>` : '<span class="chip t-slate">No active rental</span>'}</div>
+  box.innerHTML = PCRAed.mark(`<div class="card-head"><h3>${icon('car')}Rentals &amp; messages</h3><span class="spacer"></span>${x.active ? `<span class="chip t-green">Active rental · ${esc(x.ref || '')}${x.until ? ' · until ' + fmtD(x.until) : ''}</span>` : '<span class="chip t-slate">No active rental</span>'}</div>
     <div class="card-body"><div class="co-kv"><span>Rentals on record</span><b>${x.n || 0}${x.n ? ` <small class="muted">(${[x.mo && x.mo + ' monthly', x.wk && x.wk + ' weekly', x.dy && x.dy + ' daily'].filter(Boolean).join(' · ')})</small>` : ''}</b></div>
       <div class="co-kv"><span>Last rental</span><b>${x.last ? fmtD(x.last) + ` <small class="muted">${ago(x.last)}</small>` : '—'}</b></div>
       ${issues.length ? `<div class="co-kv"><span>Documents</span><b>${issues.map(i => `<span class="chip sm ${i.state === 'expired' ? 't-rose' : 't-amber'}">${esc(i.label)} ${i.state === 'expired' ? 'expired' : 'expires ' + fmtD(i.exp)}</span>`).join(' ')} <button class="btn btn-xs" data-co-doc>${icon('send')}Send reminder</button></b></div>` : ''}
       <div class="co-kv"><span>Messages</span><b>${msgs.length ? msgs.slice(0, 4).map(mm => `<small class="co-msg">${mm.channel === 'whatsapp' ? 'WhatsApp' : 'E-mail'} · ${esc(mm.subject || mm.template || '')} · ${esc(mm.created_by || '')} ${ago(mm.created_at)}</small>`).join('') : '<span class="muted">none yet</span>'}</b></div>
-      <small class="muted">Rentals from PRS and from the Caryaati report (Customers → Rental check).</small></div>`;
+      <small class="muted">Rentals from PRS and from the Caryaati report (Customers → Rental check).</small></div>`);
   const d = $('[data-co-doc]', box); if (d) d.onclick = () => compose(row, { key: 'doc', after: () => M.App.refreshView() });
   try {
     const reqs = await inbox;
-    if (reqs.length) { const sec = document.createElement('div'); sec.className = 'card co-card'; sec.innerHTML = `<div class="card-head"><h3>${icon('upload')}Documents sent by the customer</h3><span class="spacer"></span>${canEdit() ? `<button class="btn btn-xs" data-again="${c.id}">${icon('send')}New upload link</button>` : ''}</div><div class="card-body co-reqs co-reqs-in"></div>`;
-      box.after(sec); const inner = $('.co-reqs', sec); inner.innerHTML = reqs.slice(0, 4).map(reqCard).join(''); bindReqs(sec, reqs.slice(0, 4), () => M.App.refreshView()); }
+    if (reqs.length) { const sec = document.createElement('div'); sec.className = 'card co-card'; sec.innerHTML = PCRAed.mark(`<div class="card-head"><h3>${icon('upload')}Documents sent by the customer</h3><span class="spacer"></span>${canEdit() ? `<button class="btn btn-xs" data-again="${c.id}">${icon('send')}New upload link</button>` : ''}</div><div class="card-body co-reqs co-reqs-in"></div>`);
+      box.after(sec); const inner = $('.co-reqs', sec); inner.innerHTML = PCRAed.mark(reqs.slice(0, 4).map(reqCard).join('')); bindReqs(sec, reqs.slice(0, 4), () => M.App.refreshView()); }
   } catch (e) { /* view only */ }
 }
 
@@ -402,11 +402,11 @@ async function remindersView(el) {
   const rows = M.Data.mains().map(c => { const is = docIssues(c, f.days); return is.length ? { c, is, x: st(c) } : null; }).filter(Boolean)
     .filter(r => (f.state === 'both' || r.is.some(i => i.state === f.state)) && (f.who === 'all' || (f.who === 'active') === !!r.x.active));
   const cnt = (who) => M.Data.mains().filter(c => { const is = docIssues(c, f.days); return is.length && (who === 'all' || (who === 'active') === !!st(c).active); }).length;
-  el.innerHTML = `<div class="notice">${icon('info')}<span>Residents: Emirates ID and UAE driving licence · Tourists: passport and international driving licence. <b>Active rental</b> = an open rental in PRS or an <a href="#/rental-check">open Caryaati contract</a>. Each e-mail opens in Outlook for you to check and send.</span></div>
+  el.innerHTML = PCRAed.mark(`<div class="notice">${icon('info')}<span>Residents: Emirates ID and UAE driving licence · Tourists: passport and international driving licence. <b>Active rental</b> = an open rental in PRS or an <a href="#/rental-check">open Caryaati contract</a>. Each e-mail opens in Outlook for you to check and send.</span></div>
     <div class="filter-chips mt">${[['active', 'Active rental'], ['none', 'No active rental'], ['all', 'All customers']].map(([k, l]) => `<a class="fchip ${f.who === k ? 'active' : ''}" data-who="${k}">${l} <em>${U.int(cnt(k))}</em></a>`).join('')}
       <span class="spacer"></span><select class="select input-sm" data-state><option value="both">Expired + expiring</option><option value="expired" ${f.state === 'expired' ? 'selected' : ''}>Expired only</option><option value="soon" ${f.state === 'soon' ? 'selected' : ''}>Expiring only</option></select>
       <select class="select input-sm" data-days>${[15, 30, 60, 90].map(d => `<option value="${d}" ${f.days === d ? 'selected' : ''}>expiring within ${d} days</option>`).join('')}</select></div>
-    <div id="coRemT" class="mt"></div>`;
+    <div id="coRemT" class="mt"></div>`);
   const t = new DataTable($('#coRemT', el), { title: 'Document reminders', exportName: 'document_reminders', rowKey: r => r.c.id, selectable: true, pageSize: 50,
     bulk: `<button class="btn btn-xs btn-primary" data-bulk="mail">${icon('mail')}Prepare e-mails</button><button class="btn btn-xs" data-bulk="wa">${icon('whatsapp')}WhatsApp list (Excel)</button>`,
     columns: [
@@ -511,7 +511,7 @@ async function campaignsView(el) {
   const sel = (k, opts) => `<select class="select input-sm" data-a="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(C.aud[k]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   if (O.sentFor !== campaignKey()) { O.sentFor = campaignKey(); O.sent = new Set(); }
   const picked = new Set(C.pick), list = picked.size ? M.Data.mains().filter(c => picked.has(c.id) && !(C.aud.skipSame && O.sent.has(campaignKey() + ':' + c.id))) : audience(C.aud, campaignKey());
-  el.innerHTML = `
+  el.innerHTML = PCRAed.mark(`
     <div class="card"><div class="card-head"><div><h3>${icon('tag')}Offers</h3><p>Limited-time offers with an end date — ended offers stop showing automatically</p></div><span class="spacer"></span>${canEdit() ? `<button class="btn btn-sm btn-primary" data-new-offer>${icon('plus')}New offer</button>` : ''}</div>
       <div class="card-body co-offers">${offers.map(o => { const d = daysTo(o.ends_on); return `<div class="co-offer ${o.status}"><div class="grow"><b>${esc(o.title)}</b><small>${esc((OFFERS[o.kind] || OFFERS.custom).name)} · ${o.status === 'active' ? `ends ${fmtD(o.ends_on)} (${d === 0 ? 'today' : d + ' days left'})` : 'ended ' + fmtD(o.ends_on)} · sent to ${U.int(o.sent || 0)}</small></div>
         <span class="chip sm ${o.status === 'active' ? 't-green' : 't-slate'}">${o.status}</span>${canEdit() ? `<button class="btn btn-xs ghost" data-edit-offer="${o.id}">Edit</button>${o.status === 'active' ? `<button class="btn btn-xs ghost" data-end-offer="${o.id}">End now</button>` : `<button class="btn btn-xs ghost" data-arch-offer="${o.id}">Hide</button>`}` : ''}</div>`; }).join('') || '<p class="muted">No offers yet. Create one with its end date — e.g. the 2 + 1 Monthly Offer.</p>'}</div></div>
@@ -547,7 +547,7 @@ async function campaignsView(el) {
         <small class="muted">Personal = "Dear first name", one e-mail each. BCC = one e-mail to many ("Dear Valued Customer"), recipients hidden from each other. Everything opens in Outlook for you to check and send, and is logged on each customer.</small>
       </div></div>
       <div class="card co-prevcard"><div class="card-head"><h3>${icon('eye')}Preview</h3><span class="spacer"></span><small class="muted">${list[0] ? 'for ' + esc(list[0].name) : ''}</small></div><iframe class="co-prev" title="Preview"></iframe></div>
-    </div>`;
+    </div>`);
   // already sent per campaign (for "skip customers who already received this campaign")
   const msg = msgOf(), one = personal(msg), forC = c => (one ? { c, msg: () => one(c) } : { c, msg });
   const shown = list[0] ? rentOf(msg, list[0]) : msg;
@@ -614,7 +614,7 @@ function offerForm(o, after) {
       const nm = n => m.querySelector(`[name="${n}"]`);
       const titleDef = k => ({ two_plus_one: '2 + 1 Monthly Offer', free_days: 'Extra free days on weekly and monthly rentals', free_2days: '2 days free rental', winback: 'Welcome back — monthly discount', upgrade: 'Free upgrade on monthly rentals', referral: 'Refer a friend', long_term: 'Long-term rental offer', weekend: 'Weekend special', custom: '' })[k];
       if (isNew) nm('title').value = titleDef(kind0);
-      nm('kind').onchange = () => { const k = nm('kind').value; $('[data-params]', m).innerHTML = pfields(k); $('[data-why] span', m).textContent = OFFERS[k].why; nm('title').value = titleDef(k); };
+      nm('kind').onchange = () => { const k = nm('kind').value; $('[data-params]', m).innerHTML = PCRAed.mark(pfields(k)); $('[data-why] span', m).textContent = OFFERS[k].why; nm('title').value = titleDef(k); };
       $('#ofSave', m).onclick = async () => {
         try { const k = nm('kind').value, params = {}; $$('[data-p]', m).forEach(i => { params[i.dataset.p] = i.type === 'number' ? Number(i.value || 0) : i.value.trim(); });
           if (!nm('ends_on').value) return Toast.warn('Choose the date the offer ends.');
@@ -632,7 +632,7 @@ function pickCustomers(now, done) {
     onOpen: m => {
       const q = m.querySelector('[name=q]'), box = $('.co-pickl', m), act = m.querySelector('[name=act]');
       const run = () => { const t = q.value.trim().toLowerCase(); const l = all.filter(c => (!t || c.search.includes(t)) && (!act.checked || st(c).active) && (!only || set.has(c.id))).sort((a, b) => (set.has(b.id) - set.has(a.id)) || (st(b).active - st(a).active) || String(a.name).localeCompare(b.name));
-        box.innerHTML = l.slice(0, 150).map(c => `<label class="co-waqi co-pk"><input type="checkbox" data-id="${c.id}" ${set.has(c.id) ? 'checked' : ''}><span class="grow"><b>${esc(c.name)}</b><small>${hasMail(c) ? esc(c.email) : '<span class="ct-wrongtxt">no e-mail</span>'}${waOf(c) ? ' · +' + esc(waOf(c)) : ''}</small></span>${st(c).active ? `<span class="chip sm t-green">${esc(st(c).ref || 'active rental')}</span>` : ''}</label>`).join('') || '<small class="muted">Nobody found.</small>';
+        box.innerHTML = PCRAed.mark(l.slice(0, 150).map(c => `<label class="co-waqi co-pk"><input type="checkbox" data-id="${c.id}" ${set.has(c.id) ? 'checked' : ''}><span class="grow"><b>${esc(c.name)}</b><small>${hasMail(c) ? esc(c.email) : '<span class="ct-wrongtxt">no e-mail</span>'}${waOf(c) ? ' · +' + esc(waOf(c)) : ''}</small></span>${st(c).active ? `<span class="chip sm t-green">${esc(st(c).ref || 'active rental')}</span>` : ''}</label>`).join('') || '<small class="muted">Nobody found.</small>');
         $('[data-n]', m).textContent = `${set.size} selected${l.length > 150 ? ` · first 150 of ${U.int(l.length)} shown, search to find more` : ''}`; };
       q.oninput = U.debounce(run, 150); act.onchange = run; m.querySelector('[name=only]').onchange = e => { only = e.target.checked; run(); };
       box.onchange = e => { const i = e.target.dataset.id; if (!i) return; if (e.target.checked) set.add(Number(i)); else set.delete(Number(i)); $('[data-n]', m).textContent = `${set.size} selected`; }; run(); q.focus();
@@ -654,10 +654,10 @@ function giftConfirmed(g, v) {
 async function freeDaysView(el, rest) {
   const f = S.filters.gd = Object.assign({ st: 'requested' }, S.filters.gd || {}), focus = rest && Number(rest[0]); if (focus) history.replaceState(null, '', '#/free-days');
   el.innerHTML = '<div class="skeleton" style="height:140px"></div>'; let list, n;
-  try { [list, n] = await Promise.all([API.call('cu_gifts', { p_status: f.st }), API.call('cu_gift_count')]); } catch (e) { el.innerHTML = `<div class="notice rose">${icon('alert')}<span>${/could not find|does not exist|schema cache/i.test(e.message) ? 'Run <b>migrations/SQL_103.sql</b> in Supabase first.' : esc(e.message)}</span></div>`; return; }
+  try { [list, n] = await Promise.all([API.call('cu_gifts', { p_status: f.st }), API.call('cu_gift_count')]); } catch (e) { el.innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>${/could not find|does not exist|schema cache/i.test(e.message) ? 'Run <b>migrations/SQL_103.sql</b> in Supabase first.' : esc(e.message)}</span></div>`); return; }
   giftBadge(n.requested);
-  el.innerHTML = `<div class="notice">${icon('info')}<span>Customers press <b>Redeem Now</b> in the New Year e-mail. Look up the contract in Caryaati, enter the return date here and send the confirmation. PRS changes nothing in Caryaati: extend the contract there too.</span></div>
-    <div class="filter-chips mt">${[['requested', 'Waiting for you'], ['confirmed', 'Confirmed'], ['sent', 'Offered, not redeemed'], ['declined', 'Declined'], ['all', 'All']].map(([k, l]) => `<a class="fchip ${f.st === k ? 'active' : ''}" data-st="${k}">${l}${n[k] != null ? ` <em>${U.int(n[k])}</em>` : ''}</a>`).join('')}</div><div id="coGiftT" class="mt"></div>`;
+  el.innerHTML = PCRAed.mark(`<div class="notice">${icon('info')}<span>Customers press <b>Redeem Now</b> in the New Year e-mail. Look up the contract in Caryaati, enter the return date here and send the confirmation. PRS changes nothing in Caryaati: extend the contract there too.</span></div>
+    <div class="filter-chips mt">${[['requested', 'Waiting for you'], ['confirmed', 'Confirmed'], ['sent', 'Offered, not redeemed'], ['declined', 'Declined'], ['all', 'All']].map(([k, l]) => `<a class="fchip ${f.st === k ? 'active' : ''}" data-st="${k}">${l}${n[k] != null ? ` <em>${U.int(n[k])}</em>` : ''}</a>`).join('')}</div><div id="coGiftT" class="mt"></div>`);
   $$('[data-st]', el).forEach(a => { a.onclick = () => { f.st = a.dataset.st; freeDaysView(el); }; });
   const t = new DataTable($('#coGiftT', el), { title: 'Free days', exportName: 'free_days', rowKey: r => r.id, pageSize: 50, columns: [
     { key: 'customer', label: 'Customer', html: r => `<b>${esc(r.customer)}</b><small class="co-sub">${esc(r.email || 'no e-mail')}</small>` },
@@ -719,15 +719,15 @@ async function readTable(file) {
 }
 async function rentalCheckView(el) {
   el.innerHTML = '<div class="skeleton" style="height:120px"></div>';
-  let sum; try { sum = await API.call('cu_ext_summary'); } catch (e) { el.innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`; return; }
+  let sum; try { sum = await API.call('cu_ext_summary'); } catch (e) { el.innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`); return; }
   const imp = sum.imports[0];
-  el.innerHTML = `<div class="notice">${icon('info')}<span>Import the Caryaati <b>Contract Details</b> report (Reports → Contract Details, all statuses). PRS only uses it to know which customers have a rental <b>open in Caryaati</b>, when they last rented and how often — for document reminders and offers. It does not create or change rentals or customers. The same file is used by the Deposit Waiver and the Vehicles Center: upload it once, in any of them. Import it again any time; contracts are updated by number.</span></div>
+  el.innerHTML = PCRAed.mark(`<div class="notice">${icon('info')}<span>Import the Caryaati <b>Contract Details</b> report (Reports → Contract Details, all statuses). PRS only uses it to know which customers have a rental <b>open in Caryaati</b>, when they last rented and how often — for document reminders and offers. It does not create or change rentals or customers. The same file is used by the Deposit Waiver and the Vehicles Center: upload it once, in any of them. Import it again any time; contracts are updated by number.</span></div>
     <div class="mt" data-si-strip="contracts"></div>
     <div class="kpis mt">${[['t-sky', 'database', 'Caryaati contracts', sum.total, imp ? 'last import ' + ago(imp.created_at) + ' · ' + esc(imp.created_by || '') : 'not imported yet'], ['t-green', 'key', 'Open in Caryaati', sum.open, `${U.int(sum.open_matched)} linked to a customer`],
       ['t-amber', 'alert', 'Open, not linked', sum.open - sum.open_matched, 'link them to the right customer below'], ['t-violet', 'people', 'Customers with history', sum.customers, 'matched by mobile + name, e-mail or name']].map(k => `<div class="card kpi ${k[0]}"><div class="kpi-top"><span class="kpi-ico">${icon(k[1])}</span><span class="kpi-label">${k[2]}</span></div><div class="kpi-value">${U.int(k[3])}</div><div class="kpi-sub">${k[4]}</div></div>`).join('')}</div>
     ${M.canC('import') ? `<div class="card mt"><div class="card-body co-imp"><label class="dropzone co-drop" id="coDrop"><input type="file" accept=".xls,.xlsx,.csv,.txt" hidden><b>${icon('upload')}Choose the Contract Details file</b><small>ContractDetails_YYYYMMDD.xls — tab separated or Excel</small></label><div id="coImpStat" class="muted"></div></div></div>` : ''}
     <div class="co-send mt"><a class="btn btn-sm" href="#/customers/all?rental=active">${icon('people')}Customers with an active rental</a><a class="btn btn-sm" href="#/customers/all?rental=caryaati">Active in Caryaati</a><a class="btn btn-sm" href="#/reminders">${icon('alert')}Their document reminders</a></div>
-    <div id="coOpenT" class="mt"></div>`;
+    <div id="coOpenT" class="mt"></div>`);
   if (global.PCR.Shared) global.PCR.Shared.strip($('[data-si-strip]', el), ['contracts']);
   const t = new DataTable($('#coOpenT', el), { title: 'Open Caryaati contracts', exportName: 'caryaati_open_contracts', rowKey: r => r.contract_no, pageSize: 50,
     columns: [
@@ -769,7 +769,7 @@ async function saveExt(rows, name, say) {
   n.text = n.counted ? `${U.int(n.new)} new · ${U.int(n.changed)} changed · ${U.int(rows.length - n.new - n.changed)} same` : `${U.int(rows.length)} contracts`; return n;
 }
 async function importFile(file, el, after, table) {
-  const stat = $('#coImpStat', el), say = t => { if (stat) stat.innerHTML = t; }, SH = global.PCR.Shared;
+  const stat = $('#coImpStat', el), say = t => { if (stat) stat.innerHTML = PCRAed.mark(t); }, SH = global.PCR.Shared;
   try {
     say('Reading the file…'); const tb = table || await readTable(file);
     if (!table && global.CuRentals && global.CuRentals.parse(tb)) return global.CuRentals.take(file, el, rentalCheckView);      // the other report (Rental Contracts): v140
@@ -797,7 +797,7 @@ function linkDialog(r, after) {
     onOpen: m => {
       const q = m.querySelector('[name=q]'), box = $('[data-res]', m);
       const run = () => { const t = q.value.trim().toLowerCase(); const hits = t.length < 2 ? [] : M.Data.mains().filter(c => c.search.includes(t)).slice(0, 30);
-        box.innerHTML = hits.map(c => `<div class="co-waqi"><span class="grow"><b>${esc(c.name)}</b><small>${esc(c.mobile ? '+' + c.mobile : '')} · ${esc(c.email || '')}</small></span><button class="btn btn-xs" data-pick="${c.id}">Link</button></div>`).join('') || '<small class="muted">No customer found — type part of the name, mobile or e-mail.</small>'; };
+        box.innerHTML = PCRAed.mark(hits.map(c => `<div class="co-waqi"><span class="grow"><b>${esc(c.name)}</b><small>${esc(c.mobile ? '+' + c.mobile : '')} · ${esc(c.email || '')}</small></span><button class="btn btn-xs" data-pick="${c.id}">Link</button></div>`).join('') || '<small class="muted">No customer found — type part of the name, mobile or e-mail.</small>'); };
       q.oninput = run; run();
       box.onclick = async e => { const b = e.target.closest('[data-pick]'); if (!b) return; try { await API.call('cu_ext_link', { p_contract: r.contract_no, p_customer: Number(b.dataset.pick) }); Toast.ok('Linked'); O.statsAt = 0; Modal.close(); after(); } catch (err) { Toast.err(err.message); } };
       const n = $('#lkNone', m); if (n) n.onclick = async () => { try { await API.call('cu_ext_link', { p_contract: r.contract_no, p_customer: null }); O.statsAt = 0; Modal.close(); after(); } catch (err) { Toast.err(err.message); } };
@@ -839,7 +839,7 @@ async function bindReqs(box, list, reload) {
       // opens at once with a skeleton; the photo fades in when it has arrived
       const mm = Modal.open({ title: esc(fb.title), size: 'wide', body: `<div class="co-big fv-stage"><div class="skeleton fv-sk"></div><div class="fv-msg"><span class="fv-spin"></span>Loading the photo…</div></div>`,
         foot: `<button class="btn" data-close>Close</button>` });
-      let v; try { v = await fileUrl(fid); } catch (err) { $('.co-big', mm).innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(err.message)}</span></div>`; return; }
+      let v; try { v = await fileUrl(fid); } catch (err) { $('.co-big', mm).innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>${esc(err.message)}</span></div>`); return; }
       if (!mm.isConnected || !$('.co-big', mm)) return;
       Modal.open({ title: esc(fb.title), size: 'wide', body: `<div class="co-big"><img src="${v.url}" alt=""></div>`, foot: `<a class="btn" href="${v.url}" download="${esc(fb.title)}.jpg">${icon('download')}Download</a><button class="btn" data-rot>Rotate</button><button class="btn btn-primary" data-close>Close</button>`,
         onOpen: m => { let a = 0; $('[data-rot]', m).onclick = () => { a = (a + 90) % 360; $('img', m).style.transform = `rotate(${a}deg)`; }; } }); return; }
@@ -888,10 +888,10 @@ async function docUpdatesView(el, rest) {
   if (rest && Number(rest[0])) history.replaceState(null, '', '#/doc-updates');
   pollDocs(true);
   el.innerHTML = '<div class="skeleton" style="height:140px"></div>';
-  let list = []; try { list = await API.call('cu_doc_inbox', { p_status: f.st }); } catch (e) { el.innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`; return; }
-  el.innerHTML = `<div class="notice">${icon('shield')}<span>Customers send their documents through a <b>secure link made only for them</b> (in the document reminder e-mail / WhatsApp). The link opens one upload page for that customer only, expires after 7 days and closes once they submit. Their photos are visible only here, to PRS users with access to the Customers Base.</span></div>
+  let list = []; try { list = await API.call('cu_doc_inbox', { p_status: f.st }); } catch (e) { el.innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`); return; }
+  el.innerHTML = PCRAed.mark(`<div class="notice">${icon('shield')}<span>Customers send their documents through a <b>secure link made only for them</b> (in the document reminder e-mail / WhatsApp). The link opens one upload page for that customer only, expires after 7 days and closes once they submit. Their photos are visible only here, to PRS users with access to the Customers Base.</span></div>
     <div class="filter-chips mt">${[['submitted', 'Waiting for review'], ['reviewed', 'Reviewed'], ['open', 'Links sent, not submitted'], ['all', 'All']].map(([k, l]) => `<a class="fchip ${f.st === k ? 'active' : ''}" data-st="${k}">${l}</a>`).join('')}</div>
-    <div class="co-reqs mt">${list.map(reqCard).join('') || `<div class="card empty-state"><div class="dz-ico">${icon('check')}</div><h3>Nothing here</h3><p>${f.st === 'submitted' ? 'No documents waiting for review.' : 'No document updates in this list.'}</p></div>`}</div>`;
+    <div class="co-reqs mt">${list.map(reqCard).join('') || `<div class="card empty-state"><div class="dz-ico">${icon('check')}</div><h3>Nothing here</h3><p>${f.st === 'submitted' ? 'No documents waiting for review.' : 'No document updates in this list.'}</p></div>`}</div>`);
   $$('[data-st]', el).forEach(a => { a.onclick = () => { f.st = a.dataset.st; docUpdatesView(el); }; });
   bindReqs($('.co-reqs', el), list, () => docUpdatesView(el));
   if (focus) {

@@ -247,7 +247,7 @@ const Prog = {
   show(title) {
     let el = $('#trProg');
     if (!el) { el = document.createElement('div'); el.id = 'trProg'; el.className = 'tr-prog'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
-    el.innerHTML = `<div class="tr-prog-h"><span class="tr-spin"></span><b>${esc(title)}</b></div><ol class="tr-prog-steps"></ol>`;
+    el.innerHTML = PCRAed.mark(`<div class="tr-prog-h"><span class="tr-spin"></span><b>${esc(title)}</b></div><ol class="tr-prog-steps"></ol>`);
     el.hidden = false; this.on = true; this.el = el;
     const b = $('#importBtn'); if (b) b.disabled = true;
   },
@@ -257,7 +257,7 @@ const Prog = {
     let li = ol.querySelector(`[data-k="${key}"]`);
     if (!li) { $$('li.run', ol).forEach(x => { x.classList.remove('run'); x.classList.add('ok'); }); li = document.createElement('li'); li.dataset.k = key; li.className = 'run'; ol.appendChild(li); }
     const pct = total ? Math.min(100, Math.round(done / total * 100)) : null;
-    li.innerHTML = `<span class="tr-prog-l">${esc(label)}${total ? ` <small>${done.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}</small>` : ''}</span>${pct != null ? `<span class="tr-prog-bar"><i style="width:${pct}%"></i></span>` : ''}`;
+    li.innerHTML = PCRAed.mark(`<span class="tr-prog-l">${esc(label)}${total ? ` <small>${done.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}</small>` : ''}</span>${pct != null ? `<span class="tr-prog-bar"><i style="width:${pct}%"></i></span>` : ''}`);
   },
   done(key) { if (!this.on) return; const li = $(`.tr-prog-steps [data-k="${key}"]`, this.el); if (li) { li.classList.remove('run'); li.classList.add('ok'); } },
   fail(msg) { if (!this.on) return; const li = $('.tr-prog-steps li.run', this.el); if (li) { li.classList.remove('run'); li.classList.add('bad'); } },
@@ -320,7 +320,7 @@ async function importFiles(files) {
     if (!choice) return;
     started = true;
     Prog.show('Importing — keep this page open');
-    const viewEl = $('#view-' + (S.view === 'fines-np' ? 'np' : 'fines')); if (viewEl) viewEl.innerHTML = skeleton();
+    const viewEl = $('#view-' + (S.view === 'fines-np' ? 'np' : 'fines')); if (viewEl) viewEl.innerHTML = PCRAed.mark(skeleton());
     const res = { n: { new: 0, known: 0, changed_after_invoice: 0, to_payable: 0, to_nonpayable: 0, listed_again: 0 }, imp: null, cy: null, pr: null, rec: null, complete: choice.complete };
     if (dp) {
       const lbl = 'Saving the Dubai Police fines and matching them to the rentals';
@@ -454,17 +454,17 @@ function finesPreview(prev, dp, cy) {
   const head = dp ? `${dp.file.name} · ${info.sheets.join(' · ')} · AED ${money(total)}${info.declaredCount != null ? ` · the report says ${info.declaredCount}${info.declaredAmount != null ? ` / AED ${money(info.declaredAmount)}` : ''}` : ''}${dups ? ` · ${dups} number(s) twice in the file (kept once)` : ''}${dp.problems.length ? ` · ${dp.problems.length} warning(s)` : ''}` : '';
   const cyHead = cy ? `${cy.file.name} · ${cy.rows.length} fine${cy.rows.length === 1 ? '' : 's'} with their Caryaati contract, customer and invoice` : '';
   const row = p => `<tr><td class="mono"><b>${esc(p.ticket_no)}</b><small class="tr-sub">${esc(p.source)}</small></td><td class="mono">${dmyhm(p.fine_at) || '—'}</td><td><span class="tr-plate">${esc(p.plate)}</span></td><td class="tr-pv-off" title="${esc(p.offense)}"><span class="tr-clamp">${esc(p.offense)}</span></td>
-            <td class="r">${money(p.report_fee)}</td><td class="r">${p.category === 'nonpayable' ? '<span class="chip sm t-rose">Black points</span><small class="tr-sub">not charged</small>' : `<b>${money(p.total)}</b><small class="tr-sub">admin ${money(p.admin_fee)} + VAT ${money(p.vat)}</small>`}</td><td class="tr-pv-to">${where(p)}</td></tr>`;
+            <td class="r">AED ${money(p.report_fee)}</td><td class="r">${p.category === 'nonpayable' ? '<span class="chip sm t-rose">Black points</span><small class="tr-sub">not charged</small>' : `<b>AED ${money(p.total)}</b><small class="tr-sub">admin AED ${money(p.admin_fee)} + VAT AED ${money(p.vat)}</small>`}</td><td class="tr-pv-to">${where(p)}</td></tr>`;
   return new Promise(resolve => {
     let done = false;
     const title = dp ? `${fresh.length} new fine${fresh.length === 1 ? '' : 's'} in this report` : 'Caryaati fines report';
     Modal.open({ title, sub: [head, cyHead].filter(Boolean).join(' — '), size: 'wide',
-      body: `${dp ? `<div class="tr-pv-sum"><div><b>${toAcc.length}</b><span>to rental accounts</span><small>AED ${sum(toAcc)}</small></div><div><b>${toCy.length}</b><span>Caryaati contracts</span><small>AED ${sum(toCy)}</small></div><div class="${toRev.length ? 'warn' : ''}"><b>${toRev.length}</b><span>to Review</span><small>AED ${sum(toRev)}</small></div>
-          <div class="${freshNp.length ? 'np' : ''}"><b>${freshNp.length}</b><span>non-payable (Ticket Status No)</span><small>AED ${fee(freshNp)} · black points transfer</small></div><div class="muted"><b>${known.length}</b><span>already imported</span><small>not charged again</small></div></div>
+      body: `${dp ? `<div class="tr-pv-sum"><div><b>${toAcc.length}</b><span>to rental accounts</span><small>${PCRAed.amt(sum(toAcc))}</small></div><div><b>${toCy.length}</b><span>Caryaati contracts</span><small>${PCRAed.amt(sum(toCy))}</small></div><div class="${toRev.length ? 'warn' : ''}"><b>${toRev.length}</b><span>to Review</span><small>${PCRAed.amt(sum(toRev))}</small></div>
+          <div class="${freshNp.length ? 'np' : ''}"><b>${freshNp.length}</b><span>non-payable (Ticket Status No)</span><small>${PCRAed.amt(fee(freshNp))} · black points transfer</small></div><div class="muted"><b>${known.length}</b><span>already imported</span><small>not charged again</small></div></div>
         ${toYes.length || toNo.length || back.length ? `<div class="tr-pv-chg">${toYes.length ? `<p><span class="chip sm t-green">No → Yes</span> <b>${toYes.length}</b> non-payable fine${toYes.length === 1 ? ' is' : 's are'} payable now — ${toYes.map(p => esc(p.ticket_no)).join(', ')}. They move to the normal fines workflow (billed like any payable fine); black points reminders stop; the history is kept.</p>` : ''}
           ${toNo.length ? `<p><span class="chip sm t-rose">Yes → No</span> <b>${toNo.length}</b> fine${toNo.length === 1 ? ' is' : 's are'} non-payable now — ${toNo.map(p => esc(p.ticket_no) + (p.known_invoice ? ` (invoice ${esc(p.known_invoice)})` : '')).join(', ')}.</p>` : ''}
           ${back.length ? `<p><span class="chip sm t-amber">Listed again</span> <b>${back.length}</b> fine${back.length === 1 ? ' was' : 's were'} marked “Paid to Dubai Police” but ${back.length === 1 ? 'is' : 'are'} in this report again — ${back.map(p => esc(p.ticket_no)).join(', ')}.</p>` : ''}</div>` : ''}
-        ${fresh.length ? `<div class="tr-pv"><table class="tr-tbl"><thead><tr><th>Fine No.</th><th>Date &amp; time</th><th>Plate</th><th>Violation</th><th class="r">Fine</th><th class="r">To charge (AED)</th><th>Customer · rental</th></tr></thead><tbody>
+        ${fresh.length ? `<div class="tr-pv"><table class="tr-tbl"><thead><tr><th>Fine No.</th><th>Date &amp; time</th><th>Plate</th><th>Violation</th><th class="r">Fine</th><th class="r">To charge (${PCRAed.SYM})</th><th>Customer · rental</th></tr></thead><tbody>
           ${freshNp.map(row).join('')}${freshPay.map(row).join('')}
           </tbody><tfoot><tr><td colspan="5">${fresh.length} new fine${fresh.length === 1 ? '' : 's'}${freshNp.length ? ` (${freshNp.length} non-payable)` : ''}</td><td class="r"><b>${sum(freshPay)}</b></td><td></td></tr></tfoot></table></div>` : '<p class="muted">Every fine of this report was already imported — nothing new is charged.</p>'}
         <div class="tr-complete ${complete ? '' : 'bad'}">${complete
@@ -495,10 +495,10 @@ function processResult(kind, n, pr, x) {
         <label class="tr-chk" style="margin-top:8px"><input type="checkbox" id="trRecOk"> <span>Mark them <b>Paid to Dubai Police</b>. Non-payable fines leave the active list and their reminders stop; payable fines keep their invoice and payment status. Every change is in the fine's history and is undone if a fine appears in a later report.</span></label></div>`
     : `<div class="tr-complete"><p>Complete report: every known fine of traffic file ${esc(rec.file_no)} is still listed — nothing to mark.</p></div>`;
   Modal.open({ title: `${n.new} new ${w[n.new === 1 ? 0 : 1]}${pr ? ` · ${cnt} billed to ${billed.length} rental account${billed.length === 1 ? '' : 's'}` : ''}`, sub: `${n.known} already known${n.changed_after_invoice ? ` · ${n.changed_after_invoice} invoiced record(s) have a different amount now — check them` : ''}${x.cy ? ` · Caryaati report: ${x.cy.new} new, ${x.cy.known} updated, ${x.cy.fines_found} matched to fines${x.cy.paid ? `, ${x.cy.paid} paid in Caryaati → moved to Paid` : ''}${x.cy.reopened ? `, ${x.cy.reopened} unpaid again → reopened` : ''}` : ''}`, size: 'wide',
-    body: `${billed.length ? `<div class="tr-pv"><table class="tr-tbl"><thead><tr><th>Rental</th><th>Customer</th><th class="r">${kind === 'fines' ? 'Fines' : 'Trips'}</th><th>Invoice</th><th class="r">AED</th></tr></thead><tbody>
-        ${billed.map(b => `<tr><td class="mono"><b>${esc(b.agreement_no)}</b></td><td>${esc(b.customer_name || '')}</td><td class="r">${b.count}</td><td class="mono">${esc(b.invoice_no)}</td><td class="r"><b>${money(b.total)}</b></td></tr>`).join('')}
-        </tbody><tfoot><tr><td colspan="2">${billed.length} rental account${billed.length === 1 ? '' : 's'}</td><td class="r">${cnt}</td><td></td><td class="r"><b>${money(amt)}</b></td></tr></tfoot></table></div>` : pr ? `<p class="muted">Nothing new to bill to rental accounts.</p>` : ''}
-      ${pr ? `<div class="tr-pv-sum" style="margin-top:12px"><div class="${pr.review ? 'warn' : ''}"><b>${pr.review}</b><span>waiting in Review</span><small>AED ${money(pr.review_amount)} · choose the rental</small></div><div><b>${pr.caryaati}</b><span>Caryaati contracts — To invoice</span><small>AED ${money(pr.caryaati_amount)}</small></div>
+    body: `${billed.length ? `<div class="tr-pv"><table class="tr-tbl"><thead><tr><th>Rental</th><th>Customer</th><th class="r">${kind === 'fines' ? 'Fines' : 'Trips'}</th><th>Invoice</th><th class="r">${PCRAed.SYM}</th></tr></thead><tbody>
+        ${billed.map(b => `<tr><td class="mono"><b>${esc(b.agreement_no)}</b></td><td>${esc(b.customer_name || '')}</td><td class="r">${b.count}</td><td class="mono">${esc(b.invoice_no)}</td><td class="r"><b>AED ${money(b.total)}</b></td></tr>`).join('')}
+        </tbody><tfoot><tr><td colspan="2">${billed.length} rental account${billed.length === 1 ? '' : 's'}</td><td class="r">${cnt}</td><td></td><td class="r"><b>AED ${money(amt)}</b></td></tr></tfoot></table></div>` : pr ? `<p class="muted">Nothing new to bill to rental accounts.</p>` : ''}
+      ${pr ? `<div class="tr-pv-sum" style="margin-top:12px"><div class="${pr.review ? 'warn' : ''}"><b>${pr.review}</b><span>waiting in Review</span><small>${PCRAed.amt(money(pr.review_amount))} · choose the rental</small></div><div><b>${pr.caryaati}</b><span>Caryaati contracts — To invoice</span><small>${PCRAed.amt(money(pr.caryaati_amount))}</small></div>
         ${kind === 'fines' ? `<div class="np"><b>${S.npCount != null ? S.npCount : '—'}</b><span>non-payable fines listed</span><small>${n.to_payable ? `${n.to_payable} became payable (No → Yes)` : 'black points transfer'}${n.to_nonpayable ? ` · ${n.to_nonpayable} became non-payable` : ''}</small></div>` : ''}</div>` : ''}
       ${n.listed_again ? `<p class="tr-hint" style="margin-top:8px">${n.listed_again} fine(s) marked “Paid to Dubai Police” earlier are in this report again — listed again.</p>` : ''}
       ${recHtml}`,
@@ -578,15 +578,15 @@ async function route(force) {
   try {
     if (v === 'fines' || v === 'salik') {
       if (v === 'salik') { if (force) S.sf = null; await renderList(el, 'salik'); }
-      else { if (!S.data[S.kind] || force) el.innerHTML = skeleton(); await load(S.kind, force); renderList(el, S.kind); }
+      else { if (!S.data[S.kind] || force) el.innerHTML = PCRAed.mark(skeleton()); await load(S.kind, force); renderList(el, S.kind); }
       if (S.deepRec && S.deepRec.kind === S.kind) { const d = S.deepRec; S.deepRec = null; openRecord(d.kind, d.id); } }
-    else if (sec === 'invoices') { if (!S.can[S.kind]) { el.innerHTML = skeleton(); await load(S.kind); } renderInvoices(el, S.kind); }
+    else if (sec === 'invoices') { if (!S.can[S.kind]) { el.innerHTML = PCRAed.mark(skeleton()); await load(S.kind); } renderInvoices(el, S.kind); }
     else if (v === 'fines-np') { await global.TrNP.route(el, force); }
     else if (v === 'fines-fu') { await global.TrFU.route(el, force); }
     else if (v === 'imports') { await Promise.all(['fines', 'salik'].filter(k => can(AREA[k])).map(k => load(k, force))); renderImports(el); }
     else if (v === 'settings') { if (!S.data.fines && !S.data.salik) await load(can('tr.fines') ? 'fines' : 'salik'); renderSettings(el); }
   } catch (e) {
-    el.innerHTML = `<div class="card empty-state"><h3>Could not load</h3><p>${esc(/not set up|Could not find/i.test(e.message) ? 'Run the newest file of migrations/ in Supabase (SQL Editor → paste → Run), then reload.' : e.message)}</p></div>`;
+    el.innerHTML = PCRAed.mark(`<div class="card empty-state"><h3>Could not load</h3><p>${esc(/not set up|Could not find/i.test(e.message) ? 'Run the newest file of migrations/ in Supabase (SQL Editor → paste → Run), then reload.' : e.message)}</p></div>`);
   }
 }
 const skeleton = () => '<div class="skeleton" style="height:96px"></div><div class="skeleton" style="height:420px;margin-top:12px"></div>';
@@ -615,12 +615,12 @@ function renderList(el, kind) {
   const list = (st === 'all' ? rows : of(st)).filter(inSvc);
   const nPark = S.sf ? salikSum('all', 'parking').n.toLocaleString('en-US') : '…', nDarb = S.sf ? salikSum('all', 'darb').n.toLocaleString('en-US') : '…';
   const synced = S.contractsSynced ? new Date(S.contractsSynced) : null;
-  el.innerHTML = `
+  el.innerHTML = PCRAed.mark(`
     <div class="kpis tr-kpis">
-      ${kpi('t-amber', 'alert', 'Review', nOf('review'), `AED ${aed('review')} · choose the rental`, 'review')}
-      ${kpi('t-blue', 'receipt', 'To invoice', nOf('assigned'), `AED ${aed('assigned')} · matched to a rental`, 'assigned')}
-      ${kpi('t-violet', 'mail', 'To e-mail', nOf('invoiced'), `AED ${aed('invoiced')} · invoiced, customer not told`, 'invoiced')}
-      ${kpi('t-indigo', 'clock', 'Waiting for payment', nOf('emailed'), `AED ${aed('emailed')} · customer told`, 'emailed')}
+      ${kpi('t-amber', 'alert', 'Review', nOf('review'), `${PCRAed.amt(aed('review'))} · choose the rental`, 'review')}
+      ${kpi('t-blue', 'receipt', 'To invoice', nOf('assigned'), `${PCRAed.amt(aed('assigned'))} · matched to a rental`, 'assigned')}
+      ${kpi('t-violet', 'mail', 'To e-mail', nOf('invoiced'), `${PCRAed.amt(aed('invoiced'))} · invoiced, customer not told`, 'invoiced')}
+      ${kpi('t-indigo', 'clock', 'Waiting for payment', nOf('emailed'), `${PCRAed.amt(aed('emailed'))} · customer told`, 'emailed')}
     </div>
     <div class="tr-bar">
       <div class="filter-chips" style="margin:0">${stages.map(([k, l]) => `<button class="fchip ${st === k ? 'active' : ''}" data-stage="${k}">${l}<i>${nOf(k)}</i></button>`).join('')}${kind === 'fines' ? `<a class="fchip tr-fu-chip" href="#/fines/followups">${icon('clock')}Follow-ups<i>${S.fuCount != null ? S.fuCount : '…'}</i></a>` : ''}</div>
@@ -633,15 +633,15 @@ function renderList(el, kind) {
     </div>
     ${kind === 'fines' && S.npCount ? `<a class="tr-np-link" href="#/fines/nonpayable">${icon('alert')}<span><b>${S.npCount} non-payable fine${S.npCount === 1 ? '' : 's'}</b> (Ticket Status No) are not in this list — black points transfer to the renter</span><em>Open Non-Payable Fines →</em></a>` : ''}
     <p class="tr-hint">${esc(st === 'due' ? 'Invoiced fines whose next payment reminder is due (intervals in Settings → Follow-ups)' : STATUS[st] ? STATUS[st][2] : 'Every record in this list')}. Each upload is matched by plate + exact date and time: a PRS rental gets it in its account and invoice at once; Caryaati-only contracts wait in “To invoice”. Wrong customer? Select → <b>Take off customer</b> → assign to the right rental. Caryaati contracts${synced ? ` (last synced ${synced.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })})` : ''}.</p>
-    <div id="trTable"></div>`;
+    <div id="trTable"></div>`);
   const cols = kind === 'fines' ? [
     { key: 'fine_at', label: 'Date & time', html: r => `<span class="mono">${dmyhm(r.fine_at) || esc(r.fine_when)}</span>`, get: r => r.fine_at || '' },
     { key: 'ticket_no', label: 'Fine No.', html: r => `<b class="mono">${esc(r.ticket_no)}</b><span class="tr-sub">${esc(r.source)}</span>` },
     { key: 'plate_key', label: 'Plate', html: r => `<span class="tr-plate">${esc(r.plate_code)} ${esc(r.plate_no)}</span><span class="tr-sub">${esc(r.vehicle)}</span>` },
     { key: 'offense', label: 'Violation', html: r => `<span class="tr-clip" title="${esc(r.offense)}">${esc(r.offense)}</span>` },
     { key: 'customer_name', label: 'Customer · contract', html: custCell, get: r => `${r.customer_name} ${r.contract_no || ''}` },
-    { key: 'report_fee', label: 'Fine', align: 'right', numeric: true, html: r => `${money(r.fine_amount)}${Number(r.rta_fee) ? `<span class="tr-sub">+ RTA ${money(r.rta_fee)}</span>` : ''}`, get: r => Number(r.report_fee) },
-    { key: 'total', label: 'To charge', align: 'right', numeric: true, html: r => `<b>${money(r.total)}</b>`, get: r => Number(r.total) },
+    { key: 'report_fee', label: 'Fine', align: 'right', numeric: true, html: r => `${money(r.fine_amount)}${Number(r.rta_fee) ? `<span class="tr-sub">+ RTA AED ${money(r.rta_fee)}</span>` : ''}`, get: r => Number(r.report_fee) },
+    { key: 'total', label: 'To charge', align: 'right', numeric: true, html: r => `<b>AED ${money(r.total)}</b>`, get: r => Number(r.total) },
     { key: 'status', label: 'Status', html: statusCell, get: r => stOf(r)[0] }
   ] : [
     { key: 'trip_at', label: 'Date & time', html: r => `<span class="mono">${dmyhm(r.trip_at)}</span>`, get: r => r.trip_at || '' },
@@ -649,7 +649,7 @@ function renderList(el, kind) {
     { key: 'plate_key', label: 'Plate', html: r => `<span class="tr-plate">${esc(r.plate_code)} ${esc(r.plate_no)}</span><span class="tr-sub">${esc(r.vehicle || r.plate_emirate)}</span>` },
     { key: 'customer_name', label: 'Customer · contract', html: custCell, get: r => `${r.customer_name} ${r.contract_no || ''}` },
     { key: 'amount', label: 'Amount', align: 'right', numeric: true, html: r => money(r.amount), get: r => Number(r.amount) },
-    { key: 'total', label: 'To charge', align: 'right', numeric: true, html: r => `<b>${money(r.total)}</b>`, get: r => Number(r.total) },
+    { key: 'total', label: 'To charge', align: 'right', numeric: true, html: r => `<b>AED ${money(r.total)}</b>`, get: r => Number(r.total) },
     { key: 'txn_id', label: 'Transaction', html: r => `<span class="mono tr-sub" style="margin:0">${esc(r.txn_id)}</span>` },
     { key: 'status', label: 'Status', html: statusCell, get: r => stOf(r)[0] }
   ];
@@ -692,13 +692,13 @@ function renderList(el, kind) {
         for (let k = 0; k < 3000; k++) { const x = await API.call('tr_rematch_step', { p_kind: kind, p_after: after, p_limit: 300 }); r.checked += x.checked; Prog.step('m', 'Matching to the rentals… ' + r.checked + ' checked'); if (x.done || !x.last_id) break; after = x.last_id; }
         Prog.done('m'); Prog.step('bill', 'Billing to rental accounts');
         let pr = null; try { pr = await processAll(kind, null); } catch (e2) { /* billing needs the permission */ }
-        Prog.step('load', 'Loading the list'); el.innerHTML = skeleton(); await load(kind, true); Prog.hide(); renderList(el, kind);
+        Prog.step('load', 'Loading the list'); el.innerHTML = PCRAed.mark(skeleton()); await load(kind, true); Prog.hide(); renderList(el, kind);
         const b = pr ? pr.billed.reduce((t, x) => t + Number(x.count), 0) : 0; Toast.ok(`${r.checked} record(s) checked again.`, `${b ? `${b} billed to ${pr.billed.length} rental account(s). ` : ''}${salik ? salikSum('review').n.toLocaleString('en-US') : (S.data[kind] || []).filter(x => x.status === 'review').length} still in Review.`); }
       catch (err) { Prog.hide(); Toast.err(isTimeout(err) ? 'The server took too long — press Match again once more (it continues).' : err.message); }
     }
   };
   el.onchange = async e => {
-    if (e.target.matches('[data-scope]')) { S.scope[kind] = e.target.value; if (S.scope[kind] === 'all' && !S.range[kind].from) { const d = new Date(); d.setMonth(d.getMonth() - 3); S.range[kind].from = d.toISOString().slice(0, 10); } if (salik) { S.sf = null; return renderList(el, kind); } el.innerHTML = skeleton(); await load(kind, true); renderList(el, kind); }
+    if (e.target.matches('[data-scope]')) { S.scope[kind] = e.target.value; if (S.scope[kind] === 'all' && !S.range[kind].from) { const d = new Date(); d.setMonth(d.getMonth() - 3); S.range[kind].from = d.toISOString().slice(0, 10); } if (salik) { S.sf = null; return renderList(el, kind); } el.innerHTML = PCRAed.mark(skeleton()); await load(kind, true); renderList(el, kind); }
     if (e.target.matches('[data-range]')) { S.range[kind][e.target.dataset.range] = e.target.value; if (salik) { S.sf = null; return renderList(el, kind); } await load(kind, true); renderList(el, kind); }
   };
   return ready;
@@ -708,7 +708,7 @@ function paintSalik(el, had) {
   if (S.view !== 'salik') return;
   if (!had) { renderList(el, 'salik'); return; }     // first time: also the buttons the user may use
   const n = (sel, v) => { const i = $(sel, el); if (i) i.textContent = v; };
-  ['review', 'assigned', 'invoiced', 'emailed'].forEach(k => { const c = $(`.tr-kpis [data-stage="${k}"]`, el), x = salikSum(k); if (!c) return; $('.kpi-value', c).textContent = x.n.toLocaleString('en-US'); const s = $('.kpi-sub', c); s.textContent = s.textContent.replace(/^AED \S+/, `AED ${money(x.sum)}`); });
+  ['review', 'assigned', 'invoiced', 'emailed'].forEach(k => { const c = $(`.tr-kpis [data-stage="${k}"]`, el), x = salikSum(k); if (!c) return; $('.kpi-value', c).textContent = x.n.toLocaleString('en-US'); const s = $('.kpi-sub', c); PCRAed.put(s, s.textContent.replace(/^AED \S+/, `AED ${money(x.sum)}`)); });
   $$('.tr-bar [data-stage]', el).forEach(b => { $('i', b).textContent = salikSum(b.dataset.stage).n.toLocaleString('en-US'); });
   n('[data-svc="parking"] i', salikSum('all', 'parking').n.toLocaleString('en-US')); n('[data-svc="darb"] i', salikSum('all', 'darb').n.toLocaleString('en-US'));
 }
@@ -734,7 +734,7 @@ const Panel = {
       scrim.addEventListener('mousedown', () => Panel.close());
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && dr.classList.contains('open') && $('#modalWrap').hidden) Panel.close(); });
     }
-    dr.innerHTML = html + (foot ? `<div class="tr-foot">${foot}</div>` : '');
+    dr.innerHTML = PCRAed.mark(html + (foot ? `<div class="tr-foot">${foot}</div>` : ''));
     scrim.hidden = false; requestAnimationFrame(() => dr.classList.add('open'));
     $$('[data-close]', dr).forEach(b => b.addEventListener('click', () => Panel.close()));
     return dr;
@@ -769,12 +769,12 @@ function renderRecord(kind, r) {
       <div class="dr-chips"><span class="chip ${s[1]}">${s[0]}</span><span class="chip ${m[1]}">${m[0]}</span>${r.invoice_no ? `<span class="chip t-violet plain mono">${esc(r.invoice_no)}</span>` : ''}${r.caryaati_invoice_no ? `<span class="chip t-slate plain">Caryaati inv ${esc(r.caryaati_invoice_no)}</span>` : ''}</div>
       <button class="icon-btn ghost close" data-close>${icon('x')}</button></div>
     <div class="dr-body">
-      <div class="money-grid tr-money">${breakdown.map(([l, v]) => `<div class="money"><small>${l}</small><b>${money(v)}</b></div>`).join('')}<div class="money hl"><small>To charge the customer</small><b>AED ${money(r.total)}</b></div></div>
-      ${fines && r.report_fee_latest != null && Number(r.report_fee_latest) !== Number(r.report_fee) ? `<div class="tr-warn">The latest Dubai Police report shows AED ${money(r.report_fee_latest)} for this fine (invoiced with AED ${money(r.report_fee)}). Void the invoice and make a new one if the amount changed.</div>` : ''}
+      <div class="money-grid tr-money">${breakdown.map(([l, v]) => `<div class="money"><small>${l}</small><b>AED ${money(v)}</b></div>`).join('')}<div class="money hl"><small>To charge the customer</small><b>${PCRAed.amt(money(r.total))}</b></div></div>
+      ${fines && r.report_fee_latest != null && Number(r.report_fee_latest) !== Number(r.report_fee) ? `<div class="tr-warn">The latest Dubai Police report shows ${PCRAed.amt(money(r.report_fee_latest))} for this fine (invoiced with ${PCRAed.amt(money(r.report_fee))}). Void the invoice and make a new one if the amount changed.</div>` : ''}
       ${fines && r.category === 'nonpayable' ? `<div class="tr-warn">Ticket Status <b>No</b> — non-payable: black points transfer to the renter. ${r.invoice_id ? `It was invoiced (${esc(r.invoice_no)}) before it was known as non-payable — check the invoice.` : 'Not charged by PRS.'} <a href="#/fines/nonpayable">Open in Non-Payable Fines</a></div>` : ''}
       ${fines && r.dp_state === 'cleared' ? `<div class="tr-okbox">Paid to Dubai Police — not in the complete report of ${dmyhm(r.dp_cleared_at)}${r.dp_cleared_by ? ' (marked by ' + esc(r.dp_cleared_by) + ')' : ''}.</div>` : ''}
       ${fines && r.was_nonpayable && r.category === 'payable' ? `<div class="tr-okbox">Was non-payable (Ticket Status No); payable since ${dmyhm(r.category_changed_at)} — normal fines workflow.</div>` : ''}
-      ${!fines && r.amount_latest != null && Number(r.amount_latest) !== Number(r.amount) ? `<div class="tr-warn">The latest Salik report shows AED ${money(r.amount_latest)} for this trip (invoiced with AED ${money(r.amount)}).</div>` : ''}
+      ${!fines && r.amount_latest != null && Number(r.amount_latest) !== Number(r.amount) ? `<div class="tr-warn">The latest Salik report shows ${PCRAed.amt(money(r.amount_latest))} for this trip (invoiced with ${PCRAed.amt(money(r.amount))}).</div>` : ''}
       <div class="panel"><h4>${icon('people')}Rental at that moment</h4>
         <p class="tr-note ${r.match_kind === 'auto' || r.match_kind === 'manual' ? '' : 'warn'}">${esc(r.match_note || '—')}</p>
         ${r.contract_no || r.agreement_id ? `<dl class="kv"><dt>${r.agreement_id ? 'Agreement' : 'Contract'}</dt><dd><b>${r.agreement_id ? `<a href="../rentals/#/agreements/all" target="_blank" rel="noopener">${esc(r.agreement_no)}</a>` : 'CN ' + r.contract_no}</b>${k ? ` · ${esc(k.status || '')}` : ''}</dd>
@@ -790,13 +790,13 @@ function renderRecord(kind, r) {
       </div>
       ${fines ? cyPanel(r, edit && !locked) : ''}
       <div class="panel"><h4>${icon('doc')}${fines ? 'Fine details' : r.service === 'parking' ? 'Parking details' : r.service === 'darb' ? 'DARB trip details (Abu Dhabi)' : 'Trip details'}</h4><dl class="kv">
-        ${fines ? `<dt>Source</dt><dd>${esc(r.source || '—')}</dd><dt>Violation</dt><dd>${esc(r.offense || '—')}</dd><dt>In the report</dt><dd>AED ${money(r.report_fee)} · ${r.rta_included ? 'includes the AED 20 RTA fee' : 'no RTA fee included'}${edit && !locked ? ` <button class="btn btn-xs ghost" data-act="rta">${r.rta_included ? 'No RTA fee' : 'Contains AED 20 RTA fee'}</button>` : ''}</dd>
+        ${fines ? `<dt>Source</dt><dd>${esc(r.source || '—')}</dd><dt>Violation</dt><dd>${esc(r.offense || '—')}</dd><dt>In the report</dt><dd>${PCRAed.amt(money(r.report_fee))} · ${r.rta_included ? `includes the ${PCRAed.amt('20')} RTA fee` : 'no RTA fee included'}${edit && !locked ? ` <button class="btn btn-xs ghost" data-act="rta">${r.rta_included ? 'No RTA fee' : `<span>Contains ${PCRAed.amt('20')} RTA fee</span>`}</button>` : ''}</dd>
           <dt>Ticket status</dt><dd>${esc(r.ticket_status || '—')}</dd>${r.booking_days ? `<dt>Booking days</dt><dd>${esc(r.booking_days)}</dd>` : ''}<dt>Traffic file</dt><dd>${esc(r.traffic_file_no || '—')}</dd>`
           : r.service === 'parking'
-          ? `<dt>Parking</dt><dd>${esc(r.park_location)}${r.park_zone ? ' · ' + esc(r.park_zone) : ''}</dd><dt>Time in → out</dt><dd>${dmyhm(r.park_in) || '—'} → ${dmyhm(r.park_out) || '—'}${r.duration ? ' (' + esc(r.duration) + ')' : ''}</dd><dt>Tag</dt><dd class="mono">${esc(r.tag_no || '—')}</dd><dt>Deducted by Salik</dt><dd>AED ${money(r.amount)}</dd>`
+          ? `<dt>Parking</dt><dd>${esc(r.park_location)}${r.park_zone ? ' · ' + esc(r.park_zone) : ''}</dd><dt>Time in → out</dt><dd>${dmyhm(r.park_in) || '—'} → ${dmyhm(r.park_out) || '—'}${r.duration ? ' (' + esc(r.duration) + ')' : ''}</dd><dt>Tag</dt><dd class="mono">${esc(r.tag_no || '—')}</dd><dt>Deducted by Salik</dt><dd>${PCRAed.amt(money(r.amount))}</dd>`
           : r.service === 'darb'
-          ? `<dt>Toll gate</dt><dd>${esc(r.gate)} ${r.direction ? '(' + esc(r.direction) + ')' : ''}</dd><dt>DARB reference</dt><dd class="mono">${esc(String(r.txn_id || '').replace(/^DARB-/, ''))}</dd><dt>Posted</dt><dd>${dmy(r.post_date)}</dd><dt>In the report</dt><dd>AED ${money(r.amount)} (paid from the DARB wallet)</dd>`
-          : `<dt>Toll gate</dt><dd>${esc(r.gate)} ${r.direction ? '(' + esc(r.direction) + ')' : ''}</dd><dt>Tag</dt><dd class="mono">${esc(r.tag_no || '—')}</dd><dt>Posted</dt><dd>${dmy(r.post_date)}</dd><dt>In the report</dt><dd>AED ${money(r.amount)} + VAT ${money(r.report_vat)}</dd>`}
+          ? `<dt>Toll gate</dt><dd>${esc(r.gate)} ${r.direction ? '(' + esc(r.direction) + ')' : ''}</dd><dt>DARB reference</dt><dd class="mono">${esc(String(r.txn_id || '').replace(/^DARB-/, ''))}</dd><dt>Posted</dt><dd>${dmy(r.post_date)}</dd><dt>In the report</dt><dd>${PCRAed.amt(money(r.amount))} (paid from the DARB wallet)</dd>`
+          : `<dt>Toll gate</dt><dd>${esc(r.gate)} ${r.direction ? '(' + esc(r.direction) + ')' : ''}</dd><dt>Tag</dt><dd class="mono">${esc(r.tag_no || '—')}</dd><dt>Posted</dt><dd>${dmy(r.post_date)}</dd><dt>In the report</dt><dd>${PCRAed.amt(money(r.amount))} + VAT AED ${money(r.report_vat)}</dd>`}
         <dt>First imported</dt><dd>${new Date(r.first_seen_at).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</dd>${r.paid_at ? `<dt>Paid</dt><dd>${dmy(r.paid_at)} ${esc(r.paid_ref || '')}</dd>` : ''}
       </dl>${fines ? `<div class="tr-ticket"><canvas id="trTicket"></canvas></div>` : ''}</div>
       ${fines && global.TrNP && r.category !== 'nonpayable' && (['invoiced', 'emailed'].includes(r.status) || (S.fu && S.fu.get(r.id) && S.fu.get(r.id).cy_inv && !['paid', 'waived', 'cancelled'].includes(r.status))) ? global.TrNP.payPanel(r, S.fu && S.fu.get(r.id), edit) : ''}
@@ -829,7 +829,7 @@ function renderRecord(kind, r) {
         if (/[a-z]/i.test(v) || !(await API.call('tr_contract', { p_contract: Number(v.replace(/\D/g, '')) || 0 }).catch(() => null))) { if (await assignToRental(kind, [r.id], v)) return; return Toast.err(`${v} was not found (PRS rental or Caryaati contract).`); }
         return assign(kind, [r.id], Number(v.replace(/\D/g, ''))); }
       if (a === 'takeoff') { const res = await unassign(kind, [r]); if (res) openRecord(kind, r.id); return; }
-      if (a === 'near') { const list = await API.call('tr_contracts_near', { p_plate_key: `${r.plate_code}${r.plate_no}`, p_at: fines ? r.fine_at : r.trip_at }); $('#trNear', dr).innerHTML = list.length ? `<div class="tr-cands">${list.map(c => `<button class="tr-cand" data-assign="${c.contract_no}"><b>CN ${c.contract_no}</b> ${esc(c.customer_name)}<small>out ${dmyhm(c.pickup_at)} · ${c.dropoff_at ? 'in ' + dmyhm(c.dropoff_at) : 'open'} · ${esc(c.status || '')}</small></button>`).join('')}</div>` : '<p class="tr-note warn">No Caryaati contract of this plate was found.</p>'; return; }
+      if (a === 'near') { const list = await API.call('tr_contracts_near', { p_plate_key: `${r.plate_code}${r.plate_no}`, p_at: fines ? r.fine_at : r.trip_at }); $('#trNear', dr).innerHTML = PCRAed.mark(list.length ? `<div class="tr-cands">${list.map(c => `<button class="tr-cand" data-assign="${c.contract_no}"><b>CN ${c.contract_no}</b> ${esc(c.customer_name)}<small>out ${dmyhm(c.pickup_at)} · ${c.dropoff_at ? 'in ' + dmyhm(c.dropoff_at) : 'open'} · ${esc(c.status || '')}</small></button>`).join('')}</div>` : '<p class="tr-note warn">No Caryaati contract of this plate was found.</p>'); return; }
       if (a === 'auto') return update(kind, [r.id], 'rematch', {}, true);
       if (a === 'rta') return update(kind, [r.id], 'rta', { rta_included: !r.rta_included, summary: r.rta_included ? 'RTA fee removed' : 'RTA fee AED 20 added' }, true);
       if (a === 'save') {
@@ -860,7 +860,7 @@ function cyPanel(r, canAssign) {
     <dl class="kv"><dt>Contract</dt><dd><b>CN ${esc(c.contract_no || '—')}</b>${c.contract_status ? ` · ${esc(c.contract_status)}` : ''}${k ? ` · ${dmyhm(k.pickup_at)} → ${k.dropoff_at ? dmyhm(k.dropoff_at) : 'open'}` : ''}</dd>
       <dt>Customer</dt><dd>${esc(c.customer || '—')}</dd><dt>Mobile</dt><dd>${esc(c.mobile || '—')}</dd><dt>E-mail</dt><dd>${esc(c.email || '—')}</dd>
       <dt>Invoice</dt><dd>${esc(c.inv_no || '—')}${c.inv_date ? ` · ${dmy(c.inv_date)}` : ''} · <span class="chip sm ${/unpaid/i.test(c.status || '') ? 't-amber' : 't-green'}">${esc(c.status || '—')}</span></dd>
-      <dt>Amounts</dt><dd>Fine ${money(c.fine_amount)} + RTA ${money(c.rta_amount)} + surcharge ${money(c.surcharge)} + VAT ${money(c.vat)} = <b>AED ${money(c.total)}</b></dd>
+      <dt>Amounts</dt><dd>Fine AED ${money(c.fine_amount)} + RTA AED ${money(c.rta_amount)} + surcharge AED ${money(c.surcharge)} + VAT AED ${money(c.vat)} = <b>${PCRAed.amt(money(c.total))}</b></dd>
       <dt>Sent</dt><dd>${c.sent_at ? `${dmyhm(c.sent_at)}${c.sent_by ? ' · ' + esc(c.sent_by) : ''} (${esc(c.sent_how || '')})` : 'not sent yet'}${fu && fu.status ? ` · follow-up: <b>${esc(fu.status)}</b>` : ''}${fu && fu.note ? ` · ${esc(fu.note)}` : ''}</dd>
       ${c.remarks ? `<dt>Remarks</dt><dd>${esc(c.remarks)}</dd>` : ''}</dl>
     ${!matched && canAssign && c.contract_no ? `<div class="tr-actions"><button class="btn btn-sm" data-act="use-cy">Use this contract for the fine</button></div>` : ''}</div>`;
@@ -1015,7 +1015,7 @@ function renderInvoices(el, kind) {
       { key: 'customer_name', label: 'Customer', html: r => `${esc(r.customer_name)}<span class="tr-sub">${r.contract_no ? 'CN ' + r.contract_no : esc(r.agreement_no || '')}${r.company_name ? ' · ' + esc(r.company_name) : ''}</span>` },
       { key: 'vehicle', label: 'Vehicle', html: r => esc(r.vehicle) },
       { key: 'lines', label: kind === 'fines' ? 'Fines' : 'Trips', numeric: true, html: r => r.n_lines, get: r => r.n_lines },
-      { key: 'total', label: 'Total', align: 'right', numeric: true, html: r => `<b>${money(r.total)}</b>`, get: r => Number(r.total) },
+      { key: 'total', label: 'Total', align: 'right', numeric: true, html: r => `<b>AED ${money(r.total)}</b>`, get: r => Number(r.total) },
       { key: 'email', label: 'E-mail', html: r => esc(r.email || '—') },
       { key: 'status', label: 'Status', html: r => r.status === 'void' ? `<span class="chip t-slate">Void</span><span class="tr-sub">${esc(r.void_reason)}</span>` : '<span class="chip t-violet">Issued</span>', get: r => r.status },
       { key: 'actions', label: '', sortable: false, html: r => `<button class="btn btn-xs" data-ipdf="${r.id}">PDF</button>${edit && r.status === 'issued' ? ` <button class="btn btn-xs" data-imail="${r.id}">E-mail</button> <button class="btn btn-xs ghost" data-ivoid="${r.id}">Void</button>` : ''}` }
@@ -1065,19 +1065,19 @@ async function spaceCard(box) {
   let d; try { d = await API.call('tr_salik_space'); } catch (e) { return; }
   const MB = n => (n / 1048576).toLocaleString('en-US', { maximumFractionDigits: n < 1e7 ? 1 : 0 }) + ' MB', LIM = 500 * 1048576, free = Math.max(0, LIM - d.db), per = d.trips ? (d.bytes + d.history) / d.trips : 900;
   const months = d.last_30 > 0 ? free / (per * d.last_30) : null, pct = n => Math.max(.6, Math.min(100, n / LIM * 100)).toFixed(1) + '%';
-  box.innerHTML = `<h3>Space of the Salik trips</h3><p class="muted">The trips are in their own table of the database, next to the rentals, because every trip is matched, billed and searched there. The page loads only the trips you see.</p>
+  box.innerHTML = PCRAed.mark(`<h3>Space of the Salik trips</h3><p class="muted">The trips are in their own table of the database, next to the rentals, because every trip is matched, billed and searched there. The page loads only the trips you see.</p>
     <div class="tr-space" role="img" aria-label="${MB(d.db)} of 500 MB used"><i class="a" style="width:${pct(d.bytes)}"></i><i class="b" style="width:${pct(Math.max(0, d.db - d.bytes))}"></i></div>
     <div class="tr-space-k"><span><i class="a"></i><b>${MB(d.bytes)}</b> ${d.trips.toLocaleString('en-US')} trips</span><span><i class="b"></i><b>${MB(Math.max(0, d.db - d.bytes))}</b> everything else</span><span><i></i><b>${MB(free)}</b> free of 500 MB</span></div>
-    <p class="muted" style="margin-top:8px">${d.trips ? `Room for about ${Math.floor(free / per / 1000).toLocaleString('en-US')},000 more trips with their invoices and history${months && months < 600 ? `, at the present pace ${months >= 24 ? `about ${Math.floor(months / 12)} years` : `about ${Math.floor(months)} months`} if nothing else grows` : ''}. ` : ''}500 MB is the limit of the Supabase Free plan.</p>`;
+    <p class="muted" style="margin-top:8px">${d.trips ? `Room for about ${Math.floor(free / per / 1000).toLocaleString('en-US')},000 more trips with their invoices and history${months && months < 600 ? `, at the present pace ${months >= 24 ? `about ${Math.floor(months / 12)} years` : `about ${Math.floor(months)} months`} if nothing else grows` : ''}. ` : ''}500 MB is the limit of the Supabase Free plan.</p>`);
   box.hidden = false;
 }
 function renderSettings(el) {
   const s = settings(), editable = can('tr.settings', 'edit');
   const f = (k, label, wide) => `<label class="field ${wide ? 'tr-wide' : ''}"><span>${label}</span><input class="input" data-k="${k}" value="${esc(s[k] || '')}" ${editable ? '' : 'disabled'}></label>`;
-  el.innerHTML = `<div class="card tr-settings"><h3>E-mails to customers</h3><p class="muted">Used in the fine and Salik e-mails. The e-mails open in Outlook as drafts (Outlook helper) — nothing is sent by itself.</p>
+  el.innerHTML = PCRAed.mark(`<div class="card tr-settings"><h3>E-mails to customers</h3><p class="muted">Used in the fine and Salik e-mails. The e-mails open in Outlook as drafts (Outlook helper) — nothing is sent by itself.</p>
     <div class="tr-grid">${f('cc', 'Cc (separate with ;)', true)}${f('sign_name', 'Signature — name')}${f('sign_title', 'Signature — title')}${f('web', 'Website')}${f('phone', 'Phone')}${f('address', 'Address line', true)}${f('emirate', 'Emirate on the ticket plate')}</div>
-    <h3 style="margin-top:18px">Charges</h3><p class="muted">Fines: fine + RTA fee AED 20 (only Dubai Police and RTA parking fines, where the report amount already includes it) + admin fee 10% of (fine + RTA fee) + VAT 5% of the admin fee.<br>Salik: trip amount (without the report VAT) + admin fee AED 1.00 per trip + VAT 5% of (trip + admin fee).<br>Parking (Salik website): parking amount + admin fee AED 1.00 per parking + VAT 5% of (parking + admin fee), the same as Salik trips. An amount of AED 0 is not charged.</p>
-    ${editable ? '<div style="margin-top:14px"><button class="btn btn-primary" id="trSaveSettings">Save settings</button></div>' : ''}</div>${can('tr.fines') && global.TrNP ? global.TrNP.settingsCard(editable) : ''}${can('tr.salik') ? '<div class="card tr-settings" id="trSpace" hidden></div>' : ''}${robotSettings()}`;
+    <h3 style="margin-top:18px">Charges</h3><p class="muted">Fines: fine + RTA fee ${PCRAed.amt('20')} (only Dubai Police and RTA parking fines, where the report amount already includes it) + admin fee 10% of (fine + RTA fee) + VAT 5% of the admin fee.<br>Salik: trip amount (without the report VAT) + admin fee ${PCRAed.amt('1.00')} per trip + VAT 5% of (trip + admin fee).<br>Parking (Salik website): parking amount + admin fee ${PCRAed.amt('1.00')} per parking + VAT 5% of (parking + admin fee), the same as Salik trips. An amount of ${PCRAed.amt('0')} is not charged.</p>
+    ${editable ? '<div style="margin-top:14px"><button class="btn btn-primary" id="trSaveSettings">Save settings</button></div>' : ''}</div>${can('tr.fines') && global.TrNP ? global.TrNP.settingsCard(editable) : ''}${can('tr.salik') ? '<div class="card tr-settings" id="trSpace" hidden></div>' : ''}${robotSettings()}`);
   if (can('tr.salik')) spaceCard($('#trSpace', el));
   robotSettingsBind(el);
   if (can('tr.fines') && global.TrNP) global.TrNP.settingsBind(el, editable);
@@ -1160,7 +1160,7 @@ function robotLogin(st, back) {
 function robotRender(m, st) {
   const body = $('#rbBody', m); if (!body) return;
   const foot = $('#rbFoot', m);
-  if (!st.login) { body.innerHTML = robotLogin(st, false); if (foot) foot.innerHTML = '<button class="btn" data-close>Close</button>'; robotBind(m, st); return; }
+  if (!st.login) { body.innerHTML = PCRAed.mark(robotLogin(st, false)); if (foot) foot.innerHTML = '<button class="btn" data-close>Close</button>'; robotBind(m, st); return; }
   const act = Robot.active(st), cur = st.run && Robot.watching === st.run.id ? st.run : null;
   const login = `<div class="rb-acc">${icon('user')}<div><b>${esc(st.login.username)}</b><small class="muted">Salik login · saved ${runWhen(st.login.saved_at)}${st.login.saved_by ? ' by ' + esc(st.login.saved_by) : ''}</small></div><span class="spacer"></span>${st.can_run ? '<button class="btn btn-xs" id="rbChange">Change login</button>' : ''}</div>`
     + `<div class="rb-acc rb-agent">${icon('gauge')}<div><b>Robot PC</b><span class="rb-ag">${agentLine(st.agent)}</span></div></div>`;
@@ -1174,9 +1174,9 @@ function robotRender(m, st) {
       ${!done && !failed ? `<p class="rb-prog">${esc(r.progress || 'Starting the robot…')}</p>` : ''}
       ${failed ? `<div class="notice rose">${icon('alert')}<span>${esc(r.error || 'The run stopped.')}</span></div>` : ''}
       ${done ? `<p class="rb-sum">${runSummary(r)}</p>` : ''}
-      ${done && b.length ? `<div class="tr-pv"><table class="tr-tbl"><thead><tr><th>Rental</th><th>Customer</th><th>What</th><th class="r">Count</th><th>Invoice</th><th class="r">AED</th></tr></thead><tbody>
-        ${b.map(x => `<tr><td class="mono"><b>${esc(x.agreement_no)}</b></td><td>${esc(x.customer_name || '')}</td><td>${x.service === 'parking' ? 'Parking' : 'Toll trips'}</td><td class="r">${x.count}</td><td class="mono">${esc(x.invoice_no)}</td><td class="r"><b>${money(x.total)}</b></td></tr>`).join('')}</tbody>
-        <tfoot><tr><td colspan="3">${b.length} invoice(s)</td><td class="r">${b.reduce((t, x) => t + Number(x.count), 0)}</td><td></td><td class="r"><b>${money(b.reduce((t, x) => t + Number(x.total), 0))}</b></td></tr></tfoot></table></div>` : ''}
+      ${done && b.length ? `<div class="tr-pv"><table class="tr-tbl"><thead><tr><th>Rental</th><th>Customer</th><th>What</th><th class="r">Count</th><th>Invoice</th><th class="r">${PCRAed.SYM}</th></tr></thead><tbody>
+        ${b.map(x => `<tr><td class="mono"><b>${esc(x.agreement_no)}</b></td><td>${esc(x.customer_name || '')}</td><td>${x.service === 'parking' ? 'Parking' : 'Toll trips'}</td><td class="r">${x.count}</td><td class="mono">${esc(x.invoice_no)}</td><td class="r"><b>AED ${money(x.total)}</b></td></tr>`).join('')}</tbody>
+        <tfoot><tr><td colspan="3">${b.length} invoice(s)</td><td class="r">${b.reduce((t, x) => t + Number(x.count), 0)}</td><td></td><td class="r"><b>AED ${money(b.reduce((t, x) => t + Number(x.total), 0))}</b></td></tr></tfoot></table></div>` : ''}
       ${log.length ? `<details class="rb-log" ${!done ? 'open' : ''}><summary>Steps (${log.length})</summary><ol>${log.map(l => `<li><span class="mono">${new Date(l.at).toLocaleTimeString('en-GB')}</span>${esc(l.msg)}</li>`).join('')}</ol></details>` : ''}
       ${(r.diag || []).length ? `<div class="rb-files"><span class="muted">Saved from the Salik page:</span>${r.diag.map(d => `<button class="btn btn-xs" data-diag="${esc(d)}" data-run="${r.id}">${icon(/screen/.test(d) ? 'eye' : 'download')}${esc(d.replace(/-/g, ' '))}</button>`).join('')}</div>` : ''}</div>`;
   } else main = '';
@@ -1185,16 +1185,16 @@ function robotRender(m, st) {
       <label class="ra-chk"><input type="checkbox" id="rbTrips" checked>Toll trips</label><label class="ra-chk"><input type="checkbox" id="rbPark" checked>Parking</label>
       <p class="muted rb-note">Trips and parking already in PRS are recognised by their transaction number and are not added or charged again — a longer period is safe. Each new one goes to the rental of that car at that moment and is billed to that customer's account (parking on its own PK- invoice).</p></div>` : '';
   const hist = (st.runs || []).filter(x => !r || x.id !== r.id).slice(0, 8);
-  body.innerHTML = `${login}${main}${form}
-    ${hist.length ? `<div class="rb-hist"><h4>${icon('history')}Recent runs</h4>${hist.map(x => `<div class="rb-h"><span class="mono">#${x.id}</span>${runChip(x)}<span class="grow"><small>${runWhen(x.requested_at)} · ${esc(x.requested_name || x.requested_by)}</small><small class="muted">${x.status === 'failed' ? esc(x.error) : runSummary(x)}</small></span>${x.diag.length ? `<button class="btn btn-xs" data-open-run="${x.id}">Details</button>` : `<button class="btn btn-xs ghost" data-open-run="${x.id}">Details</button>`}</div>`).join('')}</div>` : ''}`;
-  if (foot) foot.innerHTML = `<button class="btn" data-close>Close</button>${act ? '<span class="muted rb-bg">You can close this — the run continues and the list updates when it finishes.</span>' : (st.can_run ? `<button class="btn btn-primary" id="rbGo" ${st.agent && st.agent.online ? '' : 'title="The robot PC is offline"'}>${icon('download')}Run now</button>` : '')}`;
+  body.innerHTML = PCRAed.mark(`${login}${main}${form}
+    ${hist.length ? `<div class="rb-hist"><h4>${icon('history')}Recent runs</h4>${hist.map(x => `<div class="rb-h"><span class="mono">#${x.id}</span>${runChip(x)}<span class="grow"><small>${runWhen(x.requested_at)} · ${esc(x.requested_name || x.requested_by)}</small><small class="muted">${x.status === 'failed' ? esc(x.error) : runSummary(x)}</small></span>${x.diag.length ? `<button class="btn btn-xs" data-open-run="${x.id}">Details</button>` : `<button class="btn btn-xs ghost" data-open-run="${x.id}">Details</button>`}</div>`).join('')}</div>` : ''}`);
+  if (foot) foot.innerHTML = PCRAed.mark(`<button class="btn" data-close>Close</button>${act ? '<span class="muted rb-bg">You can close this — the run continues and the list updates when it finishes.</span>' : (st.can_run ? `<button class="btn btn-primary" id="rbGo" ${st.agent && st.agent.online ? '' : 'title="The robot PC is offline"'}>${icon('download')}Run now</button>` : '')}`);
   robotBind(m, st);
 }
 function robotBind(m, st) {
   $$('[data-close]', m).forEach(b => { b.onclick = () => Modal.close(); });
   const eye = $('#rbEye', m); if (eye) eye.onclick = () => { const i = $('#rbPass', m); i.type = i.type === 'password' ? 'text' : 'password'; };
   const back = $('#rbBack', m); if (back) back.onclick = () => robotRender(m, st);
-  const ch = $('#rbChange', m); if (ch) ch.onclick = () => { $('#rbBody', m).innerHTML = robotLogin(st, true); $('#rbFoot', m).innerHTML = '<button class="btn" data-close>Close</button>'; robotBind(m, st); $('#rbPass', m).focus(); };
+  const ch = $('#rbChange', m); if (ch) ch.onclick = () => { $('#rbBody', m).innerHTML = PCRAed.mark(robotLogin(st, true)); $('#rbFoot', m).innerHTML = '<button class="btn" data-close>Close</button>'; robotBind(m, st); $('#rbPass', m).focus(); };
   const save = $('#rbSave', m);
   if (save) save.onclick = async () => {
     const u = $('#rbUser', m).value.trim(), p = $('#rbPass', m).value;
@@ -1235,7 +1235,7 @@ async function robotOpen() {
     const act = Robot.active(st);
     if (act && Robot.watching !== act.id) { Robot.watching = act.id; robotRender(m, await Robot.status(act.id)); robotWatch(act.id); return; }
     robotRender(m, st);
-  } catch (e) { $('#rbBody', m).innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(/tr_robot_status|Could not find/i.test(e.message) ? 'Run migrations/SQL_042.sql in Supabase first.' : e.message)}</span></div>`; }
+  } catch (e) { $('#rbBody', m).innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>${esc(/tr_robot_status|Could not find/i.test(e.message) ? 'Run migrations/SQL_042.sql in Supabase first.' : e.message)}</span></div>`); }
 }
 // Settings → Salik website: the login, the robot PC (online / offline) and what is needed to set it up
 const agentLine = ag => !ag ? `<span class="chip sm t-amber">not set up</span><small class="muted">No robot PC yet — install the PRS Salik Robot on an office PC (steps below).</small>`
@@ -1255,7 +1255,7 @@ async function robotSettingsBind(el) {
     try { su = await Robot.post({ action: 'setup' }); } catch (e) { err = err || e.message; }
     const ok = (v, l, hint) => `<li class="${v ? 'ok' : 'no'}">${icon(v ? 'check' : 'x')}<b>${l}</b>${v ? '' : `<small class="muted">${hint}</small>`}</li>`;
     const api = (su && su.api) || Robot.url();
-    box.innerHTML = `<div class="rb-acc">${icon('user')}<div>${st && st.login ? `<b>${esc(st.login.username)}</b><small class="muted">Salik login · saved ${runWhen(st.login.saved_at)} by ${esc(st.login.saved_by || '')}</small>` : '<b>No Salik login saved yet</b>'}</div><span class="spacer"></span><button class="btn btn-xs" id="rbSetLogin">${st && st.login ? 'Change login' : 'Enter login'}</button></div>
+    box.innerHTML = PCRAed.mark(`<div class="rb-acc">${icon('user')}<div>${st && st.login ? `<b>${esc(st.login.username)}</b><small class="muted">Salik login · saved ${runWhen(st.login.saved_at)} by ${esc(st.login.saved_by || '')}</small>` : '<b>No Salik login saved yet</b>'}</div><span class="spacer"></span><button class="btn btn-xs" id="rbSetLogin">${st && st.login ? 'Change login' : 'Enter login'}</button></div>
       <div class="rb-acc">${icon('gauge')}<div><b>Robot PC</b><span class="rb-ag">${agentLine(st && st.agent)}</span></div></div>
       <ul class="rb-check">${su ? ok(su.robot_key, 'PRS_ROBOT_KEY saved in Supabase', 'Supabase → Edge Functions → Secrets (make a key below)') : `<li class="no">${icon('x')}<b>${esc(err || 'Not checked')}</b></li>`}</ul>
       <div class="rb-setup"><b>Robot PC setup (once):</b><ol>
@@ -1263,13 +1263,13 @@ async function robotSettingsBind(el) {
         <li>Copy the folder <b>PRS Salik Robot</b> to it (for example C:\\PRS Salik Robot) and double-click <b>setup.cmd</b>.</li>
         <li>It asks for the <b>robot address</b> and the <b>robot key</b>:</li></ol>
         <div class="rb-key"><code>${esc(api)}</code><button class="btn btn-xs" data-copy="${esc(api)}">${icon('copy')}Copy address</button></div></div>
-      <div class="rb-actions"><button class="btn btn-xs" id="rbKey">${icon('key')}Make a robot key</button><button class="btn btn-xs" id="rbRecheck">${icon('refresh')}Check again</button></div><div id="rbKeyOut"></div>`;
+      <div class="rb-actions"><button class="btn btn-xs" id="rbKey">${icon('key')}Make a robot key</button><button class="btn btn-xs" id="rbRecheck">${icon('refresh')}Check again</button></div><div id="rbKeyOut"></div>`);
     $('#rbSetLogin', box).onclick = () => robotOpen().then(() => { const b = $('#rbChange'); if (b) b.click(); });
     $('#rbRecheck', box).onclick = () => { box.innerHTML = Skel.lines(2); draw(); };
     $$('[data-copy]', box).forEach(b => { b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => Toast.ok('Copied')); });
     $('#rbKey', box).onclick = () => {
       const a = new Uint8Array(30); crypto.getRandomValues(a); const k = Array.from(a, x => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'[x % 57]).join('');
-      $('#rbKeyOut', box).innerHTML = `<div class="rb-key"><code>${k}</code><button class="btn btn-xs" id="rbCopy">${icon('copy')}Copy</button></div><small class="muted">Only needed if you have no key yet or want a new one. Save it as PRS_ROBOT_KEY in Supabase (Edge Functions → Secrets) and enter the same key in setup.cmd on the robot PC. It is not stored here.</small>`;
+      $('#rbKeyOut', box).innerHTML = PCRAed.mark(`<div class="rb-key"><code>${k}</code><button class="btn btn-xs" id="rbCopy">${icon('copy')}Copy</button></div><small class="muted">Only needed if you have no key yet or want a new one. Save it as PRS_ROBOT_KEY in Supabase (Edge Functions → Secrets) and enter the same key in setup.cmd on the robot PC. It is not stored here.</small>`);
       $('#rbCopy', box).onclick = () => { navigator.clipboard.writeText(k).then(() => Toast.ok('Copied')); };
     };
   };

@@ -250,7 +250,7 @@ export function createRestore(app) {
     foot.innerHTML = '';
     if (!state || state.phase === 'pick') {
       sub.textContent = 'Excel backup → this workspace';
-      body.innerHTML = `
+      body.innerHTML = PCRAed.mark(`
         <div class="ri-drop" data-role="drop">
           <input type="file" accept=".xlsx,.xls" data-role="file" hidden>
           <p class="ri-drop-title">Drop the Excel backup here</p>
@@ -264,14 +264,14 @@ export function createRestore(app) {
           <li><b>Card refunds</b> and the <b>daily reconciliation totals</b> used by Reports.</li>
           <li><b>Staff Balance</b> — included in backups made from now on.</li>
           <li>Rows that are already here are <b>skipped</b>: nothing is changed or deleted, so restoring the same file twice is safe.</li>
-        </ul>`;
+        </ul>`);
       return;
     }
     if (state.phase === 'loading') { body.innerHTML = '<p class="muted sp-empty">Reading the workbook and checking what is already here…</p>'; return; }
     if (state.phase === 'review') {
       sub.textContent = state.file.name;
       const staffMissing = !state.data.staff;
-      body.innerHTML = `
+      body.innerHTML = PCRAed.mark(`
         <div class="sp-toolbar ap-tight"><span class="sp-section-label">SHEETS IN THIS FILE</span></div>
         <div class="rs-sheets">
           ${state.found.map(s => {
@@ -287,15 +287,15 @@ export function createRestore(app) {
         ${state.typeWork.length ? `<div class="sp-toolbar ap-tight"><span class="sp-section-label">PAYMENT TYPES</span></div>
           <p class="sp-help">${state.typeWork.map(t => t.create ? `<b>${esc(t.name)}</b> will be added` : `<b>${esc(t.name)}</b> will be enabled for ${[t.enable.use_in_expenses ? 'Expenses' : '', t.enable.use_in_received ? 'Received' : ''].filter(Boolean).join(' and ')}`).join(' · ')} (used by the restored rows; not counted as cash — change in Settings → Payment types).</p>` : ''}
         ${staffMissing ? `<p class="ap-note ap-note-warn">This file has no <b>Staff Balance</b> sheet (older Expense Vault backups did not include it). After restoring, add each staff member's current balance in Cash Vault → Staff Balance → + Add New.</p>` : ''}
-        <p class="sp-help">Restored Expenses and Received rows are marked as imported.</p>`;
-      foot.innerHTML = `<span class="ri-summary">${state.found.filter(s => state.pick[s.id]).length} sheet(s) selected</span><span class="ri-message"></span>
-        <div class="sp-actions"><button class="sp-btn" type="button" data-action="reset">Choose another file</button><button class="sp-btn sp-btn-primary" type="button" data-action="restore">Restore</button></div>`;
+        <p class="sp-help">Restored Expenses and Received rows are marked as imported.</p>`);
+      foot.innerHTML = PCRAed.mark(`<span class="ri-summary">${state.found.filter(s => state.pick[s.id]).length} sheet(s) selected</span><span class="ri-message"></span>
+        <div class="sp-actions"><button class="sp-btn" type="button" data-action="reset">Choose another file</button><button class="sp-btn sp-btn-primary" type="button" data-action="restore">Restore</button></div>`);
       return;
     }
     if (state.phase === 'running' || state.phase === 'done') {
-      body.innerHTML = `<div class="rs-log">${state.log.map(l => `<div class="rs-step ${l.state}"><span class="rs-dot"></span><span><strong>${esc(l.label)}</strong><small>${esc(l.text || '')}</small></span></div>`).join('')}</div>
-        ${state.phase === 'done' ? `<p class="sp-message ${state.failed ? '' : 'ok'}">${state.failed ? 'Some rows could not be restored — see above. Rows that were restored stay; you can run the restore again to retry the rest.' : 'Restore complete.'}</p>` : ''}`;
-      foot.innerHTML = state.phase === 'done' ? `<span class="ri-summary"></span><span class="ri-message"></span><div class="sp-actions"><button class="sp-btn sp-btn-primary" type="button" data-action="reload">Open the restored data</button></div>` : '';
+      body.innerHTML = PCRAed.mark(`<div class="rs-log">${state.log.map(l => `<div class="rs-step ${l.state}"><span class="rs-dot"></span><span><strong>${esc(l.label)}</strong><small>${esc(l.text || '')}</small></span></div>`).join('')}</div>
+        ${state.phase === 'done' ? `<p class="sp-message ${state.failed ? '' : 'ok'}">${state.failed ? 'Some rows could not be restored — see above. Rows that were restored stay; you can run the restore again to retry the rest.' : 'Restore complete.'}</p>` : ''}`);
+      foot.innerHTML = PCRAed.mark(state.phase === 'done' ? `<span class="ri-summary"></span><span class="ri-message"></span><div class="sp-actions"><button class="sp-btn sp-btn-primary" type="button" data-action="reload">Open the restored data</button></div>` : '');
     }
   }
 

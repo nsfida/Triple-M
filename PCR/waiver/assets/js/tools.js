@@ -124,7 +124,7 @@ function openLink(user) {
           <div class="tl-res" id="tlRes" hidden></div>
           <button type="button" class="btn" id="tlBlank">${icon('plus')}Empty row</button>
         </div>
-        <div class="tl-tablew"><table class="tl-table"><thead><tr><th class="cb"></th><th>OrderID</th><th>Customer</th><th>Mobile</th><th>Email</th><th>OrderInfo</th><th class="right">Amount (AED)</th><th></th></tr></thead>
+        <div class="tl-tablew"><table class="tl-table"><thead><tr><th class="cb"></th><th>OrderID</th><th>Customer</th><th>Mobile</th><th>Email</th><th>OrderInfo</th><th class="right">Amount (${PCRAed.SYM})</th><th></th></tr></thead>
           <tbody id="tlBody"></tbody></table></div>
         <div class="tl-sumrow"><span id="tlWarn"></span><span class="spacer"></span><b id="tlSum"></b></div>
       </div>`,
@@ -133,31 +133,31 @@ function openLink(user) {
     onOpen: m => {
       const body = $('#tlBody', m), q = $('#tlQ', m), res = $('#tlRes', m);
       const draw = () => {
-        const ex = expiry(); $('#tlExp', m).innerHTML = `${icon('clock')}Links expire on <b class="mono">${esc(ex)}</b> (provider time format MM-DD-YYYY HH:MM:SS)`;
-        body.innerHTML = st.rows.map(r => `<tr data-k="${r.k}" class="${r.on ? '' : 'off'}">
+        const ex = expiry(); $('#tlExp', m).innerHTML = PCRAed.mark(`${icon('clock')}Links expire on <b class="mono">${esc(ex)}</b> (provider time format MM-DD-YYYY HH:MM:SS)`);
+        body.innerHTML = PCRAed.mark(st.rows.map(r => `<tr data-k="${r.k}" class="${r.on ? '' : 'off'}">
             <td class="cb"><label class="check"><input type="checkbox" data-f="on" ${r.on ? 'checked' : ''}><span></span></label></td>
             <td><input class="tl-in mono" data-f="orderId" value="${esc(r.orderId)}" placeholder="Cno12345" style="width:118px">
-              ${r.contracts.length > 1 ? `<select class="tl-sel" data-f="contract">${r.contracts.map(c => `<option value="${esc(c.contract_no)}" ${String(c.contract_no) === String(r.contract) ? 'selected' : ''}>CN ${esc(c.contract_no)}${Number(c.balance) > 0 ? ` · due ${money(c.balance)}` : ''}</option>`).join('')}</select>` : r.contracts.length === 1 && Number(r.contracts[0].balance) > 0 ? `<small class="tl-hint">CN ${esc(r.contracts[0].contract_no)} · due ${money(r.contracts[0].balance)}</small>` : ''}</td>
+              ${r.contracts.length > 1 ? `<select class="tl-sel" data-f="contract">${r.contracts.map(c => `<option value="${esc(c.contract_no)}" ${String(c.contract_no) === String(r.contract) ? 'selected' : ''}>CN ${esc(c.contract_no)}${Number(c.balance) > 0 ? ` · due AED ${money(c.balance)}` : ''}</option>`).join('')}</select>` : r.contracts.length === 1 && Number(r.contracts[0].balance) > 0 ? `<small class="tl-hint">CN ${esc(r.contracts[0].contract_no)} · due AED ${money(r.contracts[0].balance)}</small>` : ''}</td>
             <td>${r.customerId ? `<span class="tl-name">${esc(r.name)}</span><small class="tl-hint">${esc(r.sub || '')}</small>` : `<input class="tl-in" data-f="name" value="${esc(r.name)}" placeholder="Customer name" style="width:160px">`}</td>
             <td><input class="tl-in mono ${r.mobile ? '' : 'bad'}" data-f="mobile" value="${esc(r.mobile)}" placeholder="501234567" style="width:112px"></td>
             <td><input class="tl-in ${r.email ? '' : 'bad'}" data-f="email" value="${esc(r.email)}" placeholder="name@example.com" style="width:190px"></td>
             <td><input class="tl-in" data-f="info" value="${esc(r.info)}" style="width:150px"></td>
             <td class="right"><input class="tl-in mono right ${Number(r.amount) > 0 ? '' : 'bad'}" type="number" step="0.01" min="0" data-f="amount" value="${r.amount === '' ? '' : esc(r.amount)}" style="width:96px"></td>
             <td><button type="button" class="icon-btn ghost" data-del title="Remove">${icon('x')}</button></td></tr>`).join('')
-          || `<tr class="tl-empty"><td colspan="8">${icon('link')}<b>No customer yet</b><small>Search above to add customers — or add an empty row and type the details.</small></td></tr>`;
+          || `<tr class="tl-empty"><td colspan="8">${icon('link')}<b>No customer yet</b><small>Search above to add customers — or add an empty row and type the details.</small></td></tr>`);
         paint();
       };
       const paint = () => {
         const on = st.rows.filter(r => r.on), total = on.reduce((t, r) => t + (Number(r.amount) || 0), 0);
-        $('#tlSum', m).textContent = `${on.length} row${on.length === 1 ? '' : 's'} · total ${st.currency} ${money(total)}`;
+        PCRAed.put($('#tlSum', m), `${on.length} row${on.length === 1 ? '' : 's'} · total ${st.currency} ${money(total)}`);
         const idList = ids(), dup = idList.filter((x, i) => idList.indexOf(x) !== i);
         const probs = [];
         if (on.some(r => !/^[A-Za-z0-9-]+$/.test(r.orderId.trim()))) probs.push('an OrderID is empty or has spaces / signs');
         if (dup.length) probs.push(`OrderID ${[...new Set(dup)].join(', ')} is used twice (the provider needs each once)`);
         if (on.some(r => !(Number(r.amount) > 0))) probs.push('an amount is missing');
         const noMob = on.filter(r => !String(r.mobile || '').trim()).length, noMail = on.filter(r => !String(r.email || '').trim()).length;
-        $('#tlWarn', m).innerHTML = (probs.length ? `<span class="tl-bad">${icon('alert')}Fix before downloading: ${esc(probs.join(' · '))}</span>` : '')
-          + (noMob || noMail ? `<span class="tl-warn">${icon('alert')}${[noMob ? `${noMob} without mobile` : '', noMail ? `${noMail} without e-mail` : ''].filter(Boolean).join(' · ')} — the provider may reject those rows</span>` : '');
+        $('#tlWarn', m).innerHTML = PCRAed.mark((probs.length ? `<span class="tl-bad">${icon('alert')}Fix before downloading: ${esc(probs.join(' · '))}</span>` : '')
+          + (noMob || noMail ? `<span class="tl-warn">${icon('alert')}${[noMob ? `${noMob} without mobile` : '', noMail ? `${noMail} without e-mail` : ''].filter(Boolean).join(' · ')} — the provider may reject those rows</span>` : ''));
         $('#tlGo', m).disabled = !on.length || probs.length > 0;
       };
       const add = r => { st.rows.push(Object.assign({ k: ++keyN, on: true, customerId: null, name: '', sub: '', mobile: '', email: '', contracts: [], contract: '', orderId: '', info: 'Outstanding balance', amount: '' }, r)); draw(); };
@@ -180,11 +180,11 @@ function openLink(user) {
           const r = await API.call('cu_search', { p_q: text, p_limit: 8 });
           if (my !== seq) return;
           const list = (r && r.customers) || [];
-          res.innerHTML = list.map((c, i) => `<button type="button" class="tl-ri" data-i="${i}"><span class="tl-av">${esc(U.initials(c.name))}</span>
+          res.innerHTML = PCRAed.mark(list.map((c, i) => `<button type="button" class="tl-ri" data-i="${i}"><span class="tl-av">${esc(U.initials(c.name))}</span>
               <span><b>${esc(c.name)}</b><small>${[c.mobile ? '+' + esc(c.mobile) : '', c.email ? esc(c.email) : '', c.driver_of ? 'Driver of ' + esc(c.main_name || '') : ''].filter(Boolean).join(' · ') || 'No mobile / e-mail'}</small></span>
-              ${st.rows.some(x => x.customerId === c.id) ? '<em>added</em>' : icon('plus')}</button>`).join('') || `<div class="tl-none">No customer matches “${esc(text)}” — use “Empty row” to type the details.</div>`;
+              ${st.rows.some(x => x.customerId === c.id) ? '<em>added</em>' : icon('plus')}</button>`).join('') || `<div class="tl-none">No customer matches “${esc(text)}” — use “Empty row” to type the details.</div>`);
           res._list = list; res.hidden = false;
-        } catch (e) { res.innerHTML = `<div class="tl-none">${esc(e.message)}</div>`; res.hidden = false; }
+        } catch (e) { res.innerHTML = PCRAed.mark(`<div class="tl-none">${esc(e.message)}</div>`); res.hidden = false; }
         finally { if (my === seq) $('.tl-spin', m).hidden = true; }
       }, 200);
       q.addEventListener('input', search);
@@ -296,8 +296,8 @@ function openPdf(tab = 'topdf') {
       }));
       // ---- images
       const drawImgs = () => {
-        $('#tlImgs', m).innerHTML = S.images.map((x, i) => `<div class="tl-thumb" draggable="true" data-i="${i}"><img src="${x.url}" alt=""><span class="tl-n">${i + 1}</span>
-            <small title="${esc(x.file.name)}">${esc(x.file.name)}</small><button type="button" class="tl-x" data-rm="${i}" title="Remove">${icon('x')}</button></div>`).join('');
+        $('#tlImgs', m).innerHTML = PCRAed.mark(S.images.map((x, i) => `<div class="tl-thumb" draggable="true" data-i="${i}"><img src="${x.url}" alt=""><span class="tl-n">${i + 1}</span>
+            <small title="${esc(x.file.name)}">${esc(x.file.name)}</small><button type="button" class="tl-x" data-rm="${i}" title="Remove">${icon('x')}</button></div>`).join(''));
         if (S.images.length && !$('#tlPdfName', m).value) $('#tlPdfName', m).placeholder = baseName(S.images[0].file.name) + '.pdf';
         paintGo();
       };
@@ -320,7 +320,7 @@ function openPdf(tab = 'topdf') {
       $('#tlImgs', m).addEventListener('click', e => { const r = e.target.closest('[data-rm]'); if (r) { const [x] = S.images.splice(+r.dataset.rm, 1); URL.revokeObjectURL(x.url); drawImgs(); } });
       // ---- pdf
       const drawPages = () => {
-        $('#tlPages', m).innerHTML = S.pages.map((p, i) => `<label class="tl-thumb page ${p.on ? '' : 'off'}"><input type="checkbox" data-pg-i="${i}" ${p.on ? 'checked' : ''}><img src="${p.thumb}" alt=""><span class="tl-n">${i + 1}</span><small>Page ${i + 1}</small></label>`).join('');
+        $('#tlPages', m).innerHTML = PCRAed.mark(S.pages.map((p, i) => `<label class="tl-thumb page ${p.on ? '' : 'off'}"><input type="checkbox" data-pg-i="${i}" ${p.on ? 'checked' : ''}><img src="${p.thumb}" alt=""><span class="tl-n">${i + 1}</span><small>Page ${i + 1}</small></label>`).join(''));
         paintGo();
       };
       const openPdfFile = async f => {
@@ -330,7 +330,7 @@ function openPdf(tab = 'topdf') {
           const lib = await pdfjs();
           const doc = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false }).promise;
           S.pdf = { name: f.name, doc };
-          $('#tlPdfHead', m).hidden = false; $('#tlPdfHead', m).innerHTML = `${icon('pdf')}<b>${esc(f.name)}</b><small>${doc.numPages} page${doc.numPages === 1 ? '' : 's'} · ${sizeTxt(f.size)}</small>`;
+          $('#tlPdfHead', m).hidden = false; $('#tlPdfHead', m).innerHTML = PCRAed.mark(`${icon('pdf')}<b>${esc(f.name)}</b><small>${doc.numPages} page${doc.numPages === 1 ? '' : 's'} · ${sizeTxt(f.size)}</small>`);
           for (let i = 1; i <= doc.numPages; i += 1) {
             const page = await doc.getPage(i), vp = page.getViewport({ scale: 0.32 });
             const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
@@ -412,8 +412,8 @@ window.PCRTools = { list: TOOLS, art: id => ART[id] || '',
     if (!file) return;
     const go = () => window[name].render(el, user); el.onclick = null;
     if (window[name]) return go();
-    el.innerHTML = window.PCR.Skel ? window.PCR.Skel.panel(4) : '';
-    return Libs.script(ROOT + 'tools/' + file + V).then(go).catch(e => { el.innerHTML = `<div class="card empty-state"><h3>Could not open the tool</h3><p>${esc(e.message)}</p></div>`; });
+    el.innerHTML = PCRAed.mark(window.PCR.Skel ? window.PCR.Skel.panel(4) : '');
+    return Libs.script(ROOT + 'tools/' + file + V).then(go).catch(e => { el.innerHTML = PCRAed.mark(`<div class="card empty-state"><h3>Could not open the tool</h3><p>${esc(e.message)}</p></div>`); });
   },
   open(id, user, onClose) {
     if (id === 'link') openLink(user); else if (id === 'pdf') openPdf(); else return;

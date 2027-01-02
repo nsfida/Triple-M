@@ -9,10 +9,10 @@ import { createAccountPanel } from './account-panel.js?v=21';
 import { createPrsIntegration } from './prs-integration.js?v=1';
 import { createRestore, readCashSheet } from './restore.js?v=cc-4';
 import { createCashRepair } from './cash-repair.js?v=126';
-import { lookOf, staffAvatar, iconPicker, guessIcon, STAFF_TONES } from './staff-icons.js?v=145';
-import { createVaultCard } from './vault-card.js?v=145';
+import { lookOf, staffAvatar, iconPicker, guessIcon, STAFF_TONES } from './staff-icons.js?v=146';
+import { createVaultCard } from './vault-card.js?v=146';
 import { createTrnCheck, trnIndex, bestTrn, trnConflict, supplierKey, trnKey } from './trn-check.js?v=126';
-import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=145';
+import { cancelSpreadsheetDrag, clearAllSpreadsheetSelections, createSpreadsheetGrid, onActiveCellChange, refocusActiveGrid } from './spreadsheet-grid.js?v=146';
 
 // Database access goes through the token-checked API of this project
 // (migrations/SQL_006.sql). Sign-in is shared with the Deposit Waiver
@@ -398,10 +398,10 @@ function paintColumnFilters(kind) {
   const head = kind === 'expenses' ? headerRow : receivedHeaderRow;
   [...head.cells].forEach((th, index) => {
     let button = th.querySelector('[data-cf]');
-    if (!button) { th.insertAdjacentHTML('beforeend', filterButton(false, sheetColumns(kind)[index]?.label)); button = th.querySelector('[data-cf]'); th.classList.add('cf-th'); }
+    if (!button) { th.insertAdjacentHTML('beforeend', PCRAed.mark(filterButton(false, sheetColumns(kind)[index]?.label))); button = th.querySelector('[data-cf]'); th.classList.add('cf-th'); }
     const on = colFilters[kind].has(index);
     button.classList.toggle('on', on);
-    button.innerHTML = on ? FILTER_ON_SVG : FILTER_SVG;
+    button.innerHTML = PCRAed.mark(on ? FILTER_ON_SVG : FILTER_SVG);
     th.classList.toggle('cf-active', on);
     th.title = on ? `${sheetColumns(kind)[index]?.label}: filtered — click to change` : `Filter by ${sheetColumns(kind)[index]?.label}`;
   });
@@ -409,13 +409,13 @@ function paintColumnFilters(kind) {
   if (!host) return;
   let chip = host.parentElement.querySelector(`[data-colf-clear="${kind}"]`);
   if (!chip) {
-    host.insertAdjacentHTML('beforebegin', `<button type="button" class="df-colf" data-colf-clear="${kind}" data-keeps-selection hidden title="Show every row again"></button>`);
+    host.insertAdjacentHTML('beforebegin', PCRAed.mark(`<button type="button" class="df-colf" data-colf-clear="${kind}" data-keeps-selection hidden title="Show every row again"></button>`));
     chip = host.parentElement.querySelector(`[data-colf-clear="${kind}"]`);
     chip.addEventListener('click', () => clearColumnFilters(kind));
   }
   const n = colFilters[kind].size;
   chip.hidden = !n;
-  chip.innerHTML = `${FILTER_ON_SVG}${n} column filter${n === 1 ? '' : 's'} · Clear`;
+  chip.innerHTML = PCRAed.mark(`${FILTER_ON_SVG}${n} column filter${n === 1 ? '' : 's'} · Clear`);
 }
 function bindColumnFilters(kind) {
   const head = kind === 'expenses' ? headerRow : receivedHeaderRow;
@@ -519,7 +519,7 @@ function paintDateFilter(kind) {
 function mountDateFilter(kind, host) {
   host.dataset.ready = '1';
   host.setAttribute('data-keeps-selection', '');
-  host.innerHTML = `
+  host.innerHTML = PCRAed.mark(`
     <button type="button" class="df-btn" aria-haspopup="true" aria-expanded="false" title="Show only the entries of a date or period">
       ${DF_ICON}<span class="df-label">All</span><span class="df-count" hidden></span>${DF_CHEVRON}
     </button>
@@ -536,7 +536,7 @@ function mountDateFilter(kind, host) {
         </div>
         <div class="df-row"><small>Leave “To” empty for one day</small><button type="button" class="df-apply">Apply</button></div>
       </div>
-    </div>`;
+    </div>`);
   const button = host.querySelector('.df-btn');
   const from = host.querySelector('.df-from');
   const to = host.querySelector('.df-to');
@@ -643,7 +643,7 @@ function escapeHtml(value) {
 }
 
 function showToast(message, isError = false) {
-  toast.textContent = message;
+  PCRAed.put(toast, message);
   toast.classList.toggle('error', isError);
   toast.classList.add('visible');
   clearTimeout(toastTimer);
@@ -778,7 +778,14 @@ const saveState = { expenses: false, received: false, cash: false };
 let bulkTypeInFlight = 0; // "Change type" bulk requests on their way to the database
 
 function setText(node, text) {
-  if (node && node.textContent !== text) node.textContent = text;
+  if (!node || node.textContent === text) return;
+  delete node.dataset?.money; node.textContent = text;
+}
+
+// money on a tile: the same as setText, with the Dirham symbol (PCRAed in assets/aed.js)
+function setMoney(node, amount) {
+  if (!node || node.dataset.money === amount) return;
+  node.dataset.money = amount; PCRAed.put(node, /\d/.test(amount) ? `AED ${amount}` : amount);
 }
 
 function isBlankExpenseRow(row) {
@@ -1572,7 +1579,7 @@ function infoPanel(title, sub, html) {
   }
   dialog.querySelector('h2').textContent = title;
   dialog.querySelector('.sp-sub').textContent = sub || '';
-  dialog.querySelector('.sp-body').innerHTML = html;
+  dialog.querySelector('.sp-body').innerHTML = PCRAed.mark(html);
   if (!dialog.open) dialog.showModal();
 }
 function showConflicts(list) {
@@ -1584,13 +1591,13 @@ function showConflicts(list) {
 async function showImportHistory() {
   infoPanel('Import history', 'Every Caryaati / bank / payment-link import', (window.PCR && PCR.Skel) ? PCR.Skel.lines([28, 28, 28, 28]) : '<p class="ri-hint">Loading…</p>');
   let rows = [];
-  try { rows = await importHistory(50); } catch (error) { document.querySelector('#ccInfoPanel .sp-body').innerHTML = `<p class="ri-hint">${escapeHtml(/cc_import_history|Could not find/i.test(error.message) ? 'Run migrations/SQL_020.sql in Supabase to keep the import history.' : error.message)}</p>`; return; }
+  try { rows = await importHistory(50); } catch (error) { document.querySelector('#ccInfoPanel .sp-body').innerHTML = PCRAed.mark(`<p class="ri-hint">${escapeHtml(/cc_import_history|Could not find/i.test(error.message) ? 'Run migrations/SQL_020.sql in Supabase to keep the import history.' : error.message)}</p>`); return; }
   const n = (c, k) => Number((c || {})[k] || 0);
-  document.querySelector('#ccInfoPanel .sp-body').innerHTML = rows.length ? `<table class="ri-table"><tbody>${rows.map(r => `<tr><td><b>${escapeHtml(new Date(r.imported_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</b> · ${escapeHtml(r.imported_by || '')}
+  document.querySelector('#ccInfoPanel .sp-body').innerHTML = PCRAed.mark(rows.length ? `<table class="ri-table"><tbody>${rows.map(r => `<tr><td><b>${escapeHtml(new Date(r.imported_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</b> · ${escapeHtml(r.imported_by || '')}
       <div class="ri-sub">${escapeHtml((r.files || []).join(', ') || r.kind)}${r.period_from ? ` · report ${escapeHtml(r.period_from)}${r.period_to && r.period_to !== r.period_from ? ' – ' + escapeHtml(r.period_to) : ''}` : ''}</div>
       <div class="ri-sub">${[['created', 'new'], ['matched', 'already there'], ['enriched', 'completed'], ['unchanged', 'unchanged'], ['conflicts', 'conflicts'], ['unmatched', 'not matched'], ['refunds_moved', 'refunds → Refunded']].filter(([k]) => n(r.counts, k)).map(([k, l]) => `${n(r.counts, k)} ${l}`).join(' · ') || 'nothing changed'}</div>
       ${(r.details?.enriched || []).length ? `<div class="ri-sub">Completed: ${(r.details.enriched || []).slice(0, 8).map(e => escapeHtml(`${e.ref} (${e.added})`)).join('; ')}${r.details.enriched.length > 8 ? ' …' : ''}</div>` : ''}
-      ${(r.details?.conflicts || []).length ? `<div class="ri-sub" style="color:var(--amber)">Conflicts: ${(r.details.conflicts || []).slice(0, 8).map(c => escapeHtml(`${c.ref} ${c.field} saved ${c.saved} / report ${c.report}`)).join('; ')}</div>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="ri-hint">No imports recorded yet.</p>';
+      ${(r.details?.conflicts || []).length ? `<div class="ri-sub" style="color:var(--amber)">Conflicts: ${(r.details.conflicts || []).slice(0, 8).map(c => escapeHtml(`${c.ref} ${c.field} saved ${c.saved} / report ${c.report}`)).join('; ')}</div>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="ri-hint">No imports recorded yet.</p>');
 }
 // import history (SQL_020): one row per import, with what it created / completed / found in conflict
 async function logImport(data) {
@@ -1648,7 +1655,7 @@ const vaultCard = createVaultCard(el('vaultCard'));
 function syncCashDateControls() {
   const selectedDate = workDate();
   const dates = recentDateOptions();
-  el('cashRecentDates').innerHTML = dates.map(date => `<option value="${date}"></option>`).join('');
+  el('cashRecentDates').innerHTML = PCRAed.mark(dates.map(date => `<option value="${date}"></option>`).join(''));
   if (el('cashGoTo')._key != null) paintCashDays();
   el('cashCountDateLabel').textContent = `Selected: ${formatDateLabel(selectedDate)}`;
 }
@@ -1848,7 +1855,7 @@ function paintCashDays() {
   el('cashSort').closest('.cv-sort').classList.toggle('is-asc', cashSort === 'asc');
   const days = cashCounts.map(row => row.count_date).filter(Boolean), key = days.join();
   const list = el('cashGoTo');
-  if (list._key !== key) { list._key = key; list.innerHTML = days.map(day => `<option value="${escapeHtml(day)}">${escapeHtml(formatDateLabel(day))}</option>`).join(''); }
+  if (list._key !== key) { list._key = key; list.innerHTML = PCRAed.mark(days.map(day => `<option value="${escapeHtml(day)}">${escapeHtml(formatDateLabel(day))}</option>`).join('')); }
   list.value = workDate();
   if (list.selectedIndex < 0) list.value = '';
 }
@@ -1882,7 +1889,7 @@ function updateCashCountedSummary() {
   const selectedDate = workDate();
   const row = cashCounts.find(item => item.count_date === selectedDate);
   const cents = row ? calculateCashCountCents(row) : 0;
-  setText(el('cashCountedValue'), row ? formatCashMoney(cents / 100) : '—');
+  setMoney(el('cashCountedValue'), row ? formatCashMoney(cents / 100) : '—');
   const countedNote = row ? `Physical notes and coins counted on ${formatDateLabel(selectedDate)}` : `No physical count for ${formatDateLabel(selectedDate)}`;
   setText(el('cashCountedNote'), countedNote);
   el('cashCountedBox').title = countedNote;
@@ -1932,11 +1939,11 @@ function updateCashReconciliation(row, countedCents) {
   }
   banner.title = note;
   setText(el('cashReconciliationTitle'), title);
-  setText(el('cashVarianceValue'), value);
+  setMoney(el('cashVarianceValue'), value);
   setText(el('cashVarianceNote'), note);
   const chip = el('cashDiffChip');
   chip.className = `cv-chip ${state}`;
-  setText(chip, state === 'variance-match' ? 'Balanced' : state === 'variance-alert' ? value : state === 'needs-count' ? 'No count yet' : '');
+  PCRAed.put(chip, state === 'variance-match' ? 'Balanced' : state === 'variance-alert' ? `AED ${value}` : state === 'needs-count' ? 'No count yet' : '');
   // never rounded up to 100 % while there is a difference
   const percent = ratio == null ? null : Math.floor(ratio * 1000 + 1e-9) / 10;
   setText(el('cashRingValue'), percent == null ? '—' : `${percent.toFixed(percent === 100 || percent === 0 ? 0 : 1)}%`);
@@ -1962,7 +1969,7 @@ function buildCashCountRow(row, rowIndex) {
   tr.dataset.rowIndex = String(rowIndex);
   tr.className = rowClassName(row, rowIndex, selectedCashClientId, 'count_date');
   if (row.count_date === workDate()) tr.classList.add('cash-current-date');
-  tr.innerHTML = CASH_COUNT_COLUMNS.map((column, colIndex) => `<td data-row-index="${rowIndex}" data-col-index="${colIndex}">${renderCashCountCell(row, column)}</td>`).join('');
+  tr.innerHTML = PCRAed.mark(CASH_COUNT_COLUMNS.map((column, colIndex) => `<td data-row-index="${rowIndex}" data-col-index="${colIndex}">${renderCashCountCell(row, column)}</td>`).join(''));
   return tr;
 }
 
@@ -1995,7 +2002,7 @@ function askBox(title, text, ok = 'OK', { list = [], cancel = 'Cancel', other = 
   return new Promise(resolve => {
     const box = document.createElement('dialog');
     box.className = 'dpr-confirm';
-    box.innerHTML = `<form method="dialog"><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p>${list.length ? `<ul class="ask-list">${list.slice(0, 12).map(line => `<li>${escapeHtml(line)}</li>`).join('')}${list.length > 12 ? `<li>… and ${list.length - 12} more</li>` : ''}</ul>` : ''}<div class="dpr-confirm-actions">${cancel ? `<button type="submit" value="no" class="sp-btn" ${ok ? 'autofocus' : ''}>${escapeHtml(cancel)}</button>` : ''}${other ? `<button type="submit" value="other" class="sp-btn">${escapeHtml(other)}</button>` : ''}<button type="submit" value="yes" class="sp-btn sp-btn-primary" ${cancel ? '' : 'autofocus'}>${escapeHtml(ok)}</button></div></form>`;
+    box.innerHTML = PCRAed.mark(`<form method="dialog"><h3>${PCRAed.mark(escapeHtml(title))}</h3><p>${PCRAed.mark(escapeHtml(text))}</p>${list.length ? `<ul class="ask-list">${list.slice(0, 12).map(line => `<li>${PCRAed.mark(escapeHtml(line))}</li>`).join('')}${list.length > 12 ? `<li>… and ${list.length - 12} more</li>` : ''}</ul>` : ''}<div class="dpr-confirm-actions">${cancel ? `<button type="submit" value="no" class="sp-btn" ${ok ? 'autofocus' : ''}>${escapeHtml(cancel)}</button>` : ''}${other ? `<button type="submit" value="other" class="sp-btn">${escapeHtml(other)}</button>` : ''}<button type="submit" value="yes" class="sp-btn sp-btn-primary" ${cancel ? '' : 'autofocus'}>${escapeHtml(ok)}</button></div></form>`);
     (document.querySelector('.cc-root.cc-workspace') || document.body).appendChild(box);
     box.addEventListener('close', () => { resolve(other && box.returnValue === 'other' ? 'other' : box.returnValue === 'yes'); box.remove(); });
     box.showModal();
@@ -2120,14 +2127,14 @@ function renderCashPosition() {
   }
   cashAvailableCents = position.available;
   cashAvailableBalance = position.available / 100;
-  setText(el('cashReceivedValue'), formatCashMoney(position.received / 100));
-  setText(el('cashExpensesValue'), formatCashMoney(position.expense / 100));
+  setMoney(el('cashReceivedValue'), formatCashMoney(position.received / 100));
+  setMoney(el('cashExpensesValue'), formatCashMoney(position.expense / 100));
   const people = el('cashPeopleAdjustmentValue');
-  setText(people, formatSignedCashAdjustment(position.people / 100));
+  setMoney(people, formatSignedCashAdjustment(position.people / 100));
   people.classList.toggle('person-positive', position.people > 0);
   people.classList.toggle('person-negative', position.people < 0);
-  setText(balanceValue, formatCashMoney(position.available / 100));
-  balanceValue.style.setProperty('--n', Math.max(8, balanceValue.textContent.length));   // long amounts get smaller, never cut
+  setMoney(balanceValue, formatCashMoney(position.available / 100));
+  balanceValue.style.setProperty('--n', Math.max(8, balanceValue.textContent.length - 2));   // long amounts get smaller, never cut
   balanceValue.classList.toggle('negative', position.available < 0);
   setCashSummaryCaption(selectedDate, true);
   updateCashCountedSummary();
@@ -2216,9 +2223,9 @@ function paintCashNote(state = null) {
   const unsaved = cashCounts.filter(row => row._dirty && row._clash).length;
   box.classList.toggle('done', Boolean(state?.changed));
   if (state?.changed) {
-    box.innerHTML = `<div><b>${state.undone ? 'The last correction was undone.' : `${state.changed} daily count${state.changed === 1 ? '' : 's'} corrected.`}</b> <span>Check the list below.</span></div>${state.undo ? '<button type="button" class="button" data-cash-note="undo">Undo</button>' : ''}`;
+    box.innerHTML = PCRAed.mark(`<div><b>${state.undone ? 'The last correction was undone.' : `${state.changed} daily count${state.changed === 1 ? '' : 's'} corrected.`}</b> <span>Check the list below.</span></div>${state.undo ? '<button type="button" class="button" data-cash-note="undo">Undo</button>' : ''}`);
   } else if (n || unsaved) {
-    box.innerHTML = `<div><b>${n || unsaved} change${(n || unsaved) === 1 ? '' : 's'} to the daily counts could not be saved</b> <span>because two counts would be on the same date. ${n ? 'The list below shows the counts saved in the database.' : ''} PRS can suggest the right date for each count.</span></div><button type="button" class="button button-primary" data-cash-note="check">Check dates</button>`;
+    box.innerHTML = PCRAed.mark(`<div><b>${n || unsaved} change${(n || unsaved) === 1 ? '' : 's'} to the daily counts could not be saved</b> <span>because two counts would be on the same date. ${n ? 'The list below shows the counts saved in the database.' : ''} PRS can suggest the right date for each count.</span></div><button type="button" class="button button-primary" data-cash-note="check">Check dates</button>`);
   } else { box.hidden = true; box.innerHTML = ''; return; }
   box.hidden = false;
 }
@@ -2365,7 +2372,7 @@ function staffAmountClass(value) {
 
 function staffAmountHtml(value) {
   const n = Number(value || 0);
-  return `${escapeHtml(formatSignedCashAdjustment(n))}<small>AED</small>`;
+  return `${escapeHtml(formatSignedCashAdjustment(n))}<small>${PCRAed.SYM}</small>`;
 }
 
 function paintStaffDate() { el('cashPeopleDateText').textContent = formatDateLabel(cashPeopleViewDate); }
@@ -2375,20 +2382,20 @@ function renderCashPeopleData() {
   const net = cashPeople.reduce((sum, person) => sum + Number(person.amount || 0), 0);
   el('cashPeopleCount').textContent = `${count} staff`;
   const chip = el('staffNetChip');
-  chip.querySelector('strong').textContent = `${formatSignedCashAdjustment(net)} AED`;
+  PCRAed.put(chip.querySelector('strong'), `AED ${formatSignedCashAdjustment(net)}`);
   chip.className = `sb-net ${staffAmountClass(net)}`;
   paintStaffDate();
   el('staffAddNewButton').classList.toggle('hidden', !canEdit('cash_vault'));
 
   const list = el('cashPeopleBalanceList');
   if (!count) {
-    list.innerHTML = `<p class="muted sp-empty">No staff balances on or before ${escapeHtml(formatDmy(cashPeopleViewDate))}.${canEdit('cash_vault') ? ' Use “Add New” to add a staff member.' : ''}</p>`;
+    list.innerHTML = PCRAed.mark(`<p class="muted sp-empty">No staff balances on or before ${escapeHtml(formatDmy(cashPeopleViewDate))}.${canEdit('cash_vault') ? ' Use “Add New” to add a staff member.' : ''}</p>`);
     return;
   }
   const words = el('staffSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = cashPeople.filter(person => words.every(word => String(person.person_name).toLowerCase().includes(word)));
   if (!shown.length) { list.innerHTML = '<p class="muted sp-empty">Nobody with this name.</p>'; return; }
-  list.innerHTML = shown.map(person => {
+  list.innerHTML = PCRAed.mark(shown.map(person => {
     const balance = Number(person.amount || 0);
     const id = escapeHtml(person.person_id), name = escapeHtml(person.person_name);
     return `<article class="sb-tile">
@@ -2400,7 +2407,7 @@ function renderCashPeopleData() {
       </button>
       ${canEdit('cash_vault') ? `<button class="sb-plus" type="button" data-staff-action="add" data-person-id="${id}" title="Add amount" aria-label="Add amount for ${name}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg></button>` : ''}
     </article>`;
-  }).join('');
+  }).join(''));
 }
 
 async function loadCashPeopleData({ force = false } = {}) {
@@ -2413,7 +2420,7 @@ async function loadCashPeopleData({ force = false } = {}) {
   cashPeopleLoading = true;
   if (!cashPeopleViewDate) cashPeopleViewDate = el('cashAsOfDate').value || localDateString();
   paintStaffDate();
-  el('cashPeopleBalanceList').innerHTML = '<span class="sb-tile sb-sk" aria-hidden="true"><i class="skeleton"></i><i class="skeleton"></i><i class="skeleton"></i><i class="skeleton"></i></span>'.repeat(9);
+  el('cashPeopleBalanceList').innerHTML = PCRAed.mark('<span class="sb-tile sb-sk" aria-hidden="true"><i class="skeleton"></i><i class="skeleton"></i><i class="skeleton"></i><i class="skeleton"></i></span>'.repeat(9));
   cashPeopleLoadPromise = (async () => {
     try {
       const [{ data, error }] = await Promise.all([supabase.rpc('get_person_balances_as_of', { p_as_of: cashPeopleViewDate }), loadStaffLooks().catch(() => {})]);
@@ -2421,7 +2428,7 @@ async function loadCashPeopleData({ force = false } = {}) {
       cashPeople = (data || []).slice().sort((a, b) => String(a.person_name).localeCompare(String(b.person_name)));
       renderCashPeopleData();
     } catch (error) {
-      el('cashPeopleBalanceList').innerHTML = `<p class="form-message">${escapeHtml(error.message || 'Unable to load staff balances.')}</p>`;
+      el('cashPeopleBalanceList').innerHTML = PCRAed.mark(`<p class="form-message">${escapeHtml(error.message || 'Unable to load staff balances.')}</p>`);
       showToast(`Unable to load Staff Balance: ${explainLedgerError(error)}.`, true);
     }
   })();
@@ -2471,7 +2478,7 @@ function updateStaffPreview() {
   if (amount === null || staffState.mode !== 'add') { preview.classList.add('hidden'); return; }
   const next = Number(staffState.formBalance || 0) + amount;
   preview.classList.remove('hidden');
-  preview.innerHTML = `New balance on ${escapeHtml(formatDmy(el('staffDate').value))} <strong class="${staffAmountClass(next)}">${staffAmountHtml(next)}</strong>`;
+  preview.innerHTML = PCRAed.mark(`New balance on ${escapeHtml(formatDmy(el('staffDate').value))} <strong class="${staffAmountClass(next)}">${staffAmountHtml(next)}</strong>`);
 }
 
 async function refreshStaffFormBalance() {
@@ -2484,7 +2491,7 @@ async function refreshStaffFormBalance() {
   const match = (data || []).find(item => item.person_id === personId);
   staffState.formBalance = Number(match?.amount || 0);
   const node = el('staffCurrentBalance');
-  node.innerHTML = staffAmountHtml(staffState.formBalance);
+  node.innerHTML = PCRAed.mark(staffAmountHtml(staffState.formBalance));
   node.className = staffAmountClass(staffState.formBalance);
   updateStaffPreview();
 }
@@ -2493,14 +2500,14 @@ async function refreshStaffFormBalance() {
 function paintStaffIcon(open) {
   const look = staffState.look, picker = el('staffIconPicker'), toggle = el('staffIconToggle');
   if (open !== undefined) picker.hidden = !open;
-  el('staffIconNow').innerHTML = staffAvatar(look, 'sa-m');
+  el('staffIconNow').innerHTML = PCRAed.mark(staffAvatar(look, 'sa-m'));
   toggle.textContent = picker.hidden ? 'Change icon' : 'Done';
   toggle.setAttribute('aria-expanded', String(!picker.hidden));
   toggle.classList.toggle('hidden', staffState.mode === 'look');
   if (picker.hidden) return;
   const held = document.activeElement?.closest?.('#staffIconPicker [data-icon],#staffIconPicker [data-tone]');
   const key = held ? (held.dataset.icon ? `[data-icon="${held.dataset.icon}"]` : `[data-tone="${held.dataset.tone}"]`) : '';
-  picker.innerHTML = iconPicker(look);
+  picker.innerHTML = PCRAed.mark(iconPicker(look));
   if (key) picker.querySelector(key)?.focus();
 }
 async function saveStaffLook(personId, look) {
@@ -2530,7 +2537,7 @@ function openStaffForm(mode, person = null, returnView = 'list', entry = null) {
   el('staffFormSubtitle').textContent = isNew
     ? 'A staff member, a company or anything else. An opening amount is optional.'
     : person.person_name;
-  el('staffAmountLabel').textContent = isNew ? 'Opening amount (AED, optional)' : 'Amount (AED)';
+  PCRAed.put(el('staffAmountLabel'), isNew ? 'Opening amount (AED, optional)' : 'Amount (AED)');
   el('staffSaveButton').textContent = isLook ? 'Save icon' : isNew ? 'Add' : isEdit ? 'Save changes' : 'Save';
   const today = localDateString();
   const dateInput = el('staffDate');
@@ -2542,7 +2549,7 @@ function openStaffForm(mode, person = null, returnView = 'list', entry = null) {
     el('staffNote').value = entry.note || '';
   }
   const balanceNode = el('staffCurrentBalance');
-  balanceNode.innerHTML = staffAmountHtml(staffState.formBalance);
+  balanceNode.innerHTML = PCRAed.mark(staffAmountHtml(staffState.formBalance));
   balanceNode.className = staffAmountClass(staffState.formBalance);
   el('staffPreview').classList.add('hidden');
   setStaffFormMessage('');
@@ -2630,7 +2637,7 @@ async function submitStaffForm(event) {
       cashPeopleViewDate = txnDate;
       el('cashPeopleViewDate').value = txnDate;
     }
-    showToast(isNew ? `${name} added to Staff Balance.` : isEdit ? `Entry updated for ${name}.` : `${formatSignedCashAdjustment(amount)} AED saved for ${name} on ${formatDmy(txnDate)}.`);
+    showToast(isNew ? `${name} added to Staff Balance.` : isEdit ? `Entry updated for ${name}.` : `AED ${formatSignedCashAdjustment(amount)} saved for ${name} on ${formatDmy(txnDate)}.`);
     try {
       invalidateCashSummaries();
       await Promise.all([refreshCashSummary(), loadCashPeopleData({ force: true })]);
@@ -2655,7 +2662,7 @@ async function openStaffHistory(personId) {
   if (!person) return;
   staffState.person = { ...person };
   el('staffHistoryName').textContent = person.person_name;
-  el('staffHistoryIcon').innerHTML = `${staffAvatar(staffLook(person), 'sa-m')}${canEdit('cash_vault') ? '<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/></svg></i>' : ''}`;
+  el('staffHistoryIcon').innerHTML = PCRAed.mark(`${staffAvatar(staffLook(person), 'sa-m')}${canEdit('cash_vault') ? '<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/></svg></i>' : ''}`);
   el('staffHistoryIcon').disabled = !canEdit('cash_vault');
   el('staffHistorySub').textContent = 'Loading history…';
   el('staffHistoryList').innerHTML = '';
@@ -2671,7 +2678,7 @@ async function openStaffHistory(personId) {
   if (staffState.view !== 'history' || staffState.person?.person_id !== personId) return;
   if (error) {
     el('staffHistorySub').textContent = '';
-    el('staffHistoryList').innerHTML = `<p class="form-message">${escapeHtml(error.message || 'Unable to load history.')}</p>`;
+    el('staffHistoryList').innerHTML = PCRAed.mark(`<p class="form-message">${escapeHtml(error.message || 'Unable to load history.')}</p>`);
     return;
   }
 
@@ -2694,8 +2701,8 @@ async function openStaffHistory(personId) {
   });
   staffState.person.amount = running;
   staffState.entries = entries;
-  el('staffHistorySub').innerHTML = `Total balance <strong class="${staffAmountClass(running)}">${staffAmountHtml(running)}</strong> · ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`;
-  el('staffHistoryList').innerHTML = entries.length
+  el('staffHistorySub').innerHTML = PCRAed.mark(`Total balance <strong class="${staffAmountClass(running)}">${staffAmountHtml(running)}</strong> · ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`);
+  el('staffHistoryList').innerHTML = PCRAed.mark(entries.length
     ? entries.slice().reverse().map(item => {
         const plus = item.amount >= 0;
         return `<article class="sp-item sp-history-item">
@@ -2705,7 +2712,7 @@ async function openStaffHistory(personId) {
           ${entryActions(item)}
         </article>`;
       }).join('')
-    : '<p class="muted sp-empty">No entries yet.</p>';
+    : '<p class="muted sp-empty">No entries yet.</p>');
 }
 
 function onCashAsOfDateChange() {
@@ -2725,7 +2732,7 @@ function createExpenseRowElement(row, rowIndex) {
   tr.dataset.clientId = row.clientId;
   tr.dataset.rowIndex = String(rowIndex);
   tr.className = rowClassName(row, rowIndex, selectedClientId, 'entry_date');
-  tr.innerHTML = COLUMNS.map((column, colIndex) => `<td data-row-index="${rowIndex}" data-col-index="${colIndex}">${renderCell(row, column)}</td>`).join('');
+  tr.innerHTML = PCRAed.mark(COLUMNS.map((column, colIndex) => `<td data-row-index="${rowIndex}" data-col-index="${colIndex}">${renderCell(row, column)}</td>`).join(''));
   return tr;
 }
 
@@ -2733,7 +2740,7 @@ function renderTable() {
   scheduleLocalPersist();
   addTrailingBlankExpenseRow();
   resetSheetSelection(table);
-  if (rows.length) el('recentDates').innerHTML = recentDateOptions().map(date => `<option value="${date}"></option>`).join('');
+  if (rows.length) el('recentDates').innerHTML = PCRAed.mark(recentDateOptions().map(date => `<option value="${date}"></option>`).join(''));
   expView = buildDateView('expenses');
   trnCache = null;
   expenseSheet.refresh();
@@ -2925,7 +2932,7 @@ function createReceivedRowElement(row, rowIndex) {
   tr.dataset.clientId = row.clientId;
   tr.dataset.rowIndex = String(rowIndex);
   tr.className = rowClassName(row, rowIndex, selectedReceivedClientId, 'entry_date');
-  tr.innerHTML = RECEIVING_COLUMNS.map((column, colIndex) => `<td data-row-index="${rowIndex}" data-col-index="${colIndex}">${renderCell(row, column, RECEIVING_AMOUNT_FIELDS)}</td>`).join('');
+  tr.innerHTML = PCRAed.mark(RECEIVING_COLUMNS.map((column, colIndex) => `<td data-row-index="${rowIndex}" data-col-index="${colIndex}">${renderCell(row, column, RECEIVING_AMOUNT_FIELDS)}</td>`).join(''));
   const dateInput = tr.querySelector('input[data-field="entry_date"]');
   if (dateInput) dateInput.setAttribute('list', 'recentReceivedDates');
   return tr;
@@ -2935,7 +2942,7 @@ function renderReceivedTable() {
   scheduleLocalPersist();
   addTrailingBlankReceivedRow();
   resetSheetSelection(el('receivedTable'));
-  if (receivedRows.length) el('recentReceivedDates').innerHTML = recentDateOptions().map(date => `<option value="${date}"></option>`).join('');
+  if (receivedRows.length) el('recentReceivedDates').innerHTML = PCRAed.mark(recentDateOptions().map(date => `<option value="${date}"></option>`).join(''));
   recView = buildDateView('received');
   receivedSheet.refresh();
   setText(el('receivedRecordCount'), filteredCountText('received'));
@@ -3869,7 +3876,7 @@ async function exportToExcel(range = null) {
     showToast(`Excel export failed: ${explainLedgerError(error)}`, true);
   } finally {
     button.disabled = false;
-    button.innerHTML = originalLabel;
+    button.innerHTML = PCRAed.mark(originalLabel);
   }
 }
 
@@ -4484,7 +4491,7 @@ function renderTypeChange() {
   const cashText = !typeChange.to || !plan.cashDeltaCents ? ''
     : `Available Cash will ${plan.cashDeltaCents > 0 ? 'increase' : 'decrease'} by AED ${formatCashMoney(Math.abs(plan.cashDeltaCents) / 100)}.`;
 
-  el('typeChangeBody').innerHTML = `
+  el('typeChangeBody').innerHTML = PCRAed.mark(`
     <div class="sp-toolbar ap-tight"><span class="sp-section-label">1 · ROWS</span></div>
     <label class="ri-choice ${range ? '' : 'ap-disabled'}"><input type="radio" name="tcScope" value="selection" ${typeChange.scope === 'selection' ? 'checked' : ''} ${range ? '' : 'disabled'}>
       <span><strong>Selected rows</strong><small>${range ? `${range.last - range.first + 1} row${range.last === range.first ? '' : 's'} · rows ${range.first + 1}–${range.last + 1}${firstDate ? ` · ${firstDate}${lastDate !== firstDate ? ` to ${lastDate}` : ''}` : ''}` : 'Select cells in the rows first (click the first row, Shift+click the last), then open Change type'}</small></span></label>
@@ -4506,7 +4513,7 @@ function renderTypeChange() {
       ${cashText ? `<small>${cashText}</small>` : ''}
     </div>
     <p class="sp-message" id="typeChangeMessage" role="status" aria-live="polite"></p>
-    <div class="sp-actions"><button class="sp-btn sp-btn-primary" type="button" id="typeChangeApply" ${count && typeChange.to && !bulkTypeInFlight ? '' : 'disabled'}>${typeChange.to && count ? `Change ${count} row${count === 1 ? '' : 's'}` : 'Change type'}</button><button class="sp-btn" type="button" data-close-panel>Cancel</button></div>`;
+    <div class="sp-actions"><button class="sp-btn sp-btn-primary" type="button" id="typeChangeApply" ${count && typeChange.to && !bulkTypeInFlight ? '' : 'disabled'}>${typeChange.to && count ? `Change ${count} row${count === 1 ? '' : 's'}` : 'Change type'}</button><button class="sp-btn" type="button" data-close-panel>Cancel</button></div>`);
 }
 
 async function applyTypeChange() {
@@ -4776,7 +4783,7 @@ function runSearch() {
     if (!group.hits.length) return;
     const limit = searchLimits[group.source.key] || SEARCH_LIMIT_STEP;
     const shown = group.hits.slice(-limit).reverse(); // newest first
-    parts.push(`<div class="gs-group"><span>${group.source.label} · ${group.hits.length}</span><span>AED ${searchMoney(group.totalCents / 100)}</span></div>`);
+    parts.push(`<div class="gs-group"><span>${group.source.label} · ${group.hits.length}</span><span>${PCRAed.amt(searchMoney(group.totalCents / 100))}</span></div>`);
     shown.forEach(({ row, index }) => {
       const position = searchItems.push({ source: group.source, clientId: row.clientId, index, col: matchingColumn(group.source, row, tokens) }) - 1;
       const total = calculateTotal(row, group.source.amountFields);
@@ -4789,7 +4796,7 @@ function runSearch() {
     if (group.hits.length > shown.length) parts.push(`<button type="button" class="gs-more" data-search-action="more" data-source="${group.source.key}">Show ${Math.min(SEARCH_LIMIT_STEP, group.hits.length - shown.length)} more of ${group.hits.length - shown.length}</button>`);
   });
   if (!totalHits) parts.push(`<p class="gs-empty">${pending.length ? 'Loading entries…' : 'No entries found.'}</p>`);
-  searchResults.innerHTML = parts.join('');
+  searchResults.innerHTML = PCRAed.mark(parts.join(''));
   searchResults.hidden = false;
   searchActiveIndex = -1;
 }

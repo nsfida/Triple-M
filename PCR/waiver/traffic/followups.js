@@ -33,7 +33,7 @@ async function load(force) {
 }
 function invalidate() { S.rows = null; }
 async function route(el, force) {
-  if (!S.rows || force) el.innerHTML = A().skeleton();
+  if (!S.rows || force) el.innerHTML = PCRAed.mark(A().skeleton());
   await load(force);
   render(el);
 }
@@ -52,10 +52,10 @@ function render(el) {
   const groups = new Map(); rows.forEach(r => { const k = eff(r); groups.set(k, (groups.get(k) || 0) + 1); });
   const gl = [...groups.entries()].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0]));
   const total = rows.reduce((t, r) => t + Number(r.amount || 0), 0);
-  el.innerHTML = `
+  el.innerHTML = PCRAed.mark(`
     <div class="kpis tr-kpis">
-      ${A().kpi(S.scope === 'paid' ? 't-green' : 't-rose', S.scope === 'paid' ? 'check' : 'clock', S.scope === 'paid' ? 'Paid' : 'Unpaid — following up', rows.length, `AED ${money(total)}`, '')}
-      ${gl.slice(0, 3).map(([k, n]) => A().kpi(TONE[k.toLowerCase()] || 't-slate', 'mail', esc(k), n, `AED ${money(rows.filter(r => eff(r) === k).reduce((t, r) => t + Number(r.amount || 0), 0))}`, '')).join('')}
+      ${A().kpi(S.scope === 'paid' ? 't-green' : 't-rose', S.scope === 'paid' ? 'check' : 'clock', S.scope === 'paid' ? 'Paid' : 'Unpaid — following up', rows.length, `${PCRAed.amt(money(total))}`, '')}
+      ${gl.slice(0, 3).map(([k, n]) => A().kpi(TONE[k.toLowerCase()] || 't-slate', 'mail', esc(k), n, `${PCRAed.amt(money(rows.filter(r => eff(r) === k).reduce((t, r) => t + Number(r.amount || 0), 0)))}`, '')).join('')}
     </div>
     <div class="tr-bar">
       <div class="filter-chips" style="margin:0"><button class="fchip ${!S.st ? 'active' : ''}" data-st="">All<i>${rows.length}</i></button>${gl.map(([k, n]) => `<button class="fchip ${S.st.toLowerCase() === k.toLowerCase() ? 'active' : ''}" data-st="${esc(k)}">${esc(k)}<i>${n}</i></button>`).join('')}</div>
@@ -65,14 +65,14 @@ function render(el) {
       ${edit ? `<button class="btn btn-sm btn-primary" data-send>${icon('mail')}Send to customers</button>` : ''}
     </div>
     <p class="tr-hint">Fines sent to the customer (e-mail, WhatsApp or marked as sent), newest first and grouped by status. A fine leaves this list when it is paid: the Caryaati report says Paid (each import updates it), it is paid in PRS, or you set the status <b>Paid</b>. Click a column title to sort — your choice is remembered.</p>
-    <div id="fuTable"></div>`;
+    <div id="fuTable"></div>`);
   const cols = [
     { key: 'fine_at', label: 'Date & time', html: r => `<span class="mono">${dmyhm(r.fine_at) || '—'}</span>`, get: r => r.fine_at || '' },
     { key: 'fine_no', label: 'Fine No.', html: r => `<b class="mono">${esc(r.fine_no)}</b><span class="tr-sub">${esc(r.source || '')}${r.category === 'nonpayable' ? ' · <span class="tr-np">black points</span>' : ''}</span>` },
     { key: 'plate', label: 'Plate', html: r => r.plate ? `<span class="tr-plate">${esc(r.plate)}</span>` : '—' },
     { key: 'customer', label: 'Customer · contact', html: r => `<span class="tr-name">${esc(r.customer || '—')}</span><span class="tr-sub">${esc([r.mobile, r.email].filter(Boolean).join(' · ') || 'no contact details')}</span>` },
     { key: 'contract', label: 'Contract · invoice', html: r => `<span class="mono">${r.contract ? 'CN ' + esc(r.contract) : '—'}</span><span class="tr-sub">${esc(r.invoice || '')}${r.cy_status ? ' · ' + esc(r.cy_status) : ''}</span>`, get: r => r.contract || '' },
-    { key: 'amount', label: 'Amount', align: 'right', numeric: true, html: r => `<b>${money(r.amount)}</b>`, get: r => Number(r.amount || 0) },
+    { key: 'amount', label: 'Amount', align: 'right', numeric: true, html: r => `<b>AED ${money(r.amount)}</b>`, get: r => Number(r.amount || 0) },
     { key: 'last_contact', label: 'Sent · last contact', html: r => `${r.sent_at ? dmy(r.sent_at) : '—'}<span class="tr-sub">${r.last_contact ? `last ${ago(r.last_contact)}` : ''}${r.contacts ? ` · ${r.contacts} message${r.contacts === 1 ? '' : 's'}` : ''}</span>`, get: r => r.last_contact || '' },
     { key: 'status', label: 'Status', html: r => `${edit ? `<select class="select input-sm fu-sel ${TONE[eff(r).toLowerCase()] || ''}" data-fu="${esc(r.fine_no)}">${opts(r.status)}</select>${r.status ? '' : `<span class="tr-sub">${esc(eff(r))} (automatic)</span>`}`
         : `<span class="chip ${TONE[eff(r).toLowerCase()] || 't-slate'}">${esc(eff(r))}</span>`}${r.status_at ? `<span class="tr-sub">${dmy(r.status_at)}${r.status_by ? ' · ' + esc(r.status_by) : ''}</span>` : ''}${r.paid ? `<span class="tr-sub tr-dp">${esc(r.paid_how)}</span>` : ''}<span class="tr-sub fu-note">${r.note ? `<span class="tr-clip" title="${esc(r.note)}">📝 ${esc(r.note)}</span>` : ''}${edit ? `<button class="btn btn-xs ghost" data-note="${esc(r.fine_no)}">${r.note ? 'Edit note' : '+ Note'}</button>` : ''}</span>`,
@@ -109,7 +109,7 @@ function render(el) {
   };
   let tm = null;
   el.oninput = e => { const x = e.target.closest('[data-q]'); if (!x) return; clearTimeout(tm); tm = setTimeout(() => { S.q = x.value; t.setRows(filtered()); }, 200); };
-  el.onchange = async e => { if (e.target.matches('[data-scope]')) { S.scope = e.target.value; S.st = ''; el.innerHTML = A().skeleton(); await load(true); render(el); } };
+  el.onchange = async e => { if (e.target.matches('[data-scope]')) { S.scope = e.target.value; S.st = ''; el.innerHTML = PCRAed.mark(A().skeleton()); await load(true); render(el); } };
 }
 const rerender = () => { const el = $('#view-fu'); if (el && A().S.view === 'fines-fu') render(el); };
 async function save(fines, status, noteText) {

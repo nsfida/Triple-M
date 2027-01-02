@@ -345,7 +345,7 @@ const App = {
     this.bind();
     // skeleton while the list loads (only the first visit waits for the server — later visits start from this browser)
     const vw = $('#views'); const sk = document.createElement('div'); sk.className = 'cu-boot-sk';
-    sk.innerHTML = `<div class="cu-sk-kpis">${'<div class="skeleton" style="height:96px"></div>'.repeat(4)}</div><div class="card" style="margin-top:12px;padding:14px">${Skel.table(10)}</div>`;
+    sk.innerHTML = PCRAed.mark(`<div class="cu-sk-kpis">${'<div class="skeleton" style="height:96px"></div>'.repeat(4)}</div><div class="card" style="margin-top:12px;padding:14px">${Skel.table(10)}</div>`);
     if (vw) vw.prepend(sk); this.hideBoot();
     let routed = false;
     await Data.load(false, what => { if (!routed) { routed = true; sk.remove(); this.route(); } else this.refreshView(); });
@@ -405,7 +405,7 @@ const App = {
     $('#pageTitle').textContent = meta[0]; $('#pageSub').textContent = meta[1];
     Shell.title(meta[0]);
     const el = $('#view-' + v);
-    if (S.missingSql) { el.innerHTML = missingHtml(); return; }
+    if (S.missingSql) { el.innerHTML = PCRAed.mark(missingHtml()); return; }
     Views[v](el, rest, force);
     if (force !== 'keep') { $('.views').scrollTop = 0; window.scrollTo(0, 0); }
   },
@@ -463,7 +463,7 @@ const Search = {
     this.items = [...r.customers.map(c => ({ k: 'c', c })), ...r.drivers.map(c => ({ k: 'c', c })), ...r.companies.map(co => ({ k: 'co', co }))];
     this.sel = 0;
     if (String(q).trim().length < 2) { box.hidden = true; return; }
-    if (!this.items.length) { box.innerHTML = `<div class="gs-empty">${icon('search')}No customer, driver or company matches “${esc(q)}”</div>`; box.hidden = false; return; }
+    if (!this.items.length) { box.innerHTML = PCRAed.mark(`<div class="gs-empty">${icon('search')}No customer, driver or company matches “${esc(q)}”</div>`); box.hidden = false; return; }
     let i = 0;
     const item = it => {
       const n = i++;
@@ -471,10 +471,10 @@ const Search = {
       const c = it.c;
       return `<div class="gs-item" data-i="${n}">${avatar(c)}<div class="grow"><b>${esc(c.name)}</b><small>${[c.driver_of ? 'Driver of ' + esc(c.mainName) : catOf(c).short, c.mobile ? phoneText(c.mobile) : '', c.eid_no || c.passport_no || '', c.companyNames.length ? esc(c.companyNames.join(', ')) : ''].filter(Boolean).join(' · ')}</small></div>${c.complete ? '' : '<span class="chip sm t-amber">incomplete</span>'}</div>`;
     };
-    box.innerHTML = `<div class="gs-scroll">${r.customers.length ? `<div class="gs-group">Customers</div>${r.customers.map(c => item({ k: 'c', c })).join('')}` : ''}
+    box.innerHTML = PCRAed.mark(`<div class="gs-scroll">${r.customers.length ? `<div class="gs-group">Customers</div>${r.customers.map(c => item({ k: 'c', c })).join('')}` : ''}
       ${r.drivers.length ? `<div class="gs-group">Additional drivers</div>${r.drivers.map(c => item({ k: 'c', c })).join('')}` : ''}
       ${r.companies.length ? `<div class="gs-group">Companies</div>${r.companies.map(co => item({ k: 'co', co })).join('')}` : ''}</div>
-      <div class="gs-foot"><span>${U.int(r.total)} match${r.total === 1 ? '' : 'es'}</span><span><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> open · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> new tab</span></div>`;
+      <div class="gs-foot"><span>${U.int(r.total)} match${r.total === 1 ? '' : 'es'}</span><span><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> open · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> new tab</span></div>`);
     box.hidden = false;
     this.paint();
   },
@@ -495,7 +495,7 @@ const Picker = {
     const el = document.createElement('div');
     el.className = 'cu-pick';
     el.style.width = width + 'px';
-    el.innerHTML = `<div class="cu-pick-s">${icon('search')}<input type="search" placeholder="${esc(placeholder)}" autocomplete="off"></div><div class="cu-pick-l" role="listbox"></div>`;
+    el.innerHTML = PCRAed.mark(`<div class="cu-pick-s">${icon('search')}<input type="search" placeholder="${esc(placeholder)}" autocomplete="off"></div><div class="cu-pick-l" role="listbox"></div>`);
     document.body.appendChild(el);
     const r = anchor.getBoundingClientRect();
     el.style.left = Math.min(window.innerWidth - width - 8, Math.max(8, r.left)) + 'px';
@@ -508,7 +508,7 @@ const Picker = {
       shown = q ? items.filter(it => match(it, q)) : items;
       sel = Math.max(0, shown.findIndex(it => it.value === value));
       if (q) sel = 0;
-      list.innerHTML = shown.slice(0, 300).map((it, i) => `<div class="cu-pick-i ${i === sel ? 'on' : ''} ${it.value === value ? 'cur' : ''}" data-i="${i}" role="option">${render(it)}</div>`).join('') || '<div class="cu-pick-e">No match</div>';
+      list.innerHTML = PCRAed.mark(shown.slice(0, 300).map((it, i) => `<div class="cu-pick-i ${i === sel ? 'on' : ''} ${it.value === value ? 'cur' : ''}" data-i="${i}" role="option">${render(it)}</div>`).join('') || '<div class="cu-pick-e">No match</div>');
       const on = $('.cu-pick-i.on', list); if (on) on.scrollIntoView({ block: 'nearest' });
     };
     const move = d => { if (!shown.length) return; sel = (sel + d + shown.length) % shown.length; $$('.cu-pick-i', list).forEach((x, i) => x.classList.toggle('on', i === sel)); const on = $('.cu-pick-i.on', list); if (on) on.scrollIntoView({ block: 'nearest' }); };
@@ -540,7 +540,7 @@ function bindCountry(root, onChange) {
     const btn = $('.cu-country-btn', w), hid = $('input', w);
     const set = code => {
       hid.value = code || '';
-      btn.innerHTML = code ? `<span class="cu-cc">${esc(code)}</span>${esc(C.name(code))}${icon('chevron')}` : `<span class="muted">Choose a country</span>${icon('chevron')}`;
+      btn.innerHTML = PCRAed.mark(code ? `<span class="cu-cc">${esc(code)}</span>${esc(C.name(code))}${icon('chevron')}` : `<span class="muted">Choose a country</span>${icon('chevron')}`);
       if (onChange) onChange(w.dataset.country, code);
     };
     btn.addEventListener('click', () => Picker.open(btn, { items: COUNTRY_ITEMS, value: hid.value, placeholder: 'Type a country or code…', match: countryMatch,
@@ -563,7 +563,7 @@ const DIAL_ITEMS = C.list.map(c => ({ value: c.dial + ':' + c.code, c, q: (c.nam
 function bindPhone(root, onChange) {
   $$('.cu-phone', root).forEach(w => {
     const ccIn = $('input[type=hidden]', w), btn = $('.cu-phone-cc', w), no = $('input.input', w);
-    const setCc = (cc, code) => { ccIn.value = cc; const c = code ? C.get(code) : C.byDial(cc); btn.innerHTML = `${c ? `<span class="cu-cc">${c.code}</span>` : ''}+${esc(cc)}${icon('chevron')}`; if (onChange) onChange(); };
+    const setCc = (cc, code) => { ccIn.value = cc; const c = code ? C.get(code) : C.byDial(cc); btn.innerHTML = PCRAed.mark(`${c ? `<span class="cu-cc">${c.code}</span>` : ''}+${esc(cc)}${icon('chevron')}`); if (onChange) onChange(); };
     btn.addEventListener('click', () => { if (no.disabled) return; Picker.open(btn, { items: DIAL_ITEMS, value: ccIn.value + ':' + ((C.byDial(ccIn.value) || {}).code || ''), placeholder: 'Country or code…', match: (it, q) => it.q.includes(q.replace(/^\+/, '')) || it.q.includes(q),
       render: it => `<span class="cu-cc">${it.c.code}</span><span class="grow">${esc(it.c.name)}</span><b>+${it.c.dial}</b>`, onPick: it => { setCc(it.c.dial, it.c.code); no.focus(); } }); });
     no.addEventListener('input', () => {
@@ -608,8 +608,8 @@ const Side = {
     const x = this.el(level);
     x.onClose = onClose || null;
     x.dr.className = `drawer cu-drawer cu-drawer-${level} ${size}`;
-    x.dr.innerHTML = `<div class="dr-head cu-dr-head">${head || `<div class="cu-dr-title"><h3>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div>`}<button class="icon-btn ghost close" data-side-close title="Close (Esc)">${icon('x')}</button></div>
-      <div class="dr-body cu-dr-body">${body}</div>${foot ? `<div class="cu-dr-foot">${foot}</div>` : ''}`;
+    x.dr.innerHTML = PCRAed.mark(`<div class="dr-head cu-dr-head">${head || `<div class="cu-dr-title"><h3>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div>`}<button class="icon-btn ghost close" data-side-close title="Close (Esc)">${icon('x')}</button></div>
+      <div class="dr-body cu-dr-body">${body}</div>${foot ? `<div class="cu-dr-foot">${foot}</div>` : ''}`);
     x.scrim.hidden = false;
     requestAnimationFrame(() => x.dr.classList.add('open'));
     $$('[data-side-close]', x.dr).forEach(b => b.addEventListener('click', () => this.close(level)));
@@ -620,7 +620,7 @@ const Side = {
     return x.dr;
   },
   body(level) { return $('.cu-dr-body', this.el(level).dr); },
-  title(level, title, sub) { const x = this.lv[level]; if (!x) return; const h = $('.cu-dr-title h3', x.dr), p = $('.cu-dr-title p', x.dr); if (h) h.innerHTML = title; if (p) p.innerHTML = sub || ''; else if (sub) $('.cu-dr-title', x.dr).insertAdjacentHTML('beforeend', `<p>${sub}</p>`); },
+  title(level, title, sub) { const x = this.lv[level]; if (!x) return; const h = $('.cu-dr-title h3', x.dr), p = $('.cu-dr-title p', x.dr); if (h) h.innerHTML = PCRAed.mark(title); if (p) p.innerHTML = PCRAed.mark(sub || ''); else if (sub) $('.cu-dr-title', x.dr).insertAdjacentHTML('beforeend', PCRAed.mark(`<p>${sub}</p>`)); },
   close(level, silent) {
     const x = this.lv[level];
     if (!x || !x.dr.classList.contains('open')) return;
@@ -779,7 +779,7 @@ const Form = {
     // expiry chips update live
     $$('[name$="_expiry"]', m).forEach(inp => inp.addEventListener('change', () => {
       const key = Object.keys(DOCS).find(k => DOCS[k].expiry === inp.name);
-      $$(`[data-st="${key}"]`, m).forEach(s => { s.innerHTML = expiryChip(inp.value); });
+      $$(`[data-st="${key}"]`, m).forEach(s => { s.innerHTML = PCRAed.mark(expiryChip(inp.value)); });
       live();
     }));
     $$('input,select,textarea', form).forEach(x => x.addEventListener('input', U.debounce(live, 150)));
@@ -806,7 +806,7 @@ const Form = {
       if (!d.nationality) miss.push('nationality');
       const dr = docRules(d, cat), k = dr.k; miss.push(...dr.miss);
       const t = k ? 7 : 4, pct = Math.round((1 - miss.length / t) * 100);
-      $('#cuLive', m).innerHTML = miss.length ? `<span class="chip sm t-amber" title="${esc(miss.map(x => MISSING[x][0]).join(', '))}">${pct}% · ${miss.length} missing</span>` : '<span class="chip sm t-green">Profile complete</span>';
+      $('#cuLive', m).innerHTML = PCRAed.mark(miss.length ? `<span class="chip sm t-amber" title="${esc(miss.map(x => MISSING[x][0]).join(', '))}">${pct}% · ${miss.length} missing</span>` : '<span class="chip sm t-green">Profile complete</span>');
       $('#cuFootNote', m).textContent = miss.length ? 'Missing: ' + miss.map(x => MISSING[x][0]).join(', ') + ' — you can still save.' : '';
       if (k && k !== cat && (d.eid_no || d.dl_no || d.passport_no || d.idl_no)) $('#cuCatHint', m).textContent = `The documents make this customer a ${CAT[k].label}.`;
     }
@@ -816,7 +816,7 @@ const Form = {
     if (focus && focus.length) setTimeout(() => { const f = $('.cu-pane.on .cu-focus input:not([type=hidden]):not([disabled]), .cu-pane.on .cu-focus button.cu-country-btn', m); if (f) f.focus(); }, 80);
     // v81: the button turns into a spinner while it works (and cannot be clicked twice)
     const saveHtml = $('#cuSave', m).innerHTML;
-    const busy = (on, txt = 'Saving…') => { const b = $('#cuSave', m); if (!b) return; b.disabled = on; b.classList.toggle('cu-busy', on); b.innerHTML = on ? `<span class="cu-spin"></span>${txt}` : saveHtml; };
+    const busy = (on, txt = 'Saving…') => { const b = $('#cuSave', m); if (!b) return; b.disabled = on; b.classList.toggle('cu-busy', on); b.innerHTML = PCRAed.mark(on ? `<span class="cu-spin"></span>${txt}` : saveHtml); };
     const save = async () => {
       if ($('#cuSave', m) && $('#cuSave', m).classList.contains('cu-busy')) return;
       const d = collect();
@@ -923,9 +923,9 @@ const Form = {
         const paint = () => {
           const r = q.length >= 2 ? Search.find(q, 60) : { customers: Data.mains().filter(c => !exclude.has(c.id)).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, 40), drivers: [] };
           const list = [...r.customers, ...r.drivers].filter(c => !exclude.has(c.id));
-          $('#pkList', m).innerHTML = list.length ? list.map(c => `<label class="cu-pk-i ${chosen.has(c.id) ? 'on' : ''}"><span class="check"><input type="checkbox" data-id="${c.id}" ${chosen.has(c.id) ? 'checked' : ''}><span></span></span>${avatar(c)}
+          $('#pkList', m).innerHTML = PCRAed.mark(list.length ? list.map(c => `<label class="cu-pk-i ${chosen.has(c.id) ? 'on' : ''}"><span class="check"><input type="checkbox" data-id="${c.id}" ${chosen.has(c.id) ? 'checked' : ''}><span></span></span>${avatar(c)}
             <span class="grow"><b>${esc(c.name)}</b><small>${[c.driver_of ? 'Driver of ' + esc(c.mainName) : catOf(c).short, c.mobile ? phoneText(c.mobile) : '', c.eid_no || c.passport_no || '', c.companyNames.join(', ')].filter(Boolean).join(' · ')}</small></span></label>`).join('')
-            : `<div class="muted small cu-pk-e">${q.length >= 2 ? 'No customer matches.' : 'Type to search the whole Customers Base.'}</div>`;
+            : `<div class="muted small cu-pk-e">${q.length >= 2 ? 'No customer matches.' : 'Type to search the whole Customers Base.'}</div>`);
           $('#pkN', m).textContent = chosen.size ? `${chosen.size} selected` : 'Nothing selected';
           $('#pkOk', m).disabled = !chosen.size;
         };
@@ -946,7 +946,7 @@ const Form = {
       foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="pcOk" disabled>${okLabel}</button>`,
       onOpen: m => {
         let sel = null;
-        const paint = q => { $('#pcList', m).innerHTML = list.filter(co => !q || co.name.toLowerCase().includes(q)).map(co => `<label class="cu-pk-i ${sel === co.id ? 'on' : ''}"><input type="radio" name="pc" value="${co.id}" ${sel === co.id ? 'checked' : ''} hidden><span class="cu-av t-violet">${icon('building')}</span><span class="grow"><b>${esc(co.name)}</b><small>${U.plural(co.members || 0, 'customer')}${co.trn ? ' · TRN ' + esc(co.trn) : ''}</small></span></label>`).join('') || '<div class="muted small cu-pk-e">No company matches.</div>'; };
+        const paint = q => { $('#pcList', m).innerHTML = PCRAed.mark(list.filter(co => !q || co.name.toLowerCase().includes(q)).map(co => `<label class="cu-pk-i ${sel === co.id ? 'on' : ''}"><input type="radio" name="pc" value="${co.id}" ${sel === co.id ? 'checked' : ''} hidden><span class="cu-av t-violet">${icon('building')}</span><span class="grow"><b>${esc(co.name)}</b><small>${U.plural(co.members || 0, 'customer')}${co.trn ? ' · TRN ' + esc(co.trn) : ''}</small></span></label>`).join('') || '<div class="muted small cu-pk-e">No company matches.</div>'); };
         $('#pcQ', m).addEventListener('input', e => paint(e.target.value.trim().toLowerCase()));
         $('#pcList', m).addEventListener('change', e => { sel = +e.target.value; $$('.cu-pk-i', m).forEach(x => x.classList.toggle('on', +$('input', x).value === sel)); $('#pcOk', m).disabled = false; });
         $('#pcOk', m).addEventListener('click', async () => { const ok = await onOk(sel); if (ok !== false) Side.close('form'); });
@@ -1013,9 +1013,9 @@ const CuHistory = {
     if (!box) return;
     const hit = this.cache.get(c.id);
     if (!fresh && hit && Date.now() - hit.at < 30000) return this.render(box, c, hit.d);
-    box.innerHTML = `<div class="cu-hk">${'<div class="skeleton" style="height:76px"></div>'.repeat(5)}</div><div class="card mt"><div class="card-body">${Skel ? Skel.table(6) : ''}</div></div>`;
+    box.innerHTML = PCRAed.mark(`<div class="cu-hk">${'<div class="skeleton" style="height:76px"></div>'.repeat(5)}</div><div class="card mt"><div class="card-body">${Skel ? Skel.table(6) : ''}</div></div>`);
     try { const [d, use] = await Promise.all([API.call('ra_customer_history', { p_customer: c.id }), API.call('ra_customer_vehicles', { p_customer: c.id }).catch(() => [])]); d.use = use || []; this.cache.set(c.id, { at: Date.now(), d }); if (box.isConnected) this.render(box, c, d); }
-    catch (e) { box.innerHTML = `<div class="card empty-state mt"><h3>History not available</h3><p>${esc(errMsg(e))}</p></div>`; }
+    catch (e) { box.innerHTML = PCRAed.mark(`<div class="card empty-state mt"><h3>History not available</h3><p>${esc(errMsg(e))}</p></div>`); }
   },
   render(box, c, d) {
     const m = v => U.money(Number(v || 0)), dt = v => v ? U.fmtDate(String(v).slice(0, 10)) : '—';
@@ -1033,50 +1033,50 @@ const CuHistory = {
     const k = (tone, ic, label, val, sub) => `<div class="card kpi ${tone}"><div class="kpi-top"><span class="kpi-ico">${icon(ic)}</span><span class="kpi-label">${label}</span></div><div class="kpi-value">${val}</div><div class="kpi-sub">${sub}</div></div>`;
     const sec = (id, ic, title, n, body, extra = '') => `<details class="card cu-hsec mt" data-hsec="${id}" ${this.open && this.open[id] === false ? '' : 'open'}><summary><h3>${icon(ic)}${title} <span class="muted">(${n})</span></h3>${extra}</summary><div class="cu-htable">${body}</div></details>`;
     const canPay = d.can && d.can.pay;
-    box.innerHTML = `
+    box.innerHTML = PCRAed.mark(`
       <div class="kpis cu-hk">
         ${k('t-sky', 'key', 'Rentals', U.int(live.length), `${live.filter(a => a.status === 'open').length} open · ${(d.reservations || []).filter(r => ['pending', 'confirmed'].includes(r.status)).length} reservation(s)`)}
-        ${k('t-indigo', 'receipt', 'Invoiced', `<small>AED</small>${m(invTot)}`, `${inv.filter(i => i.status === 'issued').length} invoice(s)`)}
-        ${k('t-green', 'cash', 'Paid', `<small>AED</small>${m(paidTot)}`, `${pays.filter(p => p.status === 'posted').length} payment(s)`)}
-        ${k(due > 0.005 ? 't-rose' : 't-slate', 'alert', 'Balance due', `<small>AED</small>${m(due)}`, due > 0.005 ? 'still open on the rentals' : 'nothing open')}
-        ${k('t-violet', 'wallet', 'Deposits held', `<small>AED</small>${m(held)}`, `credit ${m(cr.credit)} · on file ${m(cr.deposit)}`)}
+        ${k('t-indigo', 'receipt', 'Invoiced', `<small>${PCRAed.SYM}</small>${m(invTot)}`, `${inv.filter(i => i.status === 'issued').length} invoice(s)`)}
+        ${k('t-green', 'cash', 'Paid', `<small>${PCRAed.SYM}</small>${m(paidTot)}`, `${pays.filter(p => p.status === 'posted').length} payment(s)`)}
+        ${k(due > 0.005 ? 't-rose' : 't-slate', 'alert', 'Balance due', `<small>${PCRAed.SYM}</small>${m(due)}`, due > 0.005 ? 'still open on the rentals' : 'nothing open')}
+        ${k('t-violet', 'wallet', 'Deposits held', `<small>${PCRAed.SYM}</small>${m(held)}`, `credit AED ${m(cr.credit)} · on file AED ${m(cr.deposit)}`)}
       </div>
       ${sec('agr', 'doc', 'Rental contracts', agr.length, agr.length ? `<table class="tbl cu-ht"><thead><tr><th>Contract</th><th>Status</th><th>Vehicle</th><th>Pick-up</th><th>Return</th><th class="r">Rate</th><th class="r">Invoiced</th><th class="r">Paid</th><th class="r">Balance</th><th class="r">Deposit held</th></tr></thead><tbody>
           ${agr.map(a => `<tr class="${a.status === 'cancelled' ? 'cu-void' : ''}"><td><a class="mono cu-link" href="${R}${a.id}" target="_blank" rel="noopener" title="Open in Rentals">${esc(a.no)}</a>${a.res_no ? `<span class="cell-sub">${esc(a.res_no)}</span>` : ''}</td>
             <td>${chipS(a.status)}${a.category ? `<span class="cell-sub">${esc(a.category === 'monthly' ? 'Monthly' : 'Daily')}</span>` : ''}</td>
             <td><b>${esc(a.plate || '')}</b><span class="cell-sub">${esc(a.vehicle || '')}</span></td>
             <td class="nowrap">${dt(a.open_at)}</td><td class="nowrap">${dt(a.returned_at || a.close_at)}${a.returned_at ? '' : '<span class="cell-sub">due</span>'}</td>
-            <td class="r mono">${a.rate ? `${m(a.rate)}<span class="cell-sub">/ ${esc(a.rate_basis || '')}</span>` : '—'}</td>
-            <td class="r mono">${m(a.invoiced)}</td><td class="r mono">${m(a.paid)}</td>
-            <td class="r mono ${Number(a.balance) > 0.005 ? 'cu-due' : ''}">${m(a.balance)}</td><td class="r mono">${Number(a.deposit_held) > 0.005 ? m(a.deposit_held) : '—'}</td></tr>`).join('')}</tbody></table>`
+            <td class="r mono">${a.rate ? `AED ${m(a.rate)}<span class="cell-sub">/ ${esc(a.rate_basis || '')}</span>` : '—'}</td>
+            <td class="r mono">AED ${m(a.invoiced)}</td><td class="r mono">AED ${m(a.paid)}</td>
+            <td class="r mono ${Number(a.balance) > 0.005 ? 'cu-due' : ''}">AED ${m(a.balance)}</td><td class="r mono">${Number(a.deposit_held) > 0.005 ? 'AED ' + m(a.deposit_held) : '—'}</td></tr>`).join('')}</tbody></table>`
           : '<p class="muted small">No rental contract in PRS yet.</p>')}
       ${(d.use || []).length ? sec('use', 'gauge', 'Vehicles, exchanges & mileage', d.use.length, global.PCR.vehicleUse(d.use, { contract: true, href: R })) : ''}
       ${deps.length || Number(cr.credit) > 0.005 || Number(cr.deposit) > 0.005 ? sec('dep', 'wallet', 'Deposits & customer credit', deps.length, `
-          ${Number(cr.credit) > 0.005 || Number(cr.deposit) > 0.005 ? `<div class="cu-hcredit"><div><small>Customer credit</small><b>AED ${m(cr.credit)}</b></div><div><small>Deposit on file (next rental)</small><b>AED ${m(cr.deposit)}</b></div>
+          ${Number(cr.credit) > 0.005 || Number(cr.deposit) > 0.005 ? `<div class="cu-hcredit"><div><small>Customer credit</small><b>${PCRAed.amt(m(cr.credit))}</b></div><div><small>Deposit on file (next rental)</small><b>${PCRAed.amt(m(cr.deposit))}</b></div>
             ${canPay && live[0] ? `<a class="btn btn-sm" href="${R}${live[0].id}/credit" target="_blank" rel="noopener">${icon('wallet')}Credit · pay out / use…</a>` : ''}</div>` : ''}
           ${deps.length ? `<table class="tbl cu-ht"><thead><tr><th>Rental</th><th>Status</th><th class="r">Agreed</th><th class="r">Received</th><th class="r">Refunded</th><th class="r">Held now</th><th class="r">Rental balance</th><th></th></tr></thead><tbody>
             ${deps.map(x => `<tr><td><a class="mono cu-link" href="${R}${x.agreement_id}" target="_blank" rel="noopener">${esc(x.agreement_no)}</a><span class="cell-sub">${dt(x.open_at)}${x.returned_at ? ' – ' + dt(x.returned_at) : ''}</span></td><td>${chipS(x.status)}</td>
-              <td class="r mono">${m(x.agreed)}</td><td class="r mono">${m(x.received)}</td><td class="r mono">${m(x.refunded)}</td><td class="r mono"><b>${m(x.held)}</b></td>
-              <td class="r mono ${Number(x.balance) > 0.005 ? 'cu-due' : ''}">${m(x.balance)}</td>
+              <td class="r mono">AED ${m(x.agreed)}</td><td class="r mono">AED ${m(x.received)}</td><td class="r mono">AED ${m(x.refunded)}</td><td class="r mono"><b>AED ${m(x.held)}</b></td>
+              <td class="r mono ${Number(x.balance) > 0.005 ? 'cu-due' : ''}">AED ${m(x.balance)}</td>
               <td class="r nowrap">${Number(x.held) > 0.005 && canPay ? `<a class="btn btn-xs btn-primary" href="${R}${x.agreement_id}/deprefund" target="_blank" rel="noopener" title="Refund the deposit — opens the rental in Rentals">${icon('cash')}Refund</a>` : Number(x.held) > 0.005 ? '<span class="chip sm t-violet">held</span>' : Number(x.received) > 0.005 ? '<span class="chip sm t-green plain">refunded</span>' : '<span class="muted small">not received</span>'}</td></tr>`).join('')}</tbody></table>` : ''}`) : ''}
       ${sec('inv', 'receipt', 'Invoices', inv.length, inv.length ? `<table class="tbl cu-ht"><thead><tr><th>Invoice</th><th>Date</th><th>For</th><th>What</th><th>Status</th><th class="r">Total</th><th class="r">Paid</th><th class="r">Open</th></tr></thead><tbody>
           ${inv.map(i => { const open = i.status === 'issued' ? Number(i.total) - Number(i.paid) : 0; return `<tr class="${i.status === 'void' ? 'cu-void' : ''}"><td class="mono"><b>${esc(i.no)}</b></td><td class="nowrap">${dt(i.date)}</td>
             <td>${i.agreement_id ? `<a class="mono cu-link" href="${R}${i.agreement_id}/money" target="_blank" rel="noopener">${esc(i.agreement_no)}</a>` : esc(i.res_no || '')}</td>
             <td>${esc(i.head || i.kind || '')}${i.period_from ? `<span class="cell-sub">${dt(i.period_from)} – ${dt(i.period_to)}</span>` : ''}</td><td>${chipS(i.status)}</td>
-            <td class="r mono">${m(i.total)}</td><td class="r mono">${m(i.paid)}</td><td class="r mono ${open > 0.005 ? 'cu-due' : ''}">${open > 0.005 ? m(open) : '—'}</td></tr>`; }).join('')}</tbody></table>`
+            <td class="r mono">AED ${m(i.total)}</td><td class="r mono">AED ${m(i.paid)}</td><td class="r mono ${open > 0.005 ? 'cu-due' : ''}">${open > 0.005 ? 'AED ' + m(open) : '—'}</td></tr>`; }).join('')}</tbody></table>`
           : '<p class="muted small">No invoice yet.</p>')}
-      ${sec('pay', 'cash', 'Payments', pays.length, pays.length ? `<table class="tbl cu-ht"><thead><tr><th>Date</th><th>Receipt</th><th>Type</th><th>Method</th><th>For</th><th>Status</th><th class="r">AED</th></tr></thead><tbody>
+      ${sec('pay', 'cash', 'Payments', pays.length, pays.length ? `<table class="tbl cu-ht"><thead><tr><th>Date</th><th>Receipt</th><th>Type</th><th>Method</th><th>For</th><th>Status</th><th class="r">${PCRAed.SYM}</th></tr></thead><tbody>
           ${pays.map(p => `<tr class="${p.status !== 'posted' ? 'cu-void' : ''}"><td class="nowrap">${dt(p.date)}</td><td class="mono">${esc(p.receipt_no || '—')}</td>
             <td>${esc(KIND[p.kind] || p.kind)}${p.invoice_no ? `<span class="cell-sub">${esc(p.invoice_no)}</span>` : ''}</td>
             <td>${esc(METHOD[p.method] || p.method || '')}${p.card_last4 ? ` <span class="muted">•••• ${esc(p.card_last4)}</span>` : ''}${p.reference ? `<span class="cell-sub">${esc(p.reference)}</span>` : ''}</td>
             <td>${p.agreement_id ? `<a class="mono cu-link" href="${R}${p.agreement_id}/money" target="_blank" rel="noopener">${esc(p.agreement_no)}</a>` : esc(p.res_no || '')}</td>
             <td>${chipS(p.status)}${p.status !== 'posted' && p.reverse_reason ? `<span class="cell-sub">${esc(p.reverse_reason)}</span>` : ''}</td>
-            <td class="r mono ${Number(p.amount) < 0 || p.kind === 'deposit_refund' ? 'cu-due' : ''}"><b>${p.kind === 'deposit_refund' ? '−' : ''}${m(p.amount)}</b></td></tr>`).join('')}</tbody></table>`
+            <td class="r mono ${Number(p.amount) < 0 || p.kind === 'deposit_refund' ? 'cu-due' : ''}"><b>AED ${p.kind === 'deposit_refund' ? '−' : ''}${m(p.amount)}</b></td></tr>`).join('')}</tbody></table>`
           : '<p class="muted small">No payment yet.</p>')}
       ${(d.reservations || []).length ? sec('res', 'calendar', 'Reservations (not finalised)', d.reservations.length, `<table class="tbl cu-ht"><thead><tr><th>Reservation</th><th>Status</th><th>Vehicle</th><th>From</th><th>To</th><th>Note</th></tr></thead><tbody>
           ${d.reservations.map(r => `<tr><td><a class="mono cu-link" href="../rentals/#/reservations/open/${r.id}" target="_blank" rel="noopener">${esc(r.no)}</a>${r.contract_no ? `<span class="cell-sub">${esc(r.contract_no)}</span>` : ''}</td><td>${chipS(r.status, r.status.replace('_', '-'))}</td>
             <td><b>${esc(r.plate || '')}</b><span class="cell-sub">${esc(r.vehicle || '')}</span></td><td class="nowrap">${dt(r.open_at)}</td><td class="nowrap">${dt(r.close_at)}</td><td class="small">${esc(r.reason || '')}</td></tr>`).join('')}</tbody></table>`) : ''}
-      <div class="cu-hfoot"><span class="muted small">${Number(d.fines) ? `${U.int(d.fines)} traffic fine(s) on the rentals · ` : ''}Refunds, pay-outs and payments open the rental in Rentals — the same steps as there.</span><span class="spacer"></span><button class="btn btn-sm btn-ghost" data-hreload>${icon('refresh')}Reload</button></div>`;
+      <div class="cu-hfoot"><span class="muted small">${Number(d.fines) ? `${U.int(d.fines)} traffic fine(s) on the rentals · ` : ''}Refunds, pay-outs and payments open the rental in Rentals — the same steps as there.</span><span class="spacer"></span><button class="btn btn-sm btn-ghost" data-hreload>${icon('refresh')}Reload</button></div>`);
     $('[data-hreload]', box).addEventListener('click', () => this.load(box, c, true));
     this.open = this.open || {};
     $$('[data-hsec]', box).forEach(x => x.addEventListener('toggle', () => { this.open[x.dataset.hsec] = x.open; }));
@@ -1087,12 +1087,12 @@ const Views = {
   dashboard(el) {
     const m = Data.mains(), dr = Data.drivers(), all = S.rows;
     if (!m.length) {
-      if (S.loadError) { el.innerHTML = `<div class="card empty-state"><div class="dz-ico cu-dz">${icon('alert')}</div><h3>The customer list could not be loaded</h3><p>${esc(S.loadError)}</p><div class="btn-group"><button class="btn btn-primary" data-cu-retry>${icon('refresh')}Try again</button></div></div>`;
-        $('[data-cu-retry]', el).addEventListener('click', async () => { S.loadError = null; el.innerHTML = '<div class="card">' + (Skel ? Skel.lines([30, 30, 30, 30]) : '') + '</div>'; await Data.load(true); Views.dashboard(el); });
+      if (S.loadError) { el.innerHTML = PCRAed.mark(`<div class="card empty-state"><div class="dz-ico cu-dz">${icon('alert')}</div><h3>The customer list could not be loaded</h3><p>${esc(S.loadError)}</p><div class="btn-group"><button class="btn btn-primary" data-cu-retry>${icon('refresh')}Try again</button></div></div>`);
+        $('[data-cu-retry]', el).addEventListener('click', async () => { S.loadError = null; el.innerHTML = PCRAed.mark('<div class="card">' + (Skel ? Skel.lines([30, 30, 30, 30]) : '') + '</div>'); await Data.load(true); Views.dashboard(el); });
         return; }
-      el.innerHTML = `<div class="card empty-state"><div class="dz-ico cu-dz">${icon('people')}</div><h3>The Customers Base is empty</h3>
+      el.innerHTML = PCRAed.mark(`<div class="card empty-state"><div class="dz-ico cu-dz">${icon('people')}</div><h3>The Customers Base is empty</h3>
         <p>Import your existing customer list from Excel (Caryaati <b>CustomerData</b> export or any spreadsheet) — every row is checked before it is saved — or add customers one by one.</p>
-        <div class="btn-group">${canC('import') ? `<a class="btn btn-primary" href="#/import">${icon('upload')}Import from Excel</a>` : ''}${canC('add') ? `<button class="btn" data-new-customer>${icon('user-plus')}Add a customer</button>` : ''}</div></div>`;
+        <div class="btn-group">${canC('import') ? `<a class="btn btn-primary" href="#/import">${icon('upload')}Import from Excel</a>` : ''}${canC('add') ? `<button class="btn" data-new-customer>${icon('user-plus')}Add a customer</button>` : ''}</div></div>`);
       const b = $('[data-new-customer]', el); if (b) b.addEventListener('click', () => Form.customer(null));
       return;
     }
@@ -1110,7 +1110,7 @@ const Views = {
     upcoming.sort((a, b) => a.days - b.days);
     const recent = all.slice().sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, 7);
     const greet = (h => h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening')(new Date().getHours());
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       <div class="hero cu-hero">
         <div class="grow"><h2>${greet}, ${esc(String(S.me.full_name || S.me.username).split(' ')[0])}</h2>
           <p>${U.int(m.length)} customers · ${U.int(dr.length)} additional drivers · ${U.int(S.companies.length)} companies · <b>${pctOf(m.length - inc.length, m.length)}%</b> of profiles complete.</p></div>
@@ -1144,12 +1144,12 @@ const Views = {
           ${upcoming.length > 8 ? `<a class="btn btn-sm btn-ghost mt-sm" href="#/customers/all?docs=soon">See all ${upcoming.length}</a>` : ''}</div></div>
         <div class="card"><div class="card-head"><div><h3>Recently updated</h3><p>Latest changes</p></div><span class="spacer"></span>${can('cu.activity') ? `<a class="btn btn-sm btn-ghost" href="#/activity">Activity ${icon('arrow-right')}</a>` : ''}</div>
           <div class="card-body"><div class="mini-list">${recent.map(c => `<a class="mini-item click" href="#/customer/${c.id}">${avatar(c)}<div class="grow"><b>${esc(c.name)}</b><small class="muted">${c.driver_of ? 'Driver of ' + esc(c.mainName) + ' · ' : ''}${esc(ago(c.updated_at))}</small></div>${profileChip(c)}</a>`).join('')}</div></div></div>
-      </div>`;
+      </div>`);
     const nb = $('[data-new-customer]', el); if (nb) nb.addEventListener('click', () => Form.customer(null));
     const nc = $('[data-new-company]', el); if (nc) nc.addEventListener('click', () => Form.company(null));
     // v80: gender is needed on every rental agreement
     const ng = m.filter(c => !c.gender).length;
-    if (ng) el.insertAdjacentHTML('afterbegin', `<div class="notice amber cu-gnote">${icon('alert')}<span><b>${U.int(ng)}</b> of ${U.int(m.length)} customers have no gender yet — it is printed on the rental agreement. Open the list, tick them and use <b>Set gender</b>, or set it in each profile.</span><a class="btn btn-sm" href="#/customers/all?gender=none">Set gender</a></div>`);
+    if (ng) el.insertAdjacentHTML('afterbegin', PCRAed.mark(`<div class="notice amber cu-gnote">${icon('alert')}<span><b>${U.int(ng)}</b> of ${U.int(m.length)} customers have no gender yet — it is printed on the rental agreement. Open the list, tick them and use <b>Set gender</b>, or set it in each profile.</span><a class="btn btn-sm" href="#/customers/all?gender=none">Set gender</a></div>`));
   },
 
   customers(el, parts) {
@@ -1160,7 +1160,7 @@ const Views = {
     const base = Data.mains().filter(LIST_TABS[tab][2]);
     const nats = {}; base.forEach(c => { if (c.nationality) nats[c.nationality] = (nats[c.nationality] || 0) + 1; });
     const counts = Object.fromEntries(Object.entries(LIST_TABS).map(([k, t]) => [k, Data.mains().filter(t[2]).length]));
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       <div class="filter-chips cu-tabsrow">${Object.entries(LIST_TABS).map(([k, t]) => `<a class="fchip ${k === tab ? 'active' : ''}" href="#/customers/${k}">${icon(k === 'all' ? 'people' : k === 'residents' ? 'idcard' : k === 'tourists' ? 'globe' : k === 'company' ? 'building' : 'alert')}${t[0]}<i>${U.int(counts[k])}</i></a>`).join('')}</div>
       <div class="filters">
         <label>${icon('filter')}Nationality <select class="select" data-f="nat"><option value="">All</option>${Object.entries(nats).sort((a, b) => C.name(a[0]).localeCompare(C.name(b[0]))).map(([k, n]) => `<option value="${k}" ${f.nat === k ? 'selected' : ''}>${esc(C.name(k))} (${n})</option>`).join('')}</select></label>
@@ -1172,7 +1172,7 @@ const Views = {
         <label>Added <select class="select" data-f="source"><option value="">Any way</option><option value="import" ${f.source === 'import' ? 'selected' : ''}>Imported</option><option value="manual" ${f.source === 'manual' ? 'selected' : ''}>Added here</option></select></label>
         <span class="spacer"></span><button class="btn btn-sm btn-ghost" data-reset>${icon('x')}Clear filters</button>
       </div>
-      <div id="cuTable"></div>`;
+      <div id="cuTable"></div>`);
     const t = new DataTable($('#cuTable', el), {
       title: LIST_TABS[tab][0], exportName: 'customers_' + tab, rowKey: c => c.id, sort: { key: 'name', dir: 'asc' }, canExport: exportOk(), psKey: 'cu_ps', pageSize: 50,
       selectable: canC('edit'), bulk: canC('edit') ? `<span class="muted small">Set gender:</span><button class="btn btn-xs" data-gbulk="male">Male</button><button class="btn btn-xs" data-gbulk="female">Female</button>` : '',
@@ -1191,7 +1191,7 @@ const Views = {
     // rental information comes from the Rental check / PRS rentals; counts show in the Rental filter once loaded
     if (global.CuOutreach) global.CuOutreach.loadStats().then(() => {
       const sel = $('[data-rental-sel]', el); if (!sel || !el.isConnected) return;
-      sel.innerHTML = `<option value="">All</option>${Object.entries(RENTAL_F).map(([k, x]) => `<option value="${k}" ${f.rental === k ? 'selected' : ''}>${x[0]} (${U.int(base.filter(c => x[1](rentalOf(c))).length)})</option>`).join('')}`;
+      sel.innerHTML = PCRAed.mark(`<option value="">All</option>${Object.entries(RENTAL_F).map(([k, x]) => `<option value="${k}" ${f.rental === k ? 'selected' : ''}>${x[0]} (${U.int(base.filter(c => x[1](rentalOf(c))).length)})</option>`).join('')}`);
       apply();
     });
     $$('[data-f]', el).forEach(s => s.addEventListener('change', () => { f[s.dataset.f] = s.value; apply(); }));
@@ -1214,12 +1214,12 @@ const Views = {
     // v118: numbers that cannot be a WhatsApp number (a digit typed after it, the country code typed twice …)
     const CT = global.PCR.Contact, waOf = c => c.whatsapp || c.mobile || '', wrong = Data.mains().filter(c => waOf(c) && !CT.phone(waOf(c)).ok);
     const counts = {}; inc.forEach(c => (c.missing || []).forEach(k => { counts[k] = (counts[k] || 0) + 1; }));
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       <div class="notice">${icon('info')}<span><b>${U.int(inc.length)} customers</b> (and ${U.int(incDr.length)} additional drivers) still miss required information. Click <b>Complete</b> to fill in just what is missing — the profile becomes complete by itself once everything required is there. Optional fields (email, address, date of birth…) never make a profile incomplete.</span></div>
       <div class="filter-chips mt">${[['', 'All incomplete', inc.length], ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, (MISSING[k] || [k])[0], n])].map(([k, l, n]) => `<button class="fchip ${only === k ? 'active' : ''}" data-miss="${k}">${esc(l)}<i>${U.int(n)}</i></button>`).join('')}
         <button class="fchip ${only === 'drivers' ? 'active' : ''}" data-miss="drivers">${icon('steering')}Additional drivers<i>${U.int(incDr.length)}</i></button>
         <button class="fchip ${only === 'wrongwa' ? 'active' : ''}" data-miss="wrongwa">${icon('whatsapp')}Wrong WhatsApp number<i>${U.int(wrong.length)}</i></button></div>
-      <div id="waBulk" class="mt-sm" hidden></div><div id="incTable"></div>`;
+      <div id="waBulk" class="mt-sm" hidden></div><div id="incTable"></div>`);
     const t = new DataTable($('#incTable', el), {
       title: 'Incomplete profiles', exportName: 'incomplete_profiles', rowKey: c => c.id, sort: { key: 'missing', dir: 'desc' }, canExport: exportOk(), psKey: 'cu_ps', pageSize: 50,
       columns: [Cols.customer, Cols.category, Cols.mobile, Cols.nationality,
@@ -1232,7 +1232,7 @@ const Views = {
     const waBtn = c => { const p = CT.phone(waOf(c)); return `<span class="cu-wafix"><span class="grow"><span class="mono">${CT.html(waOf(c), p)}</span><small>${esc(p.why)}</small></span>${canC('edit') ? `<button class="btn btn-xs btn-primary" data-wa1="${c.id}">${p.fix ? 'Use ' + esc(CT.show(p.fix)) : 'Correct'}</button>` : ''}</span>`; };
     const save1 = async (c, num) => { const x = CT.split(num); await API.call('cu_contact_save', { p_data: { customer_id: c.id, name: c.name, mobile: waOf(c), whatsapp_cc: x.cc, whatsapp_no: x.no, where: 'Wrong numbers' } }); c.whatsapp = num; const i = wrong.indexOf(c); if (i >= 0) wrong.splice(i, 1); };
     const bulk = () => { const b = $('#waBulk', el), clear = c => { const p = CT.phone(waOf(c)); return !!p.fix && p.extra.length <= 2; }, n = wrong.filter(clear).length; b.hidden = only !== 'wrongwa'; if (b.hidden) return; $('[data-miss=wrongwa] i', el).textContent = U.int(wrong.length);
-      b.innerHTML = `<div class="notice amber">${icon('whatsapp')}<span><b>${U.int(wrong.length)} customers</b> have a number that WhatsApp cannot use. The right one is saved as their <b>WhatsApp number</b>; the mobile number of the profile stays as it is.</span>${n && canC('edit') ? `<button class="btn btn-sm btn-primary" id="waAll">${icon('check')}Correct the ${U.int(n)} clear ones</button>` : ''}</div>`;
+      b.innerHTML = PCRAed.mark(`<div class="notice amber">${icon('whatsapp')}<span><b>${U.int(wrong.length)} customers</b> have a number that WhatsApp cannot use. The right one is saved as their <b>WhatsApp number</b>; the mobile number of the profile stays as it is.</span>${n && canC('edit') ? `<button class="btn btn-sm btn-primary" id="waAll">${icon('check')}Correct the ${U.int(n)} clear ones</button>` : ''}</div>`);
       const go = $('#waAll', b); if (go) go.onclick = async () => { const l = wrong.filter(clear); if (!(await Modal.confirm(`Correct ${l.length} WhatsApp numbers?`, 'Only numbers with an obvious mistake: one or two digits too many at the end, or the country code typed twice. Each change is written in the history of the customer.', 'Correct them'))) return;
         go.disabled = true; let ok = 0, bad = 0; for (const c of l) { try { await save1(c, CT.phone(waOf(c)).fix); ok++; } catch (e) { bad++; } go.textContent = `${ok} of ${l.length}…`; if (!go.isConnected) break; } Toast.ok(`${ok} WhatsApp numbers corrected`, bad ? `${bad} could not be saved` : ''); apply(); }; };
     const apply = () => (bulk(), $('#incTable', el).classList.toggle('is-wa', only === 'wrongwa'), 0) || t.setRows(only === 'wrongwa' ? wrong.slice() : only === 'drivers' ? incDr : (only ? inc.filter(c => (c.missing || []).includes(only)) : inc));
@@ -1245,7 +1245,7 @@ const Views = {
 
   drivers(el) {
     const list = Data.drivers();
-    el.innerHTML = `<div class="notice">${icon('steering')}<span>Additional drivers are authorised drivers registered under a main customer. Each has an own profile and documents, follows the same resident / tourist rules and can be found with the search. Add them from the main customer's profile.</span></div><div id="drvTable" class="mt"></div>`;
+    el.innerHTML = PCRAed.mark(`<div class="notice">${icon('steering')}<span>Additional drivers are authorised drivers registered under a main customer. Each has an own profile and documents, follows the same resident / tourist rules and can be found with the search. Add them from the main customer's profile.</span></div><div id="drvTable" class="mt"></div>`);
     const t = new DataTable($('#drvTable', el), {
       title: 'Additional drivers', exportName: 'additional_drivers', rowKey: c => c.id, sort: { key: 'name', dir: 'asc' }, canExport: exportOk(), psKey: 'cu_ps', pageSize: 50,
       columns: [Cols.customer, { key: 'mainName', label: 'Main customer', html: c => `<a href="#/customer/${c.driver_of}" class="cu-link">${esc(c.mainName)}</a>` }, Cols.category, Cols.mobile, Cols.nationality, Cols.idDoc, Cols.licence, Cols.profile, Cols.updated, ...Cols.x],
@@ -1255,8 +1255,8 @@ const Views = {
   },
 
   companies(el) {
-    el.innerHTML = `<div class="section-head"><div><h2>Companies</h2><p>Register a company, then assign existing customers to it. Customers stay in the main Customers Base — a company only links to them.</p></div><span class="spacer"></span>
-      ${canCo('add') ? `<button class="btn btn-primary" data-new-company>${icon('plus')}New company</button>` : ''}</div><div id="coTable"></div>`;
+    el.innerHTML = PCRAed.mark(`<div class="section-head"><div><h2>Companies</h2><p>Register a company, then assign existing customers to it. Customers stay in the main Customers Base — a company only links to them.</p></div><span class="spacer"></span>
+      ${canCo('add') ? `<button class="btn btn-primary" data-new-company>${icon('plus')}New company</button>` : ''}</div><div id="coTable"></div>`);
     const t = new DataTable($('#coTable', el), {
       title: 'Companies', exportName: 'companies', rowKey: co => co.id, sort: { key: 'name', dir: 'asc' }, canExport: exportOk(), pageSize: 50,
       columns: [
@@ -1277,13 +1277,13 @@ const Views = {
     if (!id) { location.hash = '#/companies'; return; }
     if (!S.company || S.company.company.id !== id) el.innerHTML = '<div class="skeleton" style="height:160px"></div>';
     let d;
-    try { d = await API.call('cu_company_get', { p_id: id }); } catch (e) { el.innerHTML = `<div class="card empty-state"><h3>Company not found</h3><p>${esc(errMsg(e))}</p><a class="btn" href="#/companies">Back to companies</a></div>`; return; }
+    try { d = await API.call('cu_company_get', { p_id: id }); } catch (e) { el.innerHTML = PCRAed.mark(`<div class="card empty-state"><h3>Company not found</h3><p>${esc(errMsg(e))}</p><a class="btn" href="#/companies">Back to companies</a></div>`); return; }
     if (S.drawer !== 'company' || S.drawerId !== id) return;
     Side.title('view', 'Company', `${U.plural(d.members.filter(x => !x.archived).length, 'customer')}`);
     S.company = d;
     const co = d.company, members = d.members.filter(x => !x.archived);
     const mob = co.mobile_no ? (co.mobile_cc || '') + co.mobile_no : '';
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       <div class="card cu-head">
         <span class="cu-av lg t-violet">${icon('building')}</span>
         <div class="grow"><h2>${esc(co.name)}${co.archived ? ' <span class="chip t-slate">Archived</span>' : ''}</h2>
@@ -1299,7 +1299,7 @@ const Views = {
         <div><div class="section-head cu-sh"><div><h3>Customers of this company <span class="muted">(${members.length})</span></h3><p>Select customers to remove them or move them to another company. Removing never deletes a customer.</p></div></div>
           <div id="memTable"></div></div>
         <div class="card cu-side"><div class="card-head"><h3>History</h3></div><div class="card-body">${timeline(d.events)}</div></div>
-      </div>`;
+      </div>`);
     const t = new DataTable($('#memTable', el), {
       title: co.name + ' - customers', exportName: 'company_customers', rowKey: x => x.id, sort: { key: 'name', dir: 'asc' }, canExport: exportOk(), selectable: canCo('edit'),
       bulk: canCo('edit') ? `<button class="btn btn-xs" data-transfer>${icon('swap')}Move to another company</button><button class="btn btn-xs btn-danger" data-remove>${icon('x')}Remove from company</button>` : '',
@@ -1342,8 +1342,8 @@ const Views = {
   async archived(el) {
     el.innerHTML = '<div class="skeleton" style="height:120px"></div>';
     let list = [];
-    try { list = await API.call('cu_archived'); } catch (e) { el.innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(errMsg(e))}</span></div>`; return; }
-    el.innerHTML = `<div class="notice">${icon('archive')}<span>Archived customers and removed additional drivers are kept here with their full history. Nothing is ever deleted — restore them any time.</span></div><div id="arTable" class="mt"></div>`;
+    try { list = await API.call('cu_archived'); } catch (e) { el.innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>${esc(errMsg(e))}</span></div>`); return; }
+    el.innerHTML = PCRAed.mark(`<div class="notice">${icon('archive')}<span>Archived customers and removed additional drivers are kept here with their full history. Nothing is ever deleted — restore them any time.</span></div><div id="arTable" class="mt"></div>`);
     const t = new DataTable($('#arTable', el), {
       title: 'Archived', exportName: 'archived_customers', rowKey: x => x.id, sort: { key: 'archived_at', dir: 'desc' }, canExport: exportOk(),
       columns: [
@@ -1364,8 +1364,8 @@ const Views = {
   async activity(el) {
     el.innerHTML = '<div class="skeleton" style="height:120px"></div>';
     let list = [];
-    try { list = await API.call('cu_events', { p_limit: 3000 }); } catch (e) { el.innerHTML = `<div class="notice rose">${icon('alert')}<span>${esc(errMsg(e))}</span></div>`; return; }
-    el.innerHTML = `<div class="log-bar">${PCR.Shell.logsBtn('customers')}</div><div id="acTable"></div>`; const lg = $('[data-logs]', el); if (lg) lg.addEventListener('click', () => PCR.Shell.logs(['customers'], () => Views.activity(el)));
+    try { list = await API.call('cu_events', { p_limit: 3000 }); } catch (e) { el.innerHTML = PCRAed.mark(`<div class="notice rose">${icon('alert')}<span>${esc(errMsg(e))}</span></div>`); return; }
+    el.innerHTML = PCRAed.mark(`<div class="log-bar">${PCR.Shell.logsBtn('customers')}</div><div id="acTable"></div>`); const lg = $('[data-logs]', el); if (lg) lg.addEventListener('click', () => PCR.Shell.logs(['customers'], () => Views.activity(el)));
     const KIND = { created: 'green', updated: 'blue', imported: 'teal', archived: 'slate', restored: 'green', assigned: 'violet', removed: 'amber', transferred: 'indigo', driver: 'sky' };
     const t = new DataTable($('#acTable', el), {
       title: 'Customers Base activity', exportName: 'customers_activity', rowKey: x => x.id, sort: { key: 'at', dir: 'desc' }, canExport: exportOk(), pageSize: 50,
@@ -1385,7 +1385,7 @@ const Views = {
     if (!S.profile || S.profile.customer.id !== id) el.innerHTML = '<div class="skeleton" style="height:140px"></div><div class="skeleton mt" style="height:320px"></div>';
     let d;
     try { d = await API.call('cu_get', { p_id: id }); }
-    catch (e) { el.innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('people')}</div><h3>Customer not found</h3><p>${esc(errMsg(e))}</p><a class="btn" href="#/customers/all">All customers</a></div>`; return; }
+    catch (e) { el.innerHTML = PCRAed.mark(`<div class="card empty-state"><div class="dz-ico">${icon('people')}</div><h3>Customer not found</h3><p>${esc(errMsg(e))}</p><a class="btn" href="#/customers/all">All customers</a></div>`); return; }
     if (S.drawer !== 'customer' || S.drawerId !== id) return;
     S.profile = d;
     const c = d.customer, isDriver = !!c.driver_of;
@@ -1411,7 +1411,7 @@ const Views = {
     const cat = c.category || c.doc_type;
     const idDocs = ['eid', 'passport', 'id2'].map(k => docCard(k) || (reqDocs(cat).includes(k) ? emptyDoc(k) : '')).join('');
     const dlDocs = ['dl', 'idl'].map(k => docCard(k) || (reqDocs(cat).includes(k) ? emptyDoc(k) : '')).join('');
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       ${isDriver ? `<a class="cu-back" href="#/customer/${c.driver_of}">${icon('arrow-right')}${esc((d.main || {}).name || 'Main customer')}</a>` : ''}
       ${c.archived ? `<div class="notice amber">${icon('archive')}<span>This ${isDriver ? 'additional driver' : 'customer'} is <b>archived</b> (${esc(U.fmtTS(c.archived_at))}${c.archived_by ? ' by ' + esc(c.archived_by) : ''}). The profile is kept; restore it to use it again.</span></div>` : ''}
       <div class="card cu-head">
@@ -1469,7 +1469,7 @@ const Views = {
               ${d.archived_drivers ? `<p class="muted small mt-sm">${U.plural(d.archived_drivers, 'removed driver')} kept in <a href="#/archived">Archived</a>.</p>` : ''}</div></div>` : ''}
           ${d.contracts ? `<div class="card"><div class="card-head"><h3>${icon('doc')}Rental contracts <span class="muted">(${d.contracts.length})</span></h3><span class="spacer"></span><small class="muted">From Deposit Waiver · matched by mobile + first name</small></div>
             <div class="card-body">${d.contracts.length ? `<div class="cu-ktable-w"><table class="tbl cu-ktable"><thead><tr><th>Contract</th><th>Vehicle</th><th>Pick-up</th><th>Return</th><th class="right">Total</th><th>Status</th></tr></thead><tbody>
-              ${d.contracts.map(k => `<tr><td class="mono">${esc(k.contract_no)}</td><td>${esc(k.vehicle || '')}<span class="cell-sub">${esc(k.plate || '')}</span></td><td class="nowrap">${esc(U.fmtDate(k.pickup_at))}</td><td class="nowrap">${esc(U.fmtDate(k.dropoff_at))}</td><td class="right">${k.total_amount != null ? U.money(k.total_amount) : ''}</td><td>${esc(k.status || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No rental contract found for this mobile number.</p>'}</div></div>` : ''}
+              ${d.contracts.map(k => `<tr><td class="mono">${esc(k.contract_no)}</td><td>${esc(k.vehicle || '')}<span class="cell-sub">${esc(k.plate || '')}</span></td><td class="nowrap">${esc(U.fmtDate(k.pickup_at))}</td><td class="nowrap">${esc(U.fmtDate(k.dropoff_at))}</td><td class="right">${k.total_amount != null ? 'AED ' + U.money(k.total_amount) : ''}</td><td>${esc(k.status || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No rental contract found for this mobile number.</p>'}</div></div>` : ''}
         </div>
         <div class="cu-prof-side">
           <div class="card"><div class="card-head"><h3>${icon('check')}Profile completion</h3></div>
@@ -1492,7 +1492,7 @@ const Views = {
           ${c.notes ? `<div class="card"><div class="card-head"><h3>${icon('note')}Notes</h3></div><div class="card-body"><p class="cu-notes">${esc(c.notes)}</p></div></div>` : ''}
         </div>
       </div>      </div>
-      <div data-cupane="history" class="cu-hpane" ${S.cuTab === 'history' && !isDriver && can('ra.agreements', 'view') ? '' : 'hidden'}></div>`;
+      <div data-cupane="history" class="cu-hpane" ${S.cuTab === 'history' && !isDriver && can('ra.agreements', 'view') ? '' : 'hidden'}></div>`);
     if (global.CuOutreach && !isDriver && !c.archived) global.CuOutreach.profile(el, c, row);
     // v96: Profile | History (the history is loaded only when the tab is opened)
     const showTab = t => { S.cuTab = t; try { sessionStorage.setItem('cu_ptab', t); } catch (e2) { /* private mode */ }  $$('[data-ptab]', el).forEach(b => b.classList.toggle('on', b.dataset.ptab === t)); $$('[data-cupane]', el).forEach(x => { x.hidden = x.dataset.cupane !== t; }); if (t === 'history') CuHistory.load($('[data-cupane="history"]', el), c); };
@@ -1650,7 +1650,7 @@ const Import = {
   },
   step1() {
     S.imp = null;
-    this.el.innerHTML = `${this.steps(1)}
+    this.el.innerHTML = PCRAed.mark(`${this.steps(1)}
       <div class="card cu-imp">
         <label class="dropzone cu-drop" id="impDrop"><input type="file" id="impFile" accept=".xls,.xlsx,.csv,.tsv,.txt" hidden>
           <div class="dz-ico">${icon('upload')}</div><b>Drop the Excel file here, or click to choose</b>
@@ -1662,7 +1662,7 @@ const Import = {
           <div>${icon('alert')}<span><b>Incomplete rows are still imported</b> and marked incomplete, so you can finish them later under <a href="#/incomplete">Incomplete profiles</a>.</span></div>
         </div>
       </div>
-      <div class="mt" data-si-strip="customers,contracts"></div>`;
+      <div class="mt" data-si-strip="customers,contracts"></div>`);
     if (PCR.Shared) PCR.Shared.strip($('[data-si-strip]', this.el), ['customers', 'contracts']);
     const inp = $('#impFile', this.el), dz = $('#impDrop', this.el);
     inp.addEventListener('change', () => inp.files[0] && this.read(inp.files[0]));
@@ -1719,7 +1719,7 @@ const Import = {
     const st = S.imp;
     const sample = i => st.rows.slice(0, 40).map(r => String(r[i] == null ? '' : r[i]).trim()).filter(Boolean).slice(0, 3);
     const mapped = new Set(Object.values(st.map));
-    this.el.innerHTML = `${this.steps(2)}
+    this.el.innerHTML = PCRAed.mark(`${this.steps(2)}
       <div class="card"><div class="card-head"><div><h3>Match the columns</h3><p><b>${esc(st.file)}</b> · ${U.int(st.rows.length)} rows · ${st.headers.length} columns. The columns were matched automatically — check them and change any that are wrong.</p></div><span class="spacer"></span>
         <button class="btn btn-ghost" data-back>${icon('x')}Choose another file</button></div>
         <div class="card-body"><div class="cu-map">${st.headers.map((h, i) => `<div class="cu-map-r ${st.map[i] ? 'on' : ''}">
@@ -1728,7 +1728,7 @@ const Import = {
           ${!mapped.has('name') ? `<div class="notice rose mt">${icon('alert')}<span>Choose which column holds the <b>customer name</b> — it is required.</span></div>` : ''}
           <p class="muted small mt">The identity and driving document columns are read by their type: <b>Emirates ID</b> and <b>UAE driving licence</b> make a UAE resident; <b>passport</b> and <b>home-country / international licence</b> make a tourist. Phone numbers like 0501234567 are read as UAE numbers.</p>
         </div>
-        <div class="card-foot"><span class="spacer"></span><button class="btn btn-primary" data-next ${mapped.has('name') ? '' : 'disabled'}>${icon('check')}Check the rows</button></div></div>`;
+        <div class="card-foot"><span class="spacer"></span><button class="btn btn-primary" data-next ${mapped.has('name') ? '' : 'disabled'}>${icon('check')}Check the rows</button></div></div>`);
     $$('[data-col]', this.el).forEach(s => s.addEventListener('change', () => {
       const i = s.dataset.col;
       if (s.value) Object.keys(st.map).forEach(k => { if (st.map[k] === s.value && k !== i) delete st.map[k]; });
@@ -1736,7 +1736,7 @@ const Import = {
       this.step2();
     }));
     $('[data-back]', this.el).addEventListener('click', () => { S.imp = null; this.step1(); });
-    $('[data-next]', this.el).addEventListener('click', () => { const b = $('[data-next]', this.el); b.disabled = true; b.innerHTML = icon('refresh') + 'Checking…'; setTimeout(() => { this.analyse(); st.step = 'review'; this.step3(); }, 30); });
+    $('[data-next]', this.el).addEventListener('click', () => { const b = $('[data-next]', this.el); b.disabled = true; b.innerHTML = PCRAed.mark(icon('refresh') + 'Checking…'); setTimeout(() => { this.analyse(); st.step = 'review'; this.step3(); }, 30); });
   },
   /** turn every row into customer data, list problems, find duplicates */
   analyse() {
@@ -1883,7 +1883,7 @@ const Import = {
   step3() {
     const st = S.imp, c = this.counts();
     const chip = (k, l, n, tone) => `<button class="fchip ${st.filter === k ? 'active' : ''}" data-flt="${k}">${tone ? `<span class="dot t-${tone}"></span>` : ''}${l}<i>${U.int(n)}</i></button>`;
-    this.el.innerHTML = `${this.steps(3)}
+    this.el.innerHTML = PCRAed.mark(`${this.steps(3)}
       <div class="kpis cu-kpis cu-imp-k">
         ${[['new', 'New customers', c.new, 't-green', 'user-plus', 'will be created'], ['dup', 'Already on file', c.dup, 't-rose', 'people', 'skip or fill empty fields'], ['maybe', 'Possible duplicates', c.maybe, 't-amber', 'alert', 'same mobile / email + first name'],
            ['repeat', 'Repeated in the file', c.repeat, 't-slate', 'copy', 'skipped — first row is used'], ['invalid', 'Cannot import', c.invalid, 't-rose', 'x', 'no customer name'], ['incomplete', 'Will be incomplete', c.incomplete, 't-blue', 'info', 'imported, marked incomplete']]
@@ -1900,7 +1900,7 @@ const Import = {
       <div id="impShared"></div>
       <div class="card cu-imp-go"><div class="grow"><b id="impSendN">${U.int(c.send)} rows will be sent</b><small class="muted">${U.int(c.new)} new · ${U.int(c.send - c.new)} existing customers to fill in · ${U.int(c.all - c.send)} skipped. Existing information is never overwritten.</small></div>
         <button class="btn btn-ghost" data-back>${icon('arrow-right')}Columns</button><button class="btn" data-report>${icon('xls')}Check report</button>
-        <button class="btn btn-primary" data-go ${c.send || c.licfix ? '' : 'disabled'}>${icon('upload')}Import ${U.int(c.send)} rows${c.licfix ? ` · check ${U.int(c.licfix)} licences` : ''}</button></div>`;
+        <button class="btn btn-primary" data-go ${c.send || c.licfix ? '' : 'disabled'}>${icon('upload')}Import ${U.int(c.send)} rows${c.licfix ? ` · check ${U.int(c.licfix)} licences` : ''}</button></div>`);
     const dec = it => {
       if (it.status === 'dup') return `<select class="select sm" data-dec="${it.ref}"><option value="skip" ${it.decision === 'skip' ? 'selected' : ''}>Skip</option><option value="fill" ${it.decision === 'fill' ? 'selected' : ''}>Fill empty fields</option></select>`;
       if (it.status === 'maybe') return `<select class="select sm" data-dec="${it.ref}"><option value="skip" ${it.decision === 'skip' ? 'selected' : ''}>Skip</option><option value="fill" ${it.decision === 'fill' ? 'selected' : ''}>Fill empty fields</option><option value="create" ${it.decision === 'create' ? 'selected' : ''}>Create as new</option></select>`;
@@ -1923,7 +1923,7 @@ const Import = {
     t.setRows(filtered());
     // v125: the same file is used by the Deposit Waiver too
     if (PCR.Shared && !PCR.EMBED && st.src && PCR.Shared.kindOf(st.headers) === 'customers') { if (!st.shared || !st.sharedEl) { st.sharedEl = document.createElement('div'); st.shared = PCR.Shared.box(st.sharedEl, { kind: 'customers', file: st.src, from: 'cu' }); } $('#impShared', this.el).appendChild(st.sharedEl); }
-    const upd = () => { const n = this.counts(); $('#impSendN', this.el).textContent = `${U.int(n.send)} rows will be sent`; const g = $('[data-go]', this.el); g.disabled = !n.send && !n.licfix; g.innerHTML = `${icon('upload')}Import ${U.int(n.send)} rows${n.licfix ? ` · check ${U.int(n.licfix)} licences` : ''}`; };
+    const upd = () => { const n = this.counts(); $('#impSendN', this.el).textContent = `${U.int(n.send)} rows will be sent`; const g = $('[data-go]', this.el); g.disabled = !n.send && !n.licfix; g.innerHTML = PCRAed.mark(`${icon('upload')}Import ${U.int(n.send)} rows${n.licfix ? ` · check ${U.int(n.licfix)} licences` : ''}`); };
     $('#impTable', this.el).addEventListener('change', e => { const s = e.target.closest('[data-dec]'); if (!s) return; const it = st.items.find(x => x.ref === s.dataset.dec); it.decision = s.value; upd(); });
     $$('[data-flt]', this.el).forEach(b => b.addEventListener('click', () => { st.filter = b.dataset.flt; $$('.fchip[data-flt]', this.el).forEach(x => x.classList.toggle('active', x.dataset.flt === st.filter)); t.page = 1; t.setRows(filtered()); }));
     $$('[data-bulk]', this.el).forEach(b => b.addEventListener('click', () => { const [k, v] = b.dataset.bulk.split(':'); st.items.forEach(it => { if (it.status === k) it.decision = v; }); $$('.dd.open', this.el).forEach(x => x.classList.remove('open')); t.render(); upd(); Toast.ok('Updated', `${IMP_ST[k][0]}: ${v === 'fill' ? 'fill empty fields' : v}`); }));
@@ -1940,8 +1940,8 @@ const Import = {
     const st = S.imp;
     const send = st.items.filter(it => this.willSend(it));
     st.results = new Map();
-    this.el.innerHTML = `${this.steps(4)}<div class="card cu-run"><div class="dz-ico">${icon('upload')}</div><h3>Importing…</h3><p class="muted" id="runTxt">0 of ${U.int(send.length)}</p>
-      <div class="progress lg"><span id="runBar" style="width:0%"></span></div><p class="muted small mt">Keep this page open until it finishes.</p></div>`;
+    this.el.innerHTML = PCRAed.mark(`${this.steps(4)}<div class="card cu-run"><div class="dz-ico">${icon('upload')}</div><h3>Importing…</h3><p class="muted" id="runTxt">0 of ${U.int(send.length)}</p>
+      <div class="progress lg"><span id="runBar" style="width:0%"></span></div><p class="muted small mt">Keep this page open until it finishes.</p></div>`);
     const B = 300;
     for (let i = 0; i < send.length; i += B) {
       const chunk = send.slice(i, i + B);
@@ -1985,12 +1985,12 @@ const Import = {
     const st = S.imp;
     const sum = { created: 0, updated: 0, unchanged: 0, skipped: 0, duplicate: 0, failed: 0 }; let inc = 0;
     st.items.forEach(it => { const o = this.outcome(it); sum[o.st] = (sum[o.st] || 0) + 1; const r = st.results.get(it.ref); if (r && r.status === 'created' && !r.complete) inc++; });
-    this.el.innerHTML = `${this.steps(5)}
+    this.el.innerHTML = PCRAed.mark(`${this.steps(5)}
       <div class="card cu-done"><div class="dz-ico ok">${icon('check')}</div><div class="grow"><h3>Import finished</h3><p class="muted">${esc(st.file)} · ${U.int(st.items.length)} rows checked</p></div>
         <div class="btn-group"><button class="btn" data-report>${icon('xls')}Download report</button><a class="btn" href="#/incomplete">${icon('alert')}Incomplete profiles</a><button class="btn btn-primary" data-again>${icon('upload')}Import another file</button></div></div>
       <div class="kpis cu-kpis mt">${Object.entries(RES_ST).map(([k, [l, t]]) => `<div class="card kpi t-${t}"><div class="kpi-top"><span class="kpi-label">${l}</span></div><div class="kpi-value">${U.int(sum[k] || 0)}</div><div class="kpi-sub">${k === 'created' ? `${U.int(inc)} of them incomplete` : k === 'updated' ? 'empty fields filled in' : k === 'unchanged' ? 'had nothing new' : k === 'skipped' ? 'duplicates / repeats you skipped' : k === 'duplicate' ? 'found on file while saving' : 'see the report'}</div></div>`).join('')}</div>
       ${st.lic && (st.lic.moved || st.lic.flagged || st.lic.error) ? `<div class="notice ${st.lic.error ? 'rose' : 'sky'} mt">${icon('steering')}<span>${st.lic.error ? `The driving licences could not be checked: ${esc(st.lic.error)}` : `Driving licences: <b>${U.int(st.lic.moved)}</b> moved to where the Caryaati data says (UAE / home country)${st.lic.flagged ? ` · <b>${U.int(st.lic.flagged)}</b> unclear — <a href="#/incomplete">confirm them in Incomplete profiles</a> (“issued in the UAE or another country?”)` : ''}.`}</span></div>` : ''}
-      ${sum.failed || sum.duplicate ? `<div class="notice amber mt">${icon('alert')}<span>Download the report to see why ${U.int(sum.failed + sum.duplicate)} rows were not imported. Fix them in the file and import it again — rows already imported are recognised and skipped.</span></div>` : ''}`;
+      ${sum.failed || sum.duplicate ? `<div class="notice amber mt">${icon('alert')}<span>Download the report to see why ${U.int(sum.failed + sum.duplicate)} rows were not imported. Fix them in the file and import it again — rows already imported are recognised and skipped.</span></div>` : ''}`);
     $('[data-report]', this.el).addEventListener('click', () => this.report(true));
     $('[data-again]', this.el).addEventListener('click', () => { S.imp = null; this.step1(); });
   },

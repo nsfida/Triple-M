@@ -1834,18 +1834,18 @@ const R = {
     return `<span class="chip t-${t}">${U.esc(status)}</span>`;
   },
   booking(r) {
-    if (r.booking_state === 'active') return `<span class="chip t-teal" title="Cardoo covers ${U.money(r.coverage)}">Covered · ${U.compact(r.coverage)}</span>`;
+    if (r.booking_state === 'active') return `<span class="chip t-teal" title="Cardoo covers AED ${U.money(r.coverage)}">Covered · AED ${U.compact(r.coverage)}</span>`;
     if (r.booking_state === 'cancelled') return '<span class="chip t-rose">Cancelled</span>';
     return '<span class="chip t-rose">No booking</span>';
   },
   status(s) { return s === 'Open' ? '<span class="chip t-sky">Open</span>' : '<span class="chip t-slate">Closed</span>'; },
   flags(f) { return f && f.length ? `<div class="flags">${f.map(x => `<span class="flag t-${x.tone}">${U.esc(x.t)}</span>`).join('')}</div>` : ''; },
-  amt(v, cls = '') {
+  amt(v, cls = '', cur = 'AED ') {
     if (v == null || v === '') return '<span class="zero">—</span>';
     const n = +v;
-    return `<span class="amt ${cls} ${n > 0.004 ? '' : 'zero'}">${U.money(n)}</span>`;
+    return `<span class="amt ${cls} ${n > 0.004 ? '' : 'zero'}">${cur}${U.money(n)}</span>`;
   },
-  owe(v) { const n = +v || 0; return `<span class="amt big ${n > 0.004 ? 'pos' : n < -0.004 ? 'neg' : 'zero'}">${U.money(n)}</span>`; },
+  owe(v) { const n = +v || 0; return `<span class="amt big ${n > 0.004 ? 'pos' : n < -0.004 ? 'neg' : 'zero'}">AED ${U.money(n)}</span>`; },
   cust(r) {
     return `<span class="cell-main" title="${U.esc(r.name)}">${U.esc(r.name)}</span><span class="cell-sub">${r.phone ? U.esc(r.phone_display) : r.phone_kind === 'nocc' ? `${U.esc(r.phone_raw)} · <span style="color:var(--amber)">add country code</span>` : '<span class="pos">No phone</span>'}${r.phone && !r.phone_valid ? ' · <span style="color:var(--amber)">check</span>' : ''}</span>`;
   },
@@ -2041,7 +2041,7 @@ const Search = {
           ${row('Vehicle', U.esc([c.vehicle, c.plate].filter(Boolean).join(' · ')))}${row('Status', U.esc(c.status))}${row('Type', U.esc([c.rental_type, c.contract_type].filter(Boolean).join(' · ')))}
           ${row('Pick-up → drop-off', `${U.fmtDT(c.pickup_at)} → ${U.fmtDT(c.dropoff_at)}`)}${row('Total', `${cur} ${U.money(c.total_amount)}`)}${row('Paid', `${cur} ${U.money(c.paid_amount)}`)}${row('Balance', `<b>${cur} ${U.money(c.balance)}</b>`)}${row('Source', U.esc([c.source, c.company_name].filter(Boolean).join(' · ')))}</table>` : ''}
         ${bks.length ? `<div><h4 class="mini-h">Cardoo bookings</h4><table class="ledger">${bks.map(b => `<tr><td>${U.esc(b.booking_no || '')} · ${U.esc(b.booking_type || '')}</td><td>${U.fmtDate(b.start_at)} → ${U.fmtDate(b.end_at)} · ${b.cancelled ? 'cancelled' : b.close_at ? 'closed ' + U.fmtDate(b.close_at) : '<b>open</b>'}</td></tr>`).join('')}</table></div>` : ''}
-        ${cls.length ? `<div><h4 class="mini-h">Cardoo claims</h4><table class="ledger">${cls.map(x => `<tr><td>${U.esc(x.title || '')}</td><td>${U.esc(x.status || '')} · excess ${U.money(x.excess_sum)}</td></tr>`).join('')}</table></div>` : ''}
+        ${cls.length ? `<div><h4 class="mini-h">Cardoo claims</h4><table class="ledger">${cls.map(x => `<tr><td>${U.esc(x.title || '')}</td><td>${U.esc(x.status || '')} · excess AED ${U.money(x.excess_sum)}</td></tr>`).join('')}</table></div>` : ''}
         ${lines.length ? `<div><h4 class="mini-h">Cardoo PO charges</h4><table class="ledger">${lines.map(l => `<tr><td>${U.esc(l.po_no)}</td><td>${cur} ${U.money(l.price_aed)}</td></tr>`).join('')}</table></div>` : ''}
         ${pays.length ? `<div><h4 class="mini-h">Rent receipts</h4><table class="ledger">${pays.map(p => `<tr><td>${U.esc(p.invoice_no || '')} · ${U.fmtDate(p.invoice_date)}</td><td>${cur} ${U.money(p.net_amount)}</td></tr>`).join('')}</table></div>` : ''}
       </div>`, foot: '<button class="btn" data-close>Close</button>' });
@@ -2148,7 +2148,7 @@ const App = {
     const inp = $('#gsInput'), box = $('#gsResults');
     let idx = 0, results = [];
     const draw = q => {
-      if (!results.length) { box.innerHTML = `<div class="gs-empty">${icon('search')}<b>Nothing found for “${U.esc(q)}”</b><small>Searches contracts, customers, phones, emails, plates, Cardoo bookings, claims, PO invoices and receipts.</small></div>`; return; }
+      if (!results.length) { box.innerHTML = PCRAed.mark(`<div class="gs-empty">${icon('search')}<b>Nothing found for “${U.esc(q)}”</b><small>Searches contracts, customers, phones, emails, plates, Cardoo bookings, claims, PO invoices and receipts.</small></div>`); return; }
       let html = '', last = '', n = 0;
       results.forEach((r, i) => {
         if (r.kind !== last) { last = r.kind; const k = Search.KINDS[r.kind]; html += `<div class="gs-group">${icon(k.icon)}${k.label}<span>${results.filter(x => x.kind === r.kind).length}</span></div>`; }
@@ -2156,7 +2156,7 @@ const App = {
           <div style="min-width:0"><b>${Search.mark(r.title, q)}</b><small>${Search.mark(r.sub, q)}</small></div><span class="stage">${r.chip || ''}</span></div>`;
         n++;
       });
-      box.innerHTML = `<div class="gs-scroll">${html}</div><div class="gs-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span class="gs-n">${U.plural(n, 'result')}</span></div>`;
+      box.innerHTML = PCRAed.mark(`<div class="gs-scroll">${html}</div><div class="gs-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span class="gs-n">${U.plural(n, 'result')}</span></div>`);
       const a = box.querySelector('.gs-item.active'); if (a) a.scrollIntoView({ block: 'nearest' });
     };
     const order = list => {
@@ -2338,9 +2338,9 @@ const Views = {
     if (Views[v].update) Views[v].update(el);
   },
   emptyData(el) {
-    el.innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('upload')}</div><h3>No report data yet</h3>
+    el.innerHTML = PCRAed.mark(`<div class="card empty-state"><div class="dz-ico">${icon('upload')}</div><h3>No report data yet</h3>
       <p>Attach the reports (Deposit Waivers, Rental Contracts, Rental Payments, Cardoo Booking, Cardoo Excess, and Customers for mobile numbers with country code) to build the unified workspace.</p>
-      <a class="btn btn-primary" href="#/import">${icon('upload')}Import reports</a></div>`;
+      <a class="btn btn-primary" href="#/import">${icon('upload')}Import reports</a></div>`);
   },
   recordColumns(extra) {
     return [
@@ -2360,7 +2360,7 @@ Views.dashboard = {
     const hour = new Date().getHours();
     const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
     const toContact = k.stageCounts.to_contact || 0;
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       <div class="hero">
         <div class="grow"><h2>${greet}, ${U.esc((State.user.full_name || State.user.username).split(' ')[0])} 👋</h2>
         <p>${U.int(k.collectCount)} customers owe <b>${cur} ${U.money(k.collectAmount)}</b> in the collection queue · ${U.int(k.readyCount)} ready to claim from Cardoo · ${U.int(k.criticalChecks)} items need attention.</p></div>
@@ -2375,7 +2375,7 @@ Views.dashboard = {
         ${this.kpi('t-rose', 'alert', 'Outstanding · closed', `<small>${cur}</small>${U.compact(k.owingAmount)}`, `${U.plural(k.owingCount, 'contract')} above ${cur} ${g.min_outstanding}`, '#/collections')}
         ${this.kpi('t-blue', 'whatsapp', 'In collection queue', `<small>${cur}</small>${U.compact(k.collectAmount)}`, `${U.int(k.collectCount)} customers to remind / collect`, '#/collections')}
         ${this.kpi('t-amber', 'file-check', 'Ready to claim', `<small>${cur}</small>${U.compact(k.readyAmount)}`, `${U.plural(k.readyCount, 'contract')} · ${k.soonCount ? `<span class="chip sm t-amber">${k.soonCount} window closing</span>` : `${U.plural(k.needUpdate, 'claim')} need update`}`, '#/claims')}
-        ${this.kpi('t-green', 'shield', 'Recovered by Cardoo', `<small>${cur}</small>${U.compact(k.recoveryApproved)}`, `${U.int(k.recoveryCount)} approved / paid claims${App.model.cardoo && App.model.cardoo.summary.claimsReceivable > 0 ? ` · ${U.compact(App.model.cardoo.summary.claimsReceivable)} not received yet` : ''}`, '#/cardoo')}
+        ${this.kpi('t-green', 'shield', 'Recovered by Cardoo', `<small>${cur}</small>${U.compact(k.recoveryApproved)}`, `${U.int(k.recoveryCount)} approved / paid claims${App.model.cardoo && App.model.cardoo.summary.claimsReceivable > 0 ? ` · AED ${U.compact(App.model.cardoo.summary.claimsReceivable)} not received yet` : ''}`, '#/cardoo')}
         ${this.kpi('t-violet', 'car', 'Open-contract cover', `<small>${cur}</small>${U.compact(k.coveredExposure)}`, `${k.noBookingOpen ? `<span class="chip sm t-rose">${k.noBookingOpen} without booking</span>` : 'All open contracts booked'}`)}
         ${this.kpi('t-rose', 'clock', 'Claim window expired', `<small>${cur}</small>${U.compact(k.expiredAmount)}`, `${U.plural(k.expiredCount, 'contract')} past ${g.claim_deadline_days} days · collect directly`, '#/claims')}
       </div>
@@ -2394,7 +2394,7 @@ Views.dashboard = {
         <div class="card"><div class="card-head"><div><h3>Needs attention</h3><p>Open the reconciliation view for details</p></div></div><div class="card-body"><div class="attn" id="attn"></div></div></div>
       </div>
       <div class="card mt"><div class="card-head"><div><h3>Largest balances to collect</h3><p>Not yet with Cardoo · click a row for the full customer panel</p></div><span class="spacer"></span><a class="btn btn-sm" href="#/collections">Open collections ${icon('arrow-right')}</a></div>
-        <div class="card-body" style="padding:10px 0 0"><div id="dbTop"></div></div></div>`;
+        <div class="card-body" style="padding:10px 0 0"><div id="dbTop"></div></div></div>`);
     el.querySelectorAll('[data-href]').forEach(c => c.addEventListener('click', () => { location.hash = c.dataset.href; }));
     const rb = $('#dbRemind', el); if (rb) rb.addEventListener('click', () => { State.ui.collections.chip = 'to_contact'; location.hash = '#/collections'; });
     this.needAttention(); this.pipeline(); this.attention(); this.top(); this.charts(); this.tasks();
@@ -2412,10 +2412,10 @@ Views.dashboard = {
     const prev = snap.prev || {}, hasPrev = !!snap.prev;
     const was = (snap.prevList || Object.keys(prev).filter(no => prev[no] > lim)).filter(no => !list.includes(String(no)));
     const box = $('#dbAttn'); if (!box) return;
-    box.innerHTML = `<div class="card-head"><div><h3>${icon('alert')} Need attention</h3><p>Open in Caryaati and in Cardoo · outstanding above ${cur} ${U.money(lim)} · updated with every import${hasPrev && snap.prevAt ? ` · compared with the reports before (${U.fmtDate(snap.prevAt.slice(0, 10))})` : ''}</p></div><span class="spacer"></span>
+    box.innerHTML = PCRAed.mark(`<div class="card-head"><div><h3>${icon('alert')} Need attention</h3><p>Open in Caryaati and in Cardoo · outstanding above ${cur} ${U.money(lim)} · updated with every import${hasPrev && snap.prevAt ? ` · compared with the reports before (${U.fmtDate(snap.prevAt.slice(0, 10))})` : ''}</p></div><span class="spacer"></span>
         ${rows.length ? `<span class="chip t-rose">${rows.length} contract${rows.length === 1 ? '' : 's'} · ${cur} ${U.money(U.sum(rows, r => r.outstanding))}</span>` : '<span class="chip t-green">none</span>'}</div>
       <div class="card-body" style="padding:10px 0 0">${rows.length ? '<div id="dbAttnT"></div>' : `<p class="muted" style="padding:0 18px 14px">No open contract owes more than ${cur} ${U.money(lim)} ✅</p>`}
-      ${was.length ? `<p class="muted" style="padding:0 18px 12px">${was.length} contract${was.length === 1 ? '' : 's'} left this list since the previous reports (paid down, closed or no longer open in both): ${was.slice(0, 12).map(U.esc).join(', ')}${was.length > 12 ? ' …' : ''}</p>` : ''}</div>`;
+      ${was.length ? `<p class="muted" style="padding:0 18px 12px">${was.length} contract${was.length === 1 ? '' : 's'} left this list since the previous reports (paid down, closed or no longer open in both): ${was.slice(0, 12).map(U.esc).join(', ')}${was.length > 12 ? ' …' : ''}</p>` : ''}</div>`);
     if (!rows.length) return;
     const t = new DataTable($('#dbAttnT', box), {
       search: false, pageSize: 10, title: 'Need attention', exportName: 'need_attention_open_contracts', totals: false,
@@ -2425,7 +2425,7 @@ Views.dashboard = {
         { key: 'outstanding', label: 'Outstanding', align: 'right', type: 'num', numeric: true, get: r => r.outstanding, html: r => R.owe(r.outstanding) },
         { key: 'change', label: 'Since last reports', align: 'right', type: 'num', numeric: true, get: r => (hasPrev && prev[r.contract_no] != null ? r.outstanding - prev[r.contract_no] : 0),
           html: r => { if (!hasPrev || prev[r.contract_no] == null) return `<span class="chip sm t-amber">${hasPrev ? 'new' : '—'}</span>`; const d = U.r2(r.outstanding - prev[r.contract_no]);
-            return Math.abs(d) < 0.01 ? '<span class="muted">no change</span>' : `<span style="font-weight:600;color:${d < 0 ? '#0F8A4B' : '#D7141A'}">${d < 0 ? '▼' : '▲'} ${U.money(Math.abs(d))}</span><small class="muted" style="display:block">was ${U.money(prev[r.contract_no])}</small>`; } },
+            return Math.abs(d) < 0.01 ? '<span class="muted">no change</span>' : `<span style="font-weight:600;color:${d < 0 ? '#0F8A4B' : '#D7141A'}">${d < 0 ? '▼' : '▲'} AED ${U.money(Math.abs(d))}</span><small class="muted" style="display:block">was AED ${U.money(prev[r.contract_no])}</small>`; } },
         { key: 'coverage', label: 'Cardoo cover', align: 'right', type: 'num', numeric: true, get: r => r.coverage || 0, html: r => r.coverage ? U.money(r.coverage) : '<span class="muted">—</span>' },
         { key: 'phone', label: 'Contact', get: r => r.phone_display || '', html: r => r.phone_valid ? `<span class="mono">${U.esc(r.phone_display)}</span>` : '<span class="chip sm t-amber">no phone</span>' }
       ],
@@ -2440,11 +2440,11 @@ Views.dashboard = {
   },
   tasks() {
     const R = App.model.records;
-    $('#tasks').innerHTML = Engine.TASKS.map(t => { const rs = R.filter(t.fn); return `<div class="attn-item t-${t.tone}" data-task="${t.id}" style="${rs.length ? '' : 'opacity:.5'}"><span class="ico">${icon(t.icon)}</span>
-      <div class="grow"><b>${t.label}</b><small>${t.hint}${rs.length ? ' · ' + U.compact(U.sum(rs, r => r.outstanding)) : ''}</small></div><span class="count">${rs.length}</span></div>`; }).join('');
+    $('#tasks').innerHTML = PCRAed.mark(Engine.TASKS.map(t => { const rs = R.filter(t.fn); return `<div class="attn-item t-${t.tone}" data-task="${t.id}" style="${rs.length ? '' : 'opacity:.5'}"><span class="ico">${icon(t.icon)}</span>
+      <div class="grow"><b>${t.label}</b><small>${t.hint}${rs.length ? ' · ' + U.compact(U.sum(rs, r => r.outstanding)) : ''}</small></div><span class="count">${rs.length}</span></div>`; }).join(''));
     const cs = App.model.cardoo.summary;
-    $('#tasks').insertAdjacentHTML('beforeend', `<div class="attn-item t-rose" data-href="#/cardoo" style="${cs.unpaid.length ? '' : 'opacity:.5'}"><span class="ico">${icon('receipt')}</span><div class="grow"><b>Cardoo invoices to settle</b><small>${cs.overdue.length} overdue · USD ${U.money(cs.balanceUsd)} open</small></div><span class="count">${cs.unpaid.length}</span></div>
-      <div class="attn-item t-green" data-href="#/cardoo" style="${cs.claimsOpen ? '' : 'opacity:.5'}"><span class="ico">${icon('shield')}</span><div class="grow"><b>Approved claims not received</b><small>Record as offset or payout · ${U.compact(cs.claimsReceivable)}</small></div><span class="count">${cs.claimsOpen}</span></div>`);
+    $('#tasks').insertAdjacentHTML('beforeend', PCRAed.mark(`<div class="attn-item t-rose" data-href="#/cardoo" style="${cs.unpaid.length ? '' : 'opacity:.5'}"><span class="ico">${icon('receipt')}</span><div class="grow"><b>Cardoo invoices to settle</b><small>${cs.overdue.length} overdue · USD ${U.money(cs.balanceUsd)} open</small></div><span class="count">${cs.unpaid.length}</span></div>
+      <div class="attn-item t-green" data-href="#/cardoo" style="${cs.claimsOpen ? '' : 'opacity:.5'}"><span class="ico">${icon('shield')}</span><div class="grow"><b>Approved claims not received</b><small>Record as offset or payout · AED ${U.compact(cs.claimsReceivable)}</small></div><span class="count">${cs.claimsOpen}</span></div>`));
     $$('#tasks [data-href]').forEach(a => a.addEventListener('click', () => { State.ui.cardooTab = a.querySelector('b').textContent.startsWith('Approved') ? 'claims' : 'invoices'; location.hash = a.dataset.href; }));
     $$('#tasks [data-task]').forEach(a => a.addEventListener('click', () => { State.ui.collections.task = a.dataset.task; State.ui.collections.chip = 'all'; location.hash = '#/collections'; if (State.view === 'collections') Views.render('collections'); }));
   },
@@ -2455,9 +2455,9 @@ Views.dashboard = {
       const rs = owing.filter(r => r.stage === s); return { s, n: rs.length, amt: U.sum(rs, r => r.outstanding) };
     }).filter(x => x.n);
     const max = Math.max(1, ...groups.map(x => x.amt));
-    $('#pipeline').innerHTML = groups.length ? groups.sort((a, b) => STAGES[a.s].order - STAGES[b.s].order).map(x => `<div class="pipe t-${STAGES[x.s].tone}" data-stage="${x.s}">
+    $('#pipeline').innerHTML = PCRAed.mark(groups.length ? groups.sort((a, b) => STAGES[a.s].order - STAGES[b.s].order).map(x => `<div class="pipe t-${STAGES[x.s].tone}" data-stage="${x.s}">
       <span class="pipe-label"><i></i>${STAGES[x.s].label}</span><span class="pipe-bar"><span style="width:${Math.max(3, x.amt / max * 100)}%"></span></span>
-      <span class="pipe-val"><small>${x.n}×</small>${U.money(x.amt)}</span></div>`).join('') : '<p class="muted">Nothing outstanding 🎉</p>';
+      <span class="pipe-val"><small>${x.n}×</small>AED ${U.money(x.amt)}</span></div>`).join('') : '<p class="muted">Nothing outstanding 🎉</p>');
     $$('#pipeline .pipe').forEach(p => p.addEventListener('click', () => {
       const s = p.dataset.stage;
       if (['recovery', 'need_update', 'claim_submitted', 'ready_to_claim'].includes(s)) { State.ui.claims.tab = s === 'ready_to_claim' ? 'ready' : s === 'claim_submitted' ? 'submitted' : s === 'need_update' ? 'need_update' : 'recovery'; location.hash = '#/claims'; }
@@ -2467,8 +2467,8 @@ Views.dashboard = {
   attention() {
     const sevTone = { critical: 'rose', high: 'orange', medium: 'amber', low: 'slate' };
     const list = App.model.checks.filter(c => c.rows.length).sort((a, b) => ['critical', 'high', 'medium', 'low'].indexOf(a.severity) - ['critical', 'high', 'medium', 'low'].indexOf(b.severity)).slice(0, 5);
-    $('#attn').innerHTML = list.length ? list.map(c => `<div class="attn-item t-${sevTone[c.severity]}" data-check="${c.id}"><span class="ico">${icon(c.severity === 'critical' ? 'alert' : 'info')}</span>
-      <div class="grow"><b>${U.esc(c.title)}</b><small>${c.severity}</small></div><span class="count">${c.rows.length}</span></div>`).join('') : '<p class="muted">All checks are clear ✅</p>';
+    $('#attn').innerHTML = PCRAed.mark(list.length ? list.map(c => `<div class="attn-item t-${sevTone[c.severity]}" data-check="${c.id}"><span class="ico">${icon(c.severity === 'critical' ? 'alert' : 'info')}</span>
+      <div class="grow"><b>${U.esc(c.title)}</b><small>${c.severity}</small></div><span class="count">${c.rows.length}</span></div>`).join('') : '<p class="muted">All checks are clear ✅</p>');
     $$('#attn [data-check]').forEach(a => a.addEventListener('click', () => { State.ui.checksOpen = { [a.dataset.check]: true }; location.hash = '#/checks'; }));
   },
   top() {
@@ -2493,7 +2493,7 @@ Views.dashboard = {
     Object.values(State.charts).forEach(c => c && c.destroy()); State.charts = {};
     const css = getComputedStyle(document.documentElement);
     const v = n => css.getPropertyValue(n).trim();
-    Chart.defaults.font.family = v('--font'); Chart.defaults.color = v('--muted');
+    Chart.defaults.font.family = PCRAed.family(v('--font')); Chart.defaults.color = v('--muted');
     Chart.defaults.borderColor = v('--border');
     const m = App.model;
     // monthly
@@ -2506,8 +2506,8 @@ Views.dashboard = {
         { type: 'line', label: 'Contracts', data: keys.map(k => byM.get(k).n), borderColor: '#14b8a6', backgroundColor: '#14b8a6', tension: .35, pointRadius: 3, borderWidth: 2.5, yAxisID: 'y1' }
       ] },
       options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } }, tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y' ? ` ${c.dataset.label}: ${U.money(c.raw)}` : ` ${c.dataset.label}: ${c.raw}` } } },
-        scales: { y: { grid: { color: v('--border') }, ticks: { callback: x => U.compact(x) } }, y1: { position: 'right', grid: { display: false } }, x: { grid: { display: false } } } }
+        plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } }, tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y' ? ` ${c.dataset.label}: ${PCRAed.canvas(U.money(c.raw))}` : ` ${c.dataset.label}: ${c.raw}` } } },
+        scales: { y: { grid: { color: v('--border') }, ticks: { callback: x => PCRAed.canvas(U.compact(x)) } }, y1: { position: 'right', grid: { display: false } }, x: { grid: { display: false } } } }
     });
     // aging
     const min = +m.settings.general.min_outstanding || 0;
@@ -2517,8 +2517,8 @@ Views.dashboard = {
       type: 'bar',
       data: { labels: buckets.map(b => b[0] + ' d'), datasets: [{ label: 'Outstanding', data: buckets.map(b => U.sum(owing.filter(r => r.days_since_close >= b[1] && r.days_since_close <= b[2]), r => r.outstanding)),
         backgroundColor: ['#22c55e', '#84cc16', '#f59e0b', '#f97316', '#e11d48'], borderRadius: 8, maxBarThickness: 42 }] },
-      options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${U.money(c.raw)} · ${owing.filter(r => r.days_since_close >= buckets[c.dataIndex][1] && r.days_since_close <= buckets[c.dataIndex][2]).length} contracts` } } },
-        scales: { y: { grid: { color: v('--border') }, ticks: { callback: x => U.compact(x) } }, x: { grid: { display: false } } } }
+      options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${PCRAed.canvas(U.money(c.raw))} · ${owing.filter(r => r.days_since_close >= buckets[c.dataIndex][1] && r.days_since_close <= buckets[c.dataIndex][2]).length} contracts` } } },
+        scales: { y: { grid: { color: v('--border') }, ticks: { callback: x => PCRAed.canvas(U.compact(x)) } }, x: { grid: { display: false } } } }
     });
     // claims doughnut
     const st = {}; m.claimRows.forEach(c => { st[c.status] = (st[c.status] || 0) + 1; });
@@ -2554,7 +2554,7 @@ Views.collections = {
     if (!App.model.records.length) { State.built.collections = false; return Views.emptyData(el); }
     const f = State.ui.collections;
     const g0 = App.model.settings.general;
-    el.innerHTML = `<div id="colTask"></div><div class="filter-chips" id="colChips"></div>
+    el.innerHTML = PCRAed.mark(`<div id="colTask"></div><div class="filter-chips" id="colChips"></div>
       <div class="filters">
         <label>${icon('filter')}Amount</label><input class="input input-sm" type="number" id="cMin" placeholder="Min" value="${f.min}"><input class="input input-sm" type="number" id="cMax" placeholder="Max" value="${f.max}">
         <label>Closed</label><input class="input input-sm" type="date" id="cFrom" value="${f.from}"><span class="muted">→</span><input class="input input-sm" type="date" id="cTo" value="${f.to}">
@@ -2564,7 +2564,7 @@ Views.collections = {
         <select class="select input-sm" id="cRem"><option value="">Remarks: any</option><option value="has">Has remark</option><option value="none">No remark</option>${(g0.remark_categories || []).map(c => `<option value="cat:${U.esc(c)}">${U.esc(c)}</option>`).join('')}</select>
         <button class="btn btn-sm btn-ghost" id="cReset">Reset</button>
       </div>
-      <div id="colTable"></div>`;
+      <div id="colTable"></div>`);
     $('#cLink', el).value = f.link; $('#cPhone', el).value = f.phone; $('#cWin', el).value = f.win || ''; $('#cRem', el).value = f.rem || '';
     const upd = () => { Object.assign(f, { min: $('#cMin', el).value, max: $('#cMax', el).value, from: $('#cFrom', el).value, to: $('#cTo', el).value, link: $('#cLink', el).value, phone: $('#cPhone', el).value, win: $('#cWin', el).value, rem: $('#cRem', el).value }); this.update(el); };
     ['#cMin', '#cMax', '#cFrom', '#cTo', '#cLink', '#cPhone', '#cWin', '#cRem'].forEach(s => $(s, el).addEventListener('change', upd));
@@ -2581,7 +2581,7 @@ Views.collections = {
         ...Views.recordColumns(),
         { key: 'vehicle', label: 'Vehicle', get: r => r.vehicle, hidden: true },
         { key: 'close_date', label: 'Closed', type: 'date', get: r => r.close_date, sortGet: r => U.dayNum(r.close_date), html: r => R.date(r.close_date, R.ago(r.days_since_caryaati_close)) },
-        { key: 'due', label: `Due`, plain: `Due from customer (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.due, html: r => `${R.owe(r.due)}<span class="cell-sub" style="color:var(--${r.stage === 'recovered_partial' ? 'teal' : r.booking_state === 'active' ? 'muted' : 'rose'})">${r.stage === 'recovered_partial' ? `ledger ${U.compact(r.outstanding)} − Cardoo ${U.compact(r.claim_approved)}` : r.booking_state === 'active' ? 'cover ' + U.compact(r.coverage) : r.booking_state === 'cancelled' ? 'booking cancelled' : 'no Cardoo booking'}</span>` },
+        { key: 'due', label: `Due`, plain: `Due from customer (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.due, html: r => `${R.owe(r.due)}<span class="cell-sub" style="color:var(--${r.stage === 'recovered_partial' ? 'teal' : r.booking_state === 'active' ? 'muted' : 'rose'})">${r.stage === 'recovered_partial' ? `ledger AED ${U.compact(r.outstanding)} − Cardoo AED ${U.compact(r.claim_approved)}` : r.booking_state === 'active' ? 'cover ' + U.compact(r.coverage) : r.booking_state === 'cancelled' ? 'booking cancelled' : 'no Cardoo booking'}</span>` },
         { key: 'outstanding', label: 'Ledger balance', type: 'num', get: r => r.outstanding, hidden: true },
         { key: 'coverage', label: 'Cardoo cover', get: r => r.booking_state === 'active' ? r.coverage : 0, type: 'num', hidden: true },
         { key: 'stage', label: 'Stage', get: r => STAGES[r.stage].label, sortGet: r => STAGES[r.stage].order, html: r => `${R.stage(r.stage)}${R.flags(r.flags.filter(x => !/Close in Cardoo|Cardoo close|Claim in/.test(x.t)))}` },
@@ -2597,7 +2597,7 @@ Views.collections = {
       onRowClick: r => Drawer.open(r.contract_no)
     });
     Views.bindRowActions(t.el);
-    t.o.onSel = n => { const lb = $('#linkBatch', el); if (lb) lb.innerHTML = `${icon('download')}Link batch CSV${n ? ` (${n} selected)` : ''}`; };
+    t.o.onSel = n => { const lb = $('#linkBatch', el); if (lb) lb.innerHTML = PCRAed.mark(`${icon('download')}Link batch CSV${n ? ` (${n} selected)` : ''}`); };
     t.el.addEventListener('click', async e => {
       const b = e.target.closest('[data-bulk]'); if (!b) return;
       const rows = t.selectedRows(); if (!rows.length) return;
@@ -2619,7 +2619,7 @@ Views.collections = {
     if (!App.model.records.length) return;
     const f = State.ui.collections;
     const task = f.task && Engine.TASKS.find(t => t.id === f.task);
-    $('#colTask', el).innerHTML = task ? `<div class="notice t-${task.tone}" style="margin-bottom:10px">${icon(task.icon)}<span style="flex:1">Task: <b>${task.label}</b> — ${task.hint}</span><button class="btn btn-xs" id="taskClear">${icon('x')}Show all</button></div>` : '';
+    $('#colTask', el).innerHTML = PCRAed.mark(task ? `<div class="notice t-${task.tone}" style="margin-bottom:10px">${icon(task.icon)}<span style="flex:1">Task: <b>${task.label}</b> — ${task.hint}</span><button class="btn btn-xs" id="taskClear">${icon('x')}Show all</button></div>` : '');
     const tc = $('#taskClear', el); if (tc) tc.addEventListener('click', () => { f.task = ''; this.update(el); App.saveUI(); });
     const base = task ? App.model.records.filter(task.fn) : this.base();
     const fil = base.filter(r => {
@@ -2637,13 +2637,13 @@ Views.collections = {
       if (f.rem && f.rem.startsWith('cat:') && r.remark_cat !== f.rem.slice(4)) return false;
       return true;
     });
-    $('#colChips', el).innerHTML = this.chips.map(([id, label, tone, fn]) => {
+    $('#colChips', el).innerHTML = PCRAed.mark(this.chips.map(([id, label, tone, fn]) => {
       const n = fil.filter(fn).length;
       return `<button class="fchip t-${tone} ${f.chip === id ? 'active' : ''}" data-chip="${id}"><span class="dot"></span>${label}<i>${n}</i></button>`;
-    }).join('');
+    }).join(''));
     const chip = this.chips.find(c => c[0] === f.chip) || this.chips[0];
     State.tables.collections.setRows(fil.filter(chip[3]));
-    const lb = $('#linkBatch', el); if (lb) lb.innerHTML = `${icon('download')}Link batch CSV${State.tables.collections.sel.size ? ` (${State.tables.collections.sel.size} selected)` : ''}`;
+    const lb = $('#linkBatch', el); if (lb) lb.innerHTML = PCRAed.mark(`${icon('download')}Link batch CSV${State.tables.collections.sel.size ? ` (${State.tables.collections.sel.size} selected)` : ''}`);
     App.saveUI();
   }
 };
@@ -2683,8 +2683,8 @@ Views.claims = {
   build(el) {
     if (!App.model.records.length && !App.model.claimRows.length) { State.built.claims = false; return Views.emptyData(el); }
     const g = App.model.settings.general, cur = g.currency;
-    el.innerHTML = `<div class="notice" style="margin-bottom:14px">${icon('info')}<span>Claims must reach Cardoo within <b>${g.claim_deadline_days} days</b> of the contract closing. A contract is <b>Ready to claim</b> after ${g.claim_after_reminders} reminders or ${g.claim_after_days} days without payment. <b>Window closing soon</b> = ${g.expiring_soon_days} days or less left; <b>Window expired</b> contracts can no longer be claimed and must be collected directly. Claimable = lower of outstanding and Cardoo cover.</span></div>
-      <div class="filter-chips" id="clTabs"></div><div id="clRec"></div><div id="clRows"></div>`;
+    el.innerHTML = PCRAed.mark(`<div class="notice" style="margin-bottom:14px">${icon('info')}<span>Claims must reach Cardoo within <b>${g.claim_deadline_days} days</b> of the contract closing. A contract is <b>Ready to claim</b> after ${g.claim_after_reminders} reminders or ${g.claim_after_days} days without payment. <b>Window closing soon</b> = ${g.expiring_soon_days} days or less left; <b>Window expired</b> contracts can no longer be claimed and must be collected directly. Claimable = lower of outstanding and Cardoo cover.</span></div>
+      <div class="filter-chips" id="clTabs"></div><div id="clRec"></div><div id="clRows"></div>`);
     $('#clTabs', el).addEventListener('click', e => { const c = e.target.closest('[data-tab]'); if (c) { State.ui.claims.tab = c.dataset.tab; this.update(el); } });
     const rec = State.tables.claimsRec = new DataTable($('#clRec', el), {
       selectable: true, title: 'Claims - ready to claim', exportName: 'cardoo_claims_ready', sort: { key: 'claimable', dir: 'desc' },
@@ -2694,10 +2694,10 @@ Views.claims = {
         { key: 'period', label: 'Rental period', get: r => `${U.fmtDate(r.open_date)} - ${U.fmtDate(r.close_date)}`, html: r => `<span class="nowrap">${U.fmtDate(r.open_date)}</span><span class="cell-sub">→ ${U.fmtDate(r.close_date)}</span>` },
         { key: 'outstanding', label: 'Outstanding', plain: `Outstanding (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.outstanding, html: r => R.owe(r.outstanding) },
         { key: 'coverage', label: 'Cover', plain: `Cardoo cover (${cur})`, align: 'right', type: 'num', numeric: true, get: r => r.coverage, html: r => R.amt(r.coverage) },
-        { key: 'claimable', label: 'Claimable', plain: `Claimable (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.claimable, html: r => `<span class="amt big" style="color:var(--amber)">${U.money(r.claimable)}</span>` },
+        { key: 'claimable', label: 'Claimable', plain: `Claimable (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.claimable, html: r => `<span class="amt big" style="color:var(--amber)">AED ${U.money(r.claimable)}</span>` },
         { key: 'deadline', label: 'Claim window', type: 'date', get: r => r.claim_deadline, sortGet: r => r.days_to_deadline, html: r => R.window(r) },
         { key: 'remark', label: 'Remarks', get: r => [r.remark_cat, r.remark].filter(Boolean).join(': '), html: R.remark },
-        { key: 'submitted', label: 'Submitted', type: 'date', get: r => (r.case || {}).claim_submitted_at || '', sortGet: r => U.dayNum((r.case || {}).claim_submitted_at), html: r => r.case && r.case.claim_submitted_at ? `<span class="nowrap">${U.fmtDate(r.case.claim_submitted_at)}</span><span class="cell-sub">${U.money(r.case.claim_amount)} · ${r.submitted_days}d waiting</span>` : '<span class="zero">—</span>' },
+        { key: 'submitted', label: 'Submitted', type: 'date', get: r => (r.case || {}).claim_submitted_at || '', sortGet: r => U.dayNum((r.case || {}).claim_submitted_at), html: r => r.case && r.case.claim_submitted_at ? `<span class="nowrap">${U.fmtDate(r.case.claim_submitted_at)}</span><span class="cell-sub">AED ${U.money(r.case.claim_amount)} · ${r.submitted_days}d waiting</span>` : '<span class="zero">—</span>' },
         { key: 'contacts', label: 'Reminders', numeric: true, get: r => r.contact_count, html: r => `${r.contact_count}×` },
         { key: 'stage', label: 'Stage', get: r => STAGES[r.stage].label, html: r => R.stage(r.stage) },
         { key: 'act', label: '', sortable: false, export: false, html: r => `<div class="row-actions">
@@ -2723,7 +2723,7 @@ Views.claims = {
         { key: '_name', label: 'Customer', get: r => r._name, html: r => `<span class="cell-main">${U.esc(r._name || '—')}</span>` },
         { key: 'deposit_amount', label: 'Deposit', plain: `Deposit (${cur})`, align: 'right', type: 'num', numeric: true, get: r => r.deposit_amount, html: r => R.amt(r.deposit_amount) },
         { key: 'excess_sum', label: 'Excess sum', plain: `Excess sum (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.excess_sum, html: r => R.amt(r.excess_sum, 'big') },
-        { key: 'approved_amount', label: 'Approved', plain: `Approved (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.approved_amount, html: r => r.approved_amount != null ? `<span class="amt big" style="color:var(--green)">${U.money(r.approved_amount)}</span>` : '<span class="zero">—</span>' },
+        { key: 'approved_amount', label: 'Approved', plain: `Approved (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r.approved_amount, html: r => r.approved_amount != null ? `<span class="amt big" style="color:var(--green)">AED ${U.money(r.approved_amount)}</span>` : '<span class="zero">—</span>' },
         { key: 'status', label: 'Status', get: r => r.status, html: r => R.claimChip(r.status) },
         { key: '_cardoo', label: 'Cardoo payment', get: r => { const c = App.model.cardoo && App.model.cardoo.claimByKey.get(r.row_key); return c ? c.state : ''; },
           html: r => { const c = App.model.cardoo && App.model.cardoo.claimByKey.get(r.row_key); if (!c) return '<span class="zero">—</span>'; return `<span class="chip t-${Views.cardoo.claimTone(c.state)}">${c.state}</span><span class="cell-sub">${c.open > 0.01 ? 'open ' + U.money(c.open) : c.how + (c.received_on ? ' · ' + U.fmtDate(c.received_on) : '')}</span>`; } },
@@ -2748,7 +2748,7 @@ Views.claims = {
       rejected: m.claimRows.filter(x => /cancel|declin|reject/i.test(x.status)),
       all: m.claimRows
     };
-    $('#clTabs', el).innerHTML = this.tabs.map(([id, l, tone]) => `<button class="fchip t-${tone} ${tab === id ? 'active' : ''}" data-tab="${id}"><span class="dot"></span>${l}<i>${sets[id].length}</i></button>`).join('');
+    $('#clTabs', el).innerHTML = PCRAed.mark(this.tabs.map(([id, l, tone]) => `<button class="fchip t-${tone} ${tab === id ? 'active' : ''}" data-tab="${id}"><span class="dot"></span>${l}<i>${sets[id].length}</i></button>`).join(''));
     const recTab = ['ready', 'soon', 'window', 'expired', 'submitted'].includes(tab);
     $('#clRec', el).hidden = !recTab; $('#clRows', el).hidden = recTab;
     if (recTab) { const tb = State.tables.claimsRec; tb.allCols.forEach(c => { if (c.key === 'submitted') c.hidden = tab !== 'submitted'; if (c.key === 'contacts' || c.key === 'coverage') c.hidden = tab === 'submitted'; if (c.key === 'phone') c.hidden = true; }); tb.cols = tb.allCols.filter(c => !c.hidden);
@@ -2766,12 +2766,12 @@ Views.checks = {
     const sevTone = { critical: 'rose', high: 'orange', medium: 'amber', low: 'slate' };
     const order = ['critical', 'high', 'medium', 'low'];
     const list = m.checks.slice().sort((a, b) => (b.rows.length ? 1 : 0) - (a.rows.length ? 1 : 0) || order.indexOf(a.severity) - order.indexOf(b.severity));
-    el.innerHTML = `<div class="section-head"><div><h2>Reconciliation checks</h2><p>Cross-checks between the Caryaati and Cardoo reports. Click a card to see the contracts and export them.</p></div></div>
+    el.innerHTML = PCRAed.mark(`<div class="section-head"><div><h2>Reconciliation checks</h2><p>Cross-checks between the Caryaati and Cardoo reports. Click a card to see the contracts and export them.</p></div></div>
       <div class="grid" id="ckList">${list.map(c => `<div class="card check-card t-${sevTone[c.severity]} ${c.rows.length ? '' : 'zero'} ${State.ui.checksOpen[c.id] && c.rows.length ? 'open' : ''}" data-id="${c.id}">
         <div class="check-head"><span class="sev">${icon(c.rows.length ? (c.severity === 'critical' || c.severity === 'high' ? 'alert' : 'info') : 'check')}</span>
           <div class="grow"><b>${U.esc(c.title)}</b><p>${U.esc(c.desc)}</p></div><span class="chip t-${sevTone[c.severity]}">${c.severity}</span>
           <span class="check-count">${c.rows.length}</span>${c.rows.length ? `<span class="chev">${icon('chevron')}</span>` : ''}</div>
-        <div class="check-body"></div></div>`).join('')}</div>`;
+        <div class="check-body"></div></div>`).join('')}</div>`);
     $$('.check-card', el).forEach(card => {
       const c = m.checks.find(x => x.id === card.dataset.id);
       const open = () => { if (!card.querySelector('.check-body').dataset.built) this.table(card, c); };
@@ -2787,7 +2787,7 @@ Views.checks = {
     const div = document.createElement('div'); body.appendChild(div);
     if (c.id === 'phone') {
       const bar = document.createElement('div'); bar.className = 'notice'; bar.style.margin = '0 0 10px';
-      bar.innerHTML = `${icon('info')}<span>Caryaati exports foreign mobiles without the country code. <button class="btn btn-sm btn-primary" id="ckPhoneFix" style="margin-left:8px">Fix country codes</button></span>`;
+      bar.innerHTML = PCRAed.mark(`${icon('info')}<span>Caryaati exports foreign mobiles without the country code. <button class="btn btn-sm btn-primary" id="ckPhoneFix" style="margin-left:8px">Fix country codes</button></span>`);
       body.insertBefore(bar, div); bar.querySelector('#ckPhoneFix').addEventListener('click', e => { e.stopPropagation(); Actions.phoneFix(c.rows); });
     }
     let cols;
@@ -2822,13 +2822,13 @@ Views.contracts = {
     if (!App.model.records.length) { State.built.contracts = false; return Views.emptyData(el); }
     const f = State.ui.contracts, cur = App.model.settings.general.currency;
     const months = [...new Set(App.model.records.map(r => U.monthKey(r.open_date)).filter(Boolean))].sort().reverse();
-    el.innerHTML = `<div class="filters">
+    el.innerHTML = PCRAed.mark(`<div class="filters">
         <label>${icon('filter')}Status</label><select class="select input-sm" id="ctStatus"><option value="">All</option><option>Open</option><option>Closed</option></select>
         <select class="select input-sm" id="ctStage"><option value="">Any stage</option>${Object.entries(STAGES).map(([k, s]) => `<option value="${k}">${s.label}</option>`).join('')}</select>
         <select class="select input-sm" id="ctBooking"><option value="">Cardoo: any</option><option value="active">Covered</option><option value="none">No booking</option><option value="cancelled">Cancelled</option></select>
         <select class="select input-sm" id="ctMonth"><option value="">Opened: any month</option>${months.map(k => `<option value="${k}">${U.monthLabel(k)}</option>`).join('')}</select>
         <select class="select input-sm" id="ctFlag"><option value="">Flags: any</option><option value="flag">Has any flag</option><option value="phone">Phone needs checking</option><option value="extend">Extend booking</option></select>
-      </div><div id="ctTable"></div>`;
+      </div><div id="ctTable"></div>`);
     [['#ctStatus', 'status'], ['#ctStage', 'stage'], ['#ctBooking', 'booking'], ['#ctMonth', 'month'], ['#ctFlag', 'flag']].forEach(([s, k]) => { const x = $(s, el); x.value = f[k] || ''; x.addEventListener('change', () => { f[k] = x.value; this.update(el); }); });
     const t = State.tables.contracts = new DataTable($('#ctTable', el), {
       title: 'Waiver contracts', exportName: 'waiver_contracts', selectable: true, sort: { key: 'contract_no', dir: 'desc' },
@@ -2874,18 +2874,18 @@ Views.bookings = {
       { key: 'end_at', label: 'End', type: 'date', dt: true, get: r => r.end_at, sortGet: r => U.dayFrac(r.end_at), html: r => `<span class="nowrap">${U.fmtDT(r.end_at)}</span>` },
       { key: 'close_at', label: 'Closed', type: 'date', dt: true, get: r => r.close_at, sortGet: r => U.dayFrac(r.close_at), html: r => r.close_at ? `<span class="nowrap">${U.fmtDT(r.close_at)}</span>` : '<span class="zero">open</span>' },
       { key: 'deposit_covered', label: 'Deposit cover', plain: `Deposit cover (${cur})`, align: 'right', type: 'num', numeric: true, get: r => r.deposit_covered, html: r => R.amt(r.deposit_covered) },
-      { key: '_fee', label: 'Cardoo fee', plain: `Cardoo fee est. (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r._fee, html: r => `${R.amt(r._fee)}<span class="cell-sub">${r.total_price != null ? 'total' : r.monthly_price != null ? `${U.money(r.monthly_price)}/mo` : ''}</span>` },
+      { key: '_fee', label: 'Cardoo fee', plain: `Cardoo fee est. (${cur})`, align: 'right', type: 'num', sum: true, numeric: true, get: r => r._fee, html: r => `${R.amt(r._fee)}<span class="cell-sub">${r.total_price != null ? 'total' : r.monthly_price != null ? `AED ${U.money(r.monthly_price)}/mo` : ''}</span>` },
       { key: 'cancelled', label: 'Status', get: r => r.cancelled ? 'Cancelled' : 'Active', html: r => r.cancelled ? '<span class="chip t-rose">Cancelled</span>' : '<span class="chip t-teal">Active</span>' }
     ];
   },
   build(el) {
     if (!App.model.bookingRows.length) { State.built.bookings = false; return Views.emptyData(el); }
     const f = State.ui.bookings;
-    el.innerHTML = `<div class="filters"><label>${icon('filter')}Filter</label>
+    el.innerHTML = PCRAed.mark(`<div class="filters"><label>${icon('filter')}Filter</label>
       <select class="select input-sm" id="bkStatus"><option value="">Active &amp; cancelled</option><option value="active">Active only</option><option value="cancelled">Cancelled only</option></select>
       <select class="select input-sm" id="bkType"><option value="">Any type</option>${[...new Set(App.model.bookingRows.map(b => b.booking_type).filter(Boolean))].map(t => `<option>${U.esc(t)}</option>`).join('')}</select>
       <select class="select input-sm" id="bkWaiver"><option value="">Any</option><option value="yes">Linked to a waiver</option><option value="no">No waiver contract</option></select>
-      <select class="select input-sm" id="bkOpen"><option value="">Open &amp; closed</option><option value="open">Not closed in Cardoo</option><option value="closed">Closed in Cardoo</option></select></div><div id="bkTable"></div>`;
+      <select class="select input-sm" id="bkOpen"><option value="">Open &amp; closed</option><option value="open">Not closed in Cardoo</option><option value="closed">Closed in Cardoo</option></select></div><div id="bkTable"></div>`);
     [['#bkStatus', 'status'], ['#bkType', 'type'], ['#bkWaiver', 'waiver'], ['#bkOpen', 'open']].forEach(([s, k]) => { const x = $(s, el); x.value = f[k] || ''; x.addEventListener('change', () => { f[k] = x.value; this.update(); }); });
     State.tables.bookings = new DataTable($('#bkTable', el), { title: 'Cardoo bookings', exportName: 'cardoo_bookings', rowKey: r => r.row_key, columns: this.cols(), sort: { key: 'booked_at', dir: 'desc' },
       onRowClick: r => App.openContract(r.contract_no) });
@@ -2904,8 +2904,8 @@ Views.payments = {
   build(el) {
     if (!App.model.paymentRows.length) { State.built.payments = false; return Views.emptyData(el); }
     const f = State.ui.payments, cur = App.model.settings.general.currency;
-    el.innerHTML = `<div class="filters"><label>${icon('calendar')}Invoice date</label><input class="input input-sm" type="date" id="pyFrom" value="${f.from}"><span class="muted">→</span><input class="input input-sm" type="date" id="pyTo" value="${f.to}">
-      <select class="select input-sm" id="pyLinked"><option value="waiver">Waiver contracts only</option><option value="">All linked contracts</option></select></div><div id="pyTable"></div>`;
+    el.innerHTML = PCRAed.mark(`<div class="filters"><label>${icon('calendar')}Invoice date</label><input class="input input-sm" type="date" id="pyFrom" value="${f.from}"><span class="muted">→</span><input class="input input-sm" type="date" id="pyTo" value="${f.to}">
+      <select class="select input-sm" id="pyLinked"><option value="waiver">Waiver contracts only</option><option value="">All linked contracts</option></select></div><div id="pyTable"></div>`);
     $('#pyLinked', el).value = f.linked;
     [['#pyFrom', 'from'], ['#pyTo', 'to'], ['#pyLinked', 'linked']].forEach(([s, k]) => $(s, el).addEventListener('change', e => { f[k] = e.target.value; this.update(); }));
     State.tables.payments = new DataTable($('#pyTable', el), {
@@ -2934,8 +2934,8 @@ Views.payments = {
 Views.activity = {
   labels: { whatsapp: ['WhatsApp sent', 'green'], call: ['Call logged', 'teal'], case_update: ['Case updated', 'indigo'], sync: ['Reports synced', 'violet'], login: ['Signed in', 'slate'], settings: ['Settings changed', 'amber'], note: ['Note', 'sky'], claim_pack: ['Claim pack', 'orange'], statement: ['Statement PDF', 'sky'], remark: ['Remark', 'teal'], link_batch: ['Link batch CSV', 'violet'], po_import: ['Cardoo invoice imported', 'violet'], cardoo_settlement: ['Cardoo settlement', 'green'], cardoo_settlement_deleted: ['Settlement deleted', 'rose'] },
   build(el) {
-    el.innerHTML = `<div class="filters"><label>${icon('filter')}Show</label><select class="select input-sm" id="acAction"><option value="">All actions</option>${Object.entries(this.labels).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
-      <button class="btn btn-sm" id="acReload">${icon('refresh')}Reload</button>${PCR.Shell.logsBtn('system,signin')}</div><div id="acTable"></div>`;
+    el.innerHTML = PCRAed.mark(`<div class="filters"><label>${icon('filter')}Show</label><select class="select input-sm" id="acAction"><option value="">All actions</option>${Object.entries(this.labels).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
+      <button class="btn btn-sm" id="acReload">${icon('refresh')}Reload</button>${PCR.Shell.logsBtn('system,signin')}</div><div id="acTable"></div>`);
     const lg = $('[data-logs]', el); if (lg) lg.addEventListener('click', () => PCR.Shell.logs(['system', 'signin'], () => this.fetch()));
     $('#acAction', el).value = State.ui.activity.action;
     $('#acAction', el).addEventListener('change', e => { State.ui.activity.action = e.target.value; this.filter(); });
@@ -3011,7 +3011,7 @@ const Drawer = {
     const d = $('#drawer');
     const nRem = (this.activity || []).filter(a => a.action === 'remark').length || (k.remark_count || 0);
     const tabs = [['overview', 'Overview'], ['remarks', 'Remarks', nRem], ['cardoo', 'Cardoo', r.bookings.length + r.claims.length], ['payments', 'Payments', r.payments.length], ['timeline', 'Timeline', this.activity ? this.activity.length : '']];
-    d.innerHTML = `
+    d.innerHTML = PCRAed.mark(`
       <div class="dr-head">
         <button class="icon-btn ghost close" id="drClose">${icon('x')}</button>
         <div class="dr-id"><span class="avatar">${U.esc(U.initials(r.name))}</span>
@@ -3028,7 +3028,7 @@ const Drawer = {
         </div>
       </div>
       <div class="dr-tabs">${tabs.map(([id, l, n]) => `<button class="${this.tab === id ? 'on' : ''}" data-tab="${id}">${l}${n !== undefined && n !== '' ? `<i>${n}</i>` : ''}</button>`).join('')}</div>
-      <div class="dr-body">${r.no_waiver ? `<div class="notice amber" style="margin-bottom:12px">${icon('alert')}<span><b>Not in the Deposit Waivers report.</b> This contract is booked in Cardoo but has no waiver record in Caryaati — check whether the waiver fee was charged. Details below come from the Rental Contracts report.</span></div>` : ''}${this['tab_' + this.tab](r, g, cur, k)}</div>`;
+      <div class="dr-body">${r.no_waiver ? `<div class="notice amber" style="margin-bottom:12px">${icon('alert')}<span><b>Not in the Deposit Waivers report.</b> This contract is booked in Cardoo but has no waiver record in Caryaati — check whether the waiver fee was charged. Details below come from the Rental Contracts report.</span></div>` : ''}${this['tab_' + this.tab](r, g, cur, k)}</div>`);
     $('#drClose').addEventListener('click', () => this.close());
     $$('.dr-tabs button', d).forEach(b => b.addEventListener('click', () => { this.tab = b.dataset.tab; this.render(); }));
     $('#drWa').addEventListener('click', () => Actions.compose(r));
@@ -3044,12 +3044,12 @@ const Drawer = {
     const today = U.todayISO();
     return `
       <div class="money-grid">
-        <div class="money ${r.outstanding > 0 ? 'hl' : 'ok'}"><small>Outstanding (ledger)</small><b>${U.money(r.outstanding)}</b></div>
-        <div class="money"><small>Cardoo cover</small><b>${r.booking_state === 'active' ? U.money(r.coverage) : '—'}</b></div>
-        <div class="money"><small>Claimable</small><b style="color:var(--amber)">${U.money(r.claimable)}</b></div>
-        <div class="money"><small>Waiver fee charged</small><b>${U.money(r.waiver_amount)}</b></div>
-        <div class="money"><small>Rent paid (receipts)</small><b>${U.money(r.rent_paid)}</b></div>
-        <div class="money"><small>Contract balance</small><b>${r.contract_balance == null ? '—' : U.money(r.contract_balance)}</b></div>
+        <div class="money ${r.outstanding > 0 ? 'hl' : 'ok'}"><small>Outstanding (ledger)</small><b>AED ${U.money(r.outstanding)}</b></div>
+        <div class="money"><small>Cardoo cover</small><b>${r.booking_state === 'active' ? PCRAed.amt(U.money(r.coverage)) : '—'}</b></div>
+        <div class="money"><small>Claimable</small><b style="color:var(--amber)">${PCRAed.amt(U.money(r.claimable))}</b></div>
+        <div class="money"><small>Waiver fee charged</small><b>${PCRAed.amt(U.money(r.waiver_amount))}</b></div>
+        <div class="money"><small>Rent paid (receipts)</small><b>${PCRAed.amt(U.money(r.rent_paid))}</b></div>
+        <div class="money"><small>Contract balance</small><b>${r.contract_balance == null ? '—' : 'AED ' + U.money(r.contract_balance)}</b></div>
       </div>
       ${r.status === 'Closed' && r.outstanding > 0 ? `<div class="notice ${r.stage === 'ready_to_claim' ? 'amber' : r.booking_state !== 'active' ? 'rose' : ''}">${icon('info')}<span><b>${STAGES[r.stage].label}:</b> ${STAGES[r.stage].hint}.${r.uncovered > 0 && r.booking_state === 'active' ? ` ${cur} ${U.money(r.uncovered)} is above the Cardoo cover and must be collected directly.` : ''}</span></div>` : ''}
       ${r.remark || r.remark_cat ? `<div class="rm-item"><div class="meta">${r.remark_cat ? `<span class="tag">${U.esc(r.remark_cat)}</span>` : ''}<span>Last remark · ${U.esc(k.last_remark_by || '')} · ${U.fmtTS(r.remark_at)}</span></div>${U.esc(r.remark || '')}</div>` : ''}
@@ -3067,8 +3067,8 @@ const Drawer = {
             ? `${U.fmtDT(r.booking_start)} → ${U.fmtDT(r.cover_end_at || r.booking_close || r.booking_end)}${r.days_since_close != null && r.cover_end_src === 'cardoo' ? ` <span class="muted">(${R.ago(r.days_since_close)})</span>` : ''}${r.cover_end_diff != null && r.cover_end_diff !== 0 ? ` <span class="tag" title="Cardoo booking end vs Caryaati close">${r.cover_end_diff > 0 ? '+' : ''}${r.cover_end_diff}d vs Caryaati</span>` : ''}${r.cover_end_src === 'caryaati' && r.cover_end_diff != null ? `<br><small class="muted">Booking runs ${r.cover_end_diff}d past the Caryaati close — claim window counted from the Caryaati close; close the booking in Cardoo.</small>` : ''}`
             : R.booking(r)}</dd>
           <dt>Rental type</dt><dd>${U.esc(r.rental_type || '—')}${r.days ? ` · ${r.days} days` : ''}</dd>
-          ${r.contract ? `<dt>Charges</dt><dd class="mono small">Rent ${U.money(r.contract.rent)} · Salik ${U.money(r.contract.salik)} · Fines ${U.money(r.contract.fine)} · Other ${U.money(r.contract.other_charges)} · VAT ${U.money(r.contract.vat)}</dd>
-          <dt>Total / paid</dt><dd class="mono small">${U.money(r.contract.total_amount)} / ${U.money(r.contract.paid_amount)} → balance ${U.money(r.contract.balance)}</dd>` : '<dt>Contracts report</dt><dd class="pos">Not found in Rental Contracts report</dd>'}
+          ${r.contract ? `<dt>Charges</dt><dd class="mono small">Rent AED ${U.money(r.contract.rent)} · Salik AED ${U.money(r.contract.salik)} · Fines AED ${U.money(r.contract.fine)} · Other AED ${U.money(r.contract.other_charges)} · VAT AED ${U.money(r.contract.vat)}</dd>
+          <dt>Total / paid</dt><dd class="mono small">AED ${U.money(r.contract.total_amount)} / AED ${U.money(r.contract.paid_amount)} → balance AED ${U.money(r.contract.balance)}</dd>` : '<dt>Contracts report</dt><dd class="pos">Not found in Rental Contracts report</dd>'}
           ${r.claim_deadline && r.status === 'Closed' ? `<dt>Claim window</dt><dd>${U.fmtDate(r.claim_deadline)} <span class="muted">(${r.days_to_deadline < 0 ? `passed ${-r.days_to_deadline}d ago` : `${r.days_to_deadline}d left`} · ${g.claim_deadline_days || 60} days from ${r.cover_end_src === 'cardoo' ? 'Cardoo booking end' : 'Caryaati close'})</span></dd>` : ''}
         </dl></div>
       <div class="panel">
@@ -3120,28 +3120,28 @@ const Drawer = {
         : r.close_sync === 'caryaati_only' ? `<tr class="nc-row"><td>Difference</td><td><span class="nc-badge">Not closed in Cardoo</span></td></tr>` : ''}
       ${r.claim_deadline ? `<tr><td>Claim window (${g.claim_deadline_days} days)</td><td>${U.fmtDate(r.claim_deadline)} · ${r.days_to_deadline < 0 ? `expired ${-r.days_to_deadline}d ago` : `${r.days_to_deadline}d left`}</td></tr>` : ''}</table></div>`;
     const bl = (App.model.cardoo ? App.model.cardoo.lines : []).filter(l => +l.contract_no === r.contract_no).sort((a, b) => String(b.po_no).localeCompare(String(a.po_no)));
-    const billed = bl.length ? `<div class="panel"><h4>${icon('receipt')}Charged by Cardoo (invoices)<span class="spacer"></span><span class="mono" style="text-transform:none">AED ${U.money(U.sum(bl, l => l.price_aed))}</span></h4>
-      <table class="ledger">${bl.map(l => `<tr><td>${U.esc(l.po_no)} · ${U.esc(l.booking_type || '')}${l._flags.length ? ' ' + l._flags.map(f => `<span class="flag t-${/Credit/.test(f) ? 'green' : 'rose'}">${f}</span>`).join(' ') : ''}<span class="cell-sub">${(App.model.cardoo.invByPo.get(l.po_no) || {}).period_from ? U.fmtDate(App.model.cardoo.invByPo.get(l.po_no).period_from) + ' → ' + U.fmtDate(App.model.cardoo.invByPo.get(l.po_no).period_to) : ''}</span></td><td>${U.money(l.price_aed)}</td></tr>`).join('')}</table>
-      <p class="small muted mt-sm">Waiver fee charged to customer: AED ${U.money(r.waiver_amount)} · Cardoo charged so far: AED ${U.money(U.sum(bl, l => l.price_aed))}</p></div>` : '';
+    const billed = bl.length ? `<div class="panel"><h4>${icon('receipt')}Charged by Cardoo (invoices)<span class="spacer"></span><span class="mono" style="text-transform:none">${PCRAed.amt(U.money(U.sum(bl, l => l.price_aed)))}</span></h4>
+      <table class="ledger">${bl.map(l => `<tr><td>${U.esc(l.po_no)} · ${U.esc(l.booking_type || '')}${l._flags.length ? ' ' + l._flags.map(f => `<span class="flag t-${/Credit/.test(f) ? 'green' : 'rose'}">${f}</span>`).join(' ') : ''}<span class="cell-sub">${(App.model.cardoo.invByPo.get(l.po_no) || {}).period_from ? U.fmtDate(App.model.cardoo.invByPo.get(l.po_no).period_from) + ' → ' + U.fmtDate(App.model.cardoo.invByPo.get(l.po_no).period_to) : ''}</span></td><td>AED ${U.money(l.price_aed)}</td></tr>`).join('')}</table>
+      <p class="small muted mt-sm">Waiver fee charged to customer: ${PCRAed.amt(U.money(r.waiver_amount))} · Cardoo charged so far: ${PCRAed.amt(U.money(U.sum(bl, l => l.price_aed)))}</p></div>` : '';
     return cmp + billed + `<div class="panel"><h4>${icon('shield')}Cardoo bookings</h4>${r.bookings.length ? `<div class="mini-list">${r.bookings.map(b => `<div class="mini-item">
         <div class="grow"><b>${U.esc(b.booking_type || 'Booking')} ${b.contract_variant ? `<span class="tag">${U.esc(b.contract_variant)}</span>` : ''}</b>
         <div class="small muted">${U.fmtDT(b.start_at)} → ${U.fmtDT(b.end_at)}${b.close_at ? ` · closed ${U.fmtDT(b.close_at)}` : /short/i.test(b.booking_type || '') ? ' · closes automatically at end' : ' · not closed'}</div>
         <div class="small muted">Booked ${U.fmtDT(b.booked_at)} by ${U.esc(b.user_label || '')}${b.comment ? ` · ${U.esc(b.comment)}` : ''}</div></div>
-        <div class="right"><b class="mono">${cur} ${U.money(b.deposit_covered)}</b><div class="small muted">fee ${U.money(Engine.bookingFee(b))}</div>${b.cancelled ? '<span class="chip sm t-rose">Cancelled</span>' : '<span class="chip sm t-teal">Active</span>'}</div></div>`).join('')}</div>`
+        <div class="right"><b class="mono">${cur} ${U.money(b.deposit_covered)}</b><div class="small muted">fee AED ${U.money(Engine.bookingFee(b))}</div>${b.cancelled ? '<span class="chip sm t-rose">Cancelled</span>' : '<span class="chip sm t-teal">Active</span>'}</div></div>`).join('')}</div>`
       : `<div class="notice rose">${icon('alert')}<span>No Cardoo booking for this contract. ${r.status === 'Open' ? 'Register it in Cardoo so the deposit is covered.' : 'Any outstanding must be collected directly.'}</span></div>`}</div>
       <div class="panel"><h4>${icon('file-check')}Cardoo claims</h4>${r.claims.length ? `<div class="mini-list">${r.claims.map(c => `<div class="mini-item" style="align-items:flex-start">
-        <div class="grow"><b>${U.esc(c.title)}</b><div class="small muted">Claimed ${U.fmtDate(c.claim_date)} · deposit ${U.money(c.deposit_amount)}</div>
+        <div class="grow"><b>${U.esc(c.title)}</b><div class="small muted">Claimed ${U.fmtDate(c.claim_date)} · deposit AED ${U.money(c.deposit_amount)}</div>
         ${c.last_comment ? `<div class="small" style="margin-top:6px;color:var(--text-2)">💬 ${U.esc(c.last_comment)}</div>` : ''}</div>
-        <div class="right"><div class="mono"><b>${U.money(c.excess_sum)}</b></div>${c.approved_amount != null ? `<div class="small" style="color:var(--green)">approved ${U.money(c.approved_amount)}</div>` : ''}${R.claimChip(c.status)}${(() => { const k = App.model.cardoo && App.model.cardoo.claimByKey.get(c.row_key); return k ? `<div class="small" style="margin-top:4px"><span class="chip sm t-${Views.cardoo.claimTone(k.state)}">${k.state}</span>${k.how ? ' ' + U.esc(k.how) : ''}${k.received_on ? ' · ' + U.fmtDate(k.received_on) : ''}</div>` : ''; })()}</div></div>`).join('')}</div>`
+        <div class="right"><div class="mono"><b>AED ${U.money(c.excess_sum)}</b></div>${c.approved_amount != null ? `<div class="small" style="color:var(--green)">approved AED ${U.money(c.approved_amount)}</div>` : ''}${R.claimChip(c.status)}${(() => { const k = App.model.cardoo && App.model.cardoo.claimByKey.get(c.row_key); return k ? `<div class="small" style="margin-top:4px"><span class="chip sm t-${Views.cardoo.claimTone(k.state)}">${k.state}</span>${k.how ? ' ' + U.esc(k.how) : ''}${k.received_on ? ' · ' + U.fmtDate(k.received_on) : ''}</div>` : ''; })()}</div></div>`).join('')}</div>`
       : `<p class="muted">No claim submitted yet.${r.stage === 'ready_to_claim' ? ' This contract is <b>ready to claim</b>.' : ''}</p>`}
       <div class="btn-group mt-sm"><button class="btn btn-sm" id="drPack2">${icon('pdf')}Claim pack PDF</button><button class="btn btn-sm" id="drClaimTxt">${icon('copy')}Copy claim details</button>
       ${(!r.claims.length || !r.claim_live) && r.status === 'Closed' ? `<button class="btn btn-sm btn-primary" id="drSubmitted">${icon('send')}${r.case && r.case.claim_submitted_at ? 'Edit submission' : 'Submit claim'}</button>` : ''}
-      ${r.case && r.case.claim_submitted_at ? `<p class="small muted mt-sm">Submitted ${U.fmtDate(r.case.claim_submitted_at)} · ${U.money(r.case.claim_amount)} · ${r.submitted_days != null ? r.submitted_days + 'd waiting for the Excess report' : ''}</p>` : ''}</div></div>`;
+      ${r.case && r.case.claim_submitted_at ? `<p class="small muted mt-sm">Submitted ${U.fmtDate(r.case.claim_submitted_at)} · AED ${U.money(r.case.claim_amount)} · ${r.submitted_days != null ? r.submitted_days + 'd waiting for the Excess report' : ''}</p>` : ''}</div></div>`;
   },
   tab_payments(r, g, cur) {
     return `<div class="panel"><h4>${icon('receipt')}Rent payments received<span class="spacer"></span><span class="mono" style="text-transform:none">${cur} ${U.money(r.rent_paid)}</span></h4>
       ${r.payments.length ? `<table class="tbl"><thead><tr><th>Date</th><th>Receipt</th><th class="right">Amount</th><th class="right">VAT</th><th class="right">Total</th></tr></thead><tbody>
-      ${r.payments.map(p => `<tr><td>${U.fmtDate(p.invoice_date)}</td><td class="mono small">${U.esc(p.invoice_no)}</td><td class="right amt">${U.money(p.invoice_amount)}</td><td class="right amt">${U.money(p.vat)}</td><td class="right amt"><b>${U.money(p.net_amount)}</b></td></tr>`).join('')}
+      ${r.payments.map(p => `<tr><td>${U.fmtDate(p.invoice_date)}</td><td class="mono small">${U.esc(p.invoice_no)}</td><td class="right amt">AED ${U.money(p.invoice_amount)}</td><td class="right amt">AED ${U.money(p.vat)}</td><td class="right amt"><b>AED ${U.money(p.net_amount)}</b></td></tr>`).join('')}
       </tbody></table>` : '<p class="muted">No rent receipts found for this contract in the payment report.</p>'}</div>`;
   },
   tab_timeline(r) {
@@ -3234,16 +3234,16 @@ const Actions = {
         const build = () => list().filter(r => !st.excl.has(r.contract_no)).map(r => ({ r, row: Engine.linkRow(r, g, { orderName: st.orderName, message: st.message, expiry: exp(), amount: st.amounts[r.contract_no], orderInfo: st.infos[r.contract_no] }) }));
         const draw = () => {
           const L = list(), ex = exp();
-          $('#lbBody', m).innerHTML = L.map(r => { const row = Engine.linkRow(r, g, { expiry: ex, amount: st.amounts[r.contract_no], orderInfo: st.infos[r.contract_no] }); const off = st.excl.has(r.contract_no);
+          $('#lbBody', m).innerHTML = PCRAed.mark(L.map(r => { const row = Engine.linkRow(r, g, { expiry: ex, amount: st.amounts[r.contract_no], orderInfo: st.infos[r.contract_no] }); const off = st.excl.has(r.contract_no);
             return `<tr style="${off ? 'opacity:.45' : ''}"><td class="cb"><label class="check"><input type="checkbox" data-inc="${r.contract_no}" ${off ? '' : 'checked'}><span></span></label></td>
               <td class="mono small">${row.OrderID}</td><td><span class="cell-main">${U.esc(row.CardHolderName)}</span>${r.payment_link ? '<span class="cell-sub" style="color:var(--green)">has link</span>' : r.link_batch_at ? `<span class="cell-sub">requested ${U.fmtDate(new Date(r.link_batch_at))}</span>` : ''}</td>
               <td class="mono small">${row.CardHolderMobile || '<span class="pos">missing</span>'}</td><td class="small">${U.esc(row.CardHolderEmail) || '<span class="pos">missing</span>'}</td>
               <td><input class="link-input" style="width:150px" data-info="${r.contract_no}" value="${U.esc(row.OrderInfo)}"></td>
-              <td class="right"><input class="link-input mono" style="width:90px;text-align:right" type="number" step="0.01" data-amt="${r.contract_no}" value="${row.Amount}"></td><td class="mono small nowrap">${row.ExpiryDate}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted" style="padding:20px;text-align:center">Nothing to include.</td></tr>';
+              <td class="right"><input class="link-input mono" style="width:90px;text-align:right" type="number" step="0.01" data-amt="${r.contract_no}" value="${row.Amount}"></td><td class="mono small nowrap">${row.ExpiryDate}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted" style="padding:20px;text-align:center">Nothing to include.</td></tr>');
           const B = build();
-          $('#lbSum', m).textContent = `${B.length} rows · total ${cur} ${U.money(U.sum(B, x => +x.row.Amount))}`;
+          PCRAed.put($('#lbSum', m), `${B.length} rows · total ${cur} ${U.money(U.sum(B, x => +x.row.Amount))}`);
           const noMob = B.filter(x => !x.row.CardHolderMobile).length, noMail = B.filter(x => !x.row.CardHolderEmail).length;
-          $('#lbWarn', m).innerHTML = noMob || noMail ? `<div class="notice amber">${icon('alert')}<span>${noMob ? `${noMob} without mobile` : ''}${noMob && noMail ? ' · ' : ''}${noMail ? `${noMail} without email` : ''} — the provider may reject those rows.</span></div>` : '';
+          $('#lbWarn', m).innerHTML = PCRAed.mark(noMob || noMail ? `<div class="notice amber">${icon('alert')}<span>${noMob ? `${noMob} without mobile` : ''}${noMob && noMail ? ' · ' : ''}${noMail ? `${noMail} without email` : ''} — the provider may reject those rows.</span></div>` : '');
           $('#lbGo', m).disabled = !B.length;
         };
         $('#lbName', m).addEventListener('input', e => { st.orderName = e.target.value; });
@@ -3320,7 +3320,7 @@ const Actions = {
     let custom = null;
     const k = r.case || {};
     Modal.open({
-      title: `${icon('whatsapp')} WhatsApp · ${U.esc(r.name)}`, sub: `#${r.contract_no} · due <b>${App.model.settings.general.currency} ${U.money(r.due)}</b>${r.due !== r.outstanding ? ` (ledger ${U.money(r.outstanding)})` : ''} · contacted ${r.contact_count}×`, size: 'wide',
+      title: `${icon('whatsapp')} WhatsApp · ${U.esc(r.name)}`, sub: `#${r.contract_no} · due <b>${App.model.settings.general.currency} ${U.money(r.due)}</b>${r.due !== r.outstanding ? ` (ledger AED ${U.money(r.outstanding)})` : ''} · contacted ${r.contact_count}×`, size: 'wide',
       body: `<div class="grid g-2" style="gap:18px;align-items:start">
         <div class="grid" style="gap:12px">
           <div class="tpl-tabs" id="waTpl">${tpls.map(t => `<button data-t="${t.id}" class="${t.id === tplId ? 'on' : ''}">${U.esc(t.name)}</button>`).join('')}</div>
@@ -3337,13 +3337,13 @@ const Actions = {
         const cur = () => Object.assign({}, r, { payment_link: link.value.trim() });
         const fill = () => { if (custom === null) txt.value = this.message(cur(), tplId); prev(); };
         const prev = () => {
-          $('#waPrev', m).innerHTML = U.esc(txt.value).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/_([^_\n]+)_/g, '<i>$1</i>');
+          $('#waPrev', m).innerHTML = PCRAed.mark(U.esc(txt.value).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/_([^_\n]+)_/g, '<i>$1</i>'));
           const w = [];
           if (!link.value.trim()) w.push('No payment link — the message will contain “[payment link]”.');
           if (/\[payment link\]/.test(txt.value) && link.value.trim()) w.push('Message still contains “[payment link]”.');
           const ph = U.phone(phone.value, App.model.settings.general.default_country_code);
           if (!ph.valid) w.push(`Phone number needs checking (${ph.kind}).`);
-          $('#waWarn', m).innerHTML = w.map(x => `<div class="notice amber" style="margin-bottom:6px">${icon('alert')}<span>${U.esc(x)}</span></div>`).join('');
+          $('#waWarn', m).innerHTML = PCRAed.mark(w.map(x => `<div class="notice amber" style="margin-bottom:6px">${icon('alert')}<span>${U.esc(x)}</span></div>`).join(''));
         };
         $('#waTpl', m).addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; tplId = b.dataset.t; this.tplId = null; custom = null; $$('#waTpl button', m).forEach(x => x.classList.toggle('on', x === b)); fill(); });
         txt.addEventListener('input', () => { custom = txt.value; prev(); });
@@ -3394,15 +3394,15 @@ const Actions = {
       onOpen: m => {
         const tplFor = r => tplId === 'auto' ? this.pickTemplate(r) : tplId;
         const draw = () => {
-          $('#qList', m).innerHTML = ok.map((r, idx) => `<div class="q-item ${done.has(r.contract_no) ? 'done' : ''} ${idx === i ? 'current' : ''}">
+          $('#qList', m).innerHTML = PCRAed.mark(ok.map((r, idx) => `<div class="q-item ${done.has(r.contract_no) ? 'done' : ''} ${idx === i ? 'current' : ''}">
             <span class="avatar" style="width:34px;height:34px;font-size:12px">${done.has(r.contract_no) ? icon('check') : U.esc(U.initials(r.name))}</span>
-            <div class="grow"><b>${U.esc(r.name)}</b><div class="small muted">#${r.contract_no} · +${r.phone} · ${U.money(r.due)} · ${U.esc((tpls.find(t => t.id === tplFor(r)) || {}).name || '')}</div></div>
-            ${r.payment_link ? '<span class="flag t-green">link</span>' : '<span class="flag t-amber">no link</span>'}<span class="chip sm t-slate plain">${r.contact_count}× sent</span></div>`).join('') || '<p class="muted">No customers with a phone number in the selection.</p>';
+            <div class="grow"><b>${U.esc(r.name)}</b><div class="small muted">#${r.contract_no} · +${r.phone} · AED ${U.money(r.due)} · ${U.esc((tpls.find(t => t.id === tplFor(r)) || {}).name || '')}</div></div>
+            ${r.payment_link ? '<span class="flag t-green">link</span>' : '<span class="flag t-amber">no link</span>'}<span class="chip sm t-slate plain">${r.contact_count}× sent</span></div>`).join('') || '<p class="muted">No customers with a phone number in the selection.</p>');
           $('#qProg', m).textContent = `${done.size} of ${ok.length} sent`;
           $('#qBar', m).style.width = (ok.length ? done.size / ok.length * 100 : 0) + '%';
           const cur = $('.q-item.current', m); if (cur) cur.scrollIntoView({ block: 'nearest' });
           $('#qNext', m).disabled = i >= ok.length; $('#qSkip', m).disabled = i >= ok.length;
-          if (i >= ok.length) $('#qNext', m).innerHTML = `${icon('check')}All done`;
+          if (i >= ok.length) $('#qNext', m).innerHTML = PCRAed.mark(`${icon('check')}All done`);
         };
         $('#qTpl', m).addEventListener('change', e => { tplId = e.target.value; draw(); });
         $('#qSkip', m).addEventListener('click', () => { i++; draw(); });
@@ -3437,7 +3437,7 @@ const Actions = {
             return Object.assign(a, { line: l, ok: !!rec, rec });
           });
           const good = parsed.filter(p => p.ok);
-          $('#plPrev', m).innerHTML = parsed.length ? `<div class="notice ${good.length === parsed.length ? 'green' : 'amber'}">${icon('info')}<span>${good.length} of ${parsed.length} lines matched a waiver contract.${parsed.filter(p => !p.ok).slice(0, 4).map(p => `<br><span class="mono small">✗ ${U.esc(p.line.slice(0, 70))}</span>`).join('')}</span></div>` : '';
+          $('#plPrev', m).innerHTML = PCRAed.mark(parsed.length ? `<div class="notice ${good.length === parsed.length ? 'green' : 'amber'}">${icon('info')}<span>${good.length} of ${parsed.length} lines matched a waiver contract.${parsed.filter(p => !p.ok).slice(0, 4).map(p => `<br><span class="mono small">✗ ${U.esc(p.line.slice(0, 70))}</span>`).join('')}</span></div>` : '');
           $('#plSave', m).disabled = !good.length;
         };
         $('#plText', m).addEventListener('input', U.debounce(parse, 200));
@@ -3479,7 +3479,7 @@ const Actions = {
       body: `<div class="form-grid" style="grid-template-columns:1fr 2fr"><label class="field"><span>Submitted on</span><input class="input" type="date" id="msDate" value="${editing ? k0.claim_submitted_at : U.todayISO()}" max="${U.todayISO()}"></label>
           <label class="field"><span>Note (optional, saved as a remark)</span><input class="input" id="msNote" placeholder="e.g. Claim ref, documents attached…"></label></div>
         <div class="dt-scroll card" style="max-height:300px"><table class="tbl"><thead><tr><th>Contract</th><th>Customer</th><th>Window ends</th><th class="right">Outstanding</th><th class="right">Claim amount (${cur})</th></tr></thead><tbody>
-        ${rows.map(r => `<tr><td>${R.cno(r.contract_no)}</td><td><span class="cell-main">${U.esc(r.name)}</span></td><td class="small" data-dl="${r.contract_no}">${r.claim_deadline ? U.fmtDate(r.claim_deadline) : '—'}</td><td class="right amt">${U.money(r.outstanding)}</td>
+        ${rows.map(r => `<tr><td>${R.cno(r.contract_no)}</td><td><span class="cell-main">${U.esc(r.name)}</span></td><td class="small" data-dl="${r.contract_no}">${r.claim_deadline ? U.fmtDate(r.claim_deadline) : '—'}</td><td class="right amt">AED ${U.money(r.outstanding)}</td>
           <td class="right"><input class="link-input mono" style="width:100px;text-align:right" type="number" step="0.01" data-ma="${r.contract_no}" value="${U.r2(amounts[r.contract_no])}"></td></tr>`).join('')}</tbody></table></div>
         <div id="msWarn"></div>`,
       foot: `<span class="small muted" id="msTot"></span><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="msGo">${icon('check')}${editing ? 'Save' : 'Confirm submission'}</button>`,
@@ -3487,8 +3487,8 @@ const Actions = {
         const check = () => {
           const d = U.dayNum($('#msDate', m).value);
           const late = rows.filter(r => r.claim_deadline && d > U.dayNum(r.claim_deadline));
-          $('#msWarn', m).innerHTML = late.length ? `<div class="notice rose">${icon('alert')}<span>${late.length} contract(s) are past the claim window on this date: ${late.slice(0, 6).map(r => '#' + r.contract_no).join(', ')} — Cardoo may decline them.</span></div>` : '';
-          $('#msTot', m).textContent = `Total claimed ${cur} ${U.money(U.sum(Object.values(amounts)))}`;
+          $('#msWarn', m).innerHTML = PCRAed.mark(late.length ? `<div class="notice rose">${icon('alert')}<span>${late.length} contract(s) are past the claim window on this date: ${late.slice(0, 6).map(r => '#' + r.contract_no).join(', ')} — Cardoo may decline them.</span></div>` : '');
+          PCRAed.put($('#msTot', m), `Total claimed ${cur} ${U.money(U.sum(Object.values(amounts)))}`);
         };
         $('#msDate', m).addEventListener('change', check);
         m.addEventListener('input', e => { if (e.target.dataset.ma) { amounts[+e.target.dataset.ma] = +e.target.value || 0; check(); } });
@@ -3624,7 +3624,7 @@ Views.import = {
   build(el) {
     const imp = State.imports;
     const n = REPORT_ORDER.filter(t => imp[t] && imp[t].norm).length;
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       <div class="section-head"><div><h2>Import reports</h2><p>Attach one or more of the six reports — file names don't matter. New records are added, changed records are updated, and records missing from a file are left as they are.</p></div>
         <span class="spacer"></span>${n ? `<button class="btn btn-ghost" id="impClear">${icon('trash')}Clear files</button>` : ''}</div>
       <label class="dropzone" id="dz"><input type="file" id="dzInput" multiple accept=".xlsx,.xls,.xlsm,.csv,.pdf">
@@ -3635,7 +3635,7 @@ Views.import = {
       <div id="stPanel"></div>
       <div id="poPanel"></div>
       <div id="impQuality"></div>
-      <div class="card mt"><div class="card-head"><div><h3>Sync history</h3><p>Every sync merges into the database. Notes, remarks, payment links and contact history are never touched.</p></div></div><div class="card-body" id="impHist"><div class="skeleton" style="height:40px"></div></div></div>`;
+      <div class="card mt"><div class="card-head"><div><h3>Sync history</h3><p>Every sync merges into the database. Notes, remarks, payment links and contact history are never touched.</p></div></div><div class="card-body" id="impHist"><div class="skeleton" style="height:40px"></div></div></div>`);
     const dz = $('#dz', el), inp = $('#dzInput', el);
     inp.addEventListener('change', () => { this.files(inp.files); inp.value = ''; });
     ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
@@ -3722,7 +3722,7 @@ Views.import = {
     allChanges.forEach(c => { const k = `${c.tbl}.${c.field}`; fieldCounts[k] = (fieldCounts[k] || 0) + 1; });
     const canSync = App.can('dw.import', 'import');
     const totNew = U.sum(Object.values(d), x => x.inserted), totUpd = U.sum(Object.values(d), x => x.updated);
-    $('#impQuality', el).innerHTML = `
+    $('#impQuality', el).innerHTML = PCRAed.mark(`
       <div class="card mt"><div class="card-head"><div><h3>What will change</h3><p>Compared with the data already in the database</p></div></div>
         <div class="card-body grid" style="gap:12px">
           <div class="stat-row">${REPORT_ORDER.map(t => d[t] ? `<div class="stat"><small>${REPORTS[t].label}</small><b>${U.int(d[t].received)}</b>
@@ -3741,7 +3741,7 @@ Views.import = {
           <div class="progress mt-sm" id="syncProg" hidden><span></span></div><small class="muted" id="syncMsg"></small></div>
         <div class="btn-group"><button class="btn" id="impLocal">${icon('eye')}Preview without saving</button>
         <button class="btn btn-primary btn-lg" id="impSync" ${canSync ? '' : 'disabled title="Your access does not include Import & Sync → Import"'}><span class="btn-label">${icon('upload')} Sync to database</span><span class="spinner"></span></button></div></div>
-      ${canSync ? '' : `<div class="notice amber mt-sm">${icon('alert')}<span>You can preview the files, but your access does not allow syncing them. Ask an administrator (Users &amp; access → Deposit Waiver → Import &amp; Sync → Import).</span></div>`}`;
+      ${canSync ? '' : `<div class="notice amber mt-sm">${icon('alert')}<span>You can preview the files, but your access does not allow syncing them. Ask an administrator (Users &amp; access → Deposit Waiver → Import &amp; Sync → Import).</span></div>`}`);
     // v125: ContractDetails and CustomerData are used by other sections too — updated together with this one
     const SH = PCR.Shared;
     if (SH) ['contracts', 'customers'].forEach(k => { const im = State.imports[k]; if (!im || !im.norm) return;
@@ -3846,26 +3846,26 @@ Views.import = {
     const lastPo = invs.slice().sort((a, b) => String(b.period_to || '').localeCompare(String(a.period_to || '')))[0];
     const age = at => { if (!at) return ['never', 'rose']; const d = Math.floor((Date.now() - new Date(at)) / 864e5); return [d === 0 ? 'today' : d + 'd ago', d <= 2 ? 'green' : d <= 7 ? 'amber' : 'rose']; };
     const cell = (label, at, sub) => { const [t, tone] = age(at); return `<div class="stat"><small>${label}</small><b style="font-size:14px"><span class="chip t-${tone}">${t}</span></b><span>${U.esc(sub || '')}</span></div>`; };
-    box.innerHTML = `<div class="card mt"><div class="card-head"><div><h3>Data freshness</h3><p>When each source was last imported</p></div></div><div class="card-body"><div class="pf-grid" style="grid-template-columns:repeat(7,minmax(0,1fr))">
+    box.innerHTML = PCRAed.mark(`<div class="card mt"><div class="card-head"><div><h3>Data freshness</h3><p>When each source was last imported</p></div></div><div class="card-body"><div class="pf-grid" style="grid-template-columns:repeat(7,minmax(0,1fr))">
       ${REPORT_ORDER.map(t => cell(REPORTS[t].label, last[t] && last[t].at, last[t] ? U.fmtTS(last[t].at) : 'not imported')).join('')}
       ${cell('Cardoo invoices (PO)', lastPo && lastPo.updated_at, lastPo ? `latest ${lastPo.po_no} · to ${U.fmtDate(lastPo.period_to)}` : 'not imported')}
-      ${cell('Cardoo statement', st && st.imported_at, st ? `covers to ${U.fmtDate(st.period_to)}` : 'not imported')}</div></div></div>`;
+      ${cell('Cardoo statement', st && st.imported_at, st ? `covers to ${U.fmtDate(st.period_to)}` : 'not imported')}</div></div></div>`);
   },
   async history() {
     const box = $('#impHist'); if (!box) return;
     try {
       const rows = await API.call('dw_list_batches', { p_limit: 60 }) || [];
       this.freshness(rows);
-      box.innerHTML = rows.length ? `<table class="tbl"><thead><tr><th>#</th><th>When</th><th>By</th><th>Status</th><th>Files</th><th>Result</th><th></th></tr></thead><tbody>${rows.map(b => {
+      box.innerHTML = PCRAed.mark(rows.length ? `<table class="tbl"><thead><tr><th>#</th><th>When</th><th>By</th><th>Status</th><th>Files</th><th>Result</th><th></th></tr></thead><tbody>${rows.map(b => {
         const sm = b.summary || {};
         const res = sm.merge ? Object.entries(sm.merge).map(([k, v]) => `${(REPORTS[k] || {}).label || k}: +${v.inserted} / ${v.updated} upd`).join('<br>')
           : sm.stored ? 'full replace<br>' + Object.entries(sm.stored).map(([k, v]) => `${k} ${v}`).join(' · ') : '—';
         return `<tr><td class="mono">${b.id}</td><td class="nowrap">${U.fmtTS(b.completed_at || b.started_at)}</td><td>${U.esc(b.started_by_name || '')}</td>
           <td><span class="chip t-${b.status === 'completed' ? 'green' : b.status === 'failed' ? 'rose' : 'amber'}">${b.status}</span></td>
           <td class="small">${(b.files || []).map(f => U.esc(f.fileName)).join('<br>')}</td><td class="small">${res}</td>
-          <td>${sm.merge ? `<button class="btn btn-xs" data-chg="${b.id}">Changes</button>` : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">No syncs yet.</p>';
+          <td>${sm.merge ? `<button class="btn btn-xs" data-chg="${b.id}">Changes</button>` : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">No syncs yet.</p>');
       $$('[data-chg]', box).forEach(x => x.addEventListener('click', () => { const b = rows.find(y => String(y.id) === x.dataset.chg); this.showChanges(+x.dataset.chg, b && b.summary && b.summary.merge); }));
-    } catch (e) { box.innerHTML = `<p class="muted">${U.esc(e.message)}</p>`; }
+    } catch (e) { box.innerHTML = PCRAed.mark(`<p class="muted">${U.esc(e.message)}</p>`); }
   }
 };
 
@@ -3879,7 +3879,7 @@ Views.settings = {
     this.tags = [...(g.tags || [])];
     this.cats = [...(g.remark_categories || DEFAULT_SETTINGS.general.remark_categories)];
     const ph = ['name', 'first_name', 'contract', 'amount', 'currency', 'vehicle', 'plate', 'open_date', 'close_date', 'payment_link', 'company', 'company_phone', 'waiver_amount', 'today'];
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       ${canEdit ? '' : `<div class="notice amber" style="margin-bottom:14px">${icon('lock')}<span>Settings are read-only for you. Ask an administrator for “Settings → Edit” in Users &amp; access.</span></div>`}
       ${PCR.Perms.isAdmin(State.user) ? `<div class="notice" style="margin-bottom:14px">${icon('users')}<span><b>Users &amp; access</b> — one user list for every module, with detailed access per area and action.</span><a class="btn btn-sm btn-primary" style="margin-left:auto" href="${PCR.ROOT}users/#/users">${icon('users')}Manage users</a></div>` : ''}
       <div class="grid g-2">
@@ -3927,7 +3927,7 @@ Views.settings = {
       </div>
       <div class="card mt"><div class="card-head"><div><h3>WhatsApp message templates</h3><p>Click a placeholder to insert it. The first reminder is used for customers not contacted yet, the second after one reminder, and so on.</p></div><span class="spacer"></span>
         <button class="btn btn-sm" id="tAdd" ${canEdit ? '' : 'disabled'}>${icon('plus')}Add template</button><button class="btn btn-primary btn-sm" id="tSave" ${canEdit ? '' : 'disabled'}>${icon('check')}Save templates</button></div>
-        <div class="card-body"><div class="ph-list" style="margin-bottom:12px">${ph.map(p => `<button data-ph="${p}">{${p}}</button>`).join('')}</div><div class="grid g-2" id="tList"></div></div></div>`;
+        <div class="card-body"><div class="ph-list" style="margin-bottom:12px">${ph.map(p => `<button data-ph="${p}">{${p}}</button>`).join('')}</div><div class="grid g-2" id="tList"></div></div></div>`);
     this.drawTags(el); this.drawTpls(el);
     let lastTa = null;
     el.addEventListener('focusin', e => { if (e.target.matches('#tList textarea')) lastTa = e.target; });
@@ -3973,17 +3973,17 @@ Views.settings = {
   drawTags(el) { this.drawList(el, '#sTags', this.tags, 'Add tag…'); this.drawList(el, '#sCats', this.cats, 'Add category…'); },
   drawList(el, sel, arr, ph) {
     const box = $(sel, el); if (!box) return;
-    box.innerHTML = arr.map((t, i) => `<span class="t">${U.esc(t)}<button data-i="${i}" title="Remove">×</button></span>`).join('') + `<input placeholder="${ph}">`;
+    box.innerHTML = PCRAed.mark(arr.map((t, i) => `<span class="t">${U.esc(t)}<button data-i="${i}" title="Remove">×</button></span>`).join('') + `<input placeholder="${ph}">`);
     $$('button', box).forEach(b => b.addEventListener('click', () => { arr.splice(+b.dataset.i, 1); this.drawList(el, sel, arr, ph); }));
     const inp = $('input', box);
     inp.addEventListener('keydown', e => { if ((e.key === 'Enter' || (e.key === ',' && sel === '#sTags')) && inp.value.trim()) { e.preventDefault(); const v = inp.value.trim().replace(/,$/, ''); if (!arr.includes(v)) arr.push(v); this.drawList(el, sel, arr, ph); $(sel + ' input', el).focus(); } });
   },
   drawTpls(el) {
     const sample = App.model.records.find(r => r.stage === 'to_contact') || App.model.records[0];
-    $('#tList', el).innerHTML = this.tpls.map((t, i) => `<div class="tpl-card"><div class="inline-form"><input class="input" data-tn="${i}" value="${U.esc(t.name)}"><button class="icon-btn" data-up="${i}" title="Move up" ${i ? '' : 'disabled'}>▲</button><button class="icon-btn" data-del="${i}" title="Delete">${icon('trash')}</button></div>
+    $('#tList', el).innerHTML = PCRAed.mark(this.tpls.map((t, i) => `<div class="tpl-card"><div class="inline-form"><input class="input" data-tn="${i}" value="${U.esc(t.name)}"><button class="icon-btn" data-up="${i}" title="Move up" ${i ? '' : 'disabled'}>▲</button><button class="icon-btn" data-del="${i}" title="Delete">${icon('trash')}</button></div>
       <textarea class="input mono" data-tb="${i}">${U.esc(t.body)}</textarea>
-      ${sample ? `<details><summary class="small muted" style="cursor:pointer">Preview with #${sample.contract_no}</summary><div class="wa-preview mt-sm"><div class="wa-bubble" data-pv="${i}"></div></div></details>` : ''}</div>`).join('');
-    const pv = i => { const p = $(`[data-pv="${i}"]`, el); if (p && sample) p.innerHTML = U.esc(Engine.fillTemplate(this.tpls[i].body, sample, App.model.settings)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>'); };
+      ${sample ? `<details><summary class="small muted" style="cursor:pointer">Preview with #${sample.contract_no}</summary><div class="wa-preview mt-sm"><div class="wa-bubble" data-pv="${i}"></div></div></details>` : ''}</div>`).join(''));
+    const pv = i => { const p = $(`[data-pv="${i}"]`, el); if (p && sample) p.innerHTML = PCRAed.mark(U.esc(Engine.fillTemplate(this.tpls[i].body, sample, App.model.settings)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')); };
     this.tpls.forEach((t, i) => pv(i));
     $$('[data-tn]', el).forEach(x => x.addEventListener('input', () => { this.tpls[+x.dataset.tn].name = x.value; }));
     $$('[data-tb]', el).forEach(x => x.addEventListener('input', () => { this.tpls[+x.dataset.tb].body = x.value; pv(+x.dataset.tb); }));
@@ -4071,8 +4071,8 @@ Object.assign(R, {
     if (!sel) return;
     const preview = () => {
       const ph = R.phoneBuild(sel.value, inp.value);
-      if (!ph || ph.empty) { info.innerHTML = ph && ph.empty ? 'Empty — saving clears the corrected number.' : '<span style="color:var(--amber)">Select the country.</span>'; return; }
-      info.innerHTML = `Will save as <b class="mono">${U.esc(U.phoneFmt(ph.digits))}</b>${ph.country ? ` · ${U.esc(ph.country)}` : ''}${ph.valid ? '' : ' · <span style="color:var(--amber)">looks unusual</span>'}`;
+      if (!ph || ph.empty) { info.innerHTML = PCRAed.mark(ph && ph.empty ? 'Empty — saving clears the corrected number.' : '<span style="color:var(--amber)">Select the country.</span>'); return; }
+      info.innerHTML = PCRAed.mark(`Will save as <b class="mono">${U.esc(U.phoneFmt(ph.digits))}</b>${ph.country ? ` · ${U.esc(ph.country)}` : ''}${ph.valid ? '' : ' · <span style="color:var(--amber)">looks unusual</span>'}`);
     };
     const save = async () => {
       const ph = R.phoneBuild(sel.value, inp.value);
@@ -4102,7 +4102,7 @@ Object.assign(Actions, {
       sub: `${rows.length} customer(s) whose number in Caryaati has no country code. Suggestions come from the number pattern and the e-mail domain (★). Tick the rows you have checked and save.`,
       body: `<div class="dt-scroll card" style="max-height:440px"><table class="tbl"><thead><tr><th><input type="checkbox" id="pfAll"></th><th>Contract</th><th>Customer · e-mail</th><th>In report</th><th>Country</th><th>Number</th><th>WhatsApp as</th></tr></thead><tbody>
         ${rows.map(r => { const p = pick[r.contract_no]; return `<tr data-no="${r.contract_no}"><td><input type="checkbox" class="pfOn" ${p.on ? 'checked' : ''}></td><td>${R.cno(r.contract_no)}</td>
-          <td style="max-width:260px"><span class="cell-main">${U.esc(r.name)}</span><span class="cell-sub">${U.esc(r.email || 'no e-mail')} · ${U.money(r.outstanding)} due</span></td>
+          <td style="max-width:260px"><span class="cell-main">${U.esc(r.name)}</span><span class="cell-sub">${U.esc(r.email || 'no e-mail')} · AED ${U.money(r.outstanding)} due</span></td>
           <td class="mono small">${U.esc(r.phone_raw)}</td>
           <td><select class="select input-sm pfCc" style="max-width:170px">${R.ccOptions(p.iso)}</select>${(r.phone_suggest || []).length > 1 ? `<span class="cell-sub">${r.phone_suggest.slice(1, 3).map(x => `+${x.cc} ${U.esc(x.name)}`).join(' · ')}</span>` : ''}</td>
           <td><input class="input input-sm mono pfNum" style="width:120px" value="${U.esc(p.nat)}"></td><td class="mono small pfOut"></td></tr>`; }).join('')}</tbody></table></div>`,
@@ -4110,7 +4110,7 @@ Object.assign(Actions, {
       onOpen: m => {
         const upd = tr => {
           const ph = R.phoneBuild($('.pfCc', tr).value, $('.pfNum', tr).value);
-          $('.pfOut', tr).innerHTML = !ph || ph.empty ? '<span class="muted">—</span>' : `${U.esc(U.phoneFmt(ph.digits))}${ph.valid ? '' : ' <span style="color:var(--amber)">?</span>'}`;
+          $('.pfOut', tr).innerHTML = PCRAed.mark(!ph || ph.empty ? '<span class="muted">—</span>' : `${U.esc(U.phoneFmt(ph.digits))}${ph.valid ? '' : ' <span style="color:var(--amber)">?</span>'}`);
         };
         const count = () => { $('#pfCount', m).textContent = `${$$('.pfOn:checked', m).length} ticked`; };
         $$('tbody tr', m).forEach(tr => { upd(tr); ['change', 'input'].forEach(ev => tr.addEventListener(ev, e => { if (!e.target.classList.contains('pfOn')) { $('.pfOn', tr).checked = true; } upd(tr); count(); })); });
@@ -4250,7 +4250,7 @@ Views.matching = {
     const stage = { key: 'stage', label: 'Stage', get: r => STAGES[r.stage].label, html: r => R.stage(r.stage) };
     const bstate = { key: 'booking_state', label: 'Cardoo', get: r => r.booking_state, html: R.booking };
     // contracts booked in Cardoo without a waiver fee are listed too, marked here
-    const wtag = { key: 'waiver_tag', label: 'Waiver', get: r => r.no_waiver ? 'No waiver fee' : 'Waiver', html: r => r.no_waiver ? '<span class="chip t-amber">No waiver fee</span>' : `<span class="cell-sub">${U.money(r.waiver_amount)}</span>` };
+    const wtag = { key: 'waiver_tag', label: 'Waiver', get: r => r.no_waiver ? 'No waiver fee' : 'Waiver', html: r => r.no_waiver ? '<span class="chip t-amber">No waiver fee</span>' : `<span class="cell-sub">AED ${U.money(r.waiver_amount)}</span>` };
     const del = { key: 'del', label: '', sortable: false, export: false, html: r => `<button class="icon-btn sm ghost mt-del" data-wremove="${r.contract_no}" title="Delete from Missing in Cardoo (marked as waiver by mistake)">${icon('trash')}</button>` };
     return {
       missing_cardoo: [...base, status, opened, car, drop, wf, out, bstate, stage, ...(this.canRemove() ? [del] : [])],
@@ -4263,9 +4263,9 @@ Views.matching = {
   build(el) {
     if (!App.model.records.length && !App.model.bookingRows.length) { State.built.matching = false; return Views.emptyData(el); }
     State.ui.matchTab = State.ui.matchTab || 'missing_cardoo';
-    el.innerHTML = `<div class="filter-chips" id="mtTabs"></div><div class="notice" id="mtDesc" style="margin-bottom:12px"></div>
+    el.innerHTML = PCRAed.mark(`<div class="filter-chips" id="mtTabs"></div><div class="notice" id="mtDesc" style="margin-bottom:12px"></div>
       <div class="filters" id="mtFilt" hidden><label>${icon('filter')}Caryaati status</label><select class="select input-sm" id="mtStatus"><option value="">Open &amp; closed</option><option>Open</option><option>Closed</option></select></div>
-      ${this.tabs.map(t => `<div id="mt_${t[0]}" hidden></div>`).join('')}`;
+      ${this.tabs.map(t => `<div id="mt_${t[0]}" hidden></div>`).join('')}`);
     $('#mtTabs', el).addEventListener('click', e => { const c = e.target.closest('[data-tab]'); if (c) { State.ui.matchTab = c.dataset.tab; this.update(el); } });
     $('#mtStatus', el).value = State.ui.matchStatus || '';
     $('#mtStatus', el).addEventListener('change', e => { State.ui.matchStatus = e.target.value; this.update(el); });
@@ -4296,9 +4296,9 @@ Views.matching = {
   update(el) {
     const tab = State.ui.matchTab;
     if (!State.tables['mt_' + tab]) return;
-    $('#mtTabs', el).innerHTML = this.tabs.map(([id, l, tone]) => `<button class="fchip t-${tone} ${tab === id ? 'active' : ''}" data-tab="${id}"><span class="dot"></span>${l}<i>${this.rows(id).length}</i></button>`).join('');
+    $('#mtTabs', el).innerHTML = PCRAed.mark(this.tabs.map(([id, l, tone]) => `<button class="fchip t-${tone} ${tab === id ? 'active' : ''}" data-tab="${id}"><span class="dot"></span>${l}<i>${this.rows(id).length}</i></button>`).join(''));
     const t = this.tabs.find(x => x[0] === tab);
-    $('#mtDesc', el).innerHTML = `${icon('info')}<span>${t[3]}</span>`;
+    $('#mtDesc', el).innerHTML = PCRAed.mark(`${icon('info')}<span>${t[3]}</span>`);
     $('#mtFilt', el).hidden = tab !== 'missing_cardoo';
     this.tabs.forEach(([id]) => { $('#mt_' + id, el).hidden = id !== tab; });
     State.tables['mt_' + tab].setRows(this.rows(tab));
@@ -4321,20 +4321,20 @@ Views.profit = {
         : `Profitable only because of claim recoveries — fees do not cover Cardoo's cost (margin ${M(P.margin)}), but approved recoveries of ${M(P.approved)} make the program net positive.`)
       : `Not profitable in this period — Cardoo's cost exceeds waiver fees plus recoveries by ${M(-P.net)}.`;
     const today = U.todayISO();
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       <div class="filters"><label>${icon('calendar')}Contracts opened</label><input class="input input-sm" type="date" id="pfFrom" value="${f.from}"><span class="muted">→</span><input class="input input-sm" type="date" id="pfTo" value="${f.to}">
         <button class="btn btn-sm" data-pre="all">All time</button><button class="btn btn-sm" data-pre="ytd">This year</button><button class="btn btn-sm" data-pre="12m">Last 12 months</button><button class="btn btn-sm" data-pre="90d">Last 90 days</button>
         <span class="spacer" style="flex:1"></span><button class="btn btn-sm" id="pfXls">${icon('xls')}Excel</button><button class="btn btn-sm btn-primary" id="pfPdf">${icon('pdf')}PDF report</button></div>
       <div class="verdict t-${verdictTone}"><span class="big">${icon(P.net > 0 ? 'check' : 'alert')}</span><div><h3>${P.net > 0 ? 'Cardoo program is profitable' : 'Cardoo program is not profitable'} · net ${M(P.net)}</h3><p>${verdict} <span class="chip sm t-${P.basis === 'actual' ? 'green' : 'amber'}">${P.basis === 'actual' ? `actual Cardoo figures · statement ${U.fmtDate(P.actual.from)} → ${U.fmtDate(P.actual.to)}` : 'estimated Cardoo cost'}</span></p></div></div>
       <div class="pf-grid">
-        ${Views.dashboard.kpi('t-teal', 'wallet', 'Waiver fees charged', `<small>${cur}</small>${U.compact(P.fees)}`, `${U.int(P.contracts)} contracts · avg ${U.money(P.avgFee)}`)}
-        ${P.basis === 'actual' ? Views.dashboard.kpi('t-rose', 'shield', 'Charged by Cardoo (actual)', `<small>${cur}</small>${U.compact(P.cost)}`, `from Cardoo statement · estimate was ${U.compact(P.costEst)}`)
-          : Views.dashboard.kpi('t-rose', 'shield', 'Paid to Cardoo (est.)', `<small>${cur}</small>${U.compact(P.cost)}`, `${U.int(P.bookings)} bookings · avg ${U.money(P.avgCost)} · import the Cardoo statement for actuals`)}
+        ${Views.dashboard.kpi('t-teal', 'wallet', 'Waiver fees charged', `<small>${cur}</small>${U.compact(P.fees)}`, `${U.int(P.contracts)} contracts · avg AED ${U.money(P.avgFee)}`)}
+        ${P.basis === 'actual' ? Views.dashboard.kpi('t-rose', 'shield', 'Charged by Cardoo (actual)', `<small>${cur}</small>${U.compact(P.cost)}`, `from Cardoo statement · estimate was AED ${U.compact(P.costEst)}`)
+          : Views.dashboard.kpi('t-rose', 'shield', 'Paid to Cardoo (est.)', `<small>${cur}</small>${U.compact(P.cost)}`, `${U.int(P.bookings)} bookings · avg AED ${U.money(P.avgCost)} · import the Cardoo statement for actuals`)}
         ${Views.dashboard.kpi(P.margin >= 0 ? 't-green' : 't-rose', 'chart', 'Fee margin', `<small>${cur}</small>${U.compact(P.margin)}`, `${P.marginPct}% of fees · ${P.feeCoverage == null ? '—' : P.feeCoverage + '×'} cost coverage`)}
-        ${P.basis === 'actual' ? Views.dashboard.kpi('t-green', 'file-check', 'Recovered from Cardoo (actual)', `<small>${cur}</small>${U.compact(P.approved)}`, `excess ${U.compact(P.actual.excess)} + compensation ${U.compact(P.actual.compensation)} − paid by customers ${U.compact(P.actual.customer)}`)
+        ${P.basis === 'actual' ? Views.dashboard.kpi('t-green', 'file-check', 'Recovered from Cardoo (actual)', `<small>${cur}</small>${U.compact(P.approved)}`, `excess AED ${U.compact(P.actual.excess)} + compensation AED ${U.compact(P.actual.compensation)} − paid by customers AED ${U.compact(P.actual.customer)}`)
           : Views.dashboard.kpi('t-green', 'file-check', 'Cardoo recoveries', `<small>${cur}</small>${U.compact(P.approved)}`, `${P.claimsRecovery} approved claims · ${P.recoveryRate}% of excess claimed`)}
         ${Views.dashboard.kpi(P.net >= 0 ? 't-indigo' : 't-rose', 'sparkle', 'Net program value', `<small>${cur}</small>${U.compact(P.net)}`, 'Fee margin + approved recoveries')}
-        ${Views.dashboard.kpi('t-sky', 'receipt', 'Rent collected', `<small>${cur}</small>${U.compact(P.rentCollected)}`, `from waiver customers · VAT ${U.compact(P.rentVat)}`)}
+        ${Views.dashboard.kpi('t-sky', 'receipt', 'Rent collected', `<small>${cur}</small>${U.compact(P.rentCollected)}`, `from waiver customers · VAT AED ${U.compact(P.rentVat)}`)}
         ${Views.dashboard.kpi('t-amber', 'clock', 'Still claimable', `<small>${cur}</small>${U.compact(P.pendingClaimAmount)}`, `${P.pendingClaimCount} contracts inside the ${g.claim_deadline_days}-day window`)}
         ${Views.dashboard.kpi('t-orange', 'alert', 'Not recoverable via Cardoo', `<small>${cur}</small>${U.compact(P.expiredAmount + P.notCoveredAmount)}`, `${P.expiredCount} window expired · ${P.notCoveredCount} not covered`)}
       </div>
@@ -4342,46 +4342,46 @@ Views.profit = {
         <div class="card"><div class="card-head"><div><h3>Monthly performance</h3><p>${P.basis === 'actual' ? 'Fees (by open month) vs Cardoo invoices and recoveries from the Cardoo statement (by transaction month)' : 'Fees (by open month) vs Cardoo cost (by booking start) and net incl. recoveries (by claim month)'}</p></div></div><div class="card-body"><div class="chart-box"><canvas id="pfChart"></canvas></div></div></div>
         <div class="card"><div class="card-head"><div><h3>Program P&amp;L</h3><p>${f.from || f.to ? `${f.from ? U.fmtDate(f.from) : 'start'} → ${f.to ? U.fmtDate(f.to) : 'today'}` : 'All time'}</p></div></div><div class="card-body">
           <table class="ledger">
-            <tr><td>Waiver fees charged to customers</td><td>${U.money(P.fees)}</td></tr>
-            ${P.basis === 'actual' ? `<tr><td>Cardoo invoices (actual, statement)</td><td>−${U.money(P.actual.invoiced)}</td></tr>
-            <tr class="sub"><td>bank fees</td><td>−${U.money(P.actual.fees)}</td></tr>
-            <tr class="sub"><td>estimate from bookings was</td><td>${U.money(P.costEst)}</td></tr>`
-            : `<tr><td>Cardoo fees — short-term bookings (est.)</td><td>−${U.money(P.costShort)}</td></tr>
-            <tr><td>Cardoo fees — long-term bookings (est.)</td><td>−${U.money(P.costLong)}</td></tr>
-            <tr class="sub"><td>of which bookings without a waiver fee (${P.bookingsNoWaiver})</td><td>${U.money(P.costNoWaiver)}</td></tr>`}
-            <tr class="total"><td>Fee margin</td><td>${U.money(P.margin)}</td></tr>
-            ${P.basis === 'actual' ? `<tr><td>Excess credited by Cardoo</td><td>+${U.money(P.actual.excess)}</td></tr>
-            <tr><td>Over-deposit compensation</td><td>+${U.money(P.actual.compensation)}</td></tr>
-            <tr class="sub"><td>less: excess paid directly by customers</td><td>−${U.money(P.actual.customer)}</td></tr>`
-            : `<tr><td>Cardoo claim recoveries (approved)</td><td>+${U.money(P.approved)}</td></tr>`}
-            <tr class="total"><td>Net program value</td><td>${U.money(P.net)}</td></tr>
-            <tr><td>Still claimable inside the window</td><td>+${U.money(P.pendingClaimAmount)}</td></tr>
-            <tr class="total"><td>Potential value</td><td>${U.money(P.potential)}</td></tr>
+            <tr><td>Waiver fees charged to customers</td><td>AED ${U.money(P.fees)}</td></tr>
+            ${P.basis === 'actual' ? `<tr><td>Cardoo invoices (actual, statement)</td><td>AED −${U.money(P.actual.invoiced)}</td></tr>
+            <tr class="sub"><td>bank fees</td><td>AED −${U.money(P.actual.fees)}</td></tr>
+            <tr class="sub"><td>estimate from bookings was</td><td>AED ${U.money(P.costEst)}</td></tr>`
+            : `<tr><td>Cardoo fees — short-term bookings (est.)</td><td>AED −${U.money(P.costShort)}</td></tr>
+            <tr><td>Cardoo fees — long-term bookings (est.)</td><td>AED −${U.money(P.costLong)}</td></tr>
+            <tr class="sub"><td>of which bookings without a waiver fee (${P.bookingsNoWaiver})</td><td>AED ${U.money(P.costNoWaiver)}</td></tr>`}
+            <tr class="total"><td>Fee margin</td><td>AED ${U.money(P.margin)}</td></tr>
+            ${P.basis === 'actual' ? `<tr><td>Excess credited by Cardoo</td><td>AED +${U.money(P.actual.excess)}</td></tr>
+            <tr><td>Over-deposit compensation</td><td>AED +${U.money(P.actual.compensation)}</td></tr>
+            <tr class="sub"><td>less: excess paid directly by customers</td><td>AED −${U.money(P.actual.customer)}</td></tr>`
+            : `<tr><td>Cardoo claim recoveries (approved)</td><td>AED +${U.money(P.approved)}</td></tr>`}
+            <tr class="total"><td>Net program value</td><td>AED ${U.money(P.net)}</td></tr>
+            <tr><td>Still claimable inside the window</td><td>AED +${U.money(P.pendingClaimAmount)}</td></tr>
+            <tr class="total"><td>Potential value</td><td>AED ${U.money(P.potential)}</td></tr>
           </table>
           <div class="mt-sm">
             <div class="ratio"><span>Fee coverage (fees ÷ Cardoo cost)</span><b>${P.feeCoverage == null ? '—' : P.feeCoverage + '×'}</b></div>
             <div class="ratio"><span>Closed contracts with a claim</span><b>${P.claimRate}%</b></div>
             <div class="ratio"><span>Recovery rate (approved ÷ excess claimed)</span><b>${P.recoveryRate}%</b></div>
             <div class="ratio"><span>Claims: recovery / rejected / need update</span><b>${P.claimsRecovery} / ${P.claimsRejected} / ${P.claimsNeedUpdate}</b></div>
-            <div class="ratio"><span>Excess rejected by Cardoo</span><b>${U.money(P.rejectedExcess)}</b></div>
+            <div class="ratio"><span>Excess rejected by Cardoo</span><b>AED ${U.money(P.rejectedExcess)}</b></div>
             <div class="ratio"><span>Cancelled bookings</span><b>${P.bookingsCancelled}</b></div>
           </div></div></div>
       </div>
       ${this.actualCard()}
       <div class="grid g-3 mt">
         <div class="card"><div class="card-head"><div><h3>Customer exposure</h3><p>Closed waiver contracts still owing</p></div></div><div class="card-body"><table class="ledger">
-          <tr><td>Outstanding (${P.owingCount} contracts)</td><td>${U.money(P.owingAmount)}</td></tr>
-          <tr class="sub"><td>claimable within window</td><td>${U.money(P.pendingClaimAmount)}</td></tr>
-          <tr class="sub"><td>above Cardoo cover (collect directly)</td><td>${U.money(P.uncoveredAbove)}</td></tr>
-          <tr class="sub"><td>window expired (${P.expiredCount})</td><td>${U.money(P.expiredAmount)}</td></tr>
-          <tr class="sub"><td>never covered by Cardoo (${P.notCoveredCount})</td><td>${U.money(P.notCoveredAmount)}</td></tr>
-          <tr class="total"><td>Rent billed / collected</td><td>${U.compact(P.rentBilled)} / ${U.compact(P.rentCollected)}</td></tr></table></div></div>
+          <tr><td>Outstanding (${P.owingCount} contracts)</td><td>AED ${U.money(P.owingAmount)}</td></tr>
+          <tr class="sub"><td>claimable within window</td><td>AED ${U.money(P.pendingClaimAmount)}</td></tr>
+          <tr class="sub"><td>above Cardoo cover (collect directly)</td><td>AED ${U.money(P.uncoveredAbove)}</td></tr>
+          <tr class="sub"><td>window expired (${P.expiredCount})</td><td>AED ${U.money(P.expiredAmount)}</td></tr>
+          <tr class="sub"><td>never covered by Cardoo (${P.notCoveredCount})</td><td>AED ${U.money(P.notCoveredAmount)}</td></tr>
+          <tr class="total"><td>Rent billed / collected</td><td>AED ${U.compact(P.rentBilled)} / AED ${U.compact(P.rentCollected)}</td></tr></table></div></div>
         <div class="card"><div class="card-head"><div><h3>By Cardoo booking type</h3></div></div><div class="card-body" id="pfType"></div></div>
         <div class="card"><div class="card-head"><div><h3>By deposit cover</h3></div></div><div class="card-body" id="pfCover"></div></div>
       </div>
       <div class="card mt"><div class="card-head"><div><h3>Monthly breakdown</h3><p>Export for accounting</p></div></div><div class="card-body" style="padding:8px 0 0"><div id="pfMonthly"></div></div></div>
       <div class="card mt"><div class="card-head"><div><h3>By rental type</h3></div></div><div class="card-body" style="padding:8px 0 0"><div id="pfRental"></div></div></div>
-      <div class="notice mt">${icon('info')}<span>${P.basis === 'actual' ? 'Cardoo cost and recoveries come from the imported Cardoo balance statement (filtered by transaction date). ' : ''}How the estimate works: Cardoo fees use the short-term <i>Total price</i>, or the long-term <i>Monthly price</i> × months from start to close (or end). Recoveries are the approved amounts of claims <i>In Recovery</i>. Waiver fees and Cardoo fees are compared as reported (check whether both include VAT). Rent collected = rent receipts of waiver contracts. The date filter uses the contract open date (Cardoo cost by booking start).</span></div>`;
+      <div class="notice mt">${icon('info')}<span>${P.basis === 'actual' ? 'Cardoo cost and recoveries come from the imported Cardoo balance statement (filtered by transaction date). ' : ''}How the estimate works: Cardoo fees use the short-term <i>Total price</i>, or the long-term <i>Monthly price</i> × months from start to close (or end). Recoveries are the approved amounts of claims <i>In Recovery</i>. Waiver fees and Cardoo fees are compared as reported (check whether both include VAT). Rent collected = rent receipts of waiver contracts. The date filter uses the contract open date (Cardoo cost by booking start).</span></div>`);
     $$('[data-pre]', el).forEach(b => b.addEventListener('click', () => {
       const p = b.dataset.pre;
       f.to = p === 'all' ? '' : today;
@@ -4391,18 +4391,18 @@ Views.profit = {
     ['#pfFrom', '#pfTo'].forEach(s => $(s, el).addEventListener('change', () => { f.from = $('#pfFrom', el).value; f.to = $('#pfTo', el).value; this.build(el); }));
     $('#pfPdf', el).addEventListener('click', () => this.pdf());
     $('#pfXls', el).addEventListener('click', () => this.xlsx());
-    const grpTable = (rows) => `<table class="ledger"><tr style="color:var(--muted)"><td>Group</td><td>Fees / Cost / Net</td></tr>${rows.map(x => `<tr><td>${U.esc(x.key)}<span class="cell-sub">${x.contracts} contracts · ${x.claims} claimed</span></td><td>${U.compact(x.fees)} / ${U.compact(x.cost)} / <b style="color:var(--${x.net >= 0 ? 'green' : 'rose'})">${U.compact(x.net)}</b></td></tr>`).join('')}</table>`;
-    $('#pfType', el).innerHTML = grpTable(P.byType);
-    $('#pfCover', el).innerHTML = grpTable(P.byCover);
+    const grpTable = (rows) => `<table class="ledger"><tr style="color:var(--muted)"><td>Group</td><td>Fees / Cost / Net</td></tr>${rows.map(x => `<tr><td>${U.esc(x.key)}<span class="cell-sub">${x.contracts} contracts · ${x.claims} claimed</span></td><td>AED ${U.compact(x.fees)} / AED ${U.compact(x.cost)} / <b style="color:var(--${x.net >= 0 ? 'green' : 'rose'})">AED ${U.compact(x.net)}</b></td></tr>`).join('')}</table>`;
+    $('#pfType', el).innerHTML = PCRAed.mark(grpTable(P.byType));
+    $('#pfCover', el).innerHTML = PCRAed.mark(grpTable(P.byCover));
     const mcols = [
       { key: 'month', label: 'Month', get: r => U.monthLabel(r.month), sortGet: r => r.month },
       { key: 'contracts', label: 'Contracts', align: 'right', numeric: true, get: r => r.contracts },
       { key: 'fees', label: 'Waiver fees', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.fees, html: r => R.amt(r.fees) },
       { key: 'cost', label: 'Cardoo cost', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.cost, html: r => R.amt(r.cost) },
-      { key: 'margin', label: 'Fee margin', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.margin, html: r => `<span class="amt" style="color:var(--${r.margin >= 0 ? 'green' : 'rose'})">${U.money(r.margin)}</span>` },
+      { key: 'margin', label: 'Fee margin', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.margin, html: r => `<span class="amt" style="color:var(--${r.margin >= 0 ? 'green' : 'rose'})">AED ${U.money(r.margin)}</span>` },
       { key: 'claims', label: 'Claims', align: 'right', numeric: true, get: r => r.claims },
       { key: 'approved', label: 'Recoveries', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.approved, html: r => R.amt(r.approved) },
-      { key: 'net', label: 'Net', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.net, html: r => `<span class="amt big" style="color:var(--${r.net >= 0 ? 'green' : 'rose'})">${U.money(r.net)}</span>` },
+      { key: 'net', label: 'Net', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.net, html: r => `<span class="amt big" style="color:var(--${r.net >= 0 ? 'green' : 'rose'})">AED ${U.money(r.net)}</span>` },
       { key: 'rent', label: 'Rent collected', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.rent, html: r => R.amt(r.rent) }
     ];
     const mt = new DataTable($('#pfMonthly', el), { title: 'Profitability by month', exportName: 'profitability_monthly', rowKey: r => r.month, columns: mcols, search: false, pageSize: 100, sort: { key: 'month', dir: 'desc' } });
@@ -4415,7 +4415,7 @@ Views.profit = {
       { key: 'fees', label: 'Fees', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.fees, html: r => R.amt(r.fees) },
       { key: 'cost', label: 'Cardoo cost', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.cost, html: r => R.amt(r.cost) },
       { key: 'approved', label: 'Recoveries', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.approved, html: r => R.amt(r.approved) },
-      { key: 'net', label: 'Net', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.net, html: r => `<span class="amt big" style="color:var(--${r.net >= 0 ? 'green' : 'rose'})">${U.money(r.net)}</span>` },
+      { key: 'net', label: 'Net', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.net, html: r => `<span class="amt big" style="color:var(--${r.net >= 0 ? 'green' : 'rose'})">AED ${U.money(r.net)}</span>` },
       { key: 'owing', label: 'Still owing', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.owing, html: r => R.amt(r.owing) }
     ];
     const rt = new DataTable($('#pfRental', el), { title: 'Profitability by rental type', exportName: 'profitability_rental_type', rowKey: r => r.key, columns: gcols, search: false, pageSize: 50 });
@@ -4434,12 +4434,12 @@ Views.profit = {
     return `<div class="card mt"><div class="card-head"><div><h3>Actual Cardoo charges · invoices ${U.fmtDate(cv.from)} → ${U.fmtDate(cv.to)}</h3><p>Contracts Cardoo actually billed: waiver fee charged to the customer vs what Cardoo charged for them so far</p></div><span class="spacer"></span><a class="btn btn-sm" href="#/cardoo">Cardoo account ${icon('arrow-right')}</a></div>
       <div class="card-body"><div class="grid g-2" style="gap:18px"><table class="ledger">
         <tr><td>Waiver contracts billed by Cardoo</td><td>${recs.length}</td></tr>
-        <tr><td>Waiver fees charged on these contracts</td><td>${U.money(fees)}</td></tr>
-        <tr><td>Cardoo charges on these contracts (imported invoices)</td><td>−${U.money(costW)}</td></tr>
-        <tr class="total"><td>Margin on billed contracts so far</td><td style="color:var(--${net >= 0 ? 'green' : 'rose'})">${U.money(net)}</td></tr>
-        <tr><td>Billed for bookings without a waiver fee</td><td>−${U.money(costNo)}</td></tr>
-        <tr class="sub"><td>credits for early closures (included)</td><td>${U.money(s.credits)}</td></tr>
-        <tr class="sub"><td>avoidable (billed after Caryaati close)</td><td>${U.money(s.avoidable)}</td></tr></table>
+        <tr><td>Waiver fees charged on these contracts</td><td>AED ${U.money(fees)}</td></tr>
+        <tr><td>Cardoo charges on these contracts (imported invoices)</td><td>AED −${U.money(costW)}</td></tr>
+        <tr class="total"><td>Margin on billed contracts so far</td><td style="color:var(--${net >= 0 ? 'green' : 'rose'})">AED ${U.money(net)}</td></tr>
+        <tr><td>Billed for bookings without a waiver fee</td><td>AED −${U.money(costNo)}</td></tr>
+        <tr class="sub"><td>credits for early closures (included)</td><td>AED ${U.money(s.credits)}</td></tr>
+        <tr class="sub"><td>avoidable (billed after Caryaati close)</td><td>AED ${U.money(s.avoidable)}</td></tr></table>
         <div><div class="ratio"><span>Paid to Cardoo (all invoices)</span><b>${cur} ${U.money(s.paidAed)}</b></div><div class="ratio"><span>Offset against claims</span><b>${cur} ${U.money(s.offsetAed)}</b></div>
           <div class="ratio"><span>Still due to Cardoo</span><b>USD ${U.money(s.balanceUsd)}</b></div><div class="ratio"><span>Claims approved, not received</span><b>${cur} ${U.money(s.claimsReceivable)}</b></div>
           <div class="ratio"><span>Net cash position with Cardoo</span><b style="color:var(--${s.netPosition >= 0 ? 'green' : 'rose'})">${cur} ${U.money(s.netPosition)}</b></div>
@@ -4457,8 +4457,8 @@ Views.profit = {
         { type: 'line', label: 'Net incl. recoveries', data: rows.map(r => r.net), borderColor: '#6366f1', backgroundColor: '#6366f1', tension: .3, pointRadius: 2.5, borderWidth: 2 }
       ] },
       options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11 } } }, tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${U.money(c.raw)}` } } },
-        scales: { y: { grid: { color: v('--border') }, ticks: { callback: x => U.compact(x), font: { size: 10.5 } } }, x: { grid: { display: false }, ticks: { font: { size: 10.5 } } } } }
+        plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11 } } }, tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${PCRAed.canvas(U.money(c.raw))}` } } },
+        scales: { y: { grid: { color: v('--border') }, ticks: { callback: x => PCRAed.canvas(U.compact(x)), font: { size: 10.5 } } }, x: { grid: { display: false }, ticks: { font: { size: 10.5 } } } } }
     });
   },
   xlsx() {
@@ -4568,15 +4568,15 @@ const PO = {
     const list = Object.values(State.poImports).sort((a, b) => a.po_no.localeCompare(b.po_no));
     if (!list.length) { box.innerHTML = ''; return; }
     const canSync = App.can('dw.cardoo', 'import');
-    box.innerHTML = `<div class="card mt"><div class="card-head"><div><h3>Cardoo 15-day invoices</h3><p>PDF invoice + booking_details Excel per PO. Old and new POs can be imported in any order; the same PO is updated, never duplicated.</p></div></div>
-      <div class="card-body" style="padding:0"><table class="tbl"><thead><tr><th>PO</th><th>Issue date</th><th>Period</th><th>PDF</th><th>Lines (Excel)</th><th class="right">Total AED</th><th class="right">Total USD</th><th>Check</th><th>Database</th><th></th></tr></thead><tbody>
+    box.innerHTML = PCRAed.mark(`<div class="card mt"><div class="card-head"><div><h3>Cardoo 15-day invoices</h3><p>PDF invoice + booking_details Excel per PO. Old and new POs can be imported in any order; the same PO is updated, never duplicated.</p></div></div>
+      <div class="card-body" style="padding:0"><table class="tbl"><thead><tr><th>PO</th><th>Issue date</th><th>Period</th><th>PDF</th><th>Lines (Excel)</th><th class="right">Total ${PCRAed.SYM}</th><th class="right">Total USD</th><th>Check</th><th>Database</th><th></th></tr></thead><tbody>
       ${list.map(x => { const s = PO.state(x); const h = s.h, lt = s.lt;
         return `<tr><td>${/\?/.test(x.po_no) ? `<input class="link-input mono" style="width:110px" data-po-fix="${U.esc(x.po_no)}" placeholder="PO_27480">` : `<span class="mono">${U.esc(x.po_no)}</span>`}</td>
           <td>${h.issue_date ? U.fmtDate(h.issue_date) : s.inv && s.inv.issue_date ? `<span class="muted">${U.fmtDate(s.inv.issue_date)}</span>` : '—'}</td>
           <td class="nowrap">${h.period_from ? `${U.fmtDate(h.period_from)} → ${U.fmtDate(h.period_to)}` : s.inv && s.inv.period_from ? `<span class="muted">${U.fmtDate(s.inv.period_from)} → ${U.fmtDate(s.inv.period_to)}</span>` : '—'}</td>
           <td class="small">${x.pdf ? `${icon('check')} ${U.esc(x.pdf.file.name)}` : s.inv && s.inv.has_pdf ? '<span class="muted">stored</span>' : '<span style="color:var(--amber)">missing</span>'}</td>
           <td class="small">${x.lines ? `${icon('check')} ${x.lines.norm.rows.length} lines${x.lines.norm.stats.credits ? ` · ${x.lines.norm.stats.credits} credits` : ''}` : s.inv && s.inv.has_lines ? `<span class="muted">${s.inv.lines_count} stored</span>` : '<span style="color:var(--amber)">missing</span>'}</td>
-          <td class="right amt">${h.total_aed != null ? U.money(h.total_aed) : lt ? U.money(lt.total_aed) : '—'}</td>
+          <td class="right amt">${h.total_aed != null ? 'AED ' + U.money(h.total_aed) : lt ? U.money(lt.total_aed) : '—'}</td>
           <td class="right amt">${h.total_usd != null ? U.money(h.total_usd) : lt ? U.money(lt.total_usd) : '—'}</td>
           <td>${s.issues.length ? `<span class="flag t-rose" title="${U.esc(s.issues.join('\n'))}">${s.issues.length} issue(s)</span>` : x.pdf && x.lines ? '<span class="flag t-green">PDF = lines</span>' : '<span class="flag t-slate">partial</span>'}</td>
           <td>${s.status === 'new' ? '<span class="chip t-green">new</span>' : s.status === 'same' ? '<span class="chip t-slate">already stored</span>' : '<span class="chip t-amber">update</span>'}</td>
@@ -4584,7 +4584,7 @@ const PO = {
           ${s.issues.length ? `<tr><td colspan="10" class="small" style="color:var(--rose);padding-top:0">${s.issues.map(U.esc).join(' · ')}</td></tr>` : ''}`; }).join('')}
       </tbody></table>
       <div class="toolbar" style="padding:10px 14px"><span class="small muted">Payments and claim offsets are recorded on the Cardoo Account page after import.</span><span class="spacer"></span>
-        <button class="btn btn-primary" id="poSave" ${canSync ? '' : 'disabled title="Your access does not include Cardoo Account → Import"'}><span class="btn-label">${icon('database')} Save ${list.length} invoice(s)</span><span class="spinner"></span></button></div></div></div>`;
+        <button class="btn btn-primary" id="poSave" ${canSync ? '' : 'disabled title="Your access does not include Cardoo Account → Import"'}><span class="btn-label">${icon('database')} Save ${list.length} invoice(s)</span><span class="spinner"></span></button></div></div></div>`);
     $$('[data-po-rm]', box).forEach(b => b.addEventListener('click', () => { delete State.poImports[b.dataset.poRm]; PO.panel(el); }));
     $$('[data-po-fix]', box).forEach(inp => inp.addEventListener('change', () => {
       const v = Engine.poFromName(inp.value) || (inp.value.replace(/\D/g, '') ? 'PO_' + inp.value.replace(/\D/g, '') : null);
@@ -4636,24 +4636,24 @@ const STMT = {
     const types = Object.entries(p.totals).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
     const ok = Math.abs(p.sides.invoice) < 0.05 && Math.abs(p.sides.excess) < 0.05;
     const linkedPo = p.rows.filter(x => x.po_no).length, linkedClaims = p.rows.filter(x => x.claim_key && App.model.claimRows.some(c => c.row_key === x.claim_key)).length, claimRows = p.rows.filter(x => x.claim_key).length;
-    box.innerHTML = `<div class="card mt"><div class="card-head"><div><h3>Cardoo balance statement · ${U.esc(p.file)}</h3><p>${U.fmtDate(p.period_from)} → ${U.fmtDate(p.period_to)} · ${U.int(p.rows.length)} transactions · ${p.balances.length} months</p></div><span class="spacer"></span>
+    box.innerHTML = PCRAed.mark(`<div class="card mt"><div class="card-head"><div><h3>Cardoo balance statement · ${U.esc(p.file)}</h3><p>${U.fmtDate(p.period_from)} → ${U.fmtDate(p.period_to)} · ${U.int(p.rows.length)} transactions · ${p.balances.length} months</p></div><span class="spacer"></span>
         <button class="icon-btn sm ghost" id="stRm" title="Remove">${icon('x')}</button></div>
       <div class="card-body grid" style="gap:12px">
         <div class="stat-row">
-          <div class="stat"><small>Invoice side (we owe Cardoo)</small><b>${U.money(p.sides.invoice)}</b><span>open at statement end</span></div>
-          <div class="stat"><small>Excess side (Cardoo owes us)</small><b>${U.money(p.sides.excess)}</b><span>open at statement end</span></div>
-          <div class="stat"><small>Closing balance printed</small><b>${p.lastCf == null ? '—' : U.money(p.lastCf)}</b><span>${p.lastCf != null && Math.abs(p.lastCf - p.sides.invoice - p.sides.excess) < 0.05 ? 'matches the transactions' : 'check'}</span></div>
+          <div class="stat"><small>Invoice side (we owe Cardoo)</small><b>${PCRAed.amt(U.money(p.sides.invoice))}</b><span>open at statement end</span></div>
+          <div class="stat"><small>Excess side (Cardoo owes us)</small><b>${PCRAed.amt(U.money(p.sides.excess))}</b><span>open at statement end</span></div>
+          <div class="stat"><small>Closing balance printed</small><b>${p.lastCf == null ? '—' : 'AED ' + U.money(p.lastCf)}</b><span>${p.lastCf != null && Math.abs(p.lastCf - p.sides.invoice - p.sides.excess) < 0.05 ? 'matches the transactions' : 'check'}</span></div>
           <div class="stat"><small>Linked</small><b>${linkedPo} PO</b><span>${linkedClaims} of ${claimRows} excess lines matched to claims</span></div>
           <div class="stat"><small>Database</small><b>${d.existing ? `+${d.inserted}` : 'new'}</b><span>${d.unchanged} same · ${d.removed} replaced</span></div>
         </div>
-        <div class="notice ${ok ? 'green' : 'amber'}">${icon(ok ? 'check' : 'info')}<span>${ok ? 'Both sides net to zero by the statement date — every invoice and every excess in this file is settled, except what is listed as open.' : `Open at statement end: invoices ${U.money(p.sides.invoice)}, excesses ${U.money(p.sides.excess)}. They will show as open on the Cardoo Account page.`}
+        <div class="notice ${ok ? 'green' : 'amber'}">${icon(ok ? 'check' : 'info')}<span>${ok ? 'Both sides net to zero by the statement date — every invoice and every excess in this file is settled, except what is listed as open.' : `Open at statement end: invoices AED ${U.money(p.sides.invoice)}, excesses AED ${U.money(p.sides.excess)}. They will show as open on the Cardoo Account page.`}
           Importing refreshes all statement rows from ${U.fmtDate(p.period_from)} to ${U.fmtDate(p.period_to)}; older rows stay. Manual payments/offsets dated inside this period are replaced by the statement.</span></div>
-        <div class="dt-scroll card" style="max-height:240px"><table class="tbl"><thead><tr><th>Type</th><th>Meaning</th><th class="right">Lines</th><th class="right">Total AED</th></tr></thead><tbody>
-          ${types.map(([t, v]) => `<tr><td>${U.esc(t)}</td><td class="small muted">${U.esc(Engine.STMT_LABEL[t] || '')} · ${Engine.stmtSide(t)} side</td><td class="right">${p.rows.filter(x => x.type === t).length}</td><td class="right amt">${U.money(v)}</td></tr>`).join('')}</tbody></table></div>
+        <div class="dt-scroll card" style="max-height:240px"><table class="tbl"><thead><tr><th>Type</th><th>Meaning</th><th class="right">Lines</th><th class="right">Total ${PCRAed.SYM}</th></tr></thead><tbody>
+          ${types.map(([t, v]) => `<tr><td>${U.esc(t)}</td><td class="small muted">${U.esc(Engine.STMT_LABEL[t] || '')} · ${Engine.stmtSide(t)} side</td><td class="right">${p.rows.filter(x => x.type === t).length}</td><td class="right amt">AED ${U.money(v)}</td></tr>`).join('')}</tbody></table></div>
         ${p.issues.map(i => `<div class="notice amber">${icon('alert')}<span>${U.esc(i.text)}</span></div>`).join('')}
         <div class="toolbar"><span class="small muted">${d.inserted ? `${d.inserted} new transaction(s) since the last import.` : 'No new transactions compared with the database.'}</span><span class="spacer"></span>
           <button class="btn btn-primary" id="stSave" ${canSync ? '' : 'disabled title="Your access does not include Cardoo Account → Import"'}><span class="btn-label">${icon('database')} Save statement</span><span class="spinner"></span></button></div>
-      </div></div>`;
+      </div></div>`);
     $('#stRm', box).addEventListener('click', () => { State.stmtImport = null; STMT.panel(el); });
     $('#stSave', box).addEventListener('click', async () => {
       const b = $('#stSave', box); b.classList.add('loading'); b.disabled = true;
@@ -4678,11 +4678,11 @@ Views.cardoo = {
   claimTone: s => /^received/i.test(s) ? 'green' : /partly/i.test(s) ? 'orange' : /not on statement/i.test(s) ? 'violet' : 'amber',
   build(el) {
     const C = App.model.cardoo, s = C.summary, cur = App.model.settings.general.currency;
-    if (State.cd && State.cd.missing) { el.innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('database')}</div><h3>Run the Cardoo migrations first</h3><p>Run migrations/SQL_003.sql and SQL_004.sql in the Supabase SQL Editor, then reload.</p></div>`; State.built.cardoo = false; return; }
-    if (!C.invoices.length && !C.claims.length && !C.statementRows.length) { el.innerHTML = `<div class="card empty-state"><div class="dz-ico">${icon('receipt')}</div><h3>No Cardoo data yet</h3><p>Import the Cardoo balance statement (Balance_from_…xlsx) and/or the 15-day invoices (PO PDF + booking_details Excel) on the Import page.</p><a class="btn btn-primary" href="#/import">${icon('upload')}Import</a></div>`; State.built.cardoo = false; return; }
+    if (State.cd && State.cd.missing) { el.innerHTML = PCRAed.mark(`<div class="card empty-state"><div class="dz-ico">${icon('database')}</div><h3>Run the Cardoo migrations first</h3><p>Run migrations/SQL_003.sql and SQL_004.sql in the Supabase SQL Editor, then reload.</p></div>`); State.built.cardoo = false; return; }
+    if (!C.invoices.length && !C.claims.length && !C.statementRows.length) { el.innerHTML = PCRAed.mark(`<div class="card empty-state"><div class="dz-ico">${icon('receipt')}</div><h3>No Cardoo data yet</h3><p>Import the Cardoo balance statement (Balance_from_…xlsx) and/or the 15-day invoices (PO PDF + booking_details Excel) on the Import page.</p><a class="btn btn-primary" href="#/import">${icon('upload')}Import</a></div>`); State.built.cardoo = false; return; }
     State.ui.cardooTab = State.ui.cardooTab || 'invoices';
     const net = s.netPosition, st = s.statement;
-    el.innerHTML = `
+    el.innerHTML = PCRAed.mark(`
       <div class="verdict t-${Math.abs(net) < 0.01 ? 'green' : net > 0 ? 'teal' : 'amber'}"><span class="big">${icon('swap')}</span><div style="flex:1">
         <h3>${Math.abs(net) < 0.01 ? 'All settled with Cardoo' : net > 0 ? `Cardoo owes you ${cur} ${U.money(net)} (net)` : `You owe Cardoo ${cur} ${U.money(-net)} (net)`}</h3>
         <p>Open invoices ${cur} ${U.money(s.balanceAed)} (USD ${U.money(s.balanceUsd)}) · open claims receivable ${cur} ${U.money(s.claimsReceivable)}.
@@ -4693,20 +4693,20 @@ Views.cardoo = {
         ${Views.dashboard.kpi(s.overdue.length ? 't-rose' : 't-amber', 'clock', 'Open invoices (we owe)', `<small>${cur}</small>${U.money(s.balanceAed)}`, `USD ${U.money(s.balanceUsd)} · ${s.unpaid.length} open${s.overdue.length ? ` · <span class="chip sm t-rose">${s.overdue.length} overdue</span>` : ''}`)}
         ${Views.dashboard.kpi('t-teal', 'wallet', 'Receivable from Cardoo', `<small>${cur}</small>${U.money(s.claimsReceivable)}`, `${s.claimsOpen} open claim(s)${s.notOnStatement.length ? ` · ${s.notOnStatement.length} approved, not on statement` : ''}`)}
         ${Views.dashboard.kpi('t-indigo', 'receipt', 'Invoiced by Cardoo', `<small>${cur}</small>${U.compact(s.billedAed)}`, `${s.invoices} invoices${st ? ` since ${U.fmtDate(st.from)}` : ''}`)}
-        ${Views.dashboard.kpi('t-sky', 'send', 'Paid to Cardoo', `<small>${cur}</small>${U.compact(s.paidAed)}`, `transfers · offset ${U.compact(s.offsetAed)} · bank fees ${U.money(s.feesAed)}`)}
-        ${Views.dashboard.kpi('t-green', 'shield', 'Excess credited to us', `<small>${cur}</small>${U.compact(s.excessCredited)}`, `+ over-deposit compensation ${U.compact(s.compensation)}`)}
-        ${Views.dashboard.kpi('t-green', 'check', 'Received from Cardoo', `<small>${cur}</small>${U.compact(s.receivedCard + s.receivedTransfer + s.excessOffset)}`, `card ${U.compact(s.receivedCard)} · offset ${U.compact(s.excessOffset)} · transfer ${U.compact(s.receivedTransfer)}`)}
+        ${Views.dashboard.kpi('t-sky', 'send', 'Paid to Cardoo', `<small>${cur}</small>${U.compact(s.paidAed)}`, `transfers · offset AED ${U.compact(s.offsetAed)} · bank fees AED ${U.money(s.feesAed)}`)}
+        ${Views.dashboard.kpi('t-green', 'shield', 'Excess credited to us', `<small>${cur}</small>${U.compact(s.excessCredited)}`, `+ over-deposit compensation AED ${U.compact(s.compensation)}`)}
+        ${Views.dashboard.kpi('t-green', 'check', 'Received from Cardoo', `<small>${cur}</small>${U.compact(s.receivedCard + s.receivedTransfer + s.excessOffset)}`, `card AED ${U.compact(s.receivedCard)} · offset AED ${U.compact(s.excessOffset)} · transfer AED ${U.compact(s.receivedTransfer)}`)}
         ${Views.dashboard.kpi('t-orange', 'user', 'Excess paid by customers', `<small>${cur}</small>${U.compact(s.paidByCustomer)}`, 'deducted by Cardoo — customer paid directly')}
         ${Views.dashboard.kpi('t-rose', 'alert', 'Avoidable charges', `<small>${cur}</small>${U.compact(s.avoidable)}`, `${s.avoidableLines} PO line(s) billed after Caryaati close`)}
       </div>
       ${s.amountDiffs.length || s.notOnStatement.length || s.superseded || s.invoicesNotOnStatement.length || s.invoicesMatchedWeak.length ? `<div class="grid g-3 mt" style="gap:10px">
         ${s.invoicesNotOnStatement.length ? `<div class="notice amber">${icon('alert')}<span><b>${s.invoicesNotOnStatement.length}</b> PO invoice(s) dated inside the statement period are not on the Cardoo statement (${s.invoicesNotOnStatement.slice(0, 4).map(i => i.po_no).join(', ')}) — not counted as owed. Ask Cardoo whether they were cancelled or re-issued.</span></div>` : ''}
-        ${s.invoicesMatchedWeak.length ? `<div class="notice">${icon('info')}<span><b>${s.invoicesMatchedWeak.length}</b> PO invoice(s) linked to a statement line by date although the amount differs: ${s.invoicesMatchedWeak.slice(0, 4).map(i => `${i.po_no} (PDF ${U.money(i.pdf_total_aed)} vs ${U.money(i.total_aed)})`).join(', ')}.</span></div>` : ''}
+        ${s.invoicesMatchedWeak.length ? `<div class="notice">${icon('info')}<span><b>${s.invoicesMatchedWeak.length}</b> PO invoice(s) linked to a statement line by date although the amount differs: ${s.invoicesMatchedWeak.slice(0, 4).map(i => `${i.po_no} (PDF AED ${U.money(i.pdf_total_aed)} vs AED ${U.money(i.total_aed)})`).join(', ')}.</span></div>` : ''}
         ${s.notOnStatement.length ? `<div class="notice">${icon('info')}<span><b>${s.notOnStatement.length}</b> claim(s) are In Recovery in the Excess report but not credited on the statement yet (${cur} ${U.money(U.sum(s.notOnStatement, c => c.open))}).</span></div>` : ''}
-        ${s.amountDiffs.length ? `<div class="notice amber">${icon('alert')}<span><b>${s.amountDiffs.length}</b> claim(s) credited with a different amount than approved: ${s.amountDiffs.slice(0, 3).map(c => `#${c.contract_raw} ${U.money(c.amount)} vs ${U.money(c.approved)}`).join(', ')}.</span></div>` : ''}
+        ${s.amountDiffs.length ? `<div class="notice amber">${icon('alert')}<span><b>${s.amountDiffs.length}</b> claim(s) credited with a different amount than approved: ${s.amountDiffs.slice(0, 3).map(c => `#${c.contract_raw} AED ${U.money(c.amount)} vs AED ${U.money(c.approved)}`).join(', ')}.</span></div>` : ''}
         ${s.superseded ? `<div class="notice">${icon('info')}<span><b>${s.superseded}</b> manual entr${s.superseded === 1 ? 'y is' : 'ies are'} dated inside the statement period and replaced by the statement (kept for reference).</span></div>` : ''}</div>` : ''}
       <div class="filter-chips mt" id="cdTabs"></div>
-      ${this.tabs.map(t => `<div id="cd_${t[0]}" hidden></div>`).join('')}`;
+      ${this.tabs.map(t => `<div id="cd_${t[0]}" hidden></div>`).join('')}`);
     $('#cdTabs', el).addEventListener('click', e => { const c = e.target.closest('[data-tab]'); if (c) { State.ui.cardooTab = c.dataset.tab; this.update(el); App.saveUI(); } });
     if ($('#cdPay', el)) $('#cdPay', el).addEventListener('click', () => Actions.settle({}));
     $('#cdXls', el).addEventListener('click', () => this.xlsx());
@@ -4720,11 +4720,11 @@ Views.cardoo = {
         { key: 'label', label: 'Invoice', get: r => r.label, html: r => `<span class="mono">${U.esc(r.label)}</span>${r.disputed ? ' <span class="flag t-rose">disputed</span>' : ''}<span class="cell-sub" title="${U.esc(r.source)}">${/^statement/.test(r.source) ? 'statement' + (/matched/.test(r.source) ? ' (linked)' : '') : U.esc(r.source)}${r.has_pdf ? ' · PDF' : ''}${r.has_lines ? ' · lines' : ''}</span>` },
         { key: 'issue_date', label: 'Issued', type: 'date', get: r => r.issue_date, sortGet: r => U.dayNum(r.issue_date), html: r => R.date(r.issue_date) },
         { key: 'period_from', label: 'Period', get: r => r.period_from ? `${r.period_from} - ${r.period_to}` : '', sortGet: r => U.dayNum(r.period_from), html: r => r.period_from ? `<div class="dates2" title="${r.period_inferred ? 'Worked out from the invoice date (Cardoo bills on the 1st and 16th)' : ''}">${r.period_inferred ? '~ ' : ''}${U.fmtDate(r.period_from)}<span>→ ${U.fmtDate(r.period_to)}</span></div>` : '<span class="zero">—</span>' },
-        { key: 'total_aed', label: 'Total AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.total_aed, html: r => `${R.amt(r.total_aed, 'big')}${r.stmt_diff ? `<span class="cell-sub" title="Statement and PDF differ by ${U.money(r.stmt_diff)}">PDF ${U.money(r.pdf_total_aed)}</span>` : ''}` },
-        { key: 'total_usd', label: 'USD', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.total_usd, html: r => R.amt(r.total_usd) },
+        { key: 'total_aed', label: 'Total AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.total_aed, html: r => `${R.amt(r.total_aed, 'big')}${r.stmt_diff ? `<span class="cell-sub" title="Statement and PDF differ by AED ${U.money(r.stmt_diff)}">PDF AED ${U.money(r.pdf_total_aed)}</span>` : ''}` },
+        { key: 'total_usd', label: 'USD', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.total_usd, html: r => R.amt(r.total_usd, '', '') },
         { key: 'paid_aed', label: 'Paid AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.paid_aed, html: r => R.amt(r.paid_aed) },
         { key: 'offset_aed', label: 'Offset AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.offset_aed, html: r => R.amt(r.offset_aed) },
-        { key: 'balance_aed', label: 'Balance AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.balance_aed, html: r => `<span class="amt big" style="color:var(--${r.balance_aed > 0.01 ? 'rose' : 'green'})">${U.money(r.balance_aed)}</span>${r.balance_aed > 0.01 && r.balance_usd != null ? `<span class="cell-sub">USD ${U.money(r.balance_usd)}</span>` : ''}` },
+        { key: 'balance_aed', label: 'Balance AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.balance_aed, html: r => `<span class="amt big" style="color:var(--${r.balance_aed > 0.01 ? 'rose' : 'green'})">AED ${U.money(r.balance_aed)}</span>${r.balance_aed > 0.01 && r.balance_usd != null ? `<span class="cell-sub">USD ${U.money(r.balance_usd)}</span>` : ''}` },
         { key: 'balance_usd', label: 'Balance USD', type: 'num', get: r => r.balance_usd, hidden: true },
         { key: 'due_date', label: 'Due', type: 'date', get: r => r.due_date, sortGet: r => U.dayNum(r.due_date), html: r => r.not_on_statement ? '<span class="cell-sub">check with Cardoo</span>' : r.balance_aed > 0.01 ? `<span class="nowrap">${U.fmtDate(r.due_date)}</span>${r.overdue_days ? `<span class="cell-sub" style="color:var(--rose)">${r.overdue_days}d overdue</span>` : ''}` : `<span class="cell-sub">settled ${U.fmtDate(r.settled_on)}</span>` },
         { key: 'status', label: 'Status', get: r => r.status, html: r => `<span class="chip t-${this.statusTone(r.status)}">${r.status}</span>` },
@@ -4748,9 +4748,9 @@ Views.cardoo = {
         { key: '_name', label: 'Customer', get: r => r._name, html: r => `<span class="cell-main">${U.esc(r._name || '—')}</span><span class="cell-sub">${U.esc(r.type === 'Excess' ? r.title : r.type + (r.title && r.title !== r.type ? ' · ' + r.title : ''))}</span>` },
         { key: 'credited_date', label: 'Credited', type: 'date', get: r => r.credited_date, sortGet: r => U.dayNum(r.credited_date || (r.claim || {}).claim_date), html: r => r.credited_date ? R.date(r.credited_date) : '<span class="zero">not yet</span>' },
         { key: 'approved', label: 'Approved', align: 'right', type: 'num', numeric: true, get: r => r.approved, html: r => r.approved == null ? '<span class="zero">—</span>' : R.amt(r.approved) },
-        { key: 'amount', label: 'Credited AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.amount, html: r => `${R.amt(r.amount, 'big')}${Math.abs(r.diff) > 0.01 ? `<span class="cell-sub" style="color:var(--amber)">${r.diff > 0 ? '+' : ''}${U.money(r.diff)} vs approved</span>` : ''}` },
+        { key: 'amount', label: 'Credited AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.amount, html: r => `${R.amt(r.amount, 'big')}${Math.abs(r.diff) > 0.01 ? `<span class="cell-sub" style="color:var(--amber)">AED ${r.diff > 0 ? '+' : ''}${U.money(r.diff)} vs approved</span>` : ''}` },
         { key: 'settled', label: 'Received', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.settled, html: r => `${R.amt(r.settled)}${r.how ? `<span class="cell-sub">${U.esc(r.how)}</span>` : ''}` },
-        { key: 'open', label: 'Open AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.open, html: r => `<span class="amt big" style="color:var(--${r.open > 0.01 ? 'amber' : 'green'})">${U.money(r.open)}</span>` },
+        { key: 'open', label: 'Open AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.open, html: r => `<span class="amt big" style="color:var(--${r.open > 0.01 ? 'amber' : 'green'})">AED ${U.money(r.open)}</span>` },
         { key: 'state', label: 'Status', get: r => r.state, html: r => `<span class="chip t-${this.claimTone(r.state)}">${r.state}</span>${r.received_on ? `<span class="cell-sub">${U.fmtDate(r.received_on)}</span>` : ''}` }
       ],
       onRowClick: r => this.claimDetail(r) });
@@ -4771,7 +4771,7 @@ Views.cardoo = {
         { key: 'type', label: 'Type', get: r => r.type, html: r => `<span class="chip t-${r.side === 'invoice' ? (r.type === 'Invoice' ? 'indigo' : 'sky') : r.type === 'Excess' || r.type === 'Over deposit compensation' ? 'teal' : 'green'}">${U.esc(r.type)}</span><span class="cell-sub">${U.esc(Engine.STMT_LABEL[r.type] || '')}</span>` },
         { key: 'description', label: 'Description', get: r => r.description || '', html: r => `${U.esc(r.description || '')}${r.contract_no && App.model.byNo.get(+r.contract_no) ? `<span class="cell-sub">${U.esc(App.model.byNo.get(+r.contract_no).name)}</span>` : ''}` },
         { key: 'side', label: 'Side', get: r => r.side === 'invoice' ? 'We owe Cardoo' : r.side === 'excess' ? 'Cardoo owes us' : r.side },
-        { key: 'amount_aed', label: 'Amount AED', align: 'right', type: 'num', numeric: true, get: r => +r.amount_aed, html: r => `<span class="amt" style="color:var(--${+r.amount_aed < 0 ? 'green' : 'text'})">${U.money(r.amount_aed)}</span>` }
+        { key: 'amount_aed', label: 'Amount AED', align: 'right', type: 'num', numeric: true, get: r => +r.amount_aed, html: r => `<span class="amt" style="color:var(--${+r.amount_aed < 0 ? 'green' : 'text'})">AED ${U.money(r.amount_aed)}</span>` }
       ],
       onRowClick: r => r.contract_no && App.openContract(r.contract_no) });
     $('#cdStT', el).value = State.ui.cdStType || '';
@@ -4789,7 +4789,7 @@ Views.cardoo = {
         { key: 'card', label: 'Card received', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.card, html: r => R.amt(r.card) },
         { key: 'transfer', label: 'Transfer received', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.transfer, html: r => R.amt(r.transfer) },
         { key: 'customer', label: 'Paid by customer', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.customer, html: r => R.amt(r.customer) },
-        { key: 'net_cardoo', label: 'Excess − invoices', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.net_cardoo, html: r => `<span class="amt big" style="color:var(--${r.net_cardoo >= 0 ? 'green' : 'rose'})">${U.money(r.net_cardoo)}</span>` }
+        { key: 'net_cardoo', label: 'Excess − invoices', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.net_cardoo, html: r => `<span class="amt big" style="color:var(--${r.net_cardoo >= 0 ? 'green' : 'rose'})">AED ${U.money(r.net_cardoo)}</span>` }
       ] });
     mon.el.classList.add('mt-sm');
 
@@ -4801,7 +4801,7 @@ Views.cardoo = {
         { key: 'kind', label: 'Type', get: r => (kinds[r.kind] || [r.kind])[0], html: r => `<span class="chip t-${r.superseded ? 'slate' : (kinds[r.kind] || [0, 'slate'])[1]}">${(kinds[r.kind] || [r.kind])[0]}</span>` },
         { key: 'po_no', label: 'Invoice', get: r => r.po_no || '', html: r => r.po_no ? `<span class="mono">${U.esc(r.po_no)}</span>` : '—' },
         { key: 'amount_aed', label: 'AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.amount_aed, html: r => R.amt(r.amount_aed) },
-        { key: 'amount_usd', label: 'USD', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.amount_usd, html: r => R.amt(r.amount_usd) },
+        { key: 'amount_usd', label: 'USD', align: 'right', type: 'num', sum: true, numeric: true, get: r => r.amount_usd, html: r => R.amt(r.amount_usd, '', '') },
         { key: 'claims', label: 'Claims', get: r => (r.claim_allocs && r.claim_allocs.length ? r.claim_allocs : r.claim_keys || []).length, html: r => { const a = r.claim_allocs && r.claim_allocs.length ? r.claim_allocs : (r.claim_keys || []).map(k => ({ key: k })); return a.length ? `${a.length} claim(s)<span class="cell-sub">${a.slice(0, 3).map(x => '#' + String(x.key).split('|')[0] + (x.aed != null ? ' ' + U.money(x.aed) : '')).join(', ')}</span>` : '—'; } },
         { key: 'reference', label: 'Reference', get: r => r.reference || '' },
         { key: 'created_by', label: 'By', get: r => r.created_by || '' },
@@ -4824,7 +4824,7 @@ Views.cardoo = {
       { key: 'start_at', label: 'Booking', get: r => r.start_at, sortGet: r => U.dayFrac(r.start_at), html: r => `<div class="dates2">${U.fmtDate(r.start_at)}<span>→ ${U.fmtDate(r.end_at)}</span></div>` },
       { key: 'close_at', label: 'Cardoo closed', type: 'date', get: r => r.close_at, html: r => r.close_at ? R.date(r.close_at) : '<span class="zero">open</span>' },
       { key: '_car_close', label: 'Caryaati closed', type: 'date', get: r => r._car_close, html: r => r._car_close ? R.date(r._car_close) : '<span class="zero">—</span>' },
-      { key: 'price_aed', label: 'Charged AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => +r.price_aed, html: r => `<span class="amt" style="color:var(--${+r.price_aed < 0 ? 'green' : 'text'})">${U.money(r.price_aed)}</span>` },
+      { key: 'price_aed', label: 'Charged AED', align: 'right', type: 'num', sum: true, numeric: true, get: r => +r.price_aed, html: r => `<span class="amt" style="color:var(--${+r.price_aed < 0 ? 'green' : 'text'})">AED ${U.money(r.price_aed)}</span>` },
       { key: '_flags', label: 'Checks', get: r => r._flags.join(', '), html: r => r._flags.map(f => `<span class="flag t-${/Credit/.test(f) ? 'green' : /after|Not closed/.test(f) ? 'rose' : 'amber'}">${f}</span>`).join(' ') }
     ];
     mk('lines', { title: 'Cardoo invoice lines', exportName: 'cardoo_invoice_lines', rowKey: r => r.row_key, columns: lineCols, sort: { key: 'contract_no', dir: 'desc' },
@@ -4850,21 +4850,21 @@ Views.cardoo = {
     const sets = { invoices: C.invoices, claims, statement: C.statementRows.filter(x => !State.ui.cdStType || x.type === State.ui.cdStType), monthly: C.monthly, manual: C.settlements,
       lines: C.lines.filter(l => !State.ui.cardooPo || l.po_no === State.ui.cardooPo), avoidable: C.lines.filter(l => l._avoidable) };
     const counts = { invoices: C.invoices.length, claims: C.claims.length, statement: C.statementRows.length, monthly: C.monthly.length, manual: C.settlements.length, lines: C.lines.length, avoidable: sets.avoidable.length };
-    $('#cdTabs', el).innerHTML = this.tabs.map(([id, l, tone]) => `<button class="fchip t-${tone} ${tab === id ? 'active' : ''}" data-tab="${id}"><span class="dot"></span>${l}<i>${counts[id]}</i></button>`).join('');
+    $('#cdTabs', el).innerHTML = PCRAed.mark(this.tabs.map(([id, l, tone]) => `<button class="fchip t-${tone} ${tab === id ? 'active' : ''}" data-tab="${id}"><span class="dot"></span>${l}<i>${counts[id]}</i></button>`).join(''));
     this.tabs.forEach(([id]) => { $('#cd_' + id, el).hidden = id !== tab; });
     const ps = $('#cdPoSel', el); if (ps) ps.value = State.ui.cardooPo || '';
     State.tables['cd_' + tab].setRows(sets[tab]);
   },
   partsTable(parts, total) {
     const lab = t => Engine.STMT_LABEL[t] || t;
-    return parts.length ? `<table class="ledger">${parts.map(p => `<tr><td>${U.fmtDate(p.date)} · ${U.esc(lab(p.type))}${p.manual ? ' <span class="flag t-slate">manual</span>' : ''}${p.carried ? ' <span class="flag t-violet">carried</span>' : ''}<span class="cell-sub">${U.esc(p.desc || '')}</span></td><td>${U.money(p.aed)}</td></tr>`).join('')}
-      <tr class="total"><td>Remaining</td><td>${U.money(total - U.sum(parts, p => p.aed))}</td></tr></table>` : '<p class="muted small">Nothing settled yet.</p>';
+    return parts.length ? `<table class="ledger">${parts.map(p => `<tr><td>${U.fmtDate(p.date)} · ${U.esc(lab(p.type))}${p.manual ? ' <span class="flag t-slate">manual</span>' : ''}${p.carried ? ' <span class="flag t-violet">carried</span>' : ''}<span class="cell-sub">${U.esc(p.desc || '')}</span></td><td>AED ${U.money(p.aed)}</td></tr>`).join('')}
+      <tr class="total"><td>Remaining</td><td>AED ${U.money(total - U.sum(parts, p => p.aed))}</td></tr></table>` : '<p class="muted small">Nothing settled yet.</p>';
   },
   invoiceDetail(r) {
     const cur = App.model.settings.general.currency;
     Modal.open({ title: `${U.esc(r.label)} · ${r.status}`, sub: `Issued ${U.fmtDate(r.issue_date)}${r.period_from ? ` · period ${U.fmtDate(r.period_from)} → ${U.fmtDate(r.period_to)}` : ''} · ${r.source}`,
       body: `<div class="money-grid"><div class="money"><small>Total</small><b>${cur} ${U.money(r.total_aed)}</b></div><div class="money"><small>USD</small><b>${U.money(r.total_usd)}</b></div><div class="money ${r.balance_aed > 0.01 ? 'hl' : 'ok'}"><small>Balance</small><b>${cur} ${U.money(r.balance_aed)}</b></div></div>
-        ${r.stmt_diff ? `<div class="notice amber">${icon('info')}<span>Statement amount ${U.money(r.total_aed)} vs PDF ${U.money(r.pdf_total_aed)} (difference ${U.money(r.stmt_diff)}). The statement amount is used.</span></div>` : ''}
+        ${r.stmt_diff ? `<div class="notice amber">${icon('info')}<span>Statement amount AED ${U.money(r.total_aed)} vs PDF AED ${U.money(r.pdf_total_aed)} (difference AED ${U.money(r.stmt_diff)}). The statement amount is used.</span></div>` : ''}
         <div class="panel"><h4>${icon('swap')}How it was settled</h4>${this.partsTable(r.parts, r.total_aed)}</div>
         ${r.notes ? `<div class="rm-item"><div class="meta">Notes</div>${U.esc(r.notes)}</div>` : ''}`,
       foot: `${r.po_no && App.model.cardoo.lines.some(l => l.po_no === r.po_no) ? `<button class="btn" id="idLines">${icon('doc')}Lines</button>` : ''}${r.po_no && (State.cd.invoices || []).some(i => i.po_no === r.po_no) ? `<button class="btn" id="idNote">${icon('note')}Notes / dispute</button>` : ''}<span class="spacer"></span>
@@ -4880,7 +4880,7 @@ Views.cardoo = {
   claimDetail(c) {
     const cur = App.model.settings.general.currency;
     Modal.open({ title: `${U.esc(c.title)} · ${c.state}`, sub: `${U.esc(c._name || '')}${c.credited_date ? ` · credited ${U.fmtDate(c.credited_date)}` : ''}`,
-      body: `<div class="money-grid"><div class="money"><small>Approved (Excess report)</small><b>${c.approved == null ? '—' : U.money(c.approved)}</b></div><div class="money"><small>Credited by Cardoo</small><b>${U.money(c.amount)}</b></div><div class="money ${c.open > 0.01 ? 'hl' : 'ok'}"><small>Open</small><b>${cur} ${U.money(c.open)}</b></div></div>
+      body: `<div class="money-grid"><div class="money"><small>Approved (Excess report)</small><b>${c.approved == null ? '—' : 'AED ' + U.money(c.approved)}</b></div><div class="money"><small>Credited by Cardoo</small><b>${PCRAed.amt(U.money(c.amount))}</b></div><div class="money ${c.open > 0.01 ? 'hl' : 'ok'}"><small>Open</small><b>${cur} ${U.money(c.open)}</b></div></div>
         <div class="panel"><h4>${icon('check')}Received</h4>${this.partsTable(c.parts, c.amount)}</div>`,
       foot: `${c._rec ? `<button class="btn" id="cdOpen">Customer panel</button>` : ''}<span class="spacer"></span>${c.open > 0.01 ? `<button class="btn btn-primary" id="cdRec">Record received</button>` : ''}<button class="btn" data-close>Close</button>`,
       onOpen: m => {
@@ -4948,7 +4948,7 @@ Actions.settle = function (pre) {
       <div class="form-grid" style="grid-template-columns:2fr 1fr 1fr 1fr">
         <label class="field" id="stInvF"><span>Invoice</span><select class="select" id="stInv"><option value="">— none —</option>${openInv.map(i => `<option value="${U.esc(i.key)}" ${i.key === invKey || (editing && i.po_no === pre.po_no) ? 'selected' : ''}>${U.esc(i.label)} · open ${cur} ${U.money(i.balance_aed)}${i.balance_usd != null ? ` (USD ${U.money(i.balance_usd)})` : ''}</option>`).join('')}</select></label>
         <label class="field"><span>Date</span><input class="input" type="date" id="stDate" value="${pre.entry_date || U.todayISO()}"></label>
-        <label class="field"><span>Amount AED</span><input class="input mono" type="number" step="0.01" id="stAed" value="${pre.amount_aed != null ? pre.amount_aed : ''}"></label>
+        <label class="field"><span>Amount ${PCRAed.SYM}</span><input class="input mono" type="number" step="0.01" id="stAed" value="${pre.amount_aed != null ? pre.amount_aed : ''}"></label>
         <label class="field"><span>Amount USD</span><input class="input mono" type="number" step="0.01" id="stUsd" value="${pre.amount_usd != null ? pre.amount_usd : ''}"></label>
       </div>
       <div class="form-grid" style="grid-template-columns:1fr 2fr"><label class="field"><span>Reference</span><input class="input" id="stRef" value="${U.esc(pre.reference || '')}" placeholder="Transfer ref / Cardoo offset date"></label>
@@ -4967,18 +4967,18 @@ Actions.settle = function (pre) {
         if (i && (kind === 'payment' || kind === 'offset') && a - (i.balance_aed + (editing ? +pre.amount_aed || 0 : 0)) > 0.01) w.push(`Amount is more than the invoice's open balance (${cur} ${U.money(i.balance_aed)}).`);
         if (kind === 'offset' && Math.abs(allocTotal() - a) > 0.01 && alloc.size) w.push(`Claims selected total ${cur} ${U.money(allocTotal())}, amount entered ${cur} ${U.money(a)}.`);
         [...alloc.entries()].forEach(([k, v]) => { const c = C.claims.find(x => x.key === k); if (c && +v - (c.open + ownAlloc(k)) > 0.01) w.push(`#${c.contract_raw}: ${U.money(v)} is more than its open ${U.money(c.open + ownAlloc(k))}.`); });
-        $('#stWarn', m).innerHTML = w.map(t => `<div class="notice amber" style="margin-bottom:6px">${icon('alert')}<span>${U.esc(t)}</span></div>`).join('');
-        $('#stFx', m).textContent = `Exchange rate: 1 USD = ${Math.round(fx() * 10000) / 10000} AED${i ? ` (from ${i.label})` : ''}.`;
-        $('#stSum', m).textContent = claimMode() ? `${alloc.size} claim(s) · ${cur} ${U.money(allocTotal())}` : '';
+        $('#stWarn', m).innerHTML = PCRAed.mark(w.map(t => `<div class="notice amber" style="margin-bottom:6px">${icon('alert')}<span>${U.esc(t)}</span></div>`).join(''));
+        PCRAed.put($('#stFx', m), `Exchange rate: 1 USD = AED ${Math.round(fx() * 10000) / 10000}${i ? ` (from ${i.label})` : ''}.`);
+        PCRAed.put($('#stSum', m), claimMode() ? `${alloc.size} claim(s) · ${cur} ${U.money(allocTotal())}` : '');
       };
       const drawClaims = () => {
         if (!claimMode()) { $('#stClaims', m).innerHTML = ''; return; }
-        $('#stClaims', m).innerHTML = `<div class="field"><span>Claims settled by this entry — tick and adjust the amount (partial is fine, the rest stays open)</span></div>
-          <div class="dt-scroll card" style="max-height:250px"><table class="tbl"><thead><tr><th class="cb"></th><th>Contract</th><th>Customer</th><th>Credited</th><th class="right">Open AED</th><th class="right">Apply AED</th></tr></thead><tbody>
+        $('#stClaims', m).innerHTML = PCRAed.mark(`<div class="field"><span>Claims settled by this entry — tick and adjust the amount (partial is fine, the rest stays open)</span></div>
+          <div class="dt-scroll card" style="max-height:250px"><table class="tbl"><thead><tr><th class="cb"></th><th>Contract</th><th>Customer</th><th>Credited</th><th class="right">Open ${PCRAed.SYM}</th><th class="right">Apply ${PCRAed.SYM}</th></tr></thead><tbody>
           ${avail.length ? avail.map(c => { const on = alloc.has(c.key), open = U.r2(c.open + ownAlloc(c.key)); return `<tr><td class="cb"><label class="check"><input type="checkbox" data-ck="${U.esc(c.key)}" ${on ? 'checked' : ''}><span></span></label></td>
             <td>${R.cno(c.contract_raw || c.contract_no)}</td><td><span class="cell-main">${U.esc(c._name || '')}</span><span class="cell-sub">${U.esc(c.title)}</span></td><td class="small">${c.credited_date ? U.fmtDate(c.credited_date) : 'approved'}</td>
-            <td class="right amt">${U.money(open)}</td><td class="right"><input class="link-input mono" style="width:100px;text-align:right" type="number" step="0.01" data-ca="${U.esc(c.key)}" value="${on ? U.r2(alloc.get(c.key) == null ? open : alloc.get(c.key)) : ''}" ${on ? '' : 'disabled'}></td></tr>`; }).join('')
-            : '<tr><td colspan="6" class="muted" style="padding:16px;text-align:center">No open claims.</td></tr>'}</tbody></table></div>`;
+            <td class="right amt">AED ${U.money(open)}</td><td class="right"><input class="link-input mono" style="width:100px;text-align:right" type="number" step="0.01" data-ca="${U.esc(c.key)}" value="${on ? U.r2(alloc.get(c.key) == null ? open : alloc.get(c.key)) : ''}" ${on ? '' : 'disabled'}></td></tr>`; }).join('')
+            : '<tr><td colspan="6" class="muted" style="padding:16px;text-align:center">No open claims.</td></tr>'}</tbody></table></div>`);
       };
       $('#stKind', m).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; kind = b.dataset.k; $$('#stKind button', m).forEach(x => x.classList.toggle('on', x === b)); $('#stInvF', m).style.opacity = kind === 'claim_payout' ? .5 : 1; drawClaims(); check(); });
       $('#stAed', m).addEventListener('input', () => { const v = $('#stAed', m).value; $('#stUsd', m).value = v === '' ? '' : U.r2(+v / fx()); check(); });

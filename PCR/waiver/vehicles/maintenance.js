@@ -38,7 +38,7 @@ function ask(m, text, yes = 'Yes, it is right') {
   return new Promise(res => {
     const old = $('.mt-ask', m); if (old) old.remove();
     const d = document.createElement('div'); d.className = 'mt-ask notice amber';
-    d.innerHTML = `${icon('alert')}<span class="grow">${esc(text)}</span><button type="button" class="btn btn-xs" data-n>No</button><button type="button" class="btn btn-xs btn-primary" data-y>${esc(yes)}</button>`;
+    d.innerHTML = PCRAed.mark(`${icon('alert')}<span class="grow">${esc(text)}</span><button type="button" class="btn btn-xs" data-n>No</button><button type="button" class="btn btn-xs btn-primary" data-y>${esc(yes)}</button>`);
     const foot = $('.vc-foot, .m-foot', m); foot.parentNode.insertBefore(d, foot);
     $('[data-n]', d).onclick = () => { d.remove(); res(false); }; $('[data-y]', d).onclick = () => { d.remove(); res(true); };
     $('[data-y]', d).focus();
@@ -120,7 +120,7 @@ const M = global.VCMaint = {
         <p class="muted small">${s ? s + '. ' : ''}After an exchange, use the day the customer got this car, not the first day of the contract.</p></div><div id="usFc"></div>`,
       foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="usGo">${icon('check')}Save</button>`,
       onOpen: m => {
-        const live = () => { $('#usFc', m).innerHTML = this.fcHtml(v, this.fc(v, { skm: $('#usKm', m).value, sat: $('#usAt', m).value })); }; $('#usKm', m).oninput = live; $('#usAt', m).oninput = live; live();
+        const live = () => { $('#usFc', m).innerHTML = PCRAed.mark(this.fcHtml(v, this.fc(v, { skm: $('#usKm', m).value, sat: $('#usAt', m).value }))); }; $('#usKm', m).oninput = live; $('#usAt', m).oninput = live; live();
         $('#usGo', m).onclick = async () => { const b = $('#usGo', m), k = $('#usKm', m).value, t = $('#usAt', m).value; if (k === '' || !t) return Toast.warn('Enter the day and the mileage'); b.disabled = true;
           try { await API.call('vc_use_start_set', { p_vehicle: v.id, p_data: { km: k, at: t } }); Side.close(); await this.reload(v.id); this.repaint(); if (Drawer.id === v.id) Drawer.loadEvents(); const f = this.fc(v); Toast.ok('Saved', f.due ? `Next service expected on ${U.fmtDate(f.iso)}` : ''); } catch (e) { b.disabled = false; Toast.err('Not saved', e.message); } };
       } });
@@ -169,7 +169,7 @@ const M = global.VCMaint = {
 
   /** the last readings under a small form, so the new one can be compared */
   mini(v) {
-    setTimeout(async () => { const b = $('#mtMini'); if (!b) return; try { const d = await API.call('vc_maint_profile', { p_vehicle: v.id }); if ($('#mtMini') !== b) return; b.innerHTML = d.readings.length ? `<table class="tbl"><tbody>${d.readings.slice(0, 8).map(x => `<tr class="${x.applied ? '' : 'mt-off'}"><td class="nowrap">${U.fmtDate(x.read_at)}</td><td class="right"><b>${U.int(x.km)}</b></td><td>${esc(SRC[x.source] || x.source)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No readings yet.</p>'; } catch (e) { b.innerHTML = ''; } }, 0);
+    setTimeout(async () => { const b = $('#mtMini'); if (!b) return; try { const d = await API.call('vc_maint_profile', { p_vehicle: v.id }); if ($('#mtMini') !== b) return; b.innerHTML = PCRAed.mark(d.readings.length ? `<table class="tbl"><tbody>${d.readings.slice(0, 8).map(x => `<tr class="${x.applied ? '' : 'mt-off'}"><td class="nowrap">${U.fmtDate(x.read_at)}</td><td class="right"><b>${U.int(x.km)}</b></td><td>${esc(SRC[x.source] || x.source)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No readings yet.</p>'); } catch (e) { b.innerHTML = ''; } }, 0);
     return `<div class="panel"><h4>${icon('info')}Good to know</h4>${this.remarksHtml(v)}</div><div class="panel"><h4>${icon('history')}Service &amp; last readings</h4><dl class="kv"><dt>Service</dt><dd>${Service.chip(v.svc, true)}</dd><dt>Last service</dt><dd>${v.last_service_km ? `${km(v.last_service_km)}${v.last_service_date ? ' · ' + U.fmtDate(v.last_service_date) : ''}` : '—'}</dd><dt>Next service</dt><dd>${km(v.next_service_km)}</dd></dl><div id="mtMini" class="mt-tbl mt-sm">${Skel ? Skel.table(3) : ''}</div></div>`;
   },
 
@@ -189,8 +189,8 @@ const M = global.VCMaint = {
         $('#kmSrc', m).onclick = e => { const b = e.target.closest('[data-s]'); if (!b || b.disabled) return; s = b.dataset.s; $$('#kmSrc button', m).forEach(x => x.classList.toggle('on', x === b)); };
         const live = () => { const n = +$('#kmV', m).value, x = Service.calc(n || v.odometer, v.next_service_km, gen().service_alert_km), low = n && v.odometer && n < v.odometer;
           const ask = $('#kmStart', m), miss = ask && this.use(v).start_km == null; if (ask) ask.hidden = !miss;
-          if ($('#kmFc', m)) $('#kmFc', m).innerHTML = n ? this.fcHtml(v, this.fc(v, { km: n, at: $('#kmAt', m).value, ...(miss && !$('#kmSNo', m).checked ? { skm: $('#kmSKm', m).value, sat: $('#kmSAt', m).value } : {}) }), !miss) : '';
-          $('#kmLive', m).innerHTML = `${Service.chip(x, true)}${low ? `<small class="mt-warn">${icon('alert')}Lower than the recorded ${km(v.odometer)}: it is kept in the log, the recorded mileage stays.</small>` : ''}`; $('#kmWo', m).hidden = !(n && Service.isDue(x) && !this.wo(v) && can('vc.workorders', 'add')); };
+          if ($('#kmFc', m)) $('#kmFc', m).innerHTML = PCRAed.mark(n ? this.fcHtml(v, this.fc(v, { km: n, at: $('#kmAt', m).value, ...(miss && !$('#kmSNo', m).checked ? { skm: $('#kmSKm', m).value, sat: $('#kmSAt', m).value } : {}) }), !miss) : '');
+          $('#kmLive', m).innerHTML = PCRAed.mark(`${Service.chip(x, true)}${low ? `<small class="mt-warn">${icon('alert')}Lower than the recorded ${km(v.odometer)}: it is kept in the log, the recorded mileage stays.</small>` : ''}`); $('#kmWo', m).hidden = !(n && Service.isDue(x) && !this.wo(v) && can('vc.workorders', 'add')); };
         $('#kmV', m).oninput = live; ['#kmAt', '#kmSKm', '#kmSAt', '#kmSNo'].forEach(q => { const i = $(q, m); if (i) i.oninput = i.onchange = live; }); live();
         const go = async wo => {
           const n = Math.round(+$('#kmV', m).value); if (!(n > 0)) return Toast.warn('Enter the mileage in km');
@@ -227,7 +227,7 @@ const M = global.VCMaint = {
       body: `<div class="panel"><h4>${icon('calendar')}Schedule</h4><div class="form-grid" style="grid-template-columns:1fr 1fr">${f('scKm', 'Last service (km)', v.last_service_km)}${f('scDt', 'Last service date', U.isoDate(v.last_service_date), 'date')}${f('scIv', 'Every (km)', v.service_interval_km || Service.INTERVAL)}${f('scNx', 'Next service at (km)', v.next_service_km)}</div>
         <div id="scLive" class="mt-live"></div>${v.next_service_km && !this.isFirst(v) ? '<label class="field mt-sm"><span>Reason for the change *</span><input class="input" id="scWhy"></label>' : ''}</div>${this.mini(v)}`,
       foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="scGo">${icon('check')}Save</button>`,
-      onOpen: m => { const nx = $('#scNx', m), live = () => { $('#scLive', m).innerHTML = Service.chip(Service.calc(v.odometer, nx.value, gen().service_alert_km), true); };
+      onOpen: m => { const nx = $('#scNx', m), live = () => { $('#scLive', m).innerHTML = PCRAed.mark(Service.chip(Service.calc(v.odometer, nx.value, gen().service_alert_km), true)); };
         ['#scKm', '#scIv'].forEach(q => { $(q, m).oninput = () => { if (+$('#scKm', m).value) nx.value = +$('#scKm', m).value + (+$('#scIv', m).value || 0); live(); }; }); nx.oninput = live; live();
         $('#scGo', m).onclick = async () => { const b = $('#scGo', m); b.disabled = true; try { const r = await API.call('vc_schedule_set', { p_vehicle: v.id, p_data: { last_service_km: $('#scKm', m).value, last_service_date: $('#scDt', m).value, interval: $('#scIv', m).value, next_service_km: nx.value, reason: ($('#scWhy', m) || {}).value || '' } }); Side.close(); this.took(r); Toast.ok('Schedule saved', Service.text(State.byId.get(v.id).svc)); } catch (e) { b.disabled = false; Toast.err('Not saved', e.message); } }; } });
   },
@@ -248,7 +248,7 @@ const M = global.VCMaint = {
         ${v.status === 'maintenance' ? `<label class="switch"><input type="checkbox" id="cpRel" checked><i></i><span>Set the car <b>Available</b> again</span></label></div>` : ''}${this.mini(v)}`,
       foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="cpGo">${icon('check')}Complete the order</button>`,
       onOpen: m => {
-        const live = () => { const n = +$('#cpKm', m).value; $('#cpLive', m).innerHTML = !n ? '' : oil ? (n >= (v.last_service_km || 0) ? `<span class="chip sm t-green">Next service at ${km(n + iv)}</span>` : `<small class="mt-warn">${icon('alert')}Older than the last service (${km(v.last_service_km)}): the schedule stays.</small>`) : `<small class="muted">Only an oil and filter service moves the next service (${v.next_service_km ? km(v.next_service_km) : 'not set'}).</small>`; };
+        const live = () => { const n = +$('#cpKm', m).value; $('#cpLive', m).innerHTML = PCRAed.mark(!n ? '' : oil ? (n >= (v.last_service_km || 0) ? `<span class="chip sm t-green">Next service at ${km(n + iv)}</span>` : `<small class="mt-warn">${icon('alert')}Older than the last service (${km(v.last_service_km)}): the schedule stays.</small>`) : `<small class="muted">Only an oil and filter service moves the next service (${v.next_service_km ? km(v.next_service_km) : 'not set'}).</small>`); };
         $('#cpKm', m).oninput = live;
         const b = $('#cpGo', m);
         b.onclick = async () => {
@@ -352,7 +352,7 @@ const M = global.VCMaint = {
       foot: `<span class="muted small" id="msInfo">Nothing is sent until you press the button and send it in the app.</span><span class="spacer"></span><button class="btn" data-close>Close</button><button class="btn btn-primary" id="msGo"></button>`,
       onOpen: m => {
         const body = () => $('#msBody', m).value.trim(), subj = () => $('#msSub', m).value.trim();
-        const prev = () => { const p = $('#msPrev', m); if (via === 'whatsapp') p.innerHTML = `<div class="mt-wa">${esc(this.waText(body(), v, h, w, kind)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}</div>`;
+        const prev = () => { const p = $('#msPrev', m); if (via === 'whatsapp') p.innerHTML = PCRAed.mark(`<div class="mt-wa">${esc(this.waText(body(), v, h, w, kind)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}</div>`);
           else { p.innerHTML = '<iframe id="msFr" title="E-mail preview"></iframe>'; $('#msFr', m).srcdoc = this.mailHtml(subj(), body(), v, h, w, kind).replace('cid:pcrlogo', new URL(Brand.pcr, document.baseURI).href); } };
         const toI = $('#msTo', m), who = { whatsapp: num0, email: U.emailTo(h.email) }, fillTo = () => { $('#msToL', m).textContent = via === 'whatsapp' ? 'WhatsApp number of the customer' : 'E-mail address of the customer'; toI.value = via === 'whatsapp' ? (CT.phone(who.whatsapp).ok ? CT.show(who.whatsapp) : who.whatsapp && '+' + CT.digits(who.whatsapp)) : who.email; };
         toI.addEventListener('input', () => { who[via] = toI.value.trim(); const p = CT.phone(who.whatsapp); $('#msVia [data-v=whatsapp] small', m).textContent = p.ok ? CT.show(p.num) : who.whatsapp ? 'Wrong number — correct it below' : 'No number — type it below'; $('#msVia [data-v=email] small', m).textContent = who.email || 'No e-mail address — type it below'; });
@@ -360,7 +360,7 @@ const M = global.VCMaint = {
         const live = CT.attach(toI, { kind: () => via, customerId: h.customer_id, name: h.name, number: num0, email: h.email, where: 'Maintenance', saved: () => this.stale(v.id) });
         const paint = fresh => { if (fresh) { const t = this.words(kind), f = this.fields(v, h, w); $('#msSub', m).value = this.fill(t.subj, f); $('#msBody', m).value = this.fill(t.body, f); }
           $$('#msKind button', m).forEach(b => b.classList.toggle('on', b.dataset.k === kind)); $$('#msVia button', m).forEach(b => b.classList.toggle('on', b.dataset.v === via)); $('#msSubBox', m).hidden = via !== 'email';
-          $('#msGo', m).innerHTML = `${icon(via === 'email' ? 'mail' : 'whatsapp')}Open in ${via === 'email' ? 'Outlook' : 'WhatsApp'}`; prev(); };
+          $('#msGo', m).innerHTML = PCRAed.mark(`${icon(via === 'email' ? 'mail' : 'whatsapp')}Open in ${via === 'email' ? 'Outlook' : 'WhatsApp'}`); prev(); };
         $('#msKind', m).onclick = e => { const b = e.target.closest('[data-k]'); if (b) { kind = b.dataset.k; paint(true); } };
         $('#msVia', m).onclick = e => { const b = e.target.closest('[data-v]'); if (b && !b.disabled) { via = b.dataset.v; fillTo(); live.paint(); paint(false); } };
         ['#msBody', '#msSub'].forEach(q => { $(q, m).oninput = () => { clearTimeout(m._p); m._p = setTimeout(prev, 200); }; });
@@ -396,9 +396,9 @@ const M = global.VCMaint = {
   async woMessages(w, box, hist) {
     if (!box || !can('vc.maintenance')) return; const v = State.byId.get(w.vehicle_id); if (!v) return;
     try { const d = await API.call('vc_maint_profile', { p_vehicle: w.vehicle_id }), l = d.messages.filter(x => x.wo_id === w.id);
-      box.innerHTML = `<div class="panel"><h4>${icon('send')}Messages to the customer<span class="spacer"></span>${w.customer_name && this.canSend(v) ? `<button type="button" class="btn btn-xs" data-wm>${icon('whatsapp')}New message</button>` : ''}</h4>${this.msgList(l)}</div>`;
+      box.innerHTML = PCRAed.mark(`<div class="panel"><h4>${icon('send')}Messages to the customer<span class="spacer"></span>${w.customer_name && this.canSend(v) ? `<button type="button" class="btn btn-xs" data-wm>${icon('whatsapp')}New message</button>` : ''}</h4>${this.msgList(l)}</div>`);
       const b = $('[data-wm]', box); if (b) b.onclick = () => this.message(v, null, w);
-      if (hist) { const ev = (await API.call('vc_history', { p_id: v.id }) || []).filter(e => (e.changes && e.changes.wo_id === w.id) || String(e.summary || '').includes(w.wo_no)); hist.innerHTML = Drawer.timeline(ev); }
+      if (hist) { const ev = (await API.call('vc_history', { p_id: v.id }) || []).filter(e => (e.changes && e.changes.wo_id === w.id) || String(e.summary || '').includes(w.wo_no)); hist.innerHTML = PCRAed.mark(Drawer.timeline(ev)); }
     } catch (e) { /* the order stays usable without the list */ }
   },
 
@@ -412,7 +412,7 @@ const M = global.VCMaint = {
         <div class="panel"><h4>${icon('users')}PRS customer</h4><div class="field"><span>Link to a PRS customer</span><input class="input" id="ckQ" placeholder="Search by name or mobile"></div><div id="ckL" class="mt-cands"><div class="skeleton" style="height:60px"></div></div></div>`,
       foot: `<button class="btn" id="ckEnd">Not with this customer</button><span class="spacer"></span><button class="btn" data-close>Later</button><button class="btn btn-primary" id="ckOk">${icon('check')}Right customer, no PRS profile</button>`,
       onOpen: m => {
-        const list = async q => { try { const l = await API.call('vc_alloc_candidates', { p_vehicle: v.id, p_q: q || '' }); $('#ckL', m).innerHTML = l.length ? l.map(c => `<div class="mini-item"><div class="grow"><b>${esc(c.name)}</b><small class="muted"> · ${esc([c.mobile ? '+' + c.mobile : '', c.email, c.why].filter(Boolean).join(' · '))}</small></div><button type="button" class="btn btn-xs btn-primary" data-c="${c.id}">This one</button></div>`).join('') : '<p class="muted small">No customer found.</p>'; } catch (e) { $('#ckL', m).innerHTML = `<p class="muted small">${esc(e.message)}</p>`; } };
+        const list = async q => { try { const l = await API.call('vc_alloc_candidates', { p_vehicle: v.id, p_q: q || '' }); $('#ckL', m).innerHTML = PCRAed.mark(l.length ? l.map(c => `<div class="mini-item"><div class="grow"><b>${esc(c.name)}</b><small class="muted"> · ${esc([c.mobile ? '+' + c.mobile : '', c.email, c.why].filter(Boolean).join(' · '))}</small></div><button type="button" class="btn btn-xs btn-primary" data-c="${c.id}">This one</button></div>`).join('') : '<p class="muted small">No customer found.</p>'); } catch (e) { $('#ckL', m).innerHTML = PCRAed.mark(`<p class="muted small">${esc(e.message)}</p>`); } };
         list(''); $('#ckQ', m).oninput = U.debounce(() => list($('#ckQ', m).value.trim()), 300);
         $('#ckL', m).onclick = e => { const b = e.target.closest('[data-c]'); if (b) this.resolve(v, { action: 'confirm', customer_id: b.dataset.c }); };
         $('#ckOk', m).onclick = () => this.resolve(v, { action: 'confirm' }); $('#ckEnd', m).onclick = () => this.resolve(v, { action: 'end' });
@@ -434,18 +434,18 @@ const M = global.VCMaint = {
   },
   async profile(id) {
     const box = $('#mtProfile'), v = State.byId.get(id); if (!box || !v) return;
-    let d; try { d = await API.call('vc_maint_profile', { p_vehicle: id }); } catch (e) { box.innerHTML = this.head(v) + `<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`; return; }
+    let d; try { d = await API.call('vc_maint_profile', { p_vehicle: id }); } catch (e) { box.innerHTML = PCRAed.mark(this.head(v) + `<div class="notice rose">${icon('alert')}<span>${esc(e.message)}</span></div>`); return; }
     if (Drawer.id !== id || !$('#mtProfile')) return; this.rows.set(id, d.row);
     const wos = (State.wos || []).filter(w => w.vehicle_id === id && w.status === 'completed');
     const hist = wos.map(w => ({ d: w.completed_at || w.completed_on, km: w.completed_km || w.odometer, t: WO_TYPES[w.wo_type] || w.wo_type, by: w.vendor, c: +w.total, no: w.wo_no, id: w.id })).concat(d.history.map(x => ({ d: x.service_date, km: x.km, t: x.service_name, by: x.provider, c: x.cost, imp: true, note: x.note }))).sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')));
-    $('#mtProfile').innerHTML = `${this.head(v)}
+    $('#mtProfile').innerHTML = PCRAed.mark(`${this.head(v)}
       ${this.fcHtml(v, this.fc(v), true)}
       <div class="panel"><h4>${icon('info')}Good to know</h4>${this.remarksHtml(v, d)}</div>
       <div class="panel" id="mtNotes"><h4>${icon('note')}Remarks<span class="spacer"></span><small class="muted">${(d.notes || []).length ? U.plural(d.notes.length, 'remark') : ''}</small></h4>${can('vc.maintenance', 'edit') ? `<div class="mt-nadd"><input class="input" id="mtNote" maxlength="1000" placeholder="Write a remark about this car — seen by everyone, kept with your name"><button type="button" class="btn btn-sm btn-primary" id="mtNoteGo">${icon('plus')}Add</button></div>` : ''}${this.notesHtml(d)}</div>
-      <div class="panel"><h4>${icon('wrench')}Service history<span class="spacer"></span><small class="muted">${wos.length ? `cost in PRS ${gen().currency} ${U.money(U.sum(wos, w => +w.total))}` : ''}</small></h4>${hist.length ? `<div class="mt-tbl"><table class="tbl"><thead><tr><th>Date</th><th>Service</th><th class="right">Mileage</th><th>Workshop</th><th class="right">Cost</th></tr></thead><tbody>${hist.map(x => `<tr ${x.id ? `class="click" data-mt="wo:${x.id}"` : ''}><td class="nowrap">${x.d ? U.fmtDate(x.d) : '—'}</td><td>${esc(x.t)}${x.imp ? ' <span class="chip sm t-slate">Imported</span>' : ` <span class="cell-sub mono">${esc(x.no)}</span>`}${x.note ? `<span class="cell-sub mt-warn">${esc(x.note)}</span>` : ''}</td><td class="right">${x.km ? U.int(x.km) : '—'}</td><td>${esc(x.by || '—')}</td><td class="right">${x.imp && x.c == null ? '—' : U.money(x.c)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No service recorded yet.</p>'}</div>
+      <div class="panel"><h4>${icon('wrench')}Service history<span class="spacer"></span><small class="muted">${wos.length ? `cost in PRS ${gen().currency} ${U.money(U.sum(wos, w => +w.total))}` : ''}</small></h4>${hist.length ? `<div class="mt-tbl"><table class="tbl"><thead><tr><th>Date</th><th>Service</th><th class="right">Mileage</th><th>Workshop</th><th class="right">Cost</th></tr></thead><tbody>${hist.map(x => `<tr ${x.id ? `class="click" data-mt="wo:${x.id}"` : ''}><td class="nowrap">${x.d ? U.fmtDate(x.d) : '—'}</td><td>${esc(x.t)}${x.imp ? ' <span class="chip sm t-slate">Imported</span>' : ` <span class="cell-sub mono">${esc(x.no)}</span>`}${x.note ? `<span class="cell-sub mt-warn">${esc(x.note)}</span>` : ''}</td><td class="right">${x.km ? U.int(x.km) : '—'}</td><td>${esc(x.by || '—')}</td><td class="right">${x.imp && x.c == null ? '—' : 'AED ' + U.money(x.c)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No service recorded yet.</p>'}</div>
       <div class="panel"><h4>${icon('gauge')}Mileage log</h4>${d.readings.length ? `<div class="mt-tbl"><table class="tbl"><tbody>${d.readings.slice(0, 25).map(x => `<tr class="${x.applied ? '' : 'mt-off'}"><td class="nowrap">${U.fmtDate(x.read_at)}</td><td class="right"><b>${U.int(x.km)}</b></td><td>${esc(SRC[x.source] || x.source)}${x.ref && !['customer', 'manual', 'import', 'collection'].includes(x.source) ? ` · ${esc(x.ref)}` : ''}${x.note ? `<span class="cell-sub">${esc(x.note)}</span>` : ''}</td><td class="small muted">${x.applied ? '' : 'lower — not used · '}${esc(x.username || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No readings yet.</p>'}</div>
       <div class="panel"><h4>${icon('send')}Messages</h4>${this.msgList(d.messages)}</div>
-      ${d.allocations.length ? `<div class="panel"><h4>${icon('users')}Customers from Caryaati</h4><div class="mt-tbl"><table class="tbl"><tbody>${d.allocations.map(a => `<tr class="${a.is_current ? '' : 'mt-off'}"><td><b>${esc(a.customer_name)}</b><span class="cell-sub">${esc(cno(a.contract_no) || '')}</span></td><td class="small">${a.is_current ? `<span class="chip sm t-${a.state === 'review' ? 'amber' : 'green'}">${a.state === 'review' ? 'To check' : 'Current'}</span>` : `until ${U.fmtTS(a.ended_at)}<span class="cell-sub">${esc(a.end_reason || '')}</span>`}</td><td class="small muted">file of ${U.fmtDate(a.as_of)}${a.verified_by ? `<br>checked ${U.fmtTS(a.verified_at)} · ${esc(a.verified_by)}` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+      ${d.allocations.length ? `<div class="panel"><h4>${icon('users')}Customers from Caryaati</h4><div class="mt-tbl"><table class="tbl"><tbody>${d.allocations.map(a => `<tr class="${a.is_current ? '' : 'mt-off'}"><td><b>${esc(a.customer_name)}</b><span class="cell-sub">${esc(cno(a.contract_no) || '')}</span></td><td class="small">${a.is_current ? `<span class="chip sm t-${a.state === 'review' ? 'amber' : 'green'}">${a.state === 'review' ? 'To check' : 'Current'}</span>` : `until ${U.fmtTS(a.ended_at)}<span class="cell-sub">${esc(a.end_reason || '')}</span>`}</td><td class="small muted">file of ${U.fmtDate(a.as_of)}${a.verified_by ? `<br>checked ${U.fmtTS(a.verified_at)} · ${esc(a.verified_by)}` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`);
     const nt = $('#mtNote'), go = $('#mtNoteGo');
     if (go) { go.onclick = async () => { const t = nt.value.trim(); if (!t) return nt.focus(); go.disabled = true; try { await API.call('vc_add_note', { p_id: id, p_text: t }); Toast.ok('Remark saved'); this.profile(id); if (Drawer.id === id) Drawer.loadEvents(); } catch (e) { go.disabled = false; Toast.err('Not saved', e.message); } };
       nt.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go.click(); } }; }

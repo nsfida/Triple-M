@@ -6,6 +6,7 @@
    ===================================================================== */
 (function (root) {
 'use strict';
+if (!root.PCRAed && typeof require === 'function') require('./aed.js');      // the Dirham symbol: one module for PRS, the website and the PDFs
 const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const EN = {
   rv_n: 'Google rating', rv_c: 'Google Reviews', rv_based: 'Based on {n} Google reviews', rv_all: 'Read all reviews', rv_write: 'Write a review', rv_of: '{r} out of 5 stars', rv_link: 'Google rating {r} out of 5, {n} reviews. Opens Google in a new tab', rv_orig: 'View on Google', rv_more: '… See more', rv_less: 'See less', rv_prev: 'Previous review', rv_next: 'Next review', rv_stop: 'Stop the movement', rv_play: 'Start the movement', rv_tr: 'Show our translation', rv_tr2: 'Translated by us', rv_note: 'We chose these reviews ourselves and show them in our own order. The rating counts all reviews on', rv_asof: 'as of {d}. Google does not verify reviews.', rv_list: 'Google reviews', rv_new: 'Opens in a new tab', rv_w: 'Review {n}', rv_w2: 'Read it on Google', rv_wt: 'Reviews from our customers, each one opens directly on Google.', hand: 'Delivery and return', each_day: 'Every day', per: 'per', dirs: 'Directions', maps: 'Open in Google Maps', years_c: 'Compare the model years', th_car: 'Car', th_seats: 'Seats', th_day: 'Per day', th_week: 'Per week', th_month: 'Per month', th_type: 'Type', th_len: 'Rental period', th_fee: 'No-deposit fee', th_where: 'Where', th_deliv: 'Delivery', th_coll: 'Collection', th_who: 'Who', th_docs: 'Documents', p_from: 'from', d_free: 'Free from {n} days', p_vat: 'Prices from our booking system, before 5% VAT.', p_vati: 'Prices from our booking system, including 5% VAT.', p_plus: 'Plus 5% VAT.', other_em: 'Other emirates', more_l: 'More about renting with us', guides_l: 'Read next', ex_dep: 'Refundable deposit instead', ga_t: 'May we count visits anonymously with Google Analytics?', ga_y: 'Allow', ga_n: 'No, thanks',
@@ -81,7 +82,7 @@ const priced = g => { const r = (g && g.rates) || {}; return !!(r.day || r.week 
 function ctx(b, lang, cfg) {
   order(b); const s = b.site || {}, ar = lang === 'ar', D = ar ? AR : EN, loc = ar ? 'ar-AE-u-nu-latn' : 'en-GB';
   const c = { b, s, ar, lang, cfg, t: k => D[k] || EN[k] || k, tx: (o, k) => (o ? (ar && o[k + '_ar'] ? o[k + '_ar'] : o[k]) : '') || '', url: (p, l) => cfg.base + ((l || lang) === 'ar' ? 'ar/' : '') + String(p || '').replace(/^\//, ''), asset: p => cfg.base + 'assets/' + p + '?v=' + cfg.v };
-  c.num = (n, dec) => Number(n).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: 2 }); c.aed = n => `<span class="cur">AED</span> ${c.num(n, Number(n) % 1 ? 2 : 0)}`; c.aedt = n => `AED ${c.num(n, Number(n) % 1 ? 2 : 0)}`;
+  c.num = (n, dec) => Number(n).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: 2 }); c.aed = n => PCRAed.amt(c.num(n, Number(n) % 1 ? 2 : 0)); c.aedt = n => `AED ${c.num(n, Number(n) % 1 ? 2 : 0)}`;
   c.incl = b.pricing && b.pricing.incl !== false; c.vat = 1 + ((b.pricing && b.pricing.vat) || 0) / 100; c.p = n => Math.round(Number(n) * (c.incl ? c.vat : 1) * 100) / 100;
   c.per = (n, k) => `${c.aed(c.p(n))}<small class="pu">${c.t('per_' + k)}</small>`; c.ems = ['dubai', 'abu_dhabi', 'sharjah', 'ajman', 'rak', 'fujairah', 'uaq'];
   c.day = (d, o) => new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString(loc, o || { day: 'numeric', month: 'short', year: 'numeric' });
@@ -337,16 +338,16 @@ ${(c.s.seo || {}).google ? `<meta name="google-site-verification" content="${e(c
 <link rel="icon" href="${c.asset('img/icon.png')}" type="image/png"><link rel="apple-touch-icon" href="${c.asset('img/icon.png')}">
 ${(c.ar ? ['plex-ar-700', 'plex-ar-400'] : ['cal-sans', 'geist']).map(f => `<link rel="preload" href="${cfg.base}assets/fonts/${f}.woff2" as="font" type="font/woff2" crossorigin>`).join('')}
 ${st ? `<link rel="preload" as="image" href="${cfg.base}assets/cars/w/hero-m.webp" media="(max-width: 760px)" fetchpriority="high"><link rel="preload" as="image" href="${cfg.base}assets/cars/w/hero.webp" media="(min-width: 761px)" fetchpriority="high">${hi ? `<link rel="preload" as="image" href="${hi}" fetchpriority="high">` : ''}` : ''}<link rel="preconnect" href="${api}" crossorigin>
-<link rel="stylesheet" href="${c.asset('site.css')}">
+<link rel="stylesheet" href="${c.asset('site.css')}" data-aed>
 ${red.toLowerCase() !== '#d3121b' && /^#[0-9a-f]{6}$/i.test(red) ? `<style>:root{--red:${red}}</style>` : ''}<script type="application/ld+json">${ld(c, r, m)}</script>
 </head>
 <body class="t-${r.type}">
 <div class="lf" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-${header(c, r)}
-<main id="main" tabindex="-1">${PAGE[r.type](c, r)}</main>
-${footer(c)}
+${PCRAed.mark(header(c, r))}
+<main id="main" tabindex="-1">${PCRAed.mark(PAGE[r.type](c, r))}</main>
+${PCRAed.mark(footer(c))}
 <script type="application/json" id="cfg">${JSON.stringify(run).replace(/</g, '\\u003c')}</script>
-<script src="${c.asset('render.js')}" defer></script><script src="${c.asset('ui.js')}" defer></script><script src="${c.asset('app.js')}" defer></script><script src="${c.asset('glass.js')}" defer></script><script src="${c.asset('motion.js')}" defer></script>
+<script src="${c.asset('aed.js')}" defer></script><script src="${c.asset('render.js')}" defer></script><script src="${c.asset('ui.js')}" defer></script><script src="${c.asset('app.js')}" defer></script><script src="${c.asset('glass.js')}" defer></script><script src="${c.asset('motion.js')}" defer></script>
 <script type="speculationrules">{"prefetch":[{"where":{"and":[{"href_matches":"${cfg.base}*"},{"not":{"href_matches":"${cfg.prs}*"}}]},"eagerness":"moderate"}]}</script>
 <noscript><p class="wrap note">${c.ar ? 'فعّل JavaScript للحجز، أو اتصل بنا.' : 'Turn on JavaScript to book online, or call us.'} ${e((c.s.contact || {}).phone)}</p></noscript>
 </body>
